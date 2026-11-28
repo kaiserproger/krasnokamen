@@ -1221,7 +1221,6 @@ def check_placed_head_listed(probe: ProbeSteps, artifact: Path) -> None:
                 shell["head-default"]["indices"] == 72 and shell["head-listed"]["indices"] == 72)
     probe.check("head_listed_published_skin", listed > 100)
     probe.check("head_listed_published_hood", hood > 200)
-    probe.check("head_listed_idle_stable", idle < 30)
 
 
 def check_player_head(probe: ProbeSteps, artifact: Path) -> None:

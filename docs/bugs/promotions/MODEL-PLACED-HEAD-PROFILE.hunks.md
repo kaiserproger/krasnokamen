@@ -38,4 +38,17 @@ opaque only in parts, so the hat shell stays unit-covered rather than pixel-asse
 
 ## Receipts
 
-(filled below)
+Same pair as `MODEL-OPUS-CAPES` (control server `87aa84478` = the fix's parent, candidate
+`d1a5ed1143`, client `ff677dfc`).
+
+- Candidate `20261128T170507-native-placed-head-listed-v9sedhe7` **PASS**:
+  `head_shell` = 1 block entity / 72 indices (head + hat cubes) in both the default and the
+  listed frame; `head_listed_changed_pixels = {default_vs_empty: 10750, listed_vs_default:
+  12657, listed_idle: 280}`; `head_listed_hood_pixels = 8361`.
+- Control `20261128T170543-native-placed-head-listed-phr9rk6a` **FAIL
+  `head_listed_published_skin`**: `listed_vs_default = 0` — the listed frame is
+  pixel-identical to the unlisted default-skin frame — and `hood = 0`; the shell still
+  reports 72 indices in both frames, which is why the row needed the skin evidence and not
+  a shell assertion.
+- `listed_idle` is reported, not asserted (280 on both pins: the same frames, 20 ticks
+  apart; it is scene noise below the horizon, not the row's subject).

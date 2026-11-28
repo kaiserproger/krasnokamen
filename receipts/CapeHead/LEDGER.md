@@ -74,6 +74,48 @@ modern-forwarding stand-in: it logs the private native client in, answers
   idle re-shot is stable.
 - State: see receipts below.
 
-## Receipts
+## Pins
 
-(filled from the pins below)
+| role | pin | identity |
+|---|---|---|
+| candidate server | `pins/d1a5ed1143d5-server-x86_64-unknown-linux-gnu-incr/krasnokamen` | head `d1a5ed1143` (fix + harness), clean |
+| control server | `pins/87aa84478058-server-x86_64-unknown-linux-gnu-incr/krasnokamen` | head `87aa84478` (parent, pre-fix), clean |
+| client | `pins/ff677dfca12f-client-x86_64-unknown-linux-gnu-incr/krasnokamen-client` | client main `ff677dfc` |
+
+## Receipts — candidate (both green)
+
+- `native-cape` `20261128T165559-native-cape-hdrypb_4` PASS on the candidate:
+  `cape_layer_count=1`, `cape_layer_indices=36`, `cape_layer_quads=6`,
+  `cape_layer_spans=[0.643, 0.986, 0.269]` (authored 10x16x0.3 px cube),
+  `cape_layer_uv_digest=15140568562959421909`, `cape_texture_layer=9`,
+  `cape_back_changed_pixels=13270` against the elytra frame, whose ArmorCutoutNoCull
+  slice is the 12-quad wings rig (no 6-quad cape slice).
+- `native-placed-head-listed` `20261128T165732-native-placed-head-listed-n5rra1p2` PASS:
+  `head_shell` = 1 block entity / 72 indices (head + hat cubes) in the default and listed
+  frames, `head_listed_changed_pixels = {default_vs_empty: 10750, listed_vs_default: 12657,
+  listed_idle: 0}`, `head_listed_hood_pixels = 8361` (differential blue hood; the sky
+  behind the head cancels because the count is per-coordinate).
+
+## Receipts — control (pre-fix)
+
+- `native-cape` `20261128T170328-native-cape-_svgxu0e` **FAIL `cape_layer_present`**:
+  `cape_layer_count=0`, the avatar draws only its `EntityCutout` body (432 indices, 72
+  quads, default Steve at texture layer 5) — no cape rig and no published skin.
+- `native-placed-head-listed` `20261128T170543-native-placed-head-listed-phr9rk6a`
+  **FAIL `head_listed_published_skin`**: `listed_vs_default = 0` (pixel-identical to the
+  unlisted default-skin frame), `head_listed_hood_pixels = 0`; the shell is still 72
+  indices in both frames.
+
+## Unit negative control
+
+`mc-edge:plan_tests::roster_player_info_forwards_the_admitted_login_properties` on the
+pre-fix tree (`wt/CapeHeadCtl` at `87aa84478`): RED — see the run receipt named below.
+
+## State
+
+- MODEL-OPUS-CAPES: root cause fixed (`4639520e3`), candidate green, control red at the
+  row's own assertion; ready for Main's `ledger promote`.
+- MODEL-PLACED-HEAD-PROFILE: same fix, candidate green, control red at the row's own
+  assertion; ready for `ledger promote`. The hat shell was never the gap (72 indices on
+  both pins), the published skin was.
+

@@ -831,10 +831,14 @@ The `entities` profile includes windowed native-client probes:
   `POTION-CUSTOM-PAYLOAD` stay open.
 
 `MODEL-BANNER-PLACEMENT` covers the banner symptom only. The profiled-head
-fixture still needs a verified listed player's published skin
-(`MODEL-PLACED-HEAD-PROFILE`); decorated-pot presentation has a separate
-string-versus-item-template sherd mismatch (`MODEL-PLACED-POT-DECORATIONS`).
-Neither open split is closed by the banner's wire or screenshot assertions.
+fixture now exists: `native-placed-head-listed` logs the client in through a
+Velocity modern-forwarding stand-in carrying a real Mojang-signed `textures`
+property (`tools/harness/fixtures/velocity_*.json`) and asserts the placed head
+draws that published skin; the same fixture gives `native-cape` a cape
+(`MODEL-OPUS-CAPES`). Both rows' root cause was the edge dropping the admitted
+login property before the roster `PlayerInfoUpdate`, fixed on `wt/CapeHead`.
+Decorated-pot presentation has a separate string-versus-item-template sherd
+mismatch (`MODEL-PLACED-POT-DECORATIONS`).
 
 The shared native wire observer uses the pinned 26.3 packet IDs and vanilla
 `ByteBufCodecs.BIT_SET` byte-array masks. Heightmap long arrays are a different

@@ -21,14 +21,26 @@ listed placed head skins from); each row keeps its own scene and its own asserti
 
 ## Fix commits
 
-`fix: 4639520e3` (with its first part `dab70b449`); both on `wt/CapeHead`, parent
-`87aa84478`. Reversal pair: `control` = the two commits reversed, `restore` = this tree.
+`wt/CapeHead` (core worktree), parent `87aa84478`:
+
+| commit | content |
+|---|---|
+| `dab70b449` | the fix (store, wiring, roster hunk, regression test) + harness fixtures |
+| `4639520e3` | the lifecycle drop hunk (its own commit: the file was not journaled with the first batch) |
+| `d1a5ed1143` | harness: identity pass-through in the forwarder |
+| `f0ed54707a` | harness: authored-geometry assertions |
+| `aea90f0da1` | harness: the fake backend's request framing |
+
+Pair: **control = `87aa84478`** (the parent tree, i.e. every hunk below absent — the pin
+`87aa84478058`), **restore = `d1a5ed1143`** (the pin `d1a5ed1143d5`). The server diff between
+them is exactly the hunks in the next table; the harness commits only change how the scene
+observes, never what the server sends.
 
 ## Hunks (`git diff 87aa84478 4639520e3`, `-U0`)
 
 | file | hunk | content | role |
 |---|---|---|---|
-| `crates/mc-edge/src/profile_store.rs` | new file (+71) | `ProfileProperties` uuid → admitted `GameProfileProperty` list, `set`/`get`/`remove` | the row of state vanilla keeps on `ServerPlayer` |
+| `crates/mc-edge/src/profile_store.rs` | `@@ -0,0 +1,71 @@` (new file) | `ProfileProperties` uuid → admitted `GameProfileProperty` list, `set`/`get`/`remove` | the row of state vanilla keeps on `ServerPlayer` |
 | `crates/mc-edge/src/lib.rs` | `@@ -60,0 +61 @@ mod plugin_loader;` | `pub(crate) mod profile_store;` | module |
 | `crates/mc-edge/src/server.rs` | `@@ -263,0 +264,4 @@` | `EdgeServer.profile_properties` field | server-owned store |
 | `crates/mc-edge/src/server.rs` | `@@ -495,0 +500 @@ impl EdgeServer` | construct it | wiring |
@@ -59,4 +71,17 @@ proxy start), `tools/harness/backends/scene_shot_checks.py` (`check_cape`,
 
 ## Receipts
 
-(filled below)
+Pins: candidate server `pins/d1a5ed1143d5-server-…/krasnokamen` (head `d1a5ed1143`), control
+server `pins/87aa84478058-server-…/krasnokamen` (head `87aa84478`, the fix's parent — the
+pair's "reversal" is the parent tree, so its content is exactly the fix lines removed),
+client `pins/ff677dfca12f-client-…/krasnokamen-client` (client main `ff677dfc`).
+
+- Candidate `20261128T165559-native-cape-hdrypb_4` **PASS**: one `ArmorCutoutNoCull`
+  slice, `indices=36`, `quads=6`, `spans=[0.643, 0.986, 0.269]`,
+  `uv_digest=15140568562959421909`, texture layer 9, `back_changed=13270` against the
+  elytra frame (whose slice is the 12-quad wings rig, no 6-quad cape).
+- Control `20261128T170328-native-cape-_svgxu0e` **FAIL `cape_layer_present`**:
+  `cape_layer_count=0`; the avatar's only pass is one `EntityCutout` slice of 432 indices
+  (72 quads, the default Steve body at layer 5 — the published skin and cape both absent).
+- The avatar's own skin layer also proves the property: layer 5 (default) on the control vs
+  layer 9 (published) on the candidate.
