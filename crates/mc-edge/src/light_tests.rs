@@ -29,18 +29,19 @@ struct Fixtures {
 }
 
 static FIXTURES: LazyLock<Fixtures> = LazyLock::new(|| {
-    let blocks = mc_world::BlockRegistry::from_report(
-        &mc_data::blocks::krasnokamen_required_blocks_report(),
-    )
-    .unwrap();
+    let report = mc_data::blocks::krasnokamen_required_blocks_report();
+    let blocks = mc_world::BlockRegistry::from_report(&report).unwrap();
     let torch = blocks
         .block(&mc_data::Identifier::parse("minecraft:torch").unwrap())
         .unwrap()
         .default;
-    let table = mc_data::block_light::load(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../data/vanilla/reports/block_light.json"
-    ))
+    let table = mc_data::block_light::load(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../data/vanilla/reports/block_light.json"
+        ),
+        &report,
+    )
     .unwrap();
     let empty = |x| {
         Chunk::empty(
