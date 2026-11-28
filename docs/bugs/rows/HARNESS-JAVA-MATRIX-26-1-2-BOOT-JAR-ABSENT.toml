@@ -1,0 +1,10 @@
+[[bug]]
+id = "HARNESS-JAVA-MATRIX-26-1-2-BOOT-JAR-ABSENT"
+title = "java-matrix 26.1.2 with the stock agent jar (no VanillaEventTransformer) never leaves state_version 0 and the client-ready wait times out before auth; the canonical transformer-enabled agent jar is missing"
+area = "harness"
+repro = "client"
+severity = "major"
+status = "open"
+source = "Split 2026-11-29 out of HARNESS-JAVA-MATRIX-26-1-2-EVENTS-NONE-ADAPTER-TYPEERROR, whose promotion (CorePromote3) proved only the Python event-journal parsing. The stock 26.1.2 Java repro was never run: the canonical transformer-enabled agent jar is absent, so the boot half of that row stayed unverified. Original observation: JavaAuthAck acceptance, receipts/JavaAuthAck/report.md."
+repro_check = "Unverified on current main. Close only after a stock 26.1.2 java-matrix run with the canonical transformer-enabled agent jar reaches client-ready and passes auth; a Python unit ref over the adapter does not observe this boot path."
+failing_first = "reported"

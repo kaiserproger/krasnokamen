@@ -1,6 +1,6 @@
 [[bug]]
 id = "HARNESS-JAVA-MATRIX-26-1-2-EVENTS-NONE-ADAPTER-TYPEERROR"
-title = "java-matrix 26.1.2 rows pass solaris-auth, then the death_respawn adapter dies with TypeError 'NoneType' object is not iterable because the substitute agent jar returns events=null; with the stock agent jar (no VanillaEventTransformer) state_version never leaves 0 and the client-ready wait times out before auth. The canonical transformer-enabled agent jar is missing."
+title = "java-matrix 26.1.2 rows pass solaris-auth, then the death_respawn adapter dies with TypeError 'NoneType' object is not iterable because the substitute agent jar returns events=null. Narrowed 2026-11-29: only the Python event-journal parsing is proven by the promotion; the stock-jar boot failure and the missing canonical transformer jar are split into HARNESS-JAVA-MATRIX-26-1-2-BOOT-JAR-ABSENT."
 area = "harness"
 repro = "source"
 severity = "major"
