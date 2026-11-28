@@ -108,8 +108,38 @@ modern-forwarding stand-in: it logs the private native client in, answers
 
 ## Unit negative control
 
-`mc-edge:plan_tests::roster_player_info_forwards_the_admitted_login_properties` on the
-pre-fix tree (`wt/CapeHeadCtl` at `87aa84478`): RED — see the run receipt named below.
+The assertion the fix owns is `plan_roster`'s `properties` line. Two controls:
+
+- **Whole feature absent** — the parent tree `87aa84478` (`wt/CapeHeadCtl` first checkout):
+  the test does not exist there, so `cargo nextest -p mc-edge --lib roster_player_info`
+  exits 4 (`--no-tests=fail`). That is absence, not a red assertion; kept only as the
+  scene control's pin.
+- **Only the roster hunk reversed** — the tip with `properties: Vec::new()` restored
+  (`wt/CapeHeadCtl`, one-file diff): `20261128T170935-test-1bec9d6u` **FAIL**
+  `mc-edge plan::plan_tests::roster_player_info_forwards_the_admitted_login_properties` at
+  `crates/mc-edge/src/plan_tests.rs:156`: `left: []`, `right: [GameProfileProperty {
+  name: "textures", value: "eyJ0ZXh0dXJlcyI6e30=", signature: Some("c2ln") }]`.
+- Candidate (same command, tip `0b296be995` tree): green — see the test receipt below.
+
+## Test receipts
+
+- Candidate `mc-edge --lib roster_player_info` on the tip tree: `20261128T171015-test-k87kbyu8`
+  **PASS**.
+- Control (roster hunk reversed) `20261128T170935-test-1bec9d6u`: FAIL, assertion text above.
+
+## Artifacts
+
+| what | path |
+|---|---|
+| candidate cape PASS | `.analysis/validation/20261128T165559-native-cape-hdrypb_4` |
+| control cape FAIL `cape_layer_present` | `.analysis/validation/20261128T170328-native-cape-_svgxu0e` |
+| candidate head PASS | `.analysis/validation/20261128T170507-native-placed-head-listed-v9sedhe7` |
+| control head FAIL `head_listed_published_skin` | `.analysis/validation/20261128T170543-native-placed-head-listed-phr9rk6a` |
+| old default-skin head scene PASS | `.analysis/validation/20261128T170841-native-placed-head-lcrtdgxj` |
+| unit candidate PASS | `.analysis/validation/20261128T171015-test-k87kbyu8` |
+| unit control FAIL | `wt/CapeHeadCtl/.analysis/validation/20261128T170935-test-1bec9d6u` |
+| fmt | `.analysis/validation/20261128T170312-fmt-1x6e1hro` |
+| code-health | `.analysis/validation/20261128T170800-code-health-_qbgkq65` |
 
 ## State
 

@@ -52,3 +52,6 @@ Same pair as `MODEL-OPUS-CAPES` (control server `87aa84478` = the fix's parent, 
   a shell assertion.
 - `listed_idle` is reported, not asserted (280 on both pins: the same frames, 20 ticks
   apart; it is scene noise below the horizon, not the row's subject).
+- The pre-existing default-skin scene still passes on the candidate:
+  `20261128T170841-native-placed-head-lcrtdgxj` PASS (`native-placed-head`, the
+  unresolved-owner half, untouched by the property forwarding).
