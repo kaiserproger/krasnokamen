@@ -9,11 +9,13 @@ rule that they follow `docs/development/refactoring-and-audits.md` (one coherent
 slice per session, scripted spans, `foo.rs` + `foo/`, `pub(super)` only where
 needed, test count unchanged, no whole-file rewrites).
 
-Assignment reason: the owner replaced the Opus seat, not because any Opus result
-was wrong. The choice is recorded here per D46. Current D47-class work in the
-queue is the SpainInteg F3 construction_crafting + persistence/custody review;
-nothing else tonight is persistence/protocol/custody. That review goes to
-`worker-kimi` when the pool is visible in this session's agent list.
+Assignment reason: D159 replaces the Opus **executor** seat. CapeHead is
+already implementing D47-class protocol work: preserving player-profile
+properties and their connection lifecycle in `mc-edge` (`4639520e3`). Keep
+that worktree with its current executor until handoff; record any reassignment
+in the ranked Stage3 queue. SpainInteg F3 needs an independent read-only
+persistence/custody review under the existing reviewer-vendor rule, not a
+worker assignment.
 
-Known gap: `worker-kimi2` is not visible in the live session's agent list (the
-list is cached per session), so only one of the two slots can be addressed here.
+Known gap: `worker-kimi2` is not visible in Main's live agent list. Neither of
+the new Kimi pool definitions has been verified by a dispatch in this session.
