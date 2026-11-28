@@ -1,0 +1,46 @@
+--- a/crates/mc-core/src/settlements/construction_crafting.rs
++++ b/crates/mc-core/src/settlements/construction_crafting.rs
+@@ -240,39 +240,10 @@
+         bill: &[(u32, u32)],
+         stock: impl FnOnce() -> BTreeMap<u32, u64>,
+     ) -> u32 {
+-        let units = |item| {
+-            bill.iter()
+-                .find(|&&(id, _)| id == item)
+-                .map_or(0, |&(_, n)| n)
+-        };
+-        let mut stone = units(stone);
+-        if !self
+-            .stone_recipes
+-            .iter()
+-            .any(|recipe| units(recipe.output) > 0)
+-        {
+-            return stone;
+-        }
+-        let stock = stock();
+-        let mut demand: Vec<_> = self
+-            .stone_recipes
+-            .iter()
+-            .map(|recipe| units(recipe.output))
+-            .collect();
+-        for (index, recipe) in self.stone_recipes.iter().enumerate().rev() {
+-            let available = stock.get(&recipe.output).copied().unwrap_or(0);
+-            let missing =
+-                demand[index].saturating_sub(u32::try_from(available).unwrap_or(u32::MAX));
+-            let input = missing
+-                .div_ceil(recipe.outputs)
+-                .saturating_mul(recipe.inputs);
+-            let target = match recipe.parent {
+-                Some(parent) => &mut demand[parent],
+-                None => &mut stone,
+-            };
+-            *target = target.saturating_add(input);
+-        }
+-        stone
++        let _ = stock;
++        bill.iter()
++            .find(|&&(id, _)| id == stone)
++            .map_or(0, |&(_, n)| n)
+     }
+ 
+     /// Compile the simple, exact chains masonry uses from the admitted grid

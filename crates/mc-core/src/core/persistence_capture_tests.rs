@@ -136,6 +136,7 @@ fn cursors(state: &mut TickState, slot: crate::entities::EntitySlot, town: Settl
     v.smelting = Some(crate::villager::smelting::Task {
         furnace: [4, 201, 4],
         phase: crate::villager::smelting::Phase::Deliver,
+        product: crate::registry::Product::Iron,
         carried: Default::default(),
     });
     v.soldier = Some(crate::settlements::army::Soldier {

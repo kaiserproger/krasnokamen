@@ -27,6 +27,10 @@ pub(crate) use access::{
 #[path = "construction_furnace.rs"]
 pub(crate) mod furnace;
 
+#[path = "construction_supply.rs"]
+mod supply;
+pub(crate) use supply::{furnace_fuel_surplus, stone_demand};
+
 #[path = "construction_founding.rs"]
 pub(super) mod founding;
 
@@ -3675,6 +3679,9 @@ pub(crate) mod tests;
 #[cfg(test)]
 #[path = "construction_carry_release_tests.rs"]
 pub(crate) mod carry_release_tests;
+#[cfg(test)]
+#[path = "construction_smelting_tests.rs"]
+pub(crate) mod smelting_tests;
 
 #[cfg(test)]
 #[path = "construction_culture_tests.rs"]

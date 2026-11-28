@@ -184,7 +184,7 @@ impl FurnaceState {
 
 /// The cooking recipe of `kind` whose ingredient accepts the actual input
 /// stack (a plugin item never cooks as its carrier).
-fn cooking_recipe<'a>(
+pub fn cooking_recipe<'a>(
     rules: &ItemRules<'a>,
     kind: CookingKind,
     input: &ItemStack,
@@ -206,7 +206,7 @@ fn cooking_recipe<'a>(
     })
 }
 
-fn cook_time(recipe: &Recipe) -> i32 {
+pub fn cook_time(recipe: &Recipe) -> i32 {
     match &recipe.kind {
         RecipeKind::Smelting(cooking)
         | RecipeKind::Smoking(cooking)

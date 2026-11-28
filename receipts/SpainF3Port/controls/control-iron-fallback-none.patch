@@ -1,0 +1,12 @@
+--- a/crates/mc-core/src/villager/smelting.rs
++++ b/crates/mc-core/src/villager/smelting.rs
+@@ -391,7 +391,8 @@
+         return Some(FuelBudget::Surplus(stock));
+     }
+     cache::warn_unreadable_fuel_bill(state, id);
+-    (product == Product::Iron).then_some(FuelBudget::Unrestricted)
++    let _ = product;
++    None
+ }
+ 
+ /// Keep the storage route preference within each fuel class, but prefer coal

@@ -27,33 +27,66 @@ type LoadedVanillaData = (
     Arc<mc_worldgen::vanilla_features::CacheTags>,
 );
 
-fn resolve_iron_smelting(
+/// One cooking product a settlement tends. It lives beside the recipe table
+/// it indexes (D65: the domain `villager` module gains no inbound paths for a
+/// table the registry owns).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Product {
+    Iron,
+    Stone,
+    Collection,
+}
+
+impl Product {
+    pub(crate) const TENDED: [Self; 2] = [Self::Iron, Self::Stone];
+
+    pub(crate) fn recipe(self, registry: &CoreRegistry) -> Option<SmeltingRecipe> {
+        registry.smelting.get(self as usize).copied().flatten()
+    }
+}
+
+/// Immutable native recipe facts, resolved when the registry is admitted.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SmeltingRecipe {
+    pub raw: u32,
+    pub output: u32,
+    pub cook_ticks: u32,
+}
+
+fn resolve_smelting(
     items: &mc_data::items::ItemRegistry,
     item_facts: &mc_data::item_components::ItemFactsTable,
     tags: &mc_data::tags::TagsData,
     recipes: &[mc_data::recipes::Recipe],
-) -> Option<crate::villager::smelting::IronSmelting> {
-    let raw = items.id_of(&Identifier::parse("minecraft:raw_iron").expect("valid item id"))?;
-    let iron = items.id_of(&Identifier::parse("minecraft:iron_ingot").expect("valid item id"))?;
-    let stack = mc_data::ItemStack::new(raw, 1);
-    let cook_ticks = recipes.iter().find_map(|recipe| {
-        let mc_data::recipes::RecipeKind::Smelting(cooking) = &recipe.kind else {
-            return None;
+) -> [Option<SmeltingRecipe>; Product::TENDED.len()] {
+    use mc_inventory::furnace::{cook_time, cooking_recipe};
+    let rules = mc_inventory::ItemRules {
+        items,
+        facts: item_facts,
+        tags,
+        recipes,
+    };
+    Product::TENDED.map(|product| {
+        let (raw, output) = match product {
+            Product::Iron => ("raw_iron", "iron_ingot"),
+            Product::Stone => ("cobblestone", "stone"),
+            Product::Collection => unreachable!("collection has no cooking recipe"),
         };
-        (recipe.result.item.as_str() == "minecraft:iron_ingot"
-            && mc_data::recipes::ingredient_accepts_stack(
-                items,
-                item_facts,
-                tags,
-                &stack,
-                &cooking.ingredient,
-            ))
-        .then_some(cooking.cooking_time.max(1))
-    })?;
-    Some(crate::villager::smelting::IronSmelting {
-        raw,
-        iron,
-        cook_ticks,
+        let raw = items.id_of(&Identifier::parse(raw).expect("valid item id"))?;
+        let output = Identifier::parse(output).expect("valid item id");
+        let recipe = cooking_recipe(
+            &rules,
+            mc_data::recipes::CookingKind::Furnace,
+            &mc_data::ItemStack::new(raw, 1),
+        )?;
+        // The native furnace chooses the first match, not the first desired
+        // result. Only one-to-one recipes fit the worker's physical promises.
+        (recipe.result.item == output && recipe.result.count == 1).then_some(SmeltingRecipe {
+            raw,
+            output: items.id_of(&output)?,
+            cook_ticks: cook_time(recipe) as u32,
+        })
     })
 }
 
@@ -75,8 +108,8 @@ pub struct CoreRegistry {
     stable: Arc<RegistryTables>,
     /// Crafting/furnace recipes, index = recipe display id (contract).
     pub recipes: Vec<mc_data::recipes::Recipe>,
-    /// First native iron-smelting recipe, resolved when registry content changes.
-    pub(crate) iron_smelting: Option<crate::villager::smelting::IronSmelting>,
+    /// The admitted native furnace recipes used by settlement tenders.
+    pub(crate) smelting: [Option<SmeltingRecipe>; Product::TENDED.len()],
     /// Ordered recipe-dependent construction candidates.
     pub(crate) construction_crafting: Arc<crate::settlements::construction_crafting::Index>,
     /// Reloadable datapack selector predicates.
@@ -97,6 +130,7 @@ pub struct RegistryTables {
     pub blocks: Arc<BlockRegistry>,
     /// Item name <-> protocol id table.
     pub items: std::sync::Arc<mc_data::items::ItemRegistry>,
+    pub(crate) preferred_furnace_fuel: [Option<u32>; 2],
     /// Entity name <-> protocol id table.
     pub entity_types: mc_data::entity_types::EntityTypeRegistry,
     /// Physics collision classification over global state ids.
@@ -218,7 +252,7 @@ impl Clone for CoreRegistry {
         Self {
             stable: Arc::new((*self.stable).clone()),
             recipes: self.recipes.clone(),
-            iron_smelting: self.iron_smelting,
+            smelting: self.smelting,
             loot: self.loot.clone(),
             chest_loot: Arc::clone(&self.chest_loot),
             construction_crafting: Arc::clone(&self.construction_crafting),
@@ -248,7 +282,7 @@ impl CoreRegistry {
         Self {
             stable: Arc::clone(&self.stable),
             recipes: self.recipes.clone(),
-            iron_smelting: self.iron_smelting,
+            smelting: self.smelting,
             construction_crafting: Arc::clone(&self.construction_crafting),
             predicates: self.predicates.clone(),
             datapack_structures: Arc::clone(&self.datapack_structures),
@@ -259,8 +293,7 @@ impl CoreRegistry {
     }
 
     pub(crate) fn refresh_recipe_indexes(&mut self) {
-        self.iron_smelting =
-            resolve_iron_smelting(&self.items, &self.item_facts, &self.tags, &self.recipes);
+        self.smelting = resolve_smelting(&self.items, &self.item_facts, &self.tags, &self.recipes);
         self.construction_crafting =
             Arc::new(crate::settlements::construction_crafting::Index::build(
                 &self.items,
@@ -412,7 +445,7 @@ impl CoreRegistry {
                 None,
             ),
         };
-        let iron_smelting = resolve_iron_smelting(&items, &item_facts, &tags, &recipes);
+        let smelting = resolve_smelting(&items, &item_facts, &tags, &recipes);
         let construction_crafting =
             Arc::new(crate::settlements::construction_crafting::Index::build(
                 &items,
@@ -641,10 +674,12 @@ impl CoreRegistry {
         let advancement_blocks = (0..blocks.len())
             .map(|_| std::sync::OnceLock::new())
             .collect();
+        let preferred_furnace_fuel = ["coal", "charcoal"]
+            .map(|name| items.id_of(&Identifier::parse(name).expect("valid item id")));
         Ok(Self {
             recipes,
             construction_crafting,
-            iron_smelting,
+            smelting,
             loot,
             chest_loot,
             predicates: std::collections::BTreeMap::new(),
@@ -655,6 +690,7 @@ impl CoreRegistry {
                 shears_item,
                 battle_ids,
                 items: Arc::new(items),
+                preferred_furnace_fuel,
                 entity_loot,
                 entity_loot_lookups,
                 fishing_loot,
@@ -946,7 +982,7 @@ mod inventory_tests;
 
 #[cfg(test)]
 mod tests {
-    use super::CoreRegistry;
+    use super::{CoreRegistry, Product};
     use std::sync::Arc;
 
     #[test]
@@ -1005,8 +1041,11 @@ mod tests {
             ),
         ])));
         registry.refresh_recipe_indexes();
-        let fact = registry.iron_smelting.expect("tagged recipe matches");
-        assert_eq!((fact.raw, fact.iron, fact.cook_ticks), (raw, iron, 1));
+        assert!(registry.smelting[Product::Iron as usize].is_none());
+        registry.recipes.remove(0);
+        registry.refresh_recipe_indexes();
+        let fact = registry.smelting[Product::Iron as usize].expect("tagged recipe matches");
+        assert_eq!((fact.raw, fact.output, fact.cook_ticks), (raw, iron, 1));
 
         Arc::make_mut(&mut registry.tags)
             .registries
@@ -1016,10 +1055,15 @@ mod tests {
             .unwrap()
             .clear();
         registry.refresh_recipe_indexes();
-        assert_eq!(registry.iron_smelting.unwrap().cook_ticks, 37);
+        assert_eq!(
+            registry.smelting[Product::Iron as usize]
+                .unwrap()
+                .cook_ticks,
+            37
+        );
         registry.recipes.clear();
         registry.refresh_recipe_indexes();
-        assert!(registry.iron_smelting.is_none());
+        assert!(registry.smelting.iter().all(Option::is_none));
     }
 
     #[test]

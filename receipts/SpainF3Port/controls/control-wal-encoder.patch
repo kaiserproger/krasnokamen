@@ -1,0 +1,11 @@
+--- a/crates/mc-core/src/villager/smelting.rs
++++ b/crates/mc-core/src/villager/smelting.rs
+@@ -21,6 +21,8 @@
+ pub(crate) struct Task {
+     pub furnace: [i32; 3],
+     pub phase: Phase,
++    // Pre-image shape: the task never reached disk with a product identity.
++    #[serde(skip_serializing)]
+     pub product: Product,
+     /// Quantities actually fetched for this task, tied to their carry slots.
+     /// This is a receipt, not another physical inventory.

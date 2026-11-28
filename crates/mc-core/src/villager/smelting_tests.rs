@@ -6,10 +6,10 @@ use mc_data::ItemStack;
 use mc_domain::EntityId;
 use std::collections::BTreeMap;
 
-const CHEST: (i32, i32, i32) = (4, 201, 3);
-const FURNACE: (i32, i32, i32) = (11, 201, 3);
+pub(crate) const CHEST: (i32, i32, i32) = (4, 201, 3);
+pub(crate) const FURNACE: (i32, i32, i32) = (11, 201, 3);
 
-fn setup() -> (TickState, EntityId, EntityId) {
+pub(crate) fn setup() -> (TickState, EntityId, EntityId) {
     let (mut state, slot, mut worker) = mining_tests::fixture(BuildingKind::Mine);
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla");
     state.registry = std::sync::Arc::new(crate::registry::CoreRegistry::load(Some(&root)).unwrap());
@@ -73,7 +73,7 @@ fn setup() -> (TickState, EntityId, EntityId) {
 }
 
 /// Every physical location, including all residents and loose world drops.
-fn counts(state: &TickState) -> BTreeMap<u32, i32> {
+pub(crate) fn counts(state: &TickState) -> BTreeMap<u32, i32> {
     let mut counts = BTreeMap::new();
     let mut add = |item: u32, count: i32| {
         if count > 0 {
@@ -494,6 +494,28 @@ fn pending_wool_bill_bootstraps_furnace_and_delivers_entire_sheared_lot() {
         expected,
         "all containers, resident inventories and drops must conserve the stock after accounting for the placed furnace"
     );
+}
+
+/// Drive the native work admission, leaving route traversal to the caller.
+pub(crate) fn tend(
+    state: &mut TickState,
+    slot: crate::entities::EntitySlot,
+) -> Option<crate::boundary::BlockPos> {
+    let mut resident = state.entities.row_mut(slot).villager.take().unwrap();
+    let target = super::smelting::work(state, slot, &mut resident).flatten();
+    state.entities.row_mut(slot).villager = Some(resident);
+    target
+}
+
+/// Supply the arrival pose for a test without claiming navigation coverage.
+pub(crate) fn arrive(
+    state: &mut TickState,
+    slot: crate::entities::EntitySlot,
+    [x, y, z]: [i32; 3],
+) {
+    state
+        .entities
+        .set_pos(slot, [f64::from(x) - 0.5, f64::from(y), f64::from(z) + 0.5]);
 }
 
 #[path = "smelting_disk_tests.rs"]

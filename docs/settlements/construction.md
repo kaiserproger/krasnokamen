@@ -234,6 +234,23 @@ A partial lumber load triggers an early delivery only when it closes a funding g
 
 The planner tries wood species by available stock and chooses one that can fund the complete bill, including oak as a candidate. The chosen species and bed color are fixed in the admitted project's cells. A bed needs three wool of the same color; local eligible workers can shear an adult sheep using real shears, including shears crafted from two iron ingots. Construction iron demand can be supplied by workers carrying real ore and fuel to an owned ordinary furnace and returning ingots to storage. Unemployed residents, shepherds and miners load the furnace; other employed residents only carry its output to storage. The demand is the larger of the active project's remaining bill and the largest skipped autonomous candidate, so a funded later building does not stop the shears for an unfunded house bed. When needed and fundable, a Builder can place a furnace near storage using a stored furnace or one crafted from eight cobblestone. These supplies are not free. The site is the store's own yard: a column whose surface is more than two blocks from the storage chest's level is not a site, because the surface search takes the highest standable block in its band and another structure overhead - an adopted generated village's well roof reached five blocks above the plaza in seed 24 - would otherwise certify a furnace no tender can walk to.
 
+Those same tenders supply stone only while active projects need it. The budget
+combines direct stone cells and whole grid batches for uncovered masonry,
+including stairs and walls that first need stone bricks. Already-stocked
+derivatives, builder carry and the furnace pipeline count toward the bill.
+Tenders move real cobblestone and fuel; they prefer coal or charcoal across
+town storage and spend only the quantity left after reserving the active
+bill's direct items and projected grid inputs. Pending and speculative bills
+do not reserve fuel. The reservation counts plain stacks only, the identity
+the tender can physically move, so a modelled twin never sells a plain item
+as surplus. A batch whose bill is cancelled or cannot be fuelled returns its
+uncooked remainder to storage instead of locking the furnace.
+If the active bill cannot be read, stone waits and
+iron keeps its ordinary fenced storage access, with a rate-limited warning.
+Ordinary furnaces cook the stone and the
+existing builder craft makes the masonry. Neither pending orders nor
+autonomous candidates request stone, and the joint funding proof is unchanged.
+
 Builders can use bounded recursive vanilla shaped and shapeless crafting chains, such as logs to planks to doors or planks and wool to beds. Fetch and crafting commit against real storage and carry; insufficient inputs or carry space do not partially debit the batch. This crafting path does not itself smelt or stonecut. Farmland is free (the soil already in place is hoed, as paving is shoveled; the Farm bills no dirt), wheat costs seeds, door upper halves and bed heads are free counterpart cells, and double slabs cost two slabs. Water is not created for fields.
 
 The whole-bill proof and the Builder's hauling account for wood needed by the remaining species-specific cells. Generic recipes use stock left after that reservation, so a mixed-species stock can fund generic items without exhausting the project's chosen wood. Crafting yields whole batches, and surplus from a batch remains available for later cells.

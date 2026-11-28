@@ -2178,16 +2178,17 @@ mod command_tests;
 mod management;
 
 #[cfg(test)]
-mod iron_smelting_tests {
+mod settlement_smelting_tests {
     use super::PackSet;
     use crate::registry::CoreRegistry;
+    use crate::registry::Product;
 
     #[test]
-    fn recipe_install_refreshes_iron_smelting_fact() {
+    fn recipe_install_refreshes_settlement_smelting_facts() {
         let mut registry = CoreRegistry::load(None).unwrap();
         registry.recipes.clear();
         registry.refresh_recipe_indexes();
-        assert!(registry.iron_smelting.is_none());
+        assert!(registry.smelting.iter().all(Option::is_none));
 
         let mut packs = PackSet::default();
         packs.resources.insert(
@@ -2195,14 +2196,55 @@ mod iron_smelting_tests {
             r#"{"type":"minecraft:smelting","ingredient":"minecraft:raw_iron","result":{"id":"minecraft:iron_ingot"},"cookingtime":37}"#.into(),
         );
         packs.install_content(&mut registry).unwrap();
-        assert_eq!(registry.iron_smelting.unwrap().cook_ticks, 37);
+        assert_eq!(
+            registry.smelting[Product::Iron as usize]
+                .unwrap()
+                .cook_ticks,
+            37
+        );
+        assert!(registry.smelting[Product::Stone as usize].is_none());
 
+        packs.resources.insert(
+            "test/recipe/stone.json".into(),
+            r#"{"type":"minecraft:smelting","ingredient":"minecraft:cobblestone","result":{"id":"minecraft:stone"},"cookingtime":53}"#.into(),
+        );
+        packs.install_content(&mut registry).unwrap();
+        assert_eq!(
+            registry.smelting[Product::Iron as usize]
+                .unwrap()
+                .cook_ticks,
+            37
+        );
+        assert_eq!(
+            registry.smelting[Product::Stone as usize]
+                .unwrap()
+                .cook_ticks,
+            53
+        );
         packs.resources.insert(
             "test/recipe/iron.json".into(),
             r#"{"type":"minecraft:smelting","ingredient":"minecraft:raw_iron","result":{"id":"minecraft:iron_ingot"},"cookingtime":53}"#.into(),
         );
         packs.install_content(&mut registry).unwrap();
-        assert_eq!(registry.iron_smelting.unwrap().cook_ticks, 53);
+        assert_eq!(
+            registry.smelting[Product::Iron as usize]
+                .unwrap()
+                .cook_ticks,
+            53,
+            "replacing an already-installed recipe is re-resolved"
+        );
+        packs.resources.insert(
+            "test/recipe/stone.json".into(),
+            r#"{"type":"minecraft:smelting","ingredient":"minecraft:cobblestone","result":{"id":"minecraft:stone","count":2},"cookingtime":53}"#.into(),
+        );
+        packs.install_content(&mut registry).unwrap();
+        assert!(registry.smelting[Product::Stone as usize].is_none());
+        assert_eq!(
+            registry.smelting[Product::Iron as usize]
+                .unwrap()
+                .cook_ticks,
+            53
+        );
     }
 }
 

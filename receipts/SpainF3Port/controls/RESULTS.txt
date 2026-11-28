@@ -1,0 +1,7 @@
+control-wal-encoder exit=100 filters=stone_smelting_wal_fetch_and_checkpoint_mid_cook_conserve_custody saved_smelting_task_converts_only_absent_product_and_preserves_receipts
+control-fix1-merged-identity exit=100 filters=smelting_reserves_bill_fuel
+control-fix2-no-recovery exit=100 filters=smelting_larger_masonry_bill_stalls cancelling_the_bill
+control-reservation-noop exit=100 filters=smelting_larger_masonry_bill_stalls smelting_spends_surplus_coal
+control-charcoal-first-compatible exit=100 filters=smelting_prefers_charcoal (first attempt exit=101: the patch left an unused untyped fallback binding; regenerated, rerun red at :393)
+control-iron-fallback-none exit=100 filters=smelting_keeps_iron_running
+control-stone-demand-direct-only exit=100 filters=smelting_uses_stocked_stairs smelting_rounds_explicit smelting_spends_surplus_coal smelting_needs_active_demand

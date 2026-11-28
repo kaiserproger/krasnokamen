@@ -1,0 +1,30 @@
+--- a/crates/mc-core/src/villager/smelting.rs
++++ b/crates/mc-core/src/villager/smelting.rs
+@@ -403,7 +403,6 @@
+     compatible: Option<&ItemStack>,
+     held: u32,
+ ) -> Option<(usize, usize, u32)> {
+-    let mut fallback = None;
+     for (image, (_, before)) in stock.iter().enumerate() {
+         let Ok(free) = inventory::unreserved_stock(state, before) else {
+             continue;
+@@ -427,17 +426,10 @@
+                 continue;
+             }
+             let source = (image, index, u32::try_from(amount).unwrap_or(u32::MAX));
+-            if state
+-                .registry
+-                .preferred_furnace_fuel
+-                .contains(&Some(stack.item_id))
+-            {
+-                return Some(source);
+-            }
+-            fallback.get_or_insert(source);
++            return Some(source);
+         }
+     }
+-    fallback
++    None
+ }
+ 
+ fn may_fuel(
