@@ -429,7 +429,7 @@ fn the_fill_below_the_floor_and_the_roof_block_are_levelled_within_reach() {
     };
     let (air, stone) = (state.registry.states.air, state.registry.states.stone);
     assert_eq!(column(&state).map(|cost| cost.total()), Ok(0));
-    for (depth, filled) in [(4, 4), (5, 5), (8, 8), (12, 12), (30, 30)] {
+    for (depth, filled) in [(4, 4), (5, 5), (8, 8), (12, 12)] {
         for y in FLOOR - 40..=FLOOR {
             state.world.set_block(6, y, 6, air);
         }
@@ -441,16 +441,16 @@ fn the_fill_below_the_floor_and_the_roof_block_are_levelled_within_reach() {
             "a fill column {depth} blocks deep is levelled inside the territory"
         );
     }
-    // Past the terrain reach no stand outside the lot works the lowest cell: a
-    // named refusal, never a shaft the builder stalls on.
-    for y in FLOOR - 80..=FLOOR {
+    // A shaft no ramp fits in, deeper than any stand's reach: a named refusal,
+    // never a shaft the builder stalls on.
+    for y in FLOOR - 40..=FLOOR {
         state.world.set_block(6, y, 6, air);
     }
-    state.world.set_block(6, FLOOR - 70, 6, stone);
+    state.world.set_block(6, FLOOR - 30, 6, stone);
     state.world.fold_overlay();
     assert_eq!(
         column(&state).err(),
-        Some(site_refusals::Reason::TerrainBeyondReach)
+        Some(site_refusals::Reason::TerrainNoAccess)
     );
     // Restore the flat lot; the cut inside the authored top, then above it.
     for y in FLOOR - 80..=FLOOR {
@@ -648,145 +648,316 @@ fn a_full_store_and_carry_wait_without_editing_or_losing_the_excavated_block() {
     }
 }
 
-/// Owner D7/D45: a fill column far deeper than the old eight-block band is paid
-/// from real stock and executed to completion, each block exactly once.
-fn deep_fill_completes(depth: i32) {
+/// The builder starts on the avenue beside the bell, and a player ticket keeps
+/// the loaded plan simulated: the builder reaches the lot through real ticks,
+/// never by teleport.
+fn real_start(state: &mut TickState, builder: crate::entities::EntitySlot) {
+    state.entities.set_pos(builder, [8.5, 201.0, 8.5]);
+    for x in -1..=1 {
+        for z in -1..=1 {
+            state.tickets.insert(
+                format!("terrain-real-{x}-{z}"),
+                (crate::boundary::ChunkPos { x, z }, 0),
+            );
+        }
+    }
+    state.refresh_active_chunks(0);
+}
+
+/// Runs the real server tick (brain, navigator, planner, executor) until the
+/// project's current stage index reaches `stage`, with no teleport and no
+/// hand-bound builder. The fixture's storage chest lies behind the plateau walls
+/// `only_lot` raises, opened by `open_storage_path`.
+fn walk_through_stage(
+    state: &mut TickState,
+    id: SettlementId,
+    builder: crate::entities::EntitySlot,
+    stage: u32,
+    limit: u32,
+) -> Result<u32, String> {
+    let structure = state.settlements.get(id).unwrap().projects[0]
+        .structure
+        .clone();
+    for tick in 0..limit {
+        state.day_time = 4000;
+        crate::tick::run_tick(state, &[]);
+        let status = executor::status(state, id, &structure).unwrap();
+        if status.current_stage_index >= stage {
+            return Ok(tick);
+        }
+    }
+    Err(format!(
+        "stalled: pos={:?} next={:?}",
+        state.entities.pos(builder),
+        executor::next_cell(state, id, &structure).ok().flatten(),
+    ))
+}
+
+/// A one-block corridor from the fixture chest to the avenue where the builder
+/// starts (`only_lot` walls every other lot column), so the builder walks to its
+/// storage like any resident.
+fn open_storage_path(state: &mut TickState) {
+    let air = state.registry.states.air;
+    for z in 2..=8 {
+        for y in 201..=206 {
+            state.world.set_block(1, y, z, air);
+        }
+    }
+    for x in 1..=8 {
+        for y in 201..=206 {
+            state.world.set_block(x, y, 8, air);
+        }
+    }
+    state.world.fold_overlay();
+}
+
+/// Real dirt for the fill: sixty-three per free chest slot (a full stack of
+/// sixty-four sends a builder to deposit it, which is not what these tests walk).
+fn stock_dirt(state: &mut TickState, stacks: usize) -> i64 {
+    let dirt_item = item(state, "dirt");
+    let slots = &mut state.block_entities.get_mut(&(1, 201, 1)).unwrap().slots;
+    let mut placed = 0;
+    for slot in slots
+        .iter_mut()
+        .filter(|stack| stack.is_empty())
+        .take(stacks)
+    {
+        *slot = mc_data::ItemStack::new(dirt_item, 63);
+        placed += 1;
+    }
+    assert!(placed > 0, "the bill leaves a free slot");
+    stock(state, dirt_item)
+}
+
+/// The footprint column the lot's door opens from: the lot's floor is the ground
+/// there, so a test terrain edit leaves it level.
+fn door_column(state: &TickState, site: &Site) -> [i32; 2] {
+    let [ex, _, ez] = blueprints::get(&state.registry, "storage")
+        .unwrap()
+        .level(1)
+        .unwrap()
+        .rotated(Rotation::from_quarter_turns(site.lot.rotation))
+        .entrance
+        .map(i32::from);
+    [site.lot.origin[0] + ex, site.lot.origin[2] + ez]
+}
+
+/// The footprint columns of the lot's two west rows but the door's drop `depth`
+/// under the floor: a trench whose rim is the ring around the lot. Returns the
+/// trench's fill cells under the floor.
+fn dig_pit(state: &mut TickState, site: &Site, depth: i32) -> Vec<[i32; 3]> {
+    let floor = site.lot.origin[1];
+    let [ox, _, oz] = site.lot.origin;
+    let door = door_column(state, site);
+    let mut cells = Vec::new();
+    for x in ox..ox + 2 {
+        for z in oz..oz + i32::from(site.size[2]) {
+            if [x, z] == door {
+                continue;
+            }
+            state
+                .world
+                .set_block(x, floor - depth, z, state.registry.states.stone);
+            for y in floor - depth + 1..=floor {
+                state.world.set_block(x, y, z, state.registry.states.air);
+                if y < floor {
+                    cells.push([x, y, z]);
+                }
+            }
+        }
+    }
+    state.world.fold_overlay();
+    cells
+}
+
+/// Owner D7/D45: a trench far deeper than any stand outside it reaches is
+/// filled by a builder that walks down a ramp of its own fill blocks, then
+/// climbs it back filling, with every block paid from real carry exactly once.
+#[test]
+fn a_pit_deeper_than_the_reach_is_ramped_and_filled_by_a_walking_builder() {
     let (mut state, id, builder) = fixture();
     let site = only_lot(&mut state, id);
-    dig(&mut state, &site, depth);
-    let [x, z] = free_column(&state, &site, 3, 1);
-    let floor = site.lot.origin[1];
+    real_start(&mut state, builder);
+    open_storage_path(&mut state);
+    let pit = dig_pit(&mut state, &site, 20);
+    stock_dirt(&mut state, 12);
     let dirt_item = item(&state, "dirt");
-    {
-        let slots = &mut state.block_entities.get_mut(&(1, 201, 1)).unwrap().slots;
-        let free = slots
-            .iter()
-            .position(|stack| stack.is_empty())
-            .expect("the bill leaves a free slot");
-        slots[free] = mc_data::ItemStack::new(dirt_item, 64);
-    }
-    let dirt = stock(&state, dirt_item);
+    let before = stock(&state, dirt_item) + carried(&state, builder, dirt_item);
+    let record = state.settlements.get(id).unwrap().clone();
+    let blueprint = blueprints::get(&state.registry, "storage").unwrap();
+    let cost = lot_cost(&state, &record, blueprint, &site).expect("the pit lot is accepted");
+    assert!(cost.units > 0, "the terrain plan reports what it cost");
     request_started(&mut state, id, "storage");
+    walk_through_stage(&mut state, id, builder, 1, 40_000).expect("the pit is filled");
+    for at in &pit {
+        assert_ne!(name_of(&state, *at), "air", "the pit is filled at {at:?}");
+    }
+    // The Build stage starts as the fill ends: its first floor-row blocks are
+    // real dirt too, but they are no pit cell.
+    let floor = site.lot.origin[1];
+    let mut built = 0;
+    let [ox, _, oz] = site.lot.origin;
+    for x in ox..ox + i32::from(site.size[0]) {
+        for z in oz..oz + i32::from(site.size[2]) {
+            if name_of(&state, [x, floor, z]) == "dirt" {
+                built += 1;
+            }
+        }
+    }
     assert_eq!(
-        state.settlements.get(id).unwrap().projects[0].origin,
-        site.lot.origin,
-        "the deep lot is sited"
+        stock(&state, dirt_item) + carried(&state, builder, dirt_item),
+        before - pit.len() as i64 - built,
+        "one real dirt block per pit cell, none twice"
     );
-    complete(&mut state, id, builder);
-    assert!(state.settlements.get(id).unwrap().projects.is_empty());
-    for y in floor - depth + 1..=floor {
-        assert_ne!(
-            name_of(&state, [x, y, z]),
+}
+
+/// A hillside engulfing the whole footprint far above the roof is cut up by a
+/// stair the builder climbs, then down by the builder retreating, into real
+/// storage.
+#[test]
+fn a_hillside_far_above_the_roof_is_cut_by_a_stair_the_builder_climbs() {
+    let (mut state, id, builder) = fixture();
+    let site = only_lot(&mut state, id);
+    real_start(&mut state, builder);
+    open_storage_path(&mut state);
+    let floor = site.lot.origin[1];
+    let top = floor + i32::from(site.size[1]) + 13;
+    let soil = state.registry.states.dirt;
+    let [ox, _, oz] = site.lot.origin;
+    let door = door_column(&state, &site);
+    let mut hill = Vec::new();
+    for x in ox..ox + i32::from(site.size[0]) {
+        for z in oz..oz + i32::from(site.size[2]) {
+            if [x, z] == door {
+                continue;
+            }
+            for y in floor + 1..=top {
+                state.world.set_block(x, y, z, soil);
+                hill.push([x, y, z]);
+            }
+        }
+    }
+    state.world.fold_overlay();
+    let dirt_item = item(&state, "dirt");
+    let before = stock(&state, dirt_item);
+    let record = state.settlements.get(id).unwrap().clone();
+    let blueprint = blueprints::get(&state.registry, "storage").unwrap();
+    lot_cost(&state, &record, blueprint, &site).expect("the hillside lot is accepted");
+    request_started(&mut state, id, "storage");
+    walk_through_stage(&mut state, id, builder, 1, 40_000).expect("the hillside is cut");
+    for at in &hill {
+        assert_eq!(
+            name_of(&state, *at),
             "air",
-            "the {depth}-deep shaft is filled at y={y}"
+            "the hillside is gone at {at:?}"
         );
     }
     assert_eq!(
         stock(&state, dirt_item) + carried(&state, builder, dirt_item),
-        dirt - i64::from(depth),
-        "{depth} real dirt blocks, no more"
+        before + hill.len() as i64,
+        "every hillside block is credited exactly once"
     );
 }
 
+/// A shaft too narrow to hold the ramp its depth needs is a named refusal at
+/// admission, never a lot whose builder stands at the rim and stalls.
 #[test]
-fn a_fill_twelve_blocks_deep_is_paid_from_storage_and_completed() {
-    deep_fill_completes(12);
-}
-
-#[test]
-fn a_fill_thirty_blocks_deep_is_paid_from_storage_and_completed() {
-    deep_fill_completes(30);
-}
-
-/// A hillside well above the authored roof is cut into real storage and the
-/// building completes, every excavated block credited exactly once.
-#[test]
-fn a_hillside_far_above_the_roof_is_cut_into_storage_and_the_building_completes() {
-    let (mut state, id, builder) = fixture();
-    let site = only_lot(&mut state, id);
-    let roof = site.lot.origin[1] + i32::from(site.size[1]) - 1;
-    let [x, z] = free_column(&state, &site, i32::from(site.size[1]) - 1, 0);
-    // Dirt, not stone: the storage bill spends cobblestone, which would blur the
-    // credit count.
-    let soil = block(&state, "minecraft:dirt", &[]);
-    let cells: Vec<[i32; 3]> = (site.lot.origin[1] + 1..=roof + 14)
-        .map(|y| [x, y, z])
-        .collect();
-    for at in &cells {
-        state.world.set_block(at[0], at[1], at[2], soil);
-    }
-    state.world.fold_overlay();
-    let cobble = item(&state, "dirt");
-    let before = stock(&state, cobble);
-    request_started(&mut state, id, "storage");
-    assert_eq!(
-        state.settlements.get(id).unwrap().projects[0].origin,
-        site.lot.origin,
-        "the hillside lot is sited"
-    );
-    complete(&mut state, id, builder);
-    assert!(state.settlements.get(id).unwrap().projects.is_empty());
-    assert_eq!(
-        stock(&state, cobble) + carried(&state, builder, cobble),
-        before + cells.len() as i64,
-        "every excavated hillside block is credited exactly once"
-    );
-    for at in &cells {
-        assert_ne!(
-            name_of(&state, *at),
-            "stone",
-            "the hillside is gone at {at:?}"
-        );
-    }
-}
-
-/// Acceptance and executor are one rule: the builder is sent to a stand outside
-/// the footprint that reaches the deepest fill cell, and holds there.
-#[test]
-fn the_builder_walks_to_a_stand_that_reaches_a_deep_fill_cell() {
-    use crate::settlements::construction::preparation::reach;
-    let (mut state, id, builder) = fixture();
+fn a_sealed_shaft_deeper_than_the_reach_is_a_named_refusal() {
+    let (mut state, id, _) = fixture();
     let site = only_lot(&mut state, id);
     dig(&mut state, &site, 30);
+    let record = state.settlements.get(id).unwrap().clone();
+    let blueprint = blueprints::get(&state.registry, "storage").unwrap();
+    assert_eq!(
+        lot_cost(&state, &record, blueprint, &site).err(),
+        Some(site_refusals::Reason::TerrainNoAccess)
+    );
+}
+
+/// A lot whose ground stays inside the old limits costs the terrain plan
+/// nothing and keeps the perimeter rule: its order is untouched.
+#[test]
+fn a_lot_within_the_old_limits_costs_the_terrain_plan_nothing() {
+    let (mut state, id, _) = fixture();
+    let site = only_lot(&mut state, id);
+    dig(&mut state, &site, 5);
+    pillar(&mut state, &site, "stone", "cobblestone", 3);
+    let record = state.settlements.get(id).unwrap().clone();
+    let blueprint = blueprints::get(&state.registry, "storage").unwrap();
+    let cost = lot_cost(&state, &record, blueprint, &site).expect("the lot is accepted");
+    assert_eq!(cost.units, 0, "within the old limits the plan is not run");
+}
+
+/// The route to a ramp's root is the navigator's own: a street the body does
+/// not fit under (one block of clearance, a 1.95-high body) has no stand, so a
+/// pit that needs a ramp is a named refusal, not a lot the builder cannot enter.
+#[test]
+fn a_lot_whose_only_approach_runs_under_a_low_ceiling_is_refused() {
+    let (mut state, id, _) = fixture();
+    let site = only_lot(&mut state, id);
+    dig_pit(&mut state, &site, 20);
+    let record = state.settlements.get(id).unwrap().clone();
+    let blueprint = blueprints::get(&state.registry, "storage").unwrap();
+    lot_cost(&state, &record, blueprint, &site).expect("the pit lot is accepted in the open");
+    let [ox, floor, oz] = site.lot.origin;
+    let stone = state.registry.states.stone;
+    for x in ox - 9..ox + i32::from(site.size[0]) + 9 {
+        for z in oz - 9..oz + i32::from(site.size[2]) + 9 {
+            if !(ox..ox + i32::from(site.size[0])).contains(&x)
+                || !(oz..oz + i32::from(site.size[2])).contains(&z)
+            {
+                // A solid slab, not a plate: a body could walk on a thin one.
+                for y in floor + 2..=floor + 12 {
+                    state.world.set_block(x, y, z, stone);
+                }
+            }
+        }
+    }
+    state.world.fold_overlay();
+    assert_eq!(
+        lot_cost(&state, &record, blueprint, &site).err(),
+        Some(site_refusals::Reason::TerrainNoAccess),
+        "no body fits under the ceiling, so no stand starts the walk"
+    );
+}
+
+/// A stand beside lava is no stand: the builder's own stand is re-proven every
+/// tick, so lava that appears beside it ends the terrain work from there.
+#[test]
+fn lava_that_appears_beside_a_stand_ends_it() {
+    let (mut state, id, builder) = fixture();
+    let site = only_lot(&mut state, id);
+    real_start(&mut state, builder);
+    open_storage_path(&mut state);
+    dig_pit(&mut state, &site, 20);
     request_started(&mut state, id, "storage");
     let project = state.settlements.get(id).unwrap().projects[0].clone();
-    // The deep cell is the executor's own next cell once the clear stage is done.
-    let [x, z] = free_column(&state, &site, 3, 1);
-    let deep = [x, site.lot.origin[1] - 29, z];
-    assert!(reach::terrain_cell(site.lot.origin, site.size, deep));
     let blueprint = blueprints::get(&state.registry, "storage").unwrap();
-    let stands = reach::stands(
-        &state,
-        id,
-        &project.structure,
-        site.lot.origin,
-        site.size,
-        layout::door_outside(blueprint, site.lot.origin, project.rotation),
-        reach::VILLAGER,
-    );
-    assert!(
-        !stands.is_empty(),
-        "the door step opens onto walkable ground"
-    );
+    let door = layout::door_outside(blueprint, project.origin, project.rotation);
+    let lot = preparation::terrain::Lot {
+        origin: project.origin,
+        size: site.size,
+    };
+    let here = state.entities.pos(builder);
+    let stands = preparation::terrain::reachable(&state, id, &project.structure, &lot, door, here);
     let stand = *stands
-        .iter()
-        .find(|stand| reach::within_reach(**stand, deep))
-        .expect("acceptance found a stand for the deepest cell");
-    let [sx, _, sz] = stand;
-    let outside = !(site.lot.origin[0] - 1..=site.lot.origin[0] + i32::from(site.size[0]))
-        .contains(&sx)
-        || !(site.lot.origin[2] - 1..=site.lot.origin[2] + i32::from(site.size[2])).contains(&sz);
-    assert!(outside, "a stand is two columns clear of the footprint");
-    // A builder standing there is in reach of the deep cell and takes no step.
-    state.entities.set_pos(
-        builder,
-        [
-            f64::from(stand[0]) + 0.5,
-            f64::from(stand[1]),
-            f64::from(stand[2]) + 0.5,
-        ],
+        .first()
+        .expect("the builder stands somewhere it can work from");
+    let at = preparation::terrain::current(&state, id, &project.structure, &lot, stand.point);
+    assert!(at.is_some(), "the stand is usable while it is dry and safe");
+    let lava = block(&state, "minecraft:lava", &[("level", "0")]);
+    let [x, y, z] = stand.cell;
+    state.world.set_block(x + 1, y, z, lava);
+    state.world.fold_overlay();
+    assert!(
+        preparation::terrain::current(&state, id, &project.structure, &lot, stand.point).is_none(),
+        "lava beside the stand makes it unusable"
     );
-    assert!(reach::distance_to(state.entities.pos(builder), deep) <= reach::TERRAIN_REACH);
+    let after = preparation::terrain::reachable(&state, id, &project.structure, &lot, door, here);
+    assert!(
+        after.iter().all(|other| other.cell != stand.cell),
+        "the walk no longer offers the stand"
+    );
 }
 
 /// A foundation shortfall belongs to the active bill: the project waits as
@@ -1439,8 +1610,7 @@ fn a_cut_credit_block_and_cursor_survive_the_record_round_trip() {
 /// published WAL frames of the following real ticks carry the cut, and
 /// production recovery must replay the storage credit, the cleared cell and
 /// the executor's cursor together.
-#[test]
-fn a_credited_cut_survives_a_journal_reopen() {
+fn credited_cut_survives_reopen(height: i32, late_edit: bool) {
     use crate::dimensions::Dimension;
     use crate::journal::JournalEntry;
     let (mut state, id, builder) = fixture();
@@ -1459,9 +1629,27 @@ fn a_credited_cut_survives_a_journal_reopen() {
         }
     }
     state.refresh_active_chunks(0);
-    let pillar = pillar(&mut state, &site, "sand", "sand", 1);
-    let cut_at = pillar.cells[0];
+    open_storage_path(&mut state);
+    if late_edit {
+        // The cell lies inside the village's territory, where a player's edit
+        // is village property (owner D27).
+        state.settlements.get_mut(id).unwrap().radius = 200;
+    }
+    let (name, dropped) = if late_edit {
+        ("stone", "cobblestone")
+    } else {
+        ("sand", "sand")
+    };
+    let pillar = pillar(&mut state, &site, name, dropped, height);
+    // The top-down order cuts the highest cell first.
+    let cut_at = *pillar.cells.last().unwrap();
     request_started(&mut state, id, "storage");
+    // Owner D7/D45: a player's edit of the cell after admission leaves it a
+    // village cell inside the territory: cut and credited at its own height.
+    let credit = pillar.item;
+    if late_edit {
+        state.block_log = super::super::forestry::tests::player_history(&state, cut_at, 0);
+    }
     let structure = state
         .settlements
         .get(id)
@@ -1471,8 +1659,6 @@ fn a_credited_cut_survives_a_journal_reopen() {
         .unwrap()
         .structure
         .clone();
-    // One frozen tick publishes the admission; the checkpoint then holds the
-    // world before any cut, so only the WAL tail can carry it.
     state.tick_control.set_frozen(true);
     let (baseline, _, _) = crate::tick::run_tick(&mut state, &[]);
     crate::core::journal_entries_for_tick(&mut state, &baseline).unwrap();
@@ -1482,14 +1668,14 @@ fn a_credited_cut_survives_a_journal_reopen() {
     state.tick_control.set_frozen(false);
     let checkpointed = state.tick;
     let sand = stock(&state, pillar.item);
-    assert_eq!(name_of(&state, cut_at), "sand");
+    assert_eq!(name_of(&state, cut_at), name);
     let mut writer = crate::journal::JournalWriter::open_test(directory.path(), 1).unwrap();
     let mut cut_frame = None;
     for _ in 0..6000 {
         let (output, _, _) = crate::tick::run_tick(&mut state, &[]);
         let entries = crate::core::journal_entries_for_tick(&mut state, &output).unwrap();
         writer.append(output.tick, output.tick, &entries).unwrap();
-        if name_of(&state, cut_at) != "sand" {
+        if name_of(&state, cut_at) == "air" {
             cut_frame = Some(entries);
             break;
         }
@@ -1502,7 +1688,7 @@ fn a_credited_cut_survives_a_journal_reopen() {
         "the cut lies after the checkpoint"
     );
     assert_eq!(
-        stock(&state, pillar.item),
+        stock(&state, credit),
         sand + 1,
         "the cut credits its own drop"
     );
@@ -1558,7 +1744,7 @@ fn a_credited_cut_survives_a_journal_reopen() {
         "the cut cell stays cleared after the reopen"
     );
     assert_eq!(
-        stock(&restored, pillar.item),
+        stock(&restored, credit),
         sand + 1,
         "the storage credit survives the reopen"
     );
@@ -1577,5 +1763,84 @@ fn a_credited_cut_survives_a_journal_reopen() {
         restored.settlements.get(id).unwrap().construction_cursor,
         live_cursor
     );
+    crate::plugin_structures::validate(&restored).expect("the reopened ledger validates");
+}
+
+#[test]
+fn a_credited_cut_survives_a_journal_reopen() {
+    credited_cut_survives_reopen(1, false);
+}
+
+/// Owner D7/D45: a cut above the authored roof that a player edited after
+/// admission is cut and credited at its own height and survives a real journal
+/// reopen with its cursor.
+#[test]
+fn a_late_edited_cut_above_the_roof_survives_a_journal_reopen() {
+    credited_cut_survives_reopen(10, true);
+}
+
+/// Owner D7/D45: a prepared volume seventy rows tall (a hillside cut far above
+/// a low roof) is admitted, and the checkpointed record reopens with its
+/// reservation and a valid ledger.
+#[test]
+fn a_seventy_high_reservation_survives_a_restart() {
+    use crate::dimensions::Dimension;
+    let (mut state, id, _) = fixture();
+    let site = only_lot(&mut state, id);
+    state.settlements.get_mut(id).unwrap().radius = 256;
+    let floor = site.lot.origin[1];
+    let soil = state.registry.states.dirt;
+    let [ox, _, oz] = site.lot.origin;
+    let door = door_column(&state, &site);
+    for x in ox..ox + i32::from(site.size[0]) {
+        for z in oz..oz + i32::from(site.size[2]) {
+            if [x, z] != door {
+                for y in floor + 1..=floor + 70 {
+                    state.world.set_block(x, y, z, soil);
+                }
+            }
+        }
+    }
+    state.world.fold_overlay();
+    {
+        let record = state.settlements.get(id).unwrap().clone();
+        let blueprint = blueprints::get(&state.registry, "storage").unwrap();
+        let cost = lot_cost(&state, &record, blueprint, &site);
+        assert!(
+            cost.is_ok(),
+            "the tall hill lot is accepted: {:?}",
+            cost.err()
+        );
+    }
+    request_started(&mut state, id, "storage");
+    // The prepared volume is a reservation: a cell far above the authored roof
+    // is held by this structure, and a cell beyond the top of the hill is not.
+    let probe = |state: &TickState, y: i32| {
+        let at = [ox + 1, y, oz + 1];
+        executor::area_reserved(state, mc_script::ScriptWorldBounds::new(at, at).unwrap())
+    };
+    assert!(
+        probe(&state, floor + 60),
+        "the volume holds the hill's upper rows"
+    );
+    assert!(
+        probe(&state, floor + 70),
+        "the volume reaches the hill's top"
+    );
+    assert!(!probe(&state, floor + 90), "and no further");
+    state.tick_control.set_frozen(true);
+    let (baseline, _, _) = crate::tick::run_tick(&mut state, &[]);
+    crate::core::journal_entries_for_tick(&mut state, &baseline).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let config = crate::CoreConfig::new(directory.path().to_path_buf(), 42);
+    super::founding::tests::checkpoint(&mut state, &config);
+    drop(state);
+    let restored = crate::core::recover_dimension_state(&config, Dimension::Overworld).unwrap();
+    assert!(
+        probe(&restored, floor + 60),
+        "the reopened record keeps its volume"
+    );
+    assert!(probe(&restored, floor + 70), "up to the hill's top");
+    assert!(!probe(&restored, floor + 90), "and no further");
     crate::plugin_structures::validate(&restored).expect("the reopened ledger validates");
 }

@@ -4,7 +4,7 @@ use super::{Activity, VillagerProfession, VillagerState};
 use crate::boundary::{BlockPos, ChangeSet};
 use crate::entities::EntitySlot;
 use crate::plugin_structures::settlement_builds as executor;
-use crate::settlements::construction::preparation::reach;
+use crate::settlements::construction::preparation::terrain;
 use crate::settlements::{SettlementId, blueprints, construction, layout};
 use crate::tick::TickState;
 
@@ -14,7 +14,7 @@ use crate::tick::TickState;
 /// straddling the footprint and the builder would never place.
 const MARGIN: i32 = 2;
 /// Placement reach from the builder's feet to the next cell.
-const REACH: f64 = 12.0;
+pub(crate) const REACH: f64 = 12.0;
 /// Felling and clearing reach from the builder's feet to the cell's footing.
 pub(super) const PREPARATION_REACH: f64 = 4.0;
 
@@ -65,6 +65,8 @@ fn storage_target(
     executor::pickup_point(state, id, item, state.entities.pos(slot)).map(block_pos)
 }
 
+/// The footing a felling or clearing cell is rooted at. A fill of a terrain lot
+/// (`terrain_lot`) is not rooted at footing: the terrain rule places it.
 fn preparation_footing(
     state: &TickState,
     project: &construction::Project,
@@ -72,6 +74,7 @@ fn preparation_footing(
 ) -> Option<BlockPos> {
     (project.building.is_none()
         && executor::clearing(state, project.settlement, &project.structure)
+        && !(planned_fill(state, project) && terrain_lot(state, project, next).is_some())
         && state
             .world
             .physics_block_at(next[0], next[1], next[2])
@@ -248,8 +251,8 @@ fn site_target(
     {
         return Some(stand);
     }
-    if terrain_site(state, project, next).is_some() {
-        return terrain_stand(state, slot, project, next, committed);
+    if let Some(lot) = terrain_lot(state, project, next) {
+        return terrain_stand(state, slot, project, &lot, next, committed);
     }
     if project.blueprint == construction::furnace::NAME {
         let body = state.entities.body(slot);
@@ -415,63 +418,70 @@ fn settle_on_stand(state: &mut TickState, slot: EntitySlot, stand: BlockPos) {
     }
 }
 
-/// The lot's origin and footprint when `next` is terrain work the shared reach
-/// rule owns: a fill cell under the floor or a hillside cell above the roof of a
-/// new building's footprint (owner D7/D45). Acceptance uses the same predicate.
-fn terrain_site(
+/// The lot whose terrain plan governs `next`: a cell of a new building's
+/// footprint columns in a stage the terrain plan ordered (owner D7/D45). The
+/// stage says it was planned so by holding a cell deeper than the perimeter band
+/// or above the roof; every other stage keeps the perimeter rule unchanged.
+fn terrain_lot(
     state: &TickState,
     project: &construction::Project,
     next: [i32; 3],
-) -> Option<([i32; 3], [u8; 3])> {
+) -> Option<terrain::Lot> {
     if project.building.is_some() {
         return None;
     }
     let blueprint = blueprints::get(&state.registry, &project.blueprint)?;
-    let size = blueprint.footprint(blueprints::Rotation::from_quarter_turns(project.rotation));
-    reach::terrain_cell(project.origin, size, next).then_some((project.origin, size))
+    let lot = terrain::Lot {
+        origin: project.origin,
+        size: blueprint.footprint(blueprints::Rotation::from_quarter_turns(project.rotation)),
+    };
+    (lot.column(next[0], next[2])
+        && executor::stage_holds(state, project.settlement, &project.structure, |at| {
+            lot.terrain_cell(at)
+        }))
+    .then_some(lot)
 }
 
-/// The stand a builder walks to for a terrain cell: one the acceptance of the
-/// lot found too, nearest to the builder, a committed one kept while it holds.
+/// The stand a builder walks to for a terrain cell: the nearest stand its walk
+/// reaches (the navigator's own graph), a committed one kept while it holds.
 fn terrain_stand(
     state: &TickState,
     slot: EntitySlot,
     project: &construction::Project,
+    lot: &terrain::Lot,
     next: [i32; 3],
     committed: Option<BlockPos>,
 ) -> Option<BlockPos> {
-    let (origin, size) = terrain_site(state, project, next)?;
     let blueprint = blueprints::get(&state.registry, &project.blueprint)?;
-    let body = state.entities.body(slot);
-    let stands = reach::stands(
+    let stands = terrain::reachable(
         state,
         project.settlement,
         &project.structure,
-        origin,
-        size,
-        layout::door_outside(blueprint, origin, project.rotation),
-        (body.half_width, body.height),
+        lot,
+        layout::door_outside(blueprint, project.origin, project.rotation),
+        state.entities.pos(slot),
     );
-    let usable = |at: &[i32; 3]| reach::within_reach(*at, next);
+    let fill = planned_fill(state, project);
     if let Some(at) = committed.map(|at| [at.x, at.y, at.z])
-        && stands.contains(&at)
-        && usable(&at)
+        && let Some(stand) = stands
+            .iter()
+            .find(|stand| stand.cell == at && terrain::serves(stand, next, fill))
     {
-        return Some(block_pos(at));
+        return Some(block_pos(stand.cell));
     }
-    let here = state.entities.pos(slot);
     stands
-        .into_iter()
-        .filter(usable)
-        .min_by(|a, b| {
-            let d = |at: &[i32; 3]| {
-                (0..3)
-                    .map(|axis| (here[axis] - f64::from(at[axis])).powi(2))
-                    .sum::<f64>()
-            };
-            d(a).total_cmp(&d(b))
-        })
-        .map(block_pos)
+        .iter()
+        .find(|stand| terrain::serves(stand, next, fill))
+        .map(|stand| block_pos(stand.cell))
+}
+
+/// Whether the project's next cell places a block (a fill) rather than clears
+/// one: the terrain rule serves a fill only from above.
+fn planned_fill(state: &TickState, project: &construction::Project) -> bool {
+    executor::next_plan_state(state, project.settlement, &project.structure)
+        .ok()
+        .flatten()
+        .is_some_and(|planned| planned != state.registry.states.air)
 }
 
 /// Whole body outside every future cell and within placement reach of `next`.
@@ -505,18 +515,22 @@ fn in_reach(
             return false;
         }
     }
-    if let Some((origin, size)) = terrain_site(state, project, next) {
-        // Terrain work: outside the footprint's columns and within the terrain
-        // reach, the rule acceptance applied (`reach::stands`).
+    if let Some(lot) = terrain_lot(state, project, next) {
+        // Terrain work: the builder's own stand, dry and lava-safe, outside every
+        // other project's site, within reach of a cell that is neither its body
+        // nor its support (`terrain::works`); the rule acceptance applied.
         let pos = state.entities.pos(slot);
-        let body = state.entities.body(slot);
-        let outside = [0, 2].into_iter().any(|axis| {
-            pos[axis] + body.half_width <= f64::from(origin[axis])
-                || pos[axis] - body.half_width >= f64::from(origin[axis] + i32::from(size[axis]))
-        });
-        return outside
-            && !in_other_body(state, project, pos, body.half_width, body.height)
-            && reach::distance_to(pos, next) <= reach::TERRAIN_REACH;
+        return terrain::current(state, project.settlement, &project.structure, &lot, pos)
+            .is_some_and(|stand| {
+                terrain::serves(
+                    &terrain::Stand {
+                        cell: stand.cell,
+                        point: pos,
+                    },
+                    next,
+                    planned_fill(state, project),
+                )
+            });
     }
     let pos = state.entities.pos(slot);
     let body = state.entities.body(slot);

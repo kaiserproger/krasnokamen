@@ -772,7 +772,8 @@ pub(crate) fn floating_stand(
 /// landing position `end`; every unit-spaced body position on the way (a body
 /// is taller than one block) must be clear.
 fn drop_shaft_clear(
-    ctx: &RouteCtx<'_>,
+    world: &crate::world::ChunkWorld,
+    registry: &std::sync::Arc<CoreRegistry>,
     end: [f64; 3],
     from_y: f64,
     width: f64,
@@ -782,8 +783,8 @@ fn drop_shaft_clear(
     let mut y = from_y;
     while y > end[1] + 1e-6 {
         if !clear_body_for_route(
-            ctx.world,
-            ctx.registry,
+            world,
+            registry,
             [end[0], y, end[2]],
             width,
             height,
@@ -794,6 +795,52 @@ fn drop_shaft_clear(
         y -= 1.0;
     }
     true
+}
+
+/// Whether a body walks from the standing point `begin` to the adjacent
+/// standing point `end`: the navigator's own edge rule, shared so a planner that
+/// proves a route proves the graph the router searches. A jump requires
+/// headroom over the starting column; a drop traverses the edge horizontally
+/// before falling. A real jump (above step height) clears the ledge only while
+/// the body is high, so the crossing needs headroom at the highest height the
+/// departure column lets the jump reach.
+pub(crate) fn walk_edge(
+    world: &crate::world::ChunkWorld,
+    registry: &std::sync::Arc<CoreRegistry>,
+    begin: [f64; 3],
+    end: [f64; 3],
+    width: f64,
+    height: f64,
+    can_open_doors: bool,
+) -> bool {
+    let clear =
+        |pos: [f64; 3]| clear_body_for_route(world, registry, pos, width, height, can_open_doors);
+    let travel_y = begin[1].max(end[1]);
+    let crossing_y = if end[1] > begin[1] + mc_physics::STEP_HEIGHT {
+        JUMP_CROSSING_RISES
+            .iter()
+            .map(|rise| begin[1] + rise)
+            .find(|&y| clear([begin[0], y, begin[2]]))
+            .map_or(travel_y, |y| y.max(travel_y))
+    } else {
+        travel_y
+    };
+    clear([begin[0], travel_y, begin[2]])
+        && clear([
+            (begin[0] + end[0]) * 0.5,
+            crossing_y,
+            (begin[2] + end[2]) * 0.5,
+        ])
+        && (end[1] >= begin[1]
+            || drop_shaft_clear(
+                world,
+                registry,
+                end,
+                travel_y,
+                width,
+                height,
+                can_open_doors,
+            ))
 }
 /// Highest a body may hover above the floor it just left, measured from that
 /// floor: a jump rises 1.25 blocks.
@@ -1067,51 +1114,15 @@ pub(crate) fn find_path_limited_ctx(
                 else {
                     continue;
                 };
-                // A jump requires headroom over the starting column; a drop
-                // traverses the edge horizontally before falling. A real jump
-                // (above step height) clears the ledge only while the body is
-                // high, so the crossing needs headroom at the highest height
-                // the departure column lets the jump reach.
-                let travel_y = begin[1].max(end[1]);
-                let crossing_y = if end[1] > begin[1] + mc_physics::STEP_HEIGHT {
-                    JUMP_CROSSING_RISES
-                        .iter()
-                        .map(|rise| begin[1] + rise)
-                        .find(|&y| {
-                            clear_body_for_route(
-                                ctx.world,
-                                ctx.registry,
-                                [begin[0], y, begin[2]],
-                                width,
-                                height,
-                                can_open_doors,
-                            )
-                        })
-                        .map_or(travel_y, |y| y.max(travel_y))
-                } else {
-                    travel_y
-                };
-                if !clear_body_for_route(
+                if !walk_edge(
                     ctx.world,
                     ctx.registry,
-                    [begin[0], travel_y, begin[2]],
+                    begin,
+                    end,
                     width,
                     height,
                     can_open_doors,
-                ) || !clear_body_for_route(
-                    ctx.world,
-                    ctx.registry,
-                    [
-                        (begin[0] + end[0]) * 0.5,
-                        crossing_y,
-                        (begin[2] + end[2]) * 0.5,
-                    ],
-                    width,
-                    height,
-                    can_open_doors,
-                ) || (end[1] < begin[1]
-                    && !drop_shaft_clear(ctx, end, travel_y, width, height, can_open_doors))
-                {
+                ) {
                     continue;
                 }
                 // Vanilla WATER has malus 8.0 (our cardinal step costs 10).

@@ -3,8 +3,8 @@ use super::*;
 
 #[path = "construction_liquid.rs"]
 pub(crate) mod liquid;
-#[path = "construction_reach.rs"]
-pub(crate) mod reach;
+#[path = "construction_terrain.rs"]
+pub(crate) mod terrain;
 
 /// A prepared plan: the executor's bounds and its ordered work cells.
 pub(super) type Plan = (ScriptWorldBounds, Vec<executor::PlannedCell>);
@@ -140,6 +140,7 @@ fn cell_plan(
         cells.append(&mut fill);
     }
     let mut cuts = Vec::new();
+    let mut taken: std::collections::HashSet<[i32; 3]> = cells.iter().map(|cell| cell.at).collect();
     for x in project.origin[0]..project.origin[0] + i32::from(size[0]) {
         for z in project.origin[2]..project.origin[2] + i32::from(size[2]) {
             for y in project.origin[1] + 1..project.origin[1] + i32::from(size[1]) {
@@ -150,7 +151,7 @@ fn cell_plan(
                 if block != state.registry.states.air
                     && (clearable(state, block)
                         || (project.building.is_none() && excavatable(state, block)))
-                    && !cells.iter().any(|cell| cell.at == [x, y, z])
+                    && taken.insert([x, y, z])
                 {
                     cuts.push(executor::PlannedCell {
                         portion: executor::PortionKind::Cut,
@@ -165,9 +166,9 @@ fn cell_plan(
     }
     // Owner D7/D45: inside the settlement a hillside above the authored roof is
     // levelled too. Acceptance admitted exactly these cells (excavatable, inside
-    // the sphere, reachable from a stand), and they leave through the same
-    // excavation path as the cuts inside the authored volume.
-    for ([x, z], top) in tops {
+    // the sphere, served by a stand), and they leave through the same excavation
+    // path as the cuts inside the authored volume.
+    for &([x, z], top) in &tops {
         for y in project.origin[1] + i32::from(size[1])..=top {
             if !record.contains([x, y, z]) {
                 continue;
@@ -175,8 +176,7 @@ fn cell_plan(
             let block = state.world.physics_block_at(x, y, z).ok_or(Preparation)?;
             if block != state.registry.states.air
                 && excavatable(state, block)
-                && !cells.iter().any(|cell| cell.at == [x, y, z])
-                && !cuts.iter().any(|cell| cell.at == [x, y, z])
+                && taken.insert([x, y, z])
             {
                 cuts.push(executor::PlannedCell {
                     portion: executor::PortionKind::Cut,
@@ -192,6 +192,60 @@ fn cell_plan(
     // work unit, and no cell is removed from under surviving terrain above it.
     cuts.sort_by_key(|cell| std::cmp::Reverse(cell.at[1]));
     cells.append(&mut cuts);
+    // The work no perimeter stand reaches is ordered by the terrain plan: the
+    // ramp that serves it first, then every cell in the order the builder passes
+    // the ramp's stands. The same plan accepted the lot (`site_refusals::check`).
+    if project.building.is_none() {
+        let terrain = terrain::plan(
+            state,
+            project.settlement,
+            &project.structure,
+            terrain::Lot {
+                origin: project.origin,
+                size,
+            },
+            layout::door_outside(blueprint, project.origin, project.rotation),
+            &tops,
+            &cells
+                .iter()
+                .filter(|cell| cell.portion == executor::PortionKind::Cut)
+                .map(|cell| cell.at)
+                .collect::<Vec<_>>(),
+        )
+        .ok_or(Preparation)?;
+        if !terrain.order.fill.is_empty() || !terrain.order.cuts.is_empty() {
+            // The head leads its stage in execution order, made of the plan's own
+            // cells; the sort below is stable, so it keeps that order.
+            let mut pending: std::collections::HashMap<([i32; 3], bool), executor::PlannedCell> =
+                std::collections::HashMap::new();
+            let head: std::collections::HashSet<([i32; 3], bool)> = terrain
+                .order
+                .cuts
+                .iter()
+                .map(|at| (*at, true))
+                .chain(terrain.order.fill.iter().map(|at| (*at, false)))
+                .collect();
+            let mut rest = Vec::with_capacity(cells.len());
+            for cell in cells {
+                let cut = cell.portion == executor::PortionKind::Cut;
+                let fill = cell.portion == executor::PortionKind::Fill;
+                if (cut || fill) && head.contains(&(cell.at, cut)) {
+                    pending.insert((cell.at, cut), cell);
+                } else {
+                    rest.push(cell);
+                }
+            }
+            let mut headed: Vec<executor::PlannedCell> = Vec::new();
+            for at in &terrain.order.cuts {
+                headed.extend(pending.remove(&(*at, true)));
+            }
+            for at in &terrain.order.fill {
+                headed.extend(pending.remove(&(*at, false)));
+            }
+            headed.append(&mut rest);
+            cells = headed;
+        }
+    }
     for (offset, block) in &rotated.blocks {
         let placed = *block;
         let (resource, quantity) =

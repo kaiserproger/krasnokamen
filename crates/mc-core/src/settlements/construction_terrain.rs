@@ -1,0 +1,765 @@
+//! Terrain work inside the territory (owner D7/D45, 2026-11-19).
+//!
+//! Inside the settlement the ground's height is no reason to refuse a lot: the
+//! builder levels what is deeper or higher than a perimeter stand reaches.
+//! The rule is physical and one rule for acceptance and executor:
+//!
+//! * the builder works from a **stand**, a dry, lava-safe cell its body can
+//!   occupy, within the interaction reach of the cell (no remote edit beyond the
+//!   reach every authored cell uses);
+//! * stands outside the lot's footprint are natural and persistent; the walk
+//!   from the door step to them is the navigator's own graph
+//!   (`allocator::walk_edge`), checked once through the real router;
+//! * a cell no outside stand reaches is served by a **ramp the work builds
+//!   itself**, one block of rise per step, inside the footprint: a fill ramp
+//!   descends along its own supports (real fill cells placed first), the builder
+//!   then climbs it back filling every cell below its feet; a cut ramp is cut
+//!   up into the hillside (the cells are cut cells anyway), the builder then
+//!   retreats down it cutting every cell at or above its feet. Both directions
+//!   are walkable (up one, down one), so a builder out of material walks out
+//!   for more and back.
+//!
+//! No material is added and nothing is edited out of reach: the ramp cells are
+//! cells of the lot's own fill or cut set, only ordered first. A builder is never
+//! left where the next cut removes its support or headroom, and a cell is never
+//! worked from a stand whose body or support it is.
+use std::collections::{HashMap, HashSet, VecDeque};
+
+use crate::boundary::BlockPos;
+use crate::plugin_structures::settlement_builds as executor;
+use crate::settlements::SettlementId;
+use crate::settlements::allocator;
+use crate::tick::TickState;
+use mc_script::ScriptWorldBounds;
+/// How far above or below the anchor's band a lot column's ground is
+/// discovered, in blocks: with the eight-block band either side the whole
+/// reserved volume stays within the 256 rows the structure ledger admits.
+pub(crate) const SPAN: i32 = 112;
+
+/// Reach from a stand's standing point to a cell, the builder's placement
+/// reach less the arrival tolerance (the builder is snapped onto its stand).
+pub(crate) const REACH: f64 =
+    crate::villager::building::REACH - crate::villager::brain::WAYPOINT_REACH;
+/// Columns around the footprint the walk and the stands cover.
+const RING: i32 = 8;
+/// A villager's body: half width and height.
+pub(crate) const BODY: (f64, f64) = (0.3, 1.95);
+/// Cells kept clear above a ramp stand's feet: body, and the headroom a
+/// one-block jump needs over the column it leaves.
+const HEAD: i32 = 4;
+/// Nodes the walk may visit.
+const WALK_NODES: usize = 4096;
+/// Ramp search steps (a step is one column pushed on the ramp).
+const SEARCH_NODES: usize = 1024;
+/// Ramp roots tried per search.
+const ROOTS: usize = 48;
+/// Route nodes the real router may expand to confirm a ramp root's walk.
+const ROUTE_NODES: usize = 512;
+
+/// The lot's footprint and floor.
+#[derive(Clone, Copy)]
+pub(crate) struct Lot {
+    pub(crate) origin: [i32; 3],
+    pub(crate) size: [u8; 3],
+}
+
+impl Lot {
+    pub(crate) fn column(&self, x: i32, z: i32) -> bool {
+        self.gap(x, z) == 0
+    }
+
+    /// Chebyshev distance from a column to the footprint.
+    pub(crate) fn gap(&self, x: i32, z: i32) -> i32 {
+        let gap = |value: i32, axis: usize| {
+            let min = self.origin[axis];
+            (min - value)
+                .max(value - (min + i32::from(self.size[axis]) - 1))
+                .max(0)
+        };
+        gap(x, 0).max(gap(z, 2))
+    }
+
+    /// A fill cell deeper than the perimeter band: outside every perimeter
+    /// stand's reach, so the stage that holds it is planned under this module.
+    pub(crate) fn deep(&self, y: i32) -> bool {
+        y <= self.origin[1] - crate::settlements::construction::SITE_BAND
+    }
+
+    /// A hillside cell above the authored roof.
+    pub(crate) fn high(&self, y: i32) -> bool {
+        y >= self.origin[1] + i32::from(self.size[1])
+    }
+
+    /// A cell this module owns the stands of.
+    pub(crate) fn terrain_cell(&self, at: [i32; 3]) -> bool {
+        self.column(at[0], at[2]) && (self.deep(at[1]) || self.high(at[1]))
+    }
+}
+
+/// A feet cell a builder can occupy and where its body rests.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Stand {
+    pub(crate) cell: [i32; 3],
+    pub(crate) point: [f64; 3],
+}
+
+/// Squared reach distance from a standing point to a cell, measured as the
+/// executor's `near` does (feet to the cell's own corner row, centre columns).
+fn reach_squared(point: [f64; 3], cell: [i32; 3]) -> f64 {
+    (point[0] - f64::from(cell[0]) - 0.5).powi(2)
+        + (point[1] - f64::from(cell[1])).powi(2)
+        + (point[2] - f64::from(cell[2]) - 0.5).powi(2)
+}
+
+/// Whether a builder standing at `stand` works `cell`: within reach, and the
+/// cell is neither the body nor the support the body rests on.
+pub(crate) fn works(stand: &Stand, cell: [i32; 3]) -> bool {
+    let [x, y, z] = stand.cell;
+    reach_squared(stand.point, cell) <= REACH * REACH
+        && !(cell[0] == x && cell[2] == z && (y - 1..=y + 1).contains(&cell[1]))
+}
+
+/// `works` for the cell the executor is on: a fill is placed from above, into a
+/// cell below the builder's feet. A builder never fills a cell at or above its
+/// own feet plane, which would wall in the ramp it climbs back along.
+pub(crate) fn serves(stand: &Stand, cell: [i32; 3], fill: bool) -> bool {
+    works(stand, cell) && (!fill || cell[1] < stand.cell[1])
+}
+
+fn standing(state: &TickState, cell: [i32; 3]) -> Option<[f64; 3]> {
+    allocator::standing_for_route(
+        &state.world,
+        &state.registry,
+        BlockPos {
+            x: cell[0],
+            y: cell[1],
+            z: cell[2],
+        },
+        BODY.0,
+        BODY.1,
+        true,
+    )
+}
+
+fn in_sites(sites: &[ScriptWorldBounds], point: [f64; 3]) -> bool {
+    let lo = [point[0] - BODY.0, point[1], point[2] - BODY.0];
+    let hi = [point[0] + BODY.0, point[1] + BODY.1, point[2] + BODY.0];
+    sites.iter().any(|site| {
+        (0..3).all(|axis| {
+            lo[axis] < f64::from(site.max[axis]) + 1.0 && hi[axis] > f64::from(site.min[axis])
+        })
+    })
+}
+
+/// A stand to work from: dry, lava-safe and outside every other project's site.
+fn usable(state: &TickState, sites: &[ScriptWorldBounds], stand: &Stand) -> bool {
+    [stand.cell[1], stand.cell[1] + 1].into_iter().all(|y| {
+        state
+            .world
+            .physics_block_at(stand.cell[0], y, stand.cell[2])
+            .is_some_and(|block| !super::liquid::has_fluid(state, block))
+    }) && super::liquid::stand_safe(state, stand.cell)
+        && !in_sites(sites, stand.point)
+}
+
+/// Feet cells beside the lot's door where the walk starts: the street the door
+/// step opens on lies within a few blocks of the floor. With no door every
+/// column two out is tried.
+fn door_seeds(state: &TickState, lot: &Lot, door: Option<[i32; 2]>) -> Vec<[i32; 3]> {
+    let columns: Vec<[i32; 2]> = match door {
+        Some(column) => vec![column],
+        None => (lot.origin[0] - 2..lot.origin[0] + i32::from(lot.size[0]) + 2)
+            .flat_map(|x| {
+                (lot.origin[2] - 2..lot.origin[2] + i32::from(lot.size[2]) + 2).map(move |z| [x, z])
+            })
+            .filter(|&[x, z]| lot.gap(x, z) == 2)
+            .collect(),
+    };
+    columns
+        .into_iter()
+        .filter_map(|[x, z]| {
+            [1, 2, 3, 0, -1, -2, -3, -4]
+                .into_iter()
+                .map(|dy| [x, lot.origin[1] + dy, z])
+                .find(|cell| standing(state, *cell).is_some())
+        })
+        .collect()
+}
+
+/// Every stand the walk reaches from `seeds` inside the lot's ring, nearest
+/// first, with the nodes visited. The walk is the navigator's own graph: the
+/// same neighbours and the same edge rule (`allocator::walk_edge`).
+fn walk(
+    state: &TickState,
+    lot: &Lot,
+    sites: &[ScriptWorldBounds],
+    seeds: &[[i32; 3]],
+) -> (Vec<Stand>, u32) {
+    let mut seen: HashMap<[i32; 3], [f64; 3]> = HashMap::new();
+    let mut queue = VecDeque::new();
+    for &cell in seeds {
+        if let Some(point) = standing(state, cell)
+            && seen.insert(cell, point).is_none()
+        {
+            queue.push_back(cell);
+        }
+    }
+    let mut stands = Vec::new();
+    while let Some(cell) = queue.pop_front() {
+        let point = seen[&cell];
+        let stand = Stand { cell, point };
+        if usable(state, sites, &stand) {
+            stands.push(stand);
+        }
+        if seen.len() >= WALK_NODES {
+            continue;
+        }
+        for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            for dy in [0, 1, -1, -2, -3] {
+                let next = [cell[0] + dx, cell[1] + dy, cell[2] + dz];
+                if lot.gap(next[0], next[2]) > RING || seen.contains_key(&next) {
+                    continue;
+                }
+                let Some(end) = standing(state, next) else {
+                    continue;
+                };
+                if !allocator::walk_edge(
+                    &state.world,
+                    &state.registry,
+                    point,
+                    end,
+                    BODY.0,
+                    BODY.1,
+                    true,
+                ) {
+                    continue;
+                }
+                seen.insert(next, end);
+                queue.push_back(next);
+                break;
+            }
+        }
+    }
+    (stands, seen.len() as u32)
+}
+
+/// The stands a builder at `from` can walk to, nearest first. A builder on a
+/// stand of the lot's ring walks from it; one outside the ring, or between two
+/// stands (stepping down a ramp: its centre cell has no floor yet), walks from
+/// the lot's door step, whose region reaches every stand the builder can.
+pub(crate) fn reachable(
+    state: &TickState,
+    settlement: SettlementId,
+    handle: &str,
+    lot: &Lot,
+    door: Option<[i32; 2]>,
+    from: [f64; 3],
+) -> Vec<Stand> {
+    let sites = executor::other_sites(state, settlement, handle);
+    let here = allocator::at(from);
+    let own: Vec<[i32; 3]> = if lot.gap(here.x, here.z) <= RING {
+        (0..3)
+            .map(|down| [here.x, here.y - down, here.z])
+            .filter(|cell| standing(state, *cell).is_some())
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let seeds = if own.is_empty() {
+        door_seeds(state, lot, door)
+    } else {
+        own
+    };
+    walk(state, lot, &sites, &seeds).0
+}
+
+/// The stand a builder at `pos` occupies, if it is one it can work from.
+pub(crate) fn current(
+    state: &TickState,
+    settlement: SettlementId,
+    handle: &str,
+    lot: &Lot,
+    pos: [f64; 3],
+) -> Option<Stand> {
+    let here = allocator::at(pos);
+    if lot.gap(here.x, here.z) > RING {
+        return None;
+    }
+    let cell = [here.x, here.y, here.z];
+    let point = standing(state, cell)?;
+    let stand = Stand { cell, point };
+    let sites = executor::other_sites(state, settlement, handle);
+    usable(state, &sites, &stand).then_some(stand)
+}
+
+/// `cell`'s block has no collision and holds no fluid: a body passes it.
+fn passable(state: &TickState, cell: [i32; 3]) -> bool {
+    state
+        .world
+        .physics_block_at(cell[0], cell[1], cell[2])
+        .is_some_and(|block| {
+            !super::liquid::has_fluid(state, block)
+                && state
+                    .registry
+                    .collision_boxes
+                    .get(block as usize)
+                    .is_some_and(|boxes| boxes.is_empty())
+        })
+}
+
+/// A full block under a body's centre: a stand's floor.
+fn supports(state: &TickState, cell: [i32; 3]) -> bool {
+    state
+        .world
+        .physics_block_at(cell[0], cell[1], cell[2])
+        .is_some_and(|block| {
+            !super::liquid::has_fluid(state, block)
+                && state
+                    .registry
+                    .collision_boxes
+                    .get(block as usize)
+                    .is_some_and(|boxes| {
+                        boxes.iter().any(|shape| {
+                            let b = shape.as_blocks();
+                            b[0] <= 0.0 && b[2] <= 0.0 && b[3] >= 1.0 && b[5] >= 1.0 && b[4] >= 1.0
+                        })
+                    })
+        })
+}
+
+/// The work the plan puts first, in order, and what finding it cost.
+#[derive(Default)]
+pub(crate) struct Order {
+    pub(crate) fill: Vec<[i32; 3]>,
+    pub(crate) cuts: Vec<[i32; 3]>,
+}
+
+#[derive(Default)]
+pub(crate) struct Verdict {
+    pub(crate) order: Order,
+    /// Work units the plan cost: its terrain cells, walk nodes and ramp steps.
+    /// Proportional to the terrain cells; the site search charges it.
+    pub(crate) units: u32,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Fill,
+    Cut,
+}
+
+struct Ramp<'a> {
+    state: &'a TickState,
+    lot: Lot,
+    kind: Kind,
+    /// Discovered ground per footprint column.
+    ground: &'a HashMap<[i32; 2], i32>,
+    /// Every cell the plan cuts.
+    cuts: &'a HashSet<[i32; 3]>,
+}
+
+impl Ramp<'_> {
+    /// A cell a body passes when the ramp's work reaches it: free now, or cut
+    /// before the stage that needs it.
+    fn open(&self, cell: [i32; 3]) -> bool {
+        passable(self.state, cell) || self.cuts.contains(&cell)
+    }
+
+    /// Whether a stand with feet at `f` in `column` can be part of the ramp.
+    fn stand(&self, column: [i32; 2], f: i32) -> bool {
+        let [x, z] = column;
+        if !self.lot.column(x, z) {
+            return false;
+        }
+        if !(0..HEAD).all(|dy| self.open([x, f + dy, z])) {
+            return false;
+        }
+        let support = [x, f - 1, z];
+        let supported = match self.kind {
+            // The support is a fill cell placed on the way down.
+            Kind::Fill => {
+                f <= self.lot.origin[1]
+                    && self
+                        .ground
+                        .get(&column)
+                        .is_some_and(|ground| *ground < f - 1)
+            }
+            // The support is natural, solid, and stays until the retreat.
+            Kind::Cut => supports(self.state, support),
+        };
+        if !supported {
+            return false;
+        }
+        // A falling block above the head would fill the ramp the moment the
+        // cells under it are cut.
+        if self.kind == Kind::Cut
+            && let Some(block) = self.state.world.physics_block_at(x, f + HEAD, z)
+            && block != self.state.registry.states.air
+            && crate::falling::gravity(&self.state.registry.blocks, block)
+        {
+            return false;
+        }
+        super::liquid::stand_safe(self.state, [x, f, z])
+    }
+
+    fn next(&self, f: i32) -> i32 {
+        match self.kind {
+            Kind::Fill => f - 1,
+            Kind::Cut => f + 1,
+        }
+    }
+
+    /// Whether a stand at `f` in `column` works `cell` once the ramp stands: a
+    /// fill stand works the cells below its feet, a cut stand those at or above
+    /// them (the lowest cut stand any cell: it is the last to stand on).
+    fn covers(&self, column: [i32; 2], f: i32, first: bool, cell: [i32; 3]) -> bool {
+        let stand = Stand {
+            cell: [column[0], f, column[1]],
+            point: [
+                f64::from(column[0]) + 0.5,
+                f64::from(f),
+                f64::from(column[1]) + 0.5,
+            ],
+        };
+        let side = match self.kind {
+            Kind::Fill => cell[1] < f,
+            Kind::Cut => cell[1] >= f || first,
+        };
+        side && works(&stand, cell)
+    }
+}
+
+/// One stand of a ramp: its feet column and feet height.
+type Step = ([i32; 2], i32);
+
+/// The ramp that serves `cells`, from a root stand in `roots`: its stands in
+/// order (feet cell columns and heights), or none. `nodes` counts the steps.
+fn search(
+    ramp: &Ramp<'_>,
+    roots: &[Stand],
+    cells: &[[i32; 3]],
+    nodes: &mut u32,
+) -> Option<(Vec<Step>, Stand)> {
+    // Aim at the far end of the uncovered work: the deepest fill, the highest cut.
+    let target = match ramp.kind {
+        Kind::Fill => cells.iter().min_by_key(|cell| cell[1]),
+        Kind::Cut => cells.iter().max_by_key(|cell| cell[1]),
+    }
+    .copied()?;
+    let aim = |column: [i32; 2]| -> i64 {
+        i64::from(column[0] - target[0]).pow(2) + i64::from(column[1] - target[2]).pow(2)
+    };
+    let mut starts: Vec<([i32; 2], i32, Stand)> = Vec::new();
+    for root in roots {
+        let [x, y, z] = root.cell;
+        // The root's own column must clear the climb out of the ramp.
+        if !(0..HEAD).all(|dy| dy == 0 || passable(ramp.state, [x, y + dy, z])) {
+            continue;
+        }
+        for column in [[x + 1, z], [x - 1, z], [x, z + 1], [x, z - 1]] {
+            for f in match ramp.kind {
+                Kind::Fill => [y, y - 1],
+                Kind::Cut => [y, y + 1],
+            } {
+                if ramp.stand(column, f) {
+                    starts.push((column, f, *root));
+                }
+            }
+        }
+    }
+    starts.sort_by_key(|(column, _, _)| aim(*column));
+    starts.truncate(ROOTS);
+    let covered_by = |column: [i32; 2], f: i32, first: bool, flags: &[bool]| -> Vec<usize> {
+        cells
+            .iter()
+            .enumerate()
+            .filter(|(index, cell)| !flags[*index] && ramp.covers(column, f, first, **cell))
+            .map(|(index, _)| index)
+            .collect()
+    };
+    let mut steps = 0usize;
+    for (column, f, root) in starts {
+        let mut flags = vec![false; cells.len()];
+        let mut remaining = cells.len();
+        let mut path: Vec<Step> = vec![(column, f)];
+        let mut won: Vec<Vec<usize>> = Vec::new();
+        let mut options: Vec<Vec<[i32; 2]>> = Vec::new();
+        let first = covered_by(column, f, true, &flags);
+        for index in &first {
+            flags[*index] = true;
+        }
+        remaining -= first.len();
+        won.push(first);
+        // A column may host a second stand once the head of the first (and its
+        // support) is clear of it: a long ramp winds through a small lot.
+        let free = |at: [i32; 2], f: i32, path: &[Step]| {
+            ramp.lot.column(at[0], at[1])
+                && !path
+                    .iter()
+                    .any(|(column, other)| *column == at && (other - f).abs() <= HEAD)
+        };
+        let neighbours = |column: [i32; 2], f: i32, path: &[Step]| {
+            let f_next = ramp.next(f);
+            let mut around: Vec<[i32; 2]> = [
+                [column[0] + 1, column[1]],
+                [column[0] - 1, column[1]],
+                [column[0], column[1] + 1],
+                [column[0], column[1] - 1],
+            ]
+            .into_iter()
+            .filter(|next| free(*next, f_next, path))
+            .collect();
+            // Fewest onward columns first (Warnsdorff) keeps a long ramp from
+            // sealing itself in; the one nearer the aim breaks ties. Best last:
+            // popped first.
+            let onward = |at: [i32; 2]| {
+                [
+                    [at[0] + 1, at[1]],
+                    [at[0] - 1, at[1]],
+                    [at[0], at[1] + 1],
+                    [at[0], at[1] - 1],
+                ]
+                .into_iter()
+                .filter(|next| free(*next, ramp.next(f_next), path))
+                .count()
+            };
+            around.sort_by_key(|next| {
+                (
+                    std::cmp::Reverse(onward(*next)),
+                    std::cmp::Reverse(aim(*next)),
+                )
+            });
+            around
+        };
+        options.push(neighbours(column, f, &path));
+        while remaining > 0 {
+            if steps >= SEARCH_NODES {
+                *nodes += steps as u32;
+                return None;
+            }
+            let (_, here_f) = *path.last()?;
+            let Some(next) = options.last_mut()?.pop() else {
+                // Dead end: take the last stand back.
+                path.pop()?;
+                for index in won.pop()? {
+                    flags[index] = false;
+                    remaining += 1;
+                }
+                options.pop();
+                if path.is_empty() {
+                    break;
+                }
+                continue;
+            };
+            let f_next = ramp.next(here_f);
+            steps += 1;
+            if !ramp.stand(next, f_next) {
+                continue;
+            }
+            let newly = covered_by(next, f_next, false, &flags);
+            for index in &newly {
+                flags[*index] = true;
+            }
+            remaining -= newly.len();
+            path.push((next, f_next));
+            won.push(newly);
+            options.push(neighbours(next, f_next, &path));
+        }
+        if remaining == 0 {
+            *nodes += steps as u32;
+            return Some((path, root));
+        }
+    }
+    *nodes += steps as u32;
+    None
+}
+
+/// The ordered head of one stage built from a ramp: its own cells first, then
+/// every uncovered cell in the order the builder passes the stands.
+fn arrange(ramp: &Ramp<'_>, path: &[Step], cells: &[[i32; 3]]) -> Option<Vec<[i32; 3]>> {
+    let mut order: Vec<[i32; 3]> = Vec::new();
+    match ramp.kind {
+        Kind::Fill => {
+            // Down: each stand's support, from the first; the builder drops one
+            // block each time.
+            for (column, f) in path {
+                order.push([column[0], f - 1, column[1]]);
+            }
+        }
+        Kind::Cut => {
+            // Up: cut each stand's head cells top-down (nothing above a cut cell
+            // is left to fall onto the builder), the builder steps up into them.
+            for (column, f) in path {
+                for dy in (0..HEAD).rev() {
+                    let cell = [column[0], f + dy, column[1]];
+                    if ramp.cuts.contains(&cell) {
+                        order.push(cell);
+                    }
+                }
+            }
+        }
+    }
+    let placed: HashSet<[i32; 3]> = order.iter().copied().collect();
+    let mut taken = placed.clone();
+    // Back along the ramp: each cell goes to the last stand that reaches it.
+    for (rank, (column, f)) in path.iter().enumerate().rev() {
+        let mut mine: Vec<[i32; 3]> = cells
+            .iter()
+            .copied()
+            .filter(|cell| !taken.contains(cell) && ramp.covers(*column, *f, rank == 0, *cell))
+            .collect();
+        for cell in &mine {
+            taken.insert(*cell);
+        }
+        match ramp.kind {
+            Kind::Fill => mine.sort_by_key(|cell| (cell[1], cell[0], cell[2])),
+            Kind::Cut => mine.sort_by_key(|cell| (std::cmp::Reverse(cell[1]), cell[0], cell[2])),
+        }
+        order.extend(mine);
+    }
+    cells
+        .iter()
+        .all(|cell| taken.contains(cell))
+        .then_some(order)
+}
+
+/// Whether the real router walks from `from` to `to`.
+fn routes(state: &TickState, from: [f64; 3], to: Stand) -> bool {
+    let mut cache = allocator::PoiCache::default();
+    let mut path = Vec::new();
+    let mut budget = crate::tick_budget::Budget::default();
+    let mut ctx = allocator::RouteCtx {
+        world: &state.world,
+        registry: &state.registry,
+        dimension: state.dimension,
+        consumer: crate::tick_budget::Consumer::Allocator,
+        budget: &mut budget,
+    };
+    ctx.admit()
+        && allocator::find_path_limited_ctx(
+            &mut ctx,
+            &mut cache,
+            from,
+            BlockPos {
+                x: to.cell[0],
+                y: to.cell[1],
+                z: to.cell[2],
+            },
+            BODY.0,
+            BODY.1,
+            &mut path,
+            true,
+            64,
+            64,
+            true,
+            ROUTE_NODES,
+        )
+}
+
+/// The plan for a lot's terrain work, `None` when no builder can do it. `ground`
+/// is each footprint column's discovered ground, `cuts` every cell the plan
+/// cuts. Lots whose cells all lie within a perimeter stand's reach return an
+/// empty order and cost nothing: they keep the perimeter rule unchanged.
+pub(crate) fn plan(
+    state: &TickState,
+    settlement: SettlementId,
+    handle: &str,
+    lot: Lot,
+    door: Option<[i32; 2]>,
+    ground: &[([i32; 2], i32)],
+    cuts: &[[i32; 3]],
+) -> Option<Verdict> {
+    let floor = lot.origin[1];
+    // The perimeter rule serves everything within the old band and the authored
+    // roof: such a lot costs nothing here and keeps its order untouched.
+    if !ground.iter().any(|&(_, g)| lot.deep(g + 1)) && !cuts.iter().any(|cell| lot.high(cell[1])) {
+        return Some(Verdict::default());
+    }
+    let fill: Vec<[i32; 3]> = ground
+        .iter()
+        .flat_map(|&([x, z], g)| {
+            (g + 1..=floor - crate::settlements::construction::SITE_BAND).map(move |y| [x, y, z])
+        })
+        .collect();
+    let ground: HashMap<[i32; 2], i32> = ground.iter().copied().collect();
+    let high: Vec<[i32; 3]> = cuts
+        .iter()
+        .copied()
+        .filter(|cell| lot.high(cell[1]))
+        .collect();
+    let mut verdict = Verdict {
+        order: Order::default(),
+        units: (fill.len() + high.len()) as u32,
+    };
+    if fill.is_empty() && high.is_empty() {
+        return Some(verdict);
+    }
+    let sites = executor::other_sites(state, settlement, handle);
+    let seeds = door_seeds(state, &lot, door);
+    let (stands, nodes) = walk(state, &lot, &sites, &seeds);
+    verdict.units += nodes;
+    let cut_set: HashSet<[i32; 3]> = cuts.iter().copied().collect();
+    // Stands that outlast the stages of this plan: every stand outside the
+    // footprint, and the footprint's own natural ground above the floor row
+    // whose support no cut removes.
+    let fixed: Vec<Stand> = stands
+        .into_iter()
+        .filter(|stand| {
+            lot.gap(stand.cell[0], stand.cell[2]) >= 1
+                || (stand.cell[1] > floor
+                    && !cut_set.contains(&[stand.cell[0], stand.cell[1] - 1, stand.cell[2]]))
+        })
+        .collect();
+    let from = seeds.first().and_then(|cell| standing(state, *cell))?;
+    // What the outside stands reach stays under the perimeter rule's persistent
+    // stands; the rest needs a ramp.
+    let out_of_reach = |cells: &[[i32; 3]]| -> Vec<[i32; 3]> {
+        let mut near: HashMap<[i32; 2], Vec<&Stand>> = HashMap::new();
+        cells
+            .iter()
+            .copied()
+            .filter(|cell| {
+                let stands = near.entry([cell[0], cell[2]]).or_insert_with(|| {
+                    fixed
+                        .iter()
+                        .filter(|stand| {
+                            let dx = stand.point[0] - f64::from(cell[0]) - 0.5;
+                            let dz = stand.point[2] - f64::from(cell[2]) - 0.5;
+                            dx * dx + dz * dz <= REACH * REACH
+                        })
+                        .collect()
+                });
+                !stands.iter().any(|stand| works(stand, *cell))
+            })
+            .collect()
+    };
+    for kind in [Kind::Cut, Kind::Fill] {
+        let cells = match kind {
+            Kind::Fill => &fill,
+            Kind::Cut => &high,
+        };
+        let uncovered = out_of_reach(cells);
+        verdict.units += uncovered.len() as u32;
+        if uncovered.is_empty() {
+            continue;
+        }
+        let ramp = Ramp {
+            state,
+            lot,
+            kind,
+            ground: &ground,
+            cuts: &cut_set,
+        };
+        let (path, root) = search(&ramp, &fixed, &uncovered, &mut verdict.units)?;
+        let order = arrange(&ramp, &path, &uncovered)?;
+        // The ramp's root is a stand the router must reach from the door step.
+        if !routes(state, from, root) {
+            return None;
+        }
+        match kind {
+            Kind::Fill => verdict.order.fill = order,
+            Kind::Cut => verdict.order.cuts = order,
+        }
+    }
+    Some(verdict)
+}

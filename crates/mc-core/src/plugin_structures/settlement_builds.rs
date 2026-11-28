@@ -1337,6 +1337,41 @@ pub(crate) fn site_bounds(
     site_reservation(state, record).ok()
 }
 
+/// The site reservations of every other active project of the settlement,
+/// resolved once so a planner tests many bodies against them without walking
+/// the ledger per body.
+pub(crate) fn other_sites(
+    state: &TickState,
+    settlement: SettlementId,
+    except: &str,
+) -> Vec<ScriptWorldBounds> {
+    crate::settlements::construction::projects_of(&state.settlements, settlement)
+        .filter(|other| other.structure != except)
+        .filter_map(|other| site_bounds(state, other.settlement, &other.structure))
+        .collect()
+}
+
+/// Whether any cell of the project's current stage satisfies `matches`. A plain
+/// scan of the stored stage: the builder asks once per decision which reach
+/// rule the stage's cells were planned under.
+pub(crate) fn stage_holds(
+    state: &TickState,
+    settlement: SettlementId,
+    handle: &str,
+    matches: impl Fn([i32; 3]) -> bool,
+) -> bool {
+    let Ok(ledger) = ledger(state) else {
+        return false;
+    };
+    let Ok(record) = structure(&ledger, &owner(settlement), handle) else {
+        return false;
+    };
+    record
+        .cells
+        .get(record.snapshot.current_stage_index as usize)
+        .is_some_and(|cells| cells.iter().any(|cell| matches(cell.at)))
+}
+
 /// Whether a body standing with its feet at `pos` (half width, height) would
 /// reach another active project's authored site, in another dimension or under
 /// another owner excluded by construction. The test is against the canonical

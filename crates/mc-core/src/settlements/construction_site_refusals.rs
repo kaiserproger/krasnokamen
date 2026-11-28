@@ -21,8 +21,9 @@ pub(super) enum Reason {
     ProtectedObstruction,
     AmbiguousFoliage,
     CutBeyondEnvelope,
-    /// A fill or hillside cell no stand outside the lot reaches (owner D7/D45).
-    TerrainBeyondReach,
+    /// No builder can reach the lot's fill or hillside work: no walkable route
+    /// to a stand, or no ramp that serves it (owner D7/D45).
+    TerrainNoAccess,
     LiquidInWork,
     LavaShell,
     LiquidOpenShell,
@@ -59,7 +60,7 @@ const REASONS: [Reason; 28] = [
     Reason::ProtectedObstruction,
     Reason::AmbiguousFoliage,
     Reason::CutBeyondEnvelope,
-    Reason::TerrainBeyondReach,
+    Reason::TerrainNoAccess,
     Reason::LiquidInWork,
     Reason::LavaShell,
     Reason::LiquidOpenShell,
@@ -193,6 +194,9 @@ pub(super) struct Cost {
     pub(super) liquid: u32,
     pub(super) water: u32,
     pub(super) lava: u32,
+    /// Work units the terrain plan cost (zero off the terrain path): its
+    /// terrain cells, walk nodes and ramp steps. The site search charges them.
+    pub(super) units: u32,
 }
 impl Cost {
     /// Cells of work; a fluid fill is one cell, exactly like a dry fill.
@@ -1216,10 +1220,10 @@ pub(super) fn check(
     // Per-column discovered supports: the bowl also proves the interior below a
     // higher neighbour's support is solid ground (no cave pocket to descend in).
     let mut columns: Vec<([i32; 2], i32)> = Vec::new();
-    // Highest hillside cell above the authored roof the plan cuts, and the
-    // terrain cells a builder must reach from outside the footprint.
+    // Highest hillside cell above the authored roof the plan cuts, and every cell
+    // it cuts (the terrain plan orders them).
     let mut cut_top = i32::MIN;
-    let mut work: Vec<[i32; 3]> = Vec::new();
+    let mut cut_cells: Vec<[i32; 3]> = Vec::new();
     if record.buildings.values().any(|building| {
         !building.natural_zone
             && [0, 2].into_iter().all(|axis| {
@@ -1315,9 +1319,6 @@ pub(super) fn check(
             // foundation, unless every one of its cells is inside the territory
             // (the sphere is convex, so its lowest fill cell and the floor decide):
             // there the builder fills it (owner D7/D45), as deep as a stand reaches.
-            if height + 1 < floor {
-                work.push([x, height + 1, z]);
-            }
             if floor - height > MAX_FILL_DEPTH
                 && !(record.contains([x, height + 1, z]) && record.contains([x, floor, z]))
             {
@@ -1371,6 +1372,7 @@ pub(super) fn check(
                         return Err(Reason::ProtectedObstruction);
                     }
                     cost.cut += 1;
+                    cut_cells.push([x, y, z]);
                 }
             }
             // A hillside above the authored roof: inside the territory the plan
@@ -1397,6 +1399,7 @@ pub(super) fn check(
                         && !state.block_entities.contains_key(&(x, y, z))
                     {
                         cost.cut += 1;
+                        cut_cells.push([x, y, z]);
                         column_top = y;
                         continue;
                     }
@@ -1405,7 +1408,6 @@ pub(super) fn check(
             }
             if column_top != i32::MIN {
                 cut_top = cut_top.max(column_top);
-                work.push([x, column_top, z]);
             }
         }
     }
@@ -1474,13 +1476,20 @@ pub(super) fn check(
             capacity,
         )?;
     }
-    // One rule with the builder executor: every fill and hillside cell must be
-    // workable from a stand outside the lot (owner D7/D45).
-    if super::preparation::reach::unreachable(state, record.id, origin, size, *door, &work)
-        .is_some()
-    {
-        return Err(Reason::TerrainBeyondReach);
-    }
+    // One rule with the builder executor (owner D7/D45): the plan the executor
+    // follows is built here, once, and the lot is accepted only when it exists.
+    let Some(terrain) = super::preparation::terrain::plan(
+        state,
+        record.id,
+        "",
+        super::preparation::terrain::Lot { origin, size },
+        *door,
+        &columns,
+        &cut_cells,
+    ) else {
+        return Err(Reason::TerrainNoAccess);
+    };
+    cost.units = terrain.units;
     Ok(cost)
 }
 

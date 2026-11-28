@@ -103,12 +103,12 @@ pub(crate) fn ground_y_for_lot(
     surface_y_for_lot(state, anchor_y, x, z, lot, clearance).or_else(|| {
         // Owner D7/D45: inside the settlement the terrain's height is no reason
         // to refuse a lot column. Past the eight-block band the search widens by
-        // bands up to the builder's terrain reach (`reach::TERRAIN_REACH`), the
-        // upper band first, and stays inside the territory sphere.
+        // bands up to the prepared volume's bound (`terrain::SPAN`), the upper
+        // band first, and stays inside the territory sphere.
         lot?;
         let record = clearance.territory(state)?;
         let band = crate::settlements::construction::SITE_BAND;
-        let span = super::reach::TERRAIN_REACH as i32;
+        let span = super::terrain::SPAN;
         (1..=span / band).find_map(|k| {
             let inside = |y: &i32| record.contains([x, *y, z]);
             let up = anchor_y + band * k + 1..=anchor_y + band * (k + 1);
