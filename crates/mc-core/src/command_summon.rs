@@ -24,6 +24,7 @@ pub(crate) struct Image {
     keep_villager: bool,
     /// Validated once during preflight, then moved into the new appearance.
     variant: Option<(u8, EntityDataValue)>,
+    custom_name: Option<mc_data::Name>,
     /// The edit set `Health` to zero: vanilla accepts it and the mob dies, so the caller
     /// starts the corpse clock instead of leaving a living zero-health row.
     pub(crate) lethal: bool,
@@ -648,20 +649,14 @@ fn authored_fields(
                 }
                 Tag::Compound(normalized)
             }
+            // Keep the previous canonical form for an unstyled literal.
+            // Other components reach the name decoder intact.
             "CustomName" => match value {
-                Tag::String(_) => value.clone(),
-                Tag::Compound(component)
-                    if component.len() == 1
-                        && component[0].0 == "text"
-                        && matches!(component[0].1, Tag::String(_)) =>
-                {
-                    component[0].1.clone()
-                }
-                _ => {
-                    return Err(error(
-                        "Unsupported CustomName text component: expected literal string or {text:string}",
-                    ));
-                }
+                Tag::Compound(fields) => match fields.as_slice() {
+                    [(key, literal @ Tag::String(_))] if key == "text" => literal.clone(),
+                    _ => value.clone(),
+                },
+                _ => value.clone(),
             },
             "Type" => {
                 if !matches!(value, Tag::String(_)) {
@@ -936,6 +931,13 @@ fn decode(
     };
     let native = mc_data::entity_nbt::entity_from_fields(&state.registry.items, base, &fields)
         .map_err(|e| error(e.to_string()))?;
+    let custom_name = mc_data::item_nbt::field(&native.extra_fields, "CustomName")
+        .map(|tag| {
+            mc_data::Name::from_nbt(tag).ok_or_else(|| {
+                error("Unsupported CustomName text component: expected text or translate")
+            })
+        })
+        .transpose()?;
     let painting = if is_painting {
         Some(
             crate::painting::face_and_variant(&native, &state.registry)
@@ -978,6 +980,7 @@ fn decode(
         painting,
         keep_villager: false,
         variant: None,
+        custom_name,
         lethal: false,
     })
 }
@@ -1117,13 +1120,7 @@ pub(crate) fn apply(state: &mut TickState, id: EntityId, mut image: Image) {
     {
         crate::entity_life::set_snow_golem_pumpkin(appearance, *pumpkin != 0);
     }
-    appearance.custom_name = native
-        .extra_fields
-        .iter()
-        .find_map(|(key, value)| match value {
-            mc_nbt::Tag::String(name) if key == "CustomName" => Some(mc_data::Name::plain(name.clone())),
-            _ => None,
-        });
+    appearance.custom_name = image.custom_name;
     appearance.custom_name_visible = native.extra_fields.iter().any(
         |(key, value)| matches!((key.as_str(), value), ("CustomNameVisible", Tag::Byte(v)) if *v != 0),
     );
