@@ -55,17 +55,17 @@ Control `client:b32b3839` (unit, `receipts/PoseModels/units-trcontrol.txt`): 2 p
 | `entities::presentation::tests::trident_and_arrow_authored_axes_follow_same_projectile_orientation` | `presentation.rs:5077` "thrown shaft uses the source grip frame" | same pair |
 | `entities::presentation::tests::authored_trident_prongs_join_crossbar_at_shaft_tip` | `presentation.rs:4818` `assert_eq!(pole.cubes.len(), 1)` | 2 → 1 (the planar asset's split pole/head) |
 
-Re-land `client:bb5b65d9` (unit, `units-restore.txt`): 8 passed, 0 failed.
+Re-land tip `client:bdfbc97d` (unit, `units-restore.txt`): 8 passed, 0 failed.
 
 Real client (frame, `harness:scene-shot:native-use-pose`, run
-`20261128T153230-native-use-pose-0gguvt8k`, client pin `bb5b65d94f12`, server pin
-`pins/6c3cffa70506-0302d77f-server-…`, core tree `32a791d0defe` clean): passed;
-`use_pose_trident_raised_changed` 50 / 1758 px, `use_pose_drawn_vs_spyglass_changed` 5412 px, and the
-held trident's own `ItemCutout` layer reports `trident_held_aabb_diagonal` = **1.989** blocks.
+`20261128T153848-native-use-pose-4n7iihtz`, client pin `bdfbc97d6d7b`, server pin
+`pins/6c3cffa70506-0302d77f-server-…`, core tree `f9f59e99460a` clean): passed;
+`use_pose_trident_raised_changed` 36 / 1809 px, `use_pose_drawn_vs_spyglass_changed` 6477 px, and the
+held trident's own `ItemCutout` layer reports `trident_held_aabb_diagonal` = **1.979** blocks.
 
 That frame number is **reported, not asserted**: the AABB diagonal is only a lower bound on the
 rig's diameter (createLayer spans Y -4..27 = 31/16 = 1.9375; the pre-image spans -22..8 = 30/16 =
-1.875), and the box's rotation slack (1.989 − 1.9375 = 0.05) is wider than the 0.0625-block
+1.875), and the box's rotation slack (1.979 − 1.9375 = 0.04) is wider than the 0.0625-block
 difference between the two rigs. The frame therefore cannot separate them honestly, and the row's
 proof stays in the rig's own coordinates, which is what the three unit refs measure.
 

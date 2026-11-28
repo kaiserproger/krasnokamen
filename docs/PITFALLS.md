@@ -26,6 +26,18 @@ red at the row's own symptom on the reverted tree and green on the candidate,
 through code both trees share. Check: name the observed value that differs
 between the two runs; if the assertion's inputs cannot differ, it is no control.
 
+**A frame-level AABB could not separate two authored rigs.** While measuring
+`CLIENT-HELD-TRIDENT-ORIENTATION` (2026-11-28) the held trident's drawn item
+layer was read from a real-client frame and its world AABB diagonal was going to
+be the proof: the createLayer rig spans Y -4..27 (31/16 = 1.9375) and the
+pre-image -22..8 (30/16 = 1.875). The measured diagonal was 1.979 — above its own
+diameter by the box's rotation slack, which is wider than the 0.0625-block
+difference between the two rigs. The diagonal is only a lower bound on the
+diameter, so the number cannot separate the two. Check: before asserting a frame
+measurement, state the geometric quantity it bounds and compare the slack with
+the difference the fix creates; if the slack is larger, the proof belongs in the
+rig's own coordinates.
+
 **Synthetic fixtures agreed with our encoder and missed the real format.** The
 LZ4 region tests (2026-11) wrote checksums with our own unmasked encoder, while
 vanilla masks xxHash32 with `0x0fffffff`, so every valid vanilla LZ4 chunk was

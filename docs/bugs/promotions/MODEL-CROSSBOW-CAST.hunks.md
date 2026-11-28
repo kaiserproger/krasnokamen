@@ -21,13 +21,15 @@ fixed by `client:83994480`.
 | `client:83994480` (2026-11-09, "integrate ClientNext slices on RC5") | adds the whole path: `enum ArmAction` with `CrossbowCharge`/`CrossbowHold`, `use_action`'s crossbow mappings, the `IS_CHARGING_CROSSBOW` term in the arm-use gate, the charged-crossbow hold detection, the two-handed charge/hold arms, and the SPELLCASTING override with `arm_pivot_z_zero` | `src/entities/presentation.rs` `@@ -1097,10 +1125,223 @@` and `@@ -1174,21 +1422,20 @@` of that commit |
 | `client:9a645aa9` (2026-11-14) | no behaviour: rustfmt reflow of the same expressions (blame at `a1edd9ff` names it for `let progress`, the `Vec3::new` argument layout and `arms = [...]`) | the same regions |
 | `client:2563ce9514` (2026-11-24, MODEL-USE-POSE's re-land) | rewrote the other actions of `equipped_arm_rotations` (spear/spyglass/horn/brush); the charge/hold/cast lines still blame `83994480` | `equipped_arm_rotations`' other arms |
-| `client:86c06377` (this branch) | replaces the hand-fitted degrees with the source constants: charge `-0.97079635` lerping to `-PI/2`, yaw `∓0.8` / `lerp(0.4, 0.85)`; hold `-PI/2 + head.x + 0.1` and `-1.5`; cast `±2.3561945`, `cos(ageInTicks * 0.6662) * 0.25`. The tests now assert the evaluated arm matrices against those radians | `equipped_arm_rotations` and `animation_tests.rs` |
+| `client:86c06377` (+ style-only `client:bdfbc97d`, this branch) | replaces the hand-fitted degrees with the source constants: charge `-0.97079635` lerping to `-PI/2`, yaw `∓0.8` / `lerp(0.4, 0.85)`; hold `-PI/2 + head.x + 0.1` and `-1.5`; cast `±2.3561945`, `cos(ageInTicks * 0.6662) * 0.25`. The tests now assert the evaluated arm matrices against those radians | `equipped_arm_rotations` and `animation_tests.rs` |
 
 ## Reversal pair on the tip
 
 - control `client:d78a5866254f` deletes exactly the row's production lines from `86c06377`;
 - re-land `client:61a45252` restores them (`git diff 86c06377 61a45252 -- src/entities/presentation.rs`
-  is empty; `fix_commit` for any promotion is the re-land).
+  is empty; `fix_commit` for any promotion is the re-land);
+- `client:bdfbc97d` is formatting only (rustfmt of the two `Vec3` literals), and the branch tip
+  that merged with a clean `cargo fmt --check` on these files.
 
 Carried hunks of the pair (`git diff d78a5866 61a45252 -U0`, `src/entities/presentation.rs`):
 
@@ -81,8 +83,8 @@ Control `client:d78a5866` (unit, `receipts/PoseModels/units-cbcontrol.txt`): 1 p
 `animation_crossbow_charge_hold_release_and_identity_reset` panics at `animation_tests.rs:2412`
 (`start[2]` = the idle `-18°` y-rotation instead of the charge matrix) and
 `animation_casting_is_distinct_from_crossbow_and_clears_on_received_spell_end` at
-`animation_tests.rs:2486` (`casting[2]`'s Y axis x is 0: no 135° roll). Re-land
-`client:bb5b65d9` (unit, `units-restore.txt`): 8 passed, 0 failed.
+`animation_tests.rs:2486` (`casting[2]`'s Y axis x is 0: no 135° roll). Re-land tip
+`client:bdfbc97d` (unit, `units-restore.txt`): 8 passed, 0 failed.
 
 Frame (real client, `harness:scene-shot:native-crossbow-pose`, floors at half the hand's authored
 motion: 0.145 of 0.290 rise, 0.19 of 0.388 forward):
@@ -90,9 +92,9 @@ motion: 0.145 of 0.290 rise, 0.19 of 0.388 forward):
 | tree | client pin | run | `crossbow_charge_rise_blocks` | `..._forward_blocks` | result |
 |---|---|---|---|---|---|
 | control `d78a5866254f` | `pins/d78a5866254f-…` | `20261128T153308-native-crossbow-pose-d80t7bms` | **-0.001** | 0.004 | **FAILED** at `crossbow_charge_arm_rises` |
-| re-land `bb5b65d94f12` | `pins/bb5b65d94f12-…` | `20261128T153158-native-crossbow-pose-ettnsa37` | 0.610 | 0.353 | passed |
+| re-land tip `bdfbc97d6d7b` | `pins/bdfbc97d6d7b-…` (`087416cf…`) | `20261128T153827-native-crossbow-pose-domqo0lu` | 0.606 | 0.360 | passed |
 
-Both runs: server pin `pins/6c3cffa70506-0302d77f-server-…`, core tree `32a791d0defe`, clean. The
+Both runs: server pin `pins/6c3cffa70506-0302d77f-server-…`; the control ran on core tree `32a791d0defe` and the re-land on `f9f59e99460a`, both clean. The
 corner deltas are a bracket, not an equality (the item's own corners rotate with the hand under
 0.657 rad); the exact authored angle is the model-space assertion above, which is why the row's
 proving ref is the unit test and the scene only proves the pose is applied.
