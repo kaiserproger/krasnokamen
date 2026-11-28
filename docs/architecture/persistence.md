@@ -263,10 +263,15 @@ fencing. Missing/invalid certificates, stage/cell/ID counts, raw IDs, roots or
 non-disposition stage order refuse; no old fallback/global plugin-version bump.
 This is the LedgerSplit/D8 schema-2 reset: pre-split survey/worksite-only ledgers
 also refuse; worlds without old records/settlement rows are unaffected.
-A record's reserved volume may be up to 256 rows tall (a terrain plan's deep
-fill to its highest cut, owner D7/D45; X and Z stay within 64): an older binary
-refuses a record taller than 64 (fail closed), and Krasnokamen keeps no
-old-storage compatibility, so there is no downgrade path.
+A settlement record's reserved volume may be up to 256 rows tall (owner D7/D45;
+X and Z stay within 64). Its snapshot `reserved_footprint` spans from the
+deepest fill to the authored roof, so a deep fill makes that snapshot taller
+than the authored lot; the working `settlement_preparation` box additionally
+reaches the highest cut above the roof, so a tall hill grows the working box
+while the snapshot still ends at the authored roof. The old 64-row bound
+belonged to this reserved volume: an older binary refuses a record taller than
+64 (fail closed), and Krasnokamen keeps no old-storage compatibility, so there
+is no downgrade path.
 An older binary refuses a new world too: its ledger decoder needs the fields
 the meta key no longer has. See OPERATING
 [Structure ledger format](../OPERATING.md#structure-ledger-format).

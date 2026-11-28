@@ -155,10 +155,11 @@ pub const MAX_STRUCTURE_RESOURCE_TYPES: usize = 16;
 pub const MAX_STRUCTURE_STAGES: usize = 32;
 /// Maximum extent of a reserved footprint along X and Z.
 pub const MAX_BLUEPRINT_FOOTPRINT_AXIS: i32 = 64;
-/// Maximum extent of a reserved footprint along Y: the world bounds axis. A
-/// structure's prepared volume reaches from its deepest fill to its highest cut,
-/// which terrain work inside a settlement may stretch far beyond a blueprint's
-/// own height (owner D7/D45).
+/// Maximum extent of a reserved footprint along Y. A settlement snapshot spans
+/// from its deepest fill to its authored roof, and a plugin survey may reserve
+/// the whole world bounds axis (owner D7/D45). The working volume
+/// `settlement_preparation` may additionally reach the highest cut above the
+/// roof, under the same bound.
 pub const MAX_BLUEPRINT_RESERVED_HEIGHT: i32 = MAX_WORLD_BOUNDS_AXIS;
 /// Whether the surveyed chunks are currently loaded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

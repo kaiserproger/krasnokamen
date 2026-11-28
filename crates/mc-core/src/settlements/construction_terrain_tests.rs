@@ -2073,17 +2073,7 @@ fn a_deep_fill_snapshot_is_taller_than_64_and_survives() {
     let authored = blueprint.footprint(Rotation::from_quarter_turns(site.lot.rotation));
     let floor = site.lot.origin[1];
     let origin: [i32; 3] = serde_json::from_value(record["snapshot"]["origin"].clone()).unwrap();
-        (origin[0], origin[2]),
-        (site.lot.origin[0], site.lot.origin[2]),
-        "the snapshot keeps the authored footprint's columns"
     assert_eq!(
-        origin[1],
-        floor - depth + 1,
-        "its bottom is the deepest fill"
-    assert_eq!(
-        origin[1],
-        floor - depth + 1,
-        "its bottom is the deepest fill"
         (origin[0], origin[2]),
         (site.lot.origin[0], site.lot.origin[2]),
         "the snapshot keeps the authored footprint's columns"
@@ -2299,8 +2289,6 @@ fn an_expensive_refusal_is_debited_from_the_shared_site_budget() {
         "the refusal's work is debited beside the {} examined candidates: spent {}",
         fronts,
         start - budget
-        crate::villager::building::terrain_lot(&state, &project, floor_row).is_none(),
-        "a floor-row fill keeps the perimeter rule admission gave it"
     );
 }
 
@@ -2310,7 +2298,6 @@ fn an_expensive_refusal_is_debited_from_the_shared_site_budget() {
 /// untouched and this goes red.
 #[test]
 fn the_winner_recheck_is_debited_from_the_shared_site_budget() {
-fn the_terrain_rule_follows_the_cell_not_the_stage() {
     let (mut state, id, _) = fixture();
     let site = only_lot(&mut state, id);
     dig_pit(&mut state, &site, 20);
@@ -2381,6 +2368,35 @@ fn the_terrain_rule_follows_the_cell_not_the_stage() {
 /// admission left to the perimeter rule, is not, even when the very same stage
 /// holds the deep cell.
 #[test]
+fn the_terrain_rule_follows_the_cell_not_the_stage() {
+    let (mut state, id, _) = fixture();
+    let site = only_lot(&mut state, id);
+    dig_pit(&mut state, &site, 12);
+    request_started(&mut state, id, "storage");
+    let project = state.settlements.get(id).unwrap().projects[0].clone();
+    let handle = project.structure.clone();
+    // Point the record at its fill stage: the one that holds the pit's cells.
+    let key = format!("structure/{handle}");
+    let mut record = state
+        .plugins
+        .get_domain("@native-structures", &key)
+        .unwrap_or_else(|| panic!("the ledger holds {key}"))
+        .clone();
+    let stages = record["snapshot"]["stages"]
+        .as_array()
+        .expect("the snapshot's stages")
+        .clone();
+    let fill = stages
+        .iter()
+        .position(|stage| stage["stage"] == "fill")
+        .expect("the pit lot has a fill stage");
+    record["snapshot"]["current_stage_index"] = serde_json::json!(fill);
+    state.plugins.set_domain("@native-structures", &key, record);
+    let floor = site.lot.origin[1];
+    let [x, _, z] = site.lot.origin;
+    let deep = [x + 1, floor - 12, z + 1];
+    let floor_row = [x + 1, floor, z + 1];
+    assert!(
         crate::villager::building::terrain_lot(&state, &project, deep).is_some(),
         "a fill below the perimeter band is terrain work"
     );
