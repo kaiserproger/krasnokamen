@@ -97,6 +97,20 @@ def offline_uuid(name: str) -> bytes:
     return uuidlib.UUID(bytes=digest, version=3).bytes
 
 
+def handshake_next_state(frame: bytes) -> int:
+    """`next_state` of a client `Handshake` frame (1 status, 2 login, 3 transfer)."""
+    _length, offset = read_varint(frame)
+    payload = frame[offset:]
+    packet_id, offset = read_varint(payload)
+    if packet_id != 0x00:
+        raise ValueError(f"expected Handshake, got {packet_id}")
+    _protocol, offset = read_varint(payload, offset)
+    address_length, offset = read_varint(payload, offset)
+    offset += address_length + 2  # server address + port
+    next_state, _ = read_varint(payload, offset)
+    return next_state
+
+
 async def login_identity(frame: bytes) -> tuple[str, bytes]:
     """Name and profile UUID the client asked for, from its `LoginStart` frame."""
     _length, offset = read_varint(frame)
@@ -195,9 +209,12 @@ class ForwardingProxy:
 
     async def _answer_plugin_request(self, frame: bytes, upstream: asyncio.StreamWriter) -> bool:
         """True when the frame was the forwarding request and was answered here."""
-        # Re-parse the frame without its length prefix.
-        length, offset = read_varint(frame)
-        body = frame[offset:]
+        # Re-parse the frame without its length prefix, then skip the packet id: the body
+        # is `message_id, channel, data`.
+        _length, offset = read_varint(frame)
+        payload = frame[offset:]
+        _packet_id, offset = read_varint(payload)
+        body = payload[offset:]
         message_id, offset = read_varint(body)
         channel_length, offset = read_varint(body, offset)
         channel = body[offset:offset + channel_length].decode("utf-8")
@@ -226,6 +243,18 @@ class ForwardingProxy:
         upstream_writer = None
         try:
             handshake = await self._read_frame(reader)
+            next_state = handshake_next_state(handshake)
+            if next_state != 2:
+                # Status (or transfer) ping: the client's own server-list probe. Relay it
+                # untouched; only the login connection carries forwarding.
+                upstream_reader, upstream_writer = await asyncio.open_connection("127.0.0.1", self.target_port)
+                upstream_writer.write(handshake)
+                await upstream_writer.drain()
+                await asyncio.gather(
+                    self._splice(upstream_reader, writer),
+                    self._splice(reader, upstream_writer),
+                )
+                return
             login_start = await self._read_frame(reader)
             # The scene player keeps its own name and UUID (the operator fixture lists the
             # offline UUID); only the published `textures` property is forwarded, exactly

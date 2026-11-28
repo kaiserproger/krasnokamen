@@ -119,7 +119,7 @@ class ForwardingProxyTests(unittest.TestCase):
 
         async def client():
             reader, writer = await asyncio.open_connection("127.0.0.1", port)
-            hs = vf.varint(0) + vf.varint(765) + vf.string("127.0.0.1") + vf.varint(0) + vf.varint(2)
+            hs = vf.varint(0) + vf.varint(765) + vf.string("127.0.0.1") + bytes([0x63, 0xDD]) + vf.varint(2)
             ls = vf.varint(0) + vf.string("SceneShot") + bytes(16)
             writer.write(vf.varint(len(hs)) + hs + vf.varint(len(ls)) + ls)
             await writer.drain()
