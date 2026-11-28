@@ -804,11 +804,13 @@ fn plan_roster(
                         name: player.name.clone(),
                         // Vanilla enumerates `ServerPlayer.getGameProfile()`: the login's
                         // signed `textures` property is what a client decodes its skin,
-                        // cape and elytra from, so it must ride the roster entry.
+                        // cape and elytra from, so it must ride the roster entry. Keyed by
+                        // the session's connection: a UUID alone is shared by a refused
+                        // duplicate login.
                         properties: viewer
                             .profile_properties
                             .as_ref()
-                            .and_then(|store| store.get(player.uuid))
+                            .and_then(|store| store.get(player.connection))
                             .map_or_else(Vec::new, |properties| properties.to_vec()),
                         listed: true,
                         latency: 0,

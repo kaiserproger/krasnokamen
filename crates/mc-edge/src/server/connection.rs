@@ -59,16 +59,23 @@ pub(super) async fn admit_native_session(
     id: ConnectionId,
     uuid: uuid::Uuid,
     name: String,
+    properties: Vec<mc_protocol::packets::login::GameProfileProperty>,
     ip: std::net::IpAddr,
     settings: mc_core::boundary::ClientSettings,
 ) -> Result<mc_core::core::PlayerSession, mc_core::CoreError> {
     let _guard = server.operator_updates.lock().await;
     server.admin.register(id, uuid, name.clone(), ip);
+    // Vanilla `ServerPlayer.getGameProfile()` keeps the login's properties and the tab-list
+    // entry enumerates them. Registering after the refusal and inside this fence means a
+    // refused duplicate login never reaches the active player's row; the row is keyed by
+    // this connection, so its teardown can only remove its own.
+    server.profile_properties.set(id, properties);
     let session = server
         .hub
         .join_session(id, uuid, name, server.admin.session_level(id), settings);
     if session.is_err() {
         server.admin.remove(id);
+        server.profile_properties.remove(id);
     }
     drop(_guard);
     #[cfg(test)]
@@ -287,13 +294,6 @@ async fn run_connection(
     else {
         return Ok(());
     };
-    // Vanilla `ServerPlayer.getGameProfile()` keeps the login's properties and the
-    // tab-list entry enumerates them; without this row no skin, cape or elytra a
-    // login published (online mode or a Velocity forwarder) ever reaches a client.
-    lifecycle.uuid = Some(outcome.uuid);
-    server
-        .profile_properties
-        .set(outcome.uuid, outcome.properties.clone());
 
     // Vanilla `verifyLoginAndFinishConnectionSetup` runs `canPlayerLogin` (server full) before
     // `disconnectAllPlayersWithProfile`: a full server refuses a same-profile login and the
@@ -402,7 +402,7 @@ async fn run_connection(
         .or(stream_peer_ip(&peer))
         .ok_or_else(|| anyhow::anyhow!("cannot admit player {peer}: remote IP unavailable"))?;
     lifecycle.native = Some(admit_native_session(
-        &server, id, outcome.uuid, outcome.name.clone(), ip,
+        &server, id, outcome.uuid, outcome.name.clone(), outcome.properties.clone(), ip,
         mc_core::boundary::ClientSettings {
             view_distance: view_distance as u8,
             locale: config_outcome.client_language.clone(),
