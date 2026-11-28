@@ -1,0 +1,121 @@
+{
+  "id": "HARNESS-REGRESSIONS-CLIENT-REBUILDS",
+  "verdict": "promoted",
+  "fix_commit": "patch:c58a34ece1c838eb84bf8aaebe97c6924f76a6048f2c01dbff9f561df28f8a70",
+  "fix_commit_full": "patch:c58a34ece1c838eb84bf8aaebe97c6924f76a6048f2c01dbff9f561df28f8a70",
+  "promoted_at": "2026-11-28T17:33:46+00:00",
+  "tree_head": "6e2cf3b1e6a94fac00c95ded311544edbb71bc16",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "270ad35415893580eb1eefb2a337b710dc1460bf40d0882281f2129195d2e2d5",
+  "control_tree_head": "6e2cf3b1e6a94fac00c95ded311544edbb71bc16",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "c58a34ece1c838eb84bf8aaebe97c6924f76a6048f2c01dbff9f561df28f8a70",
+  "reversed_files": [
+    "tools/harness/regressions.py"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "python:tools.harness.test_regressions:ReleasePinTests.test_explicit_pin_is_accepted_for_its_registered_tree": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/usr/lib/python3.14/unittest/mock.py",
+        "line": 1241,
+        "error": "AssertionError"
+      }
+    },
+    "python:tools.harness.test_regressions:ReleasePinTests.test_explicit_unregistered_pin_is_refused_without_building": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/usr/lib/python3.14/unittest/mock.py",
+        "line": 1241,
+        "error": "AssertionError"
+      }
+    },
+    "python:tools.harness.test_regressions:ReleasePinTests.test_missing_pin_is_refused_and_names_exact_pin_release_command": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/usr/lib/python3.14/unittest/mock.py",
+        "line": 1241,
+        "error": "AssertionError"
+      }
+    },
+    "python:tools.harness.test_regressions:ReleasePinTests.test_negative_control_accepts_only_its_own_registered_pin": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/usr/lib/python3.14/unittest/mock.py",
+        "line": 1241,
+        "error": "AssertionError"
+      }
+    },
+    "python:tools.harness.test_regressions:ReleasePinTests.test_pin_is_accepted_for_its_registered_tree_without_building": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/usr/lib/python3.14/unittest/mock.py",
+        "line": 1241,
+        "error": "AssertionError"
+      }
+    },
+    "python:tools.harness.test_regressions:ReleasePinTests.test_pin_of_another_tree_is_refused": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/usr/lib/python3.14/unittest/mock.py",
+        "line": 1241,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.harness.test_regressions:ReleasePinTests.test_explicit_pin_is_accepted_for_its_registered_tree": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_regressions:ReleasePinTests.test_explicit_unregistered_pin_is_refused_without_building": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_regressions:ReleasePinTests.test_missing_pin_is_refused_and_names_exact_pin_release_command": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_regressions:ReleasePinTests.test_negative_control_accepts_only_its_own_registered_pin": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_regressions:ReleasePinTests.test_pin_is_accepted_for_its_registered_tree_without_building": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_regressions:ReleasePinTests.test_pin_of_another_tree_is_refused": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19618,
+      "after": 19618,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/CorePromote2/.analysis/validation/20261128T172811-ledger-promote-m4gvo1y0"
+}
