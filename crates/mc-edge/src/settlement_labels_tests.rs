@@ -165,7 +165,7 @@ fn settlement_labels_spawn_real_text_display_metadata() {
     );
     assert!(
         decoded.values.iter().any(
-            |value| matches!(value, WireEntityDataValue::Component { index: 23, value } if value.text() == "Дом · жильцов 1/2")
+            |value| matches!(value, WireEntityDataValue::Component { index: 23, value } if value == "Дом · жильцов 1/2")
         ),
         "TEXT at TextDisplay index 23 with COMPONENT serializer id 5"
     );

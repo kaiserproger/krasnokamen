@@ -451,14 +451,21 @@ fn write_linear_move_properties<B: BufMut>(buf: &mut B, on_ground: bool) {
 /// vanilla sends. Keeping the component whole preserves its style on the wire.
 fn read_text_component<B: Buf>(buf: &mut B) -> Result<mc_data::Name, CodecError> {
     let tag = mc_nbt::read_network_value(buf)?;
+    if let Tag::String(text) = tag {
+        return Ok(mc_data::Name::plain(text));
+    }
     mc_data::Name::from_nbt(&tag).ok_or(CodecError::NotSupported(
-        "entity text component must have a text or translate string",
+        "entity custom name component must have a text or translate string",
     ))
 }
 
 fn write_text_component<B: BufMut>(buf: &mut B, name: &mc_data::Name) -> Result<(), CodecError> {
-    mc_nbt::write_network_value(buf, &name.to_nbt())?;
-    Ok(())
+    if let Some(bytes) = name.component() {
+        buf.put_slice(bytes);
+        Ok(())
+    } else {
+        write_literal_text_component(buf, name.text())
+    }
 }
 
 fn read_linear_move_properties<B: Buf>(buf: &mut B) -> Result<bool, CodecError> {
@@ -838,11 +845,10 @@ pub enum EntityDataValue {
         value: String,
     },
     /// `Component` serializer (id 5): `Display$TextDisplay.DATA_TEXT_ID`
-    /// (index 23). Vanilla `TRUSTED_STREAM_CODEC`; the payload is network NBT,
-    /// so the whole text component (text plus style) round-trips.
+    /// (index 23). The supported literal-text shape encodes as network NBT.
     Component {
         index: u8,
-        value: mc_data::Name,
+        value: String,
     },
     OptionalComponent {
         index: u8,
@@ -1148,7 +1154,7 @@ impl EntityDataValue {
                 buf.write_string(value, DEFAULT_MAX_STRING_LEN)?;
             }
             Self::Component { value, .. } => {
-                write_text_component(buf, value)?;
+                write_literal_text_component(buf, value)?;
             }
             Self::OptionalComponent { value, .. } => {
                 buf.write_bool(value.is_some());
@@ -1252,7 +1258,7 @@ impl EntityDataValue {
             },
             5 => Self::Component {
                 index,
-                value: read_text_component(buf)?,
+                value: read_literal_text_component(buf)?,
             },
             6 => Self::OptionalComponent {
                 index,

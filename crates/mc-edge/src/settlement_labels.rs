@@ -119,7 +119,7 @@ pub(crate) fn label_metadata(entity_id: i32, text: &str) -> ClientboundSetEntity
         entity_id,
         values: vec![WireEntityDataValue::Component {
             index: TEXT_INDEX,
-            value: mc_data::Name::plain(text),
+            value: text.to_owned(),
         }],
     }
 }
@@ -148,7 +148,7 @@ pub(crate) fn label_spawn_metadata(text: &str) -> Vec<WireEntityDataValue> {
         },
         WireEntityDataValue::Component {
             index: TEXT_INDEX,
-            value: mc_data::Name::plain(text),
+            value: text.to_owned(),
         },
     ]
 }

@@ -770,6 +770,30 @@ fn write_literal_text_component<B: BufMut>(buf: &mut B, text: &str) -> Result<()
     Ok(())
 }
 
+fn read_literal_text_component<B: Buf>(buf: &mut B) -> Result<String, CodecError> {
+    let fields = match mc_nbt::read_network_value(buf)? {
+        Tag::String(text) => return Ok(text),
+        Tag::Compound(fields) => fields,
+        _ => {
+            return Err(CodecError::NotSupported(
+                "ItemStack custom name must be a text component",
+            ));
+        }
+    };
+    let mut fields = fields.into_iter();
+    let Some((name, Tag::String(text))) = fields.next() else {
+        return Err(CodecError::NotSupported(
+            "ItemStack custom name must be a literal text component",
+        ));
+    };
+    if name != "text" || fields.next().is_some() {
+        return Err(CodecError::NotSupported(
+            "ItemStack custom name must be a literal text component",
+        ));
+    }
+    Ok(text)
+}
+
 fn add_component_hashes_to_budget(
     component_hash_count: &mut usize,
     additional: usize,
