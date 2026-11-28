@@ -1,0 +1,10 @@
+[[bug]]
+id = "HORSE-EQUIPMENT-INFLATES-NOT-VANILLA"
+title = "The horse's body and head-part equipment layers carry invented inflates (body 0.3, head_parts 0.25) instead of the vanilla ones (0.05, 0)."
+area = "client"
+repro = "source"
+severity = "minor"
+status = "open"
+source = "Found 2026-11-28 while closing MODEL-OPUS-11-HORSES (receipts/RigFauna/LEDGER.md, table 'Open deviations'): the main horse, donkey, mule, skeleton_horse and zombie_horse rigs now equal the vanilla 26.1.2 layer dump, but `horse_body_equipment.json` does not. Vanilla: body 0.05, head_parts 0, head/mane/mouth/tail/legs 0.1, ears -0.001. Published: body 0.3, head_parts 0.25."
+regression = []
+repro_check = "Model-space comparison against the vanilla layer dump (`scenarios/terra-armada-20261101/model-audit/opus-review/vanilla-26.1.2-layers.json`, `horse#saddle` and `horse_armor`), measured with the same `resources::transform` fold the client uses (`crates`/`src/entities/resources.rs`). The main rigs match; the equipment layers do not. The row needs a client fix and a scene that measures an equipped horse's body and head-part inflates (a saddle/armour fixture), not a silhouette count on the bare horse."

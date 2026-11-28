@@ -1,0 +1,10 @@
+[[bug]]
+id = "DONKEY-SADDLE-INVENTED-FOUR-CUBES"
+title = "Donkey, mule, skeleton_horse and zombie_horse saddles are invented 4-cube rigs; the vanilla DonkeyModel saddle layer reuses the horse saddle, and the horse saddle has stirrup straps."
+area = "client"
+repro = "source"
+severity = "minor"
+status = "open"
+source = "Same comparison as HORSE-EQUIPMENT-INFLATES-NOT-VANILLA (receipts/RigFauna/LEDGER.md): `horse_saddle_equipment.json` has 5 cubes and no stirrup straps where vanilla has 7 (`left_saddle_line`/`right_saddle_line`, `addBox(-3.1,-6,-8, 0,3,…)`), and `donkey_saddle_equipment.json`, `mule_saddle_equipment.json`, `skeleton_horse_saddle_equipment.json` and `zombie_horse_saddle_equipment.json` carry an invented 4-cube saddle instead of `DonkeyModel.createSaddleLayer(scale)`, which is the horse's."
+regression = []
+repro_check = "`DonkeyModel.createSaddleLayer` is the horse saddle, not a new shape: the four donkey/mule/skeleton/zombie files must therefore be the same 7 cubes with stirrup straps, and a scene can only tell them apart with the saddle actually equipped. Until that fixture exists the row rests on the vanilla decompile and the model comparison, not on a rendered frame."
