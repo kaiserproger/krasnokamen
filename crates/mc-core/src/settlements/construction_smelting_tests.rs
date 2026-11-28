@@ -622,7 +622,11 @@ fn smelting_reserves_bill_fuel_by_plain_identity_not_modelled_stacks() {
             .sum()
     };
     let mut modelled = ItemStack::new(sticks, 2);
-    modelled.item_model = Some(mc_data::Identifier::parse("test:custom_stick").unwrap().into());
+    modelled.item_model = Some(
+        mc_data::Identifier::parse("test:custom_stick")
+            .unwrap()
+            .into(),
+    );
     state.block_entities.get_mut(&CHEST).unwrap().slots[..4].clone_from_slice(&[
         ItemStack::new(sticks, 2),
         modelled,

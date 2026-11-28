@@ -13,8 +13,8 @@ use serde::{Deserialize, Serialize};
 #[path = "smelting_cache.rs"]
 mod cache;
 pub(crate) use crate::registry::{Product, SmeltingRecipe};
-pub(crate) use cache::Cache;
 use cache::Batch;
+pub(crate) use cache::Cache;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "SavedTask")]
@@ -619,17 +619,15 @@ fn insert(
         task.phase = Phase::Deliver;
         if inserted_raw > 0 {
             let settlement = v.settlement.expect("bound worker");
-            let record = state
-                .smelting_cache
-                .batches
-                .entry(at)
-                .or_insert(Batch {
-                    settlement,
-                    product: task.product,
-                    raw,
-                    count: 0,
-                });
-            if record.settlement == settlement && record.product == task.product && record.raw == raw
+            let record = state.smelting_cache.batches.entry(at).or_insert(Batch {
+                settlement,
+                product: task.product,
+                raw,
+                count: 0,
+            });
+            if record.settlement == settlement
+                && record.product == task.product
+                && record.raw == raw
             {
                 record.count = record.count.saturating_add(inserted_raw);
             } else {
