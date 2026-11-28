@@ -31,6 +31,7 @@ from .scene_shot_checks import (
     check_placed_head, check_player_head, check_player_head_registry, check_shade_override,
     check_baby_armor, check_entity_bogged, check_entity_stray, check_wither_skull_selection, check_pufferfish_uv, check_item_pose, check_entity_fire, check_entity_tnt, check_entity_falling_block, check_entity_lightning,
     check_rig_allay, check_rig_guardian, check_rig_parity, check_shelf_clock, check_shield_gui, check_structure_box,
+    check_rig_fauna, check_rig_horses,
     check_toasts,
     check_use_pose,
     check_cminor_chicken, check_cminor_cows, check_cminor_holy_chest, check_cminor_nautilus,
@@ -64,6 +65,8 @@ NAMED_FIXTURES = {
     "native-rig-parity": "rig_parity_scene.json",
     "native-rig-guardian": "rig_guardian_scene.json",
     "native-rig-allay": "rig_allay_scene.json",
+    "native-rig-fauna": "rig_fauna_scene.json",
+    "native-rig-horses": "rig_horses_scene.json",
     "native-entity-fire": "entity_fire_scene.json",
     "native-entity-tnt": "entity_tnt_scene.json",
     "native-entity-falling-block": "entity_falling_block_scene.json",
@@ -161,6 +164,14 @@ def validate_scenario(ctx: ProfileContext, scenario: dict[str, Any] | None = Non
         raise ValueError("java_plain requires --client java and a boolean value")
     if type(scenario.get("java_hide_chat", False)) is not bool or (scenario.get("java_hide_chat") and ctx.client != "java"):
         raise ValueError("java_hide_chat requires --client java and a boolean value")
+    client_env = scenario.get("client_env", {})
+    if not isinstance(client_env, dict) or any(
+            not isinstance(key, str) or not key.startswith("KRASNOKAMEN_CLIENT_")
+            or not isinstance(value, str) or not value
+            for key, value in client_env.items()):
+        # Only this client's own documented env switches (`KRASNOKAMEN_CLIENT_CROWD=0` and the
+        # like), so a scene cannot reach into the server or the harness through the client.
+        raise ValueError("client_env must map KRASNOKAMEN_CLIENT_* names to non-empty strings")
     if scenario.get("vanilla_singleplayer") is True:
         if ctx.client != "java":
             raise ValueError("vanilla singleplayer scenes require --client java")
@@ -331,8 +342,11 @@ def run(
         old_xdg = os.environ.get("XDG_DATA_HOME")
         old_packs = os.environ.get("KRASNOKAMEN_CLIENT_RESOURCE_PACKS")
         old_language = os.environ.get("KRASNOKAMEN_CLIENT_LANGUAGE")
+        old_scene_env = {key: os.environ.get(key) for key in client_env}
         try:
             os.environ["XDG_DATA_HOME"] = str(xdg)
+            for key, value in client_env.items():
+                os.environ[key] = value
             if ctx.client != "java" and "language" in settings:
                 os.environ["KRASNOKAMEN_CLIENT_LANGUAGE"] = settings["language"]
             if ctx.scenario_id in ("native-player-head", "native-placed-head"):
@@ -352,7 +366,8 @@ def run(
         finally:
             for key, old in (("XDG_DATA_HOME", old_xdg),
                              ("KRASNOKAMEN_CLIENT_RESOURCE_PACKS", old_packs),
-                             ("KRASNOKAMEN_CLIENT_LANGUAGE", old_language)):
+                             ("KRASNOKAMEN_CLIENT_LANGUAGE", old_language),
+                             *((key, value) for key, value in old_scene_env.items())):
                 if old is None:
                     os.environ.pop(key, None)
                 else:
@@ -412,6 +427,10 @@ def run(
                 check_rig_guardian(probe, artifact)
             elif ctx.scenario_id == "native-rig-allay":
                 check_rig_allay(probe, artifact)
+            elif ctx.scenario_id == "native-rig-fauna":
+                check_rig_fauna(probe, artifact)
+            elif ctx.scenario_id == "native-rig-horses":
+                check_rig_horses(probe, artifact)
             elif ctx.scenario_id == "native-entity-fire":
                 check_entity_fire(probe, artifact)
             elif ctx.scenario_id == "native-entity-tnt":

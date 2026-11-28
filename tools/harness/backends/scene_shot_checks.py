@@ -1666,6 +1666,110 @@ def _check_cpu_rig_layer(probe: ProbeSteps, artifact: Path, shot: str, entity_ty
         probe.check("rig_layer_x_span_at_least", spans[0] >= x_span_floor)
 
 
+# MODEL-OPUS-11-HORSES and MODEL-OPUS-11-RABBIT-FOX-PANDA-VEX: the authored rest extents of the
+# vanilla 26.1.2 layer dump, in model pixels (1/16 block). Each span is the min/max of every bone's
+# cubes after the dump's own pivots, rotations and scales (the equine root carries 1.1, the donkey
+# and mule 0.87 plus the donkey mesh transform), so the numbers are derived from the authored
+# geometry and not from a rendered run: `minecraft:rabbit#main`, `#fox`, `#panda`, `#vex`, `#horse`,
+# `#donkey`, `#mule`, `#skeleton_horse`, `#zombie_horse` in
+# model-audit/opus-review/vanilla-26.1.2-layers.json. `cubes` is that layer's cube count, which is
+# the client's emitted quad count / 6 and its index count / 36 (six faces per cube).
+FAUNA_ROW = (
+    ("rabbit", "rabbit", "minecraft:rabbit", 9, (11.675, 17.127, 15.311)),
+    ("fox", "fox", "minecraft:fox", 10, (8.0, 11.501, 29.197)),
+    ("panda", "panda", "minecraft:panda", 9, (19.0, 20.5, 36.0)),
+    ("vex", "vex", "minecraft:vex", 7, (5.8, 11.0, 11.5)),
+)
+HORSES_ROW = (
+    ("horse", "horse", "minecraft:horse", 12, (11.11, 37.122, 45.129)),
+    ("donkey", "donkey", "minecraft:donkey", 14, (13.92, 31.602, 35.693)),
+    ("mule", "mule", "minecraft:mule", 14, (14.72, 33.418, 37.744)),
+    ("skeleton_horse", "skeleton-horse", "minecraft:skeleton_horse", 12, (10.1, 33.747, 41.026)),
+    ("zombie_horse", "zombie-horse", "minecraft:zombie_horse", 12, (10.1, 33.747, 41.026)),
+)
+# Rounding of the reported bounds is 1/1000 block; the authored spans are exact to 1/16 px, i.e.
+# 3.9e-5 block, and every pre-image rig differs by at least 0.18 block on one axis.
+RIG_SPAN_TOLERANCE = 0.02
+
+
+def _check_cpu_rig_extents(probe: ProbeSteps, artifact: Path, rows: tuple) -> None:
+    """One stationary CPU-path mob per shot: its own layer is the authored vanilla rig.
+
+    Angled at the rows that no frame could witness before: MODEL-OPUS-11-HORSES (a horse is a
+    `crowd::KINDS` member, so the scene runs with `KRASNOKAMEN_CLIENT_CROWD=0`; the assertion then
+    reads the CPU pass the crowd composite is built from) and MODEL-OPUS-11-RABBIT-FOX-PANDA-VEX
+    (a vex's cutout count is the same 42 quads on both rigs, so counts alone never separated them).
+    The measurement is the framed entity's own `EntityCutout` slice (CM-4, cloud-free): its cube
+    count and its per-axis spans. Both are the authored vanilla numbers above, so a rig that keeps
+    the vanilla cube count but moves proportions (horse: 12 cubes on both sides) still fails.
+    """
+    for species, shot, entity_type, cubes, spans in rows:
+        shots = _qa._load_shots(probe, artifact, ("empty", shot))
+        ref, frame = shots["empty"][0], shots[shot][0]
+        probe.check(f"{species}_rig_camera_unchanged", all(
+            abs(a - b) < 0.01 for a, b in zip(ref["camera_position"], frame["camera_position"])
+        ) and abs(ref["yaw"] - frame["yaw"]) < 0.01 and abs(ref["pitch"] - frame["pitch"]) < 0.01)
+        empty_layers = (ref.get("entity_extraction") or {}).get("entity_layer_geometry") or []
+        probe.check(f"{species}_empty_frame_has_no_rig_layer",
+                    _rig_body_layer({"entity_layer_geometry": empty_layers}) is None)
+        extraction = frame.get("entity_extraction") or {}
+        dump = artifact / f"{shot}-entities.json"
+        dumped = []
+        if dump.is_file():
+            dumped = (json.loads(dump.read_text()).get("entities") or [])
+        probe.report[f"{species}_dump_entities"] = [entity.get("entity_type") for entity in dumped]
+        probe.check(f"{species}_reached_client",
+                    int(extraction.get("eligible") or 0) >= 1
+                    and any(entity.get("entity_type") == entity_type for entity in dumped))
+        probe.check(f"{species}_single_entity", extraction.get("submitted") == 1)
+        probe.check(f"{species}_cpu_path", int(extraction.get("crowd") or 0) == 0)
+        probe.check(f"{species}_rig_rendered", not extraction.get("unrendered"))
+        layer = _rig_body_layer(extraction)
+        probe.report[f"{species}_rig_layers"] = extraction.get("entity_layer_geometry") or []
+        probe.check(f"{species}_rig_layer_present", layer is not None)
+        if layer is None:
+            probe.check(f"{species}_rig_cube_count", False)
+            probe.check(f"{species}_rig_spans_are_vanilla", False)
+            continue
+        probe.report[f"{species}_rig_indices"] = int(layer.get("indices") or 0)
+        probe.report[f"{species}_rig_quads"] = int(layer.get("quads") or 0)
+        measured = [round(float(layer["max"][axis]) - float(layer["min"][axis]), 4) for axis in range(3)]
+        authored = [round(span / 16.0, 4) for span in spans]
+        probe.report[f"{species}_rig_spans"] = measured
+        probe.report[f"{species}_rig_authored_spans"] = authored
+        probe.report[f"{species}_rig_authored_cubes"] = cubes
+        probe.check(f"{species}_rig_cube_count",
+                    int(layer.get("indices") or 0) == cubes * 36
+                    and int(layer.get("quads") or 0) == cubes * 6)
+        probe.check(f"{species}_rig_spans_are_vanilla",
+                    all(abs(measured[axis] - authored[axis]) <= RIG_SPAN_TOLERANCE
+                        for axis in range(3)))
+
+
+def check_rig_fauna(probe: ProbeSteps, artifact: Path) -> None:
+    """MODEL-OPUS-11-RABBIT-FOX-PANDA-VEX: the four rigs render at the vanilla dump's extents."""
+    _check_cpu_rig_extents(probe, artifact, FAUNA_ROW)
+    probe.report["visual_review_required"] = [
+        "Inspect rabbit/fox/panda/vex frames: spans prove proportions, not which faces carry which texels."
+    ]
+
+
+def check_rig_horses(probe: ProbeSteps, artifact: Path) -> None:
+    """MODEL-OPUS-11-HORSES: the five equine rigs render at the vanilla dump's extents.
+
+    Horses, skeleton horses and zombie horses are `crowd::KINDS` members, so this scene's
+    `client_env` keeps them on the CPU path (`KRASNOKAMEN_CLIENT_CROWD=0`); `crowd` is reported and
+    asserted 0 per shot. The crowd composite is built from the same rig (`crowd::composite`), so
+    the extents the CPU pass reports are the extents the composite carries, but this scene does not
+    draw through the instanced renderer itself.
+    """
+    _check_cpu_rig_extents(probe, artifact, HORSES_ROW)
+    probe.report["visual_review_required"] = [
+        "Inspect horse/donkey/mule/skeleton/zombie frames: spans prove proportions; the saddle and "
+        "horse-armour overlay rigs are not equipped in this fixture."
+    ]
+
+
 def check_entity_bogged(probe: ProbeSteps, artifact: Path) -> None:
     """MODEL-OPUS-N8: one bogged submits the 26.3 rig's own cube layer.
 
