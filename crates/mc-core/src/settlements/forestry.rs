@@ -117,6 +117,14 @@ impl Clearance {
         self
     }
 
+    /// The working settlement, when this clearance is bound to one.
+    pub(crate) fn territory<'a>(
+        &self,
+        state: &'a TickState,
+    ) -> Option<&'a super::SettlementRecord> {
+        self.territory.and_then(|id| state.settlements.get(id))
+    }
+
     /// The cell is the working village's property (owner D27.4).
     pub(crate) fn village_property(&self, state: &TickState, at: [i32; 3]) -> bool {
         self.territory
@@ -1055,7 +1063,7 @@ pub(crate) fn lot_has_tree(
     let mut lot_has_tree = planted_crown_overlaps(state, bounds);
     for x in project.origin[0]..project.origin[0] + i32::from(size[0]) {
         for z in project.origin[2]..project.origin[2] + i32::from(size[2]) {
-            let y = super::construction::surface_y_for_lot(
+            let y = super::construction::preparation::liquid::ground_y_for_lot(
                 state,
                 project.origin[1],
                 x,
@@ -1118,7 +1126,10 @@ pub(crate) fn cells(
     let mut lot = Vec::new();
     for x in project.origin[0]..project.origin[0] + i32::from(size[0]) {
         for z in project.origin[2]..project.origin[2] + i32::from(size[2]) {
-            let Some(y) = super::construction::surface_y_for_lot(
+            // The lot path of `surface_y_for_lot`: inside the territory a
+            // deeper or higher ground is still the plan's column (owner
+            // D7/D45), exactly as the site search discovered it.
+            let Some(y) = super::construction::preparation::liquid::ground_y_for_lot(
                 state,
                 project.origin[1],
                 x,

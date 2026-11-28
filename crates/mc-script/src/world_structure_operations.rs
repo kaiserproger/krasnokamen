@@ -153,7 +153,14 @@ pub const MAX_WORLD_COMMIT_PORTION: usize = 512;
 pub const MAX_STRUCTURE_RESOURCE_TYPES: usize = 16;
 /// Maximum stages one structure snapshot may plan.
 pub const MAX_STRUCTURE_STAGES: usize = 32;
+/// Maximum extent of a reserved footprint along X and Z.
 pub const MAX_BLUEPRINT_FOOTPRINT_AXIS: i32 = 64;
+/// Maximum extent of a reserved footprint along Y. A settlement snapshot spans
+/// from its deepest fill to its authored roof, and a plugin survey may reserve
+/// the whole world bounds axis (owner D7/D45). The working volume
+/// `settlement_preparation` may additionally reach the highest cut above the
+/// roof, under the same bound.
+pub const MAX_BLUEPRINT_RESERVED_HEIGHT: i32 = MAX_WORLD_BOUNDS_AXIS;
 /// Whether the surveyed chunks are currently loaded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1188,7 +1195,8 @@ fn validate_commit_portion(work_units: u64) -> Result<(), ScriptDtoError> {
 }
 
 fn validate_blueprint_footprint(size: [i32; 3]) -> Result<(), ScriptDtoError> {
-    validate_axis_bounded(size, MAX_BLUEPRINT_FOOTPRINT_AXIS)
+    validate_axis_bounded([size[0], 1, size[2]], MAX_BLUEPRINT_FOOTPRINT_AXIS)?;
+    validate_axis_bounded([1, size[1], 1], MAX_BLUEPRINT_RESERVED_HEIGHT)
 }
 
 fn validate_axis_bounded(size: [i32; 3], max: i32) -> Result<(), ScriptDtoError> {
@@ -1272,4 +1280,59 @@ fn validate_reservation_ref(value: &str) -> Result<(), ScriptDtoError> {
 
 fn validate_feature_id(value: &str) -> Result<(), ScriptDtoError> {
     validate_bounded_nonempty("world feature id", value, MAX_WORLD_FEATURE_ID_BYTES)
+}
+
+#[cfg(test)]
+mod reserved_volume_tests {
+    use super::*;
+
+    fn snapshot(reserved_footprint: [i32; 3]) -> ScriptStructureSnapshot {
+        ScriptStructureSnapshot::new(
+            "volume-1".into(),
+            "krasnokamen-settlements:storage".into(),
+            "minecraft:overworld".into(),
+            ScriptStructureState::Prepared,
+            1,
+            [0, 64, 0],
+            0,
+            reserved_footprint,
+            Vec::new(),
+            0,
+            0,
+            "a".repeat(64),
+            None,
+            0,
+            Vec::new(),
+            Vec::new(),
+            None,
+            Vec::new(),
+        )
+    }
+
+    /// Owner D7/D45: terrain work inside a settlement stretches a structure's
+    /// prepared volume far past a blueprint's height; only X and Z keep the
+    /// 64-block footprint bound, Y takes the world bounds axis.
+    #[test]
+    fn a_reserved_volume_may_be_far_taller_than_wide() {
+        assert_eq!(snapshot([5, 70, 9]).validate(), Ok(()));
+        assert_eq!(
+            snapshot([5, MAX_BLUEPRINT_RESERVED_HEIGHT, 9]).validate(),
+            Ok(())
+        );
+        assert!(
+            snapshot([5, MAX_BLUEPRINT_RESERVED_HEIGHT + 1, 9])
+                .validate()
+                .is_err()
+        );
+        assert!(
+            snapshot([MAX_BLUEPRINT_FOOTPRINT_AXIS + 1, 10, 9])
+                .validate()
+                .is_err()
+        );
+        assert!(
+            snapshot([5, 10, MAX_BLUEPRINT_FOOTPRINT_AXIS + 1])
+                .validate()
+                .is_err()
+        );
+    }
 }

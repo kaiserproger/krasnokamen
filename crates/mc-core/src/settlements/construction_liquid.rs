@@ -100,7 +100,26 @@ pub(crate) fn ground_y_for_lot(
     lot: Option<ScriptWorldBounds>,
     clearance: &mut crate::settlements::forestry::Clearance,
 ) -> Option<i32> {
-    surface_y_for_lot(state, anchor_y, x, z, lot, clearance)
+    surface_y_for_lot(state, anchor_y, x, z, lot, clearance).or_else(|| {
+        // Owner D7/D45: inside the settlement the terrain's height is no reason
+        // to refuse a lot column. Past the eight-block band the search widens by
+        // bands up to the prepared volume's bound (`terrain::SPAN`), the upper
+        // band first, and stays inside the territory sphere.
+        lot?;
+        let record = clearance.territory(state)?;
+        let band = crate::settlements::construction::SITE_BAND;
+        let span = super::terrain::SPAN;
+        (1..=span / band).find_map(|k| {
+            let inside = |y: &i32| record.contains([x, *y, z]);
+            let up = anchor_y + band * k + 1..=anchor_y + band * (k + 1);
+            let down = anchor_y - band * (k + 1)..=anchor_y - band * k - 1;
+            [up, down].into_iter().find_map(|window| {
+                let first = window.clone().find(inside)?;
+                let last = window.rev().find(inside)?;
+                surface_y_between(state, first..=last, x, z, lot, clearance)
+            })
+        })
+    })
 }
 
 /// Highest standing surface of one column inside `window`.

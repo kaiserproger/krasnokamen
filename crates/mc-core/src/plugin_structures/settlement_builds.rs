@@ -995,6 +995,27 @@ pub(super) fn debit(
             }
             return Err(Failure::Blocked);
         }
+        // Nothing is debited for a write the live world no longer allows: a cut
+        // under the builder's own feet or under a falling block (it would drop
+        // into the cleared cell or onto the builder), and a fill into lava the
+        // admitted plan never held (a late flow the proof did not cover).
+        if cell.state == state.registry.states.air
+            && block != cell.state
+            && crate::settlements::construction::preparation::terrain::cut_unsafe(
+                state, slot, cell.at,
+            )
+        {
+            return Err(Failure::Blocked);
+        }
+        if cell.state != state.registry.states.air
+            && matches!(
+                crate::settlements::construction::preparation::liquid::contained(state, block),
+                Some((crate::fluids::Fluid::Lava, _))
+            )
+            && portions::identity(state, block)? != *expected
+        {
+            return Err(Failure::Blocked);
+        }
         // Any actual cut into air, whichever branch credits it, never opens a
         // path for water or lava into the site.
         if cell.state == state.registry.states.air && block != cell.state {
@@ -1338,6 +1359,44 @@ pub(crate) fn site_bounds(
         return None;
     }
     site_reservation(state, record).ok()
+}
+
+/// The site reservations of every other active project of the settlement,
+/// resolved once so a planner tests many bodies against them without walking
+/// the ledger per body.
+pub(crate) fn other_sites(
+    state: &TickState,
+    settlement: SettlementId,
+    except: &str,
+) -> Vec<ScriptWorldBounds> {
+    crate::settlements::construction::projects_of(&state.settlements, settlement)
+        .filter(|other| other.structure != except)
+        .filter_map(|other| site_bounds(state, other.settlement, &other.structure))
+        .collect()
+}
+
+/// Whether any cell of the project's current stage satisfies `matches`, the
+/// builder's question of which reach rule the stage's cells were planned under.
+/// Read from the live record on every ask: recovery may substitute another
+/// same-size set at the same index, so a memo keyed by the stage's index and
+/// length would keep a rule the replaced cells never had (D7/D45 review). The
+/// scan is bounded by the stage length and stops at its first terrain cell.
+pub(crate) fn stage_has_terrain(
+    state: &TickState,
+    settlement: SettlementId,
+    handle: &str,
+    matches: impl Fn([i32; 3]) -> bool,
+) -> bool {
+    let Ok(ledger) = ledger(state) else {
+        return false;
+    };
+    let Ok(record) = structure(&ledger, &owner(settlement), handle) else {
+        return false;
+    };
+    record
+        .cells
+        .get(record.snapshot.current_stage_index as usize)
+        .is_some_and(|cells| cells.iter().any(|cell| matches(cell.at)))
 }
 
 /// Whether a body standing with its feet at `pos` (half width, height) would

@@ -1,0 +1,338 @@
+mem-run: scope -p MemoryMax=12G -p MemorySwapMax=1G -p CPUQuota=800% -p CPUWeight=50 nice=19 exclusive=0 perf=0 cpus=all slice=solaris-heavy.slice target=/run/media/kaiserroman/games/solaris-work/targets/slot-r expect=8583MiB key='cargo nextest run -p mc-core --lib settlements::construction::terrain_tests'
+mimalloc: option 'show_errors': 0
+mimalloc: option 'show_stats': 1
+mimalloc: option 'verbose': 1
+mimalloc: option 'eager_commit': 1
+mimalloc: option 'arena_eager_commit': 2
+mimalloc: option 'purge_decommits': 1
+mimalloc: option 'allow_large_os_pages': 0
+mimalloc: option 'reserve_huge_os_pages': 0
+mimalloc: option 'reserve_huge_os_pages_at': -1
+mimalloc: option 'reserve_os_memory': 0
+mimalloc: option 'deprecated_segment_cache': 0
+mimalloc: option 'deprecated_page_reset': 0
+mimalloc: option 'abandoned_page_purge': 0
+mimalloc: option 'deprecated_segment_reset': 0
+mimalloc: option 'eager_commit_delay': 1
+mimalloc: option 'purge_delay': 10
+mimalloc: option 'use_numa_nodes': 0
+mimalloc: option 'limit_os_alloc': 0
+mimalloc: option 'os_tag': 100
+mimalloc: option 'max_errors': 16
+mimalloc: option 'max_warnings': 16
+mimalloc: option 'max_segment_reclaim': 8
+mimalloc: option 'destroy_on_exit': 0
+mimalloc: option 'arena_reserve': 1048576
+mimalloc: option 'arena_purge_mult': 10
+mimalloc: option 'purge_extend_delay': 1
+mimalloc: process init: 0x7f9337792200
+mimalloc: secure level: 0
+mimalloc: mem tracking: none
+heap stats:     peak       total       freed     current        unit       count   
+  reserved:     0           0           0           0                                ok
+ committed:     0           0           0           0                                ok
+     reset:     0      
+    purged:     0      
+   touched:     0           0           0           0                                ok
+  segments:     0           0           0           0                                ok
+-abandoned:     0           0           0           0                                ok
+   -cached:     0           0           0           0                                ok
+     pages:     0           0           0           0                                ok
+-abandoned:     0           0           0           0                                ok
+ -extended:     0      
+ -noretire:     0      
+     mmaps:     0      
+   commits:     0      
+    resets:     0      
+    purges:     0      
+   threads:     0           0           0           0                                ok
+  searches:     0.0 avg
+mimalloc: using 1 numa regions
+numa nodes:     1
+   elapsed:     0.028 s
+   process: user: 0.016 s, system: 0.008 s, faults: 0, rss: 13.2 MiB
+mimalloc: process done: 0x7f9337792200
+warning: linker stderr: mimalloc: process init: 0x75DAE9D167C0
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x75DAE9CF6000, alignment: 0x10000, commit: 1)
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x75DAE931D000, alignment: 0x10000, commit: 1)
+         v3.2.8, relwithdebinfo (built on Feb 23 2026, 20:29:59)
+         option 'show_errors': 0 
+         option 'show_stats': 1 
+         option 'verbose': 1 
+         option 'deprecated_eager_commit': 1 
+         option 'arena_eager_commit': 2 
+         option 'purge_decommits': 1 
+         option 'allow_large_os_pages': 0 
+         option 'reserve_huge_os_pages': 0 
+         option 'reserve_huge_os_pages_at': -1 
+         option 'reserve_os_memory': 0 KiB
+         option 'deprecated_segment_cache': 0 
+         option 'deprecated_page_reset': 0 
+         option 'deprecated_abandoned_page_purge': 0 
+         option 'deprecated_segment_reset': 0 
+         option 'deprecated_eager_commit_delay': 1 
+         option 'purge_delay': 1000 
+         option 'use_numa_nodes': 0 
+         option 'disallow_os_alloc': 0 
+         option 'os_tag': 100 
+         option 'max_errors': 32 
+         option 'max_warnings': 32 
+         option 'deprecated_max_segment_reclaim': 10 
+         option 'destroy_on_exit': 0 
+         option 'arena_reserve': 1048576 KiB
+         option 'arena_purge_mult': 1 
+         option 'deprecated_purge_extend_delay': 1 
+         option 'disallow_arena_alloc': 0 
+         option 'retry_on_oom': 400 
+         option 'visit_abandoned': 0 
+         option 'guarded_min': 0 
+         option 'guarded_max': 1073741824 
+         option 'guarded_precise': 0 
+         option 'guarded_sample_rate': 0 
+         option 'guarded_sample_seed': 0 
+         option 'generic_collect': 10000 
+         option 'page_reclaim_on_free': 0 
+         option 'page_full_retain': 2 
+         option 'page_max_candidates': 4 
+         option 'max_vabits': 0 
+         option 'pagemap_commit': 0 
+         option 'page_commit_on_demand': 0 
+         option 'page_max_reclaim': -1 
+         option 'page_cross_thread_max_reclaim': 32 
+         option 'allow_thp': 1 
+         option 'minimal_purge_size': 0 KiB
+         option 'arena_max_object_size': 2097152 KiB
+         debug level : 0
+         secure level: 0
+         mem tracking: none
+         mimalloc: reserved 1048576 KiB memory
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `workspace-features` (build script) generated 1 warning
+   Compiling mc-core v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/SpainD7Re/crates/mc-core)
+warning: linker stderr: mimalloc: process init: 0x782ED14E07C0
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x782ED0B6D000, alignment: 0x10000, commit: 1)
+         v3.2.8, relwithdebinfo (built on Feb 23 2026, 20:29:59)
+         option 'show_errors': 0 
+         option 'show_stats': 1 
+         option 'verbose': 1 
+         option 'deprecated_eager_commit': 1 
+         option 'arena_eager_commit': 2 
+         option 'purge_decommits': 1 
+         option 'allow_large_os_pages': 0 
+         option 'reserve_huge_os_pages': 0 
+         option 'reserve_huge_os_pages_at': -1 
+         option 'reserve_os_memory': 0 KiB
+         option 'deprecated_segment_cache': 0 
+         option 'deprecated_page_reset': 0 
+         option 'deprecated_abandoned_page_purge': 0 
+         option 'deprecated_segment_reset': 0 
+         option 'deprecated_eager_commit_delay': 1 
+         option 'purge_delay': 1000 
+         option 'use_numa_nodes': 0 
+         option 'disallow_os_alloc': 0 
+         option 'os_tag': 100 
+         option 'max_errors': 32 
+         option 'max_warnings': 32 
+         option 'deprecated_max_segment_reclaim': 10 
+         option 'destroy_on_exit': 0 
+         option 'arena_reserve': 1048576 KiB
+         option 'arena_purge_mult': 1 
+         option 'deprecated_purge_extend_delay': 1 
+         option 'disallow_arena_alloc': 0 
+         option 'retry_on_oom': 400 
+         option 'visit_abandoned': 0 
+         option 'guarded_min': 0 
+         option 'guarded_max': 1073741824 
+         option 'guarded_precise': 0 
+         option 'guarded_sample_rate': 0 
+         option 'guarded_sample_seed': 0 
+         option 'generic_collect': 10000 
+         option 'page_reclaim_on_free': 0 
+         option 'page_full_retain': 2 
+         option 'page_max_candidates': 4 
+         option 'max_vabits': 0 
+         option 'pagemap_commit': 0 
+         option 'page_commit_on_demand': 0 
+         option 'page_max_reclaim': -1 
+         option 'page_cross_thread_max_reclaim': 32 
+         option 'allow_thp': 1 
+         option 'minimal_purge_size': 0 KiB
+         option 'arena_max_object_size': 2097152 KiB
+         debug level : 0
+         secure level: 0
+         mem tracking: none
+         mimalloc: reserved 1048576 KiB memory
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `mc-core` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 18s
+────────────
+ Nextest run ID 607a4538-a1ae-4a91-94f5-b8be0461c4f9 with nextest profile: default
+    Starting 26 tests across 1 binary (5479 tests skipped)
+        PASS [   6.649s] ( 1/26) mc-core settlements::construction::terrain_tests::a_flat_tie_goes_to_the_lot_nearest_the_anchor
+        PASS [   7.808s] ( 2/26) mc-core settlements::construction::terrain_tests::a_credited_cut_survives_a_journal_reopen
+        FAIL [   8.257s] ( 3/26) mc-core settlements::construction::terrain_tests::a_lot_whose_only_approach_runs_under_a_low_ceiling_is_refused
+  stdout ───
+
+    running 1 test
+    test settlements::construction::terrain_tests::a_lot_whose_only_approach_runs_under_a_low_ceiling_is_refused ... FAILED
+
+    failures:
+
+    failures:
+        settlements::construction::terrain_tests::a_lot_whose_only_approach_runs_under_a_low_ceiling_is_refused
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5504 filtered out; finished in 8.18s
+
+  stderr ───
+
+    thread 'settlements::construction::terrain_tests::a_lot_whose_only_approach_runs_under_a_low_ceiling_is_refused' (3181568) panicked at crates/mc-core/src/settlements/construction_terrain_tests.rs:901:49:
+    the pit lot is accepted in the open: TerrainNoAccess
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+        PASS [  11.485s] ( 4/26) mc-core settlements::construction::terrain_tests::a_full_store_and_carry_wait_without_editing_or_losing_the_excavated_block
+        FAIL [  11.632s] ( 5/26) mc-core settlements::construction::terrain_tests::a_hillside_far_above_the_roof_is_cut_by_a_stair_the_builder_climbs
+  stdout ───
+
+    running 1 test
+    test settlements::construction::terrain_tests::a_hillside_far_above_the_roof_is_cut_by_a_stair_the_builder_climbs ... FAILED
+
+    failures:
+
+    failures:
+        settlements::construction::terrain_tests::a_hillside_far_above_the_roof_is_cut_by_a_stair_the_builder_climbs
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5504 filtered out; finished in 11.53s
+
+  stderr ───
+
+    thread 'settlements::construction::terrain_tests::a_hillside_far_above_the_roof_is_cut_by_a_stair_the_builder_climbs' (3181566) panicked at crates/mc-core/src/settlements/construction_terrain_tests.rs:845:49:
+    the hillside lot is accepted: TerrainNoAccess
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+        PASS [  14.714s] ( 6/26) mc-core settlements::construction::terrain_tests::a_foundation_shortfall_waits_as_collecting_material_then_finishes
+        PASS [  18.343s] ( 7/26) mc-core settlements::construction::terrain_tests::a_cut_credit_block_and_cursor_survive_the_record_round_trip
+        FAIL [  19.300s] ( 8/26) mc-core settlements::construction::terrain_tests::a_late_edited_cut_above_the_roof_survives_a_journal_reopen
+  stdout ───
+
+    running 1 test
+    test settlements::construction::terrain_tests::a_late_edited_cut_above_the_roof_survives_a_journal_reopen ... FAILED
+
+    failures:
+
+    failures:
+        settlements::construction::terrain_tests::a_late_edited_cut_above_the_roof_survives_a_journal_reopen
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5504 filtered out; finished in 18.94s
+
+  stderr ───
+
+    thread 'settlements::construction::terrain_tests::a_late_edited_cut_above_the_roof_survives_a_journal_reopen' (3181597) panicked at crates/mc-core/src/settlements/construction_tests.rs:235:5:
+    a queued owner order still waits for its site after 64 planning passes
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+        PASS [  14.692s] ( 9/26) mc-core settlements::construction::terrain_tests::a_lot_within_the_old_limits_costs_the_terrain_plan_nothing
+        FAIL [  14.228s] (10/26) mc-core settlements::construction::terrain_tests::a_pit_deeper_than_the_reach_is_ramped_and_filled_by_a_walking_builder
+  stdout ───
+
+    running 1 test
+    test settlements::construction::terrain_tests::a_pit_deeper_than_the_reach_is_ramped_and_filled_by_a_walking_builder ... FAILED
+
+    failures:
+
+    failures:
+        settlements::construction::terrain_tests::a_pit_deeper_than_the_reach_is_ramped_and_filled_by_a_walking_builder
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5504 filtered out; finished in 14.14s
+
+  stderr ───
+
+    thread 'settlements::construction::terrain_tests::a_pit_deeper_than_the_reach_is_ramped_and_filled_by_a_walking_builder' (3183378) panicked at crates/mc-core/src/settlements/construction_terrain_tests.rs:788:60:
+    the pit lot is accepted: TerrainNoAccess
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+        FAIL [   8.803s] (11/26) mc-core settlements::construction::terrain_tests::a_seventy_high_reservation_survives_a_restart
+  stdout ───
+
+    running 1 test
+    test settlements::construction::terrain_tests::a_seventy_high_reservation_survives_a_restart ... FAILED
+
+    failures:
+
+    failures:
+        settlements::construction::terrain_tests::a_seventy_high_reservation_survives_a_restart
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5504 filtered out; finished in 8.74s
+
+  stderr ───
+
+    thread 'settlements::construction::terrain_tests::a_seventy_high_reservation_survives_a_restart' (3185176) panicked at crates/mc-core/src/settlements/construction_terrain_tests.rs:1809:9:
+    the tall hill lot is accepted: Some(TerrainNoAccess)
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+        PASS [  16.152s] (12/26) mc-core settlements::construction::terrain_tests::a_sealed_shaft_deeper_than_the_reach_is_a_named_refusal
+        PASS [  11.553s] (13/26) mc-core settlements::construction::terrain_tests::excavated_solids_are_credited_once_and_the_fill_is_debited
+        PASS [  15.287s] (14/26) mc-core settlements::construction::terrain_tests::an_authored_floor_still_refuses_fluid_on_its_own_cell
+        PASS [  26.487s] (15/26) mc-core settlements::construction::terrain_tests::a_restart_keeps_the_tie_winner
+        PASS [  14.732s] (16/26) mc-core settlements::construction::terrain_tests::lava_arriving_before_the_cut_blocks_the_write
+        PASS [   7.192s] (17/26) mc-core settlements::construction::terrain_tests::liquid_in_the_volume_and_lava_in_the_shell_refuse_the_site
+        FAIL [  14.104s] (18/26) mc-core settlements::construction::terrain_tests::lava_that_appears_beside_a_stand_ends_it
+  stdout ───
+
+    running 1 test
+    test settlements::construction::terrain_tests::lava_that_appears_beside_a_stand_ends_it ... FAILED
+
+    failures:
+
+    failures:
+        settlements::construction::terrain_tests::lava_that_appears_beside_a_stand_ends_it
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5504 filtered out; finished in 14.04s
+
+  stderr ───
+
+    thread 'settlements::construction::terrain_tests::lava_that_appears_beside_a_stand_ends_it' (3188563) panicked at crates/mc-core/src/settlements/construction_tests.rs:235:5:
+    a queued owner order still waits for its site after 64 planning passes
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+        PASS [   4.770s] (19/26) mc-core settlements::construction::terrain_tests::player_terrain_is_village_property_inside_the_territory_only
+        PASS [   8.871s] (20/26) mc-core settlements::construction::terrain_tests::player_terrain_edited_after_admission_outside_the_territory_stops_the_debit
+        PASS [  38.304s] (21/26) mc-core settlements::construction::terrain_tests::a_reordered_walk_of_the_same_length_restarts_the_sweep
+        PASS [   8.679s] (22/26) mc-core settlements::construction::terrain_tests::player_terrain_edits_inside_the_territory_are_cut_and_credited_at_debit
+        PASS [  28.545s] (23/26) mc-core settlements::construction::terrain_tests::a_stale_ranking_restarts_instead_of_admitting_the_old_winner
+        FAIL [   5.217s] (24/26) mc-core settlements::construction::terrain_tests::the_fill_below_the_floor_and_the_roof_block_are_levelled_within_reach
+  stdout ───
+
+    running 1 test
+    test settlements::construction::terrain_tests::the_fill_below_the_floor_and_the_roof_block_are_levelled_within_reach ... FAILED
+
+    failures:
+
+    failures:
+        settlements::construction::terrain_tests::the_fill_below_the_floor_and_the_roof_block_are_levelled_within_reach
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5504 filtered out; finished in 5.13s
+
+  stderr ───
+
+    thread 'settlements::construction::terrain_tests::the_fill_below_the_floor_and_the_roof_block_are_levelled_within_reach' (3192090) panicked at crates/mc-core/src/settlements/construction_terrain_tests.rs:438:9:
+    assertion `left == right` failed: a fill column 12 blocks deep is levelled inside the territory
+      left: Err(TerrainNoAccess)
+     right: Ok(12)
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+        PASS [   7.792s] (25/26) mc-core settlements::construction::terrain_tests::terrain_is_cut_top_down_and_no_step_drops_more_than_one_block
+        PASS [  30.979s] (26/26) mc-core settlements::construction::terrain_tests::cheapest_lot_beyond_the_first_cursor_batch_wins_the_completed_sweep
+────────────
+     Summary [  52.332s] 26 tests run: 19 passed, 7 failed, 5479 skipped
+        FAIL [   8.257s] ( 3/26) mc-core settlements::construction::terrain_tests::a_lot_whose_only_approach_runs_under_a_low_ceiling_is_refused
+        FAIL [  11.632s] ( 5/26) mc-core settlements::construction::terrain_tests::a_hillside_far_above_the_roof_is_cut_by_a_stair_the_builder_climbs
+        FAIL [  19.300s] ( 8/26) mc-core settlements::construction::terrain_tests::a_late_edited_cut_above_the_roof_survives_a_journal_reopen
+        FAIL [  14.228s] (10/26) mc-core settlements::construction::terrain_tests::a_pit_deeper_than_the_reach_is_ramped_and_filled_by_a_walking_builder
+        FAIL [   8.803s] (11/26) mc-core settlements::construction::terrain_tests::a_seventy_high_reservation_survives_a_restart
+        FAIL [  14.104s] (18/26) mc-core settlements::construction::terrain_tests::lava_that_appears_beside_a_stand_ends_it
+        FAIL [   5.217s] (24/26) mc-core settlements::construction::terrain_tests::the_fill_below_the_floor_and_the_roof_block_are_levelled_within_reach
+error: test run failed

@@ -3,6 +3,8 @@ use super::*;
 
 #[path = "construction_liquid.rs"]
 pub(crate) mod liquid;
+#[path = "construction_terrain.rs"]
+pub(crate) mod terrain;
 
 /// A prepared plan: the executor's bounds and its ordered work cells.
 pub(super) type Plan = (ScriptWorldBounds, Vec<executor::PlannedCell>);
@@ -27,7 +29,20 @@ pub(super) fn planned_cells(
     species: &str,
     clearance: &mut crate::settlements::forestry::Clearance,
 ) -> Result<Plan, site_refusals::Reason> {
-    cell_plan(state, project, species, clearance, true, None)
+    cell_plan(state, project, species, clearance, true, None, &mut 0)
+}
+
+/// The same plan, reporting the terrain plan's work units in `work`: the site
+/// search debits them from its shared budget, so the materialisation's own plan
+/// is not run outside the debit.
+pub(super) fn planned_cells_billed(
+    state: &TickState,
+    project: &Project,
+    species: &str,
+    clearance: &mut crate::settlements::forestry::Clearance,
+    work: &mut u32,
+) -> Result<Plan, site_refusals::Reason> {
+    cell_plan(state, project, species, clearance, true, None, work)
 }
 
 /// Admission of a proposed outpost: its civil record does not exist yet.
@@ -38,7 +53,15 @@ pub(super) fn founding_cells(
     clearance: &mut crate::settlements::forestry::Clearance,
     expedition: &FoundingExpedition,
 ) -> Result<Plan, site_refusals::Reason> {
-    cell_plan(state, project, species, clearance, true, Some(expedition))
+    cell_plan(
+        state,
+        project,
+        species,
+        clearance,
+        true,
+        Some(expedition),
+        &mut 0,
+    )
 }
 
 /// The same plan, with the upgrade placement fence optionally applied. The
@@ -51,6 +74,7 @@ fn cell_plan(
     clearance: &mut crate::settlements::forestry::Clearance,
     fence: bool,
     expedition: Option<&FoundingExpedition>,
+    work: &mut u32,
 ) -> Result<Plan, site_refusals::Reason> {
     use site_refusals::Reason::Preparation;
     // Every `Preparation` exit above names its stage in the planner log: a lot
@@ -116,6 +140,8 @@ fn cell_plan(
     };
     let mut bottom = project.origin[1];
     let mut corridor = None;
+    // Each lot column's discovered ground: a hillside column rises above the roof.
+    let mut tops: Vec<([i32; 2], i32)> = Vec::new();
     if project.building.is_none() {
         let dirt = state.registry.states.dirt;
         let mut fill = Vec::new();
@@ -125,6 +151,7 @@ fn cell_plan(
                     liquid::ground_y_for_lot(state, project.origin[1], x, z, Some(lot), clearance)
                         .or_else(|| village.as_ref().and_then(|plan| plan.height(x, z)))
                         .ok_or_else(|| stage("ground_column"))?;
+                tops.push(([x, z], ground));
                 for y in ground + 1..=project.origin[1] {
                     // The authored floor already pays for its own cells.
                     if y == project.origin[1]
@@ -152,6 +179,7 @@ fn cell_plan(
         cells.append(&mut fill);
     }
     let mut cuts = Vec::new();
+    let mut taken: std::collections::HashSet<[i32; 3]> = cells.iter().map(|cell| cell.at).collect();
     for x in project.origin[0]..project.origin[0] + i32::from(size[0]) {
         for z in project.origin[2]..project.origin[2] + i32::from(size[2]) {
             for y in project.origin[1] + 1..project.origin[1] + i32::from(size[1]) {
@@ -162,7 +190,7 @@ fn cell_plan(
                 if block != state.registry.states.air
                     && (clearable(state, block)
                         || (project.building.is_none() && excavatable(state, block)))
-                    && !cells.iter().any(|cell| cell.at == [x, y, z])
+                    && taken.insert([x, y, z])
                 {
                     cuts.push(executor::PlannedCell {
                         portion: executor::PortionKind::Cut,
@@ -175,10 +203,95 @@ fn cell_plan(
             }
         }
     }
+    // Owner D7/D45: inside the settlement a hillside above the authored roof is
+    // levelled too. Acceptance admitted exactly these cells (excavatable, inside
+    // the sphere, served by a stand), and they leave through the same excavation
+    // path as the cuts inside the authored volume.
+    for &([x, z], top) in &tops {
+        for y in project.origin[1] + i32::from(size[1])..=top {
+            if !record.contains([x, y, z]) {
+                continue;
+            }
+            let block = state.world.physics_block_at(x, y, z).ok_or(Preparation)?;
+            if block != state.registry.states.air
+                && excavatable(state, block)
+                && taken.insert([x, y, z])
+            {
+                cuts.push(executor::PlannedCell {
+                    portion: executor::PortionKind::Cut,
+                    at: [x, y, z],
+                    state: state.registry.states.air,
+                    resource: None,
+                    quantity: 0,
+                });
+            }
+        }
+    }
     // Cut top-down: a standing builder loses at most one block of support per
     // work unit, and no cell is removed from under surviving terrain above it.
     cuts.sort_by_key(|cell| std::cmp::Reverse(cell.at[1]));
     cells.append(&mut cuts);
+    // The work no perimeter stand reaches is ordered by the terrain plan: the
+    // ramp that serves it first, then every cell in the order the builder passes
+    // the ramp's stands. The same plan accepted the lot (`site_refusals::check`).
+    if project.building.is_none() {
+        let planned = terrain::plan(
+            state,
+            project.settlement,
+            &project.structure,
+            terrain::Lot {
+                origin: project.origin,
+                size,
+            },
+            layout::door_outside(blueprint, project.origin, project.rotation),
+            &tops,
+            &cells
+                .iter()
+                .filter(|cell| cell.portion == executor::PortionKind::Cut)
+                .map(|cell| cell.at)
+                .collect::<Vec<_>>(),
+        );
+        // A refused re-plan costs as much as an accepted one, and the caller's
+        // budget must see either: the sweep's winner re-check and its
+        // materialisation plan outside the per-candidate debit otherwise.
+        *work = (*work).saturating_add(match &planned {
+            Ok(verdict) => verdict.units,
+            Err(denied) => denied.units,
+        });
+        let terrain = planned.map_err(|_| Preparation)?;
+        if !terrain.order.fill.is_empty() || !terrain.order.cuts.is_empty() {
+            // The head leads its stage in execution order, made of the plan's own
+            // cells; the sort below is stable, so it keeps that order.
+            let mut pending: std::collections::HashMap<([i32; 3], bool), executor::PlannedCell> =
+                std::collections::HashMap::new();
+            let head: std::collections::HashSet<([i32; 3], bool)> = terrain
+                .order
+                .cuts
+                .iter()
+                .map(|at| (*at, true))
+                .chain(terrain.order.fill.iter().map(|at| (*at, false)))
+                .collect();
+            let mut rest = Vec::with_capacity(cells.len());
+            for cell in cells {
+                let cut = cell.portion == executor::PortionKind::Cut;
+                let fill = cell.portion == executor::PortionKind::Fill;
+                if (cut || fill) && head.contains(&(cell.at, cut)) {
+                    pending.insert((cell.at, cut), cell);
+                } else {
+                    rest.push(cell);
+                }
+            }
+            let mut headed: Vec<executor::PlannedCell> = Vec::new();
+            for at in &terrain.order.cuts {
+                headed.extend(pending.remove(&(*at, true)));
+            }
+            for at in &terrain.order.fill {
+                headed.extend(pending.remove(&(*at, false)));
+            }
+            headed.append(&mut rest);
+            cells = headed;
+        }
+    }
     for (offset, block) in &rotated.blocks {
         let placed = *block;
         let (resource, quantity) =
@@ -415,6 +528,7 @@ pub(super) fn refusal(state: &TickState, project: &Project, species: &str) -> Op
         &mut Default::default(),
         false,
         None,
+        &mut 0,
     )
     .ok()?;
     placement_actions(

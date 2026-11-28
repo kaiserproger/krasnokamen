@@ -21,6 +21,9 @@ pub(super) enum Reason {
     ProtectedObstruction,
     AmbiguousFoliage,
     CutBeyondEnvelope,
+    /// No builder can reach the lot's fill or hillside work: no walkable route
+    /// to a stand, or no ramp that serves it (owner D7/D45).
+    TerrainNoAccess,
     LiquidInWork,
     LavaShell,
     LiquidOpenShell,
@@ -43,7 +46,7 @@ pub(super) enum Reason {
     /// name what actually refused (HANDOFF-51, review round 2 R4).
     LotTreesWithoutRoute,
 }
-const REASONS: [Reason; 27] = [
+const REASONS: [Reason; 28] = [
     Reason::NoFrontage,
     Reason::LotGeometry,
     Reason::OutpostClaim,
@@ -57,6 +60,7 @@ const REASONS: [Reason; 27] = [
     Reason::ProtectedObstruction,
     Reason::AmbiguousFoliage,
     Reason::CutBeyondEnvelope,
+    Reason::TerrainNoAccess,
     Reason::LiquidInWork,
     Reason::LavaShell,
     Reason::LiquidOpenShell,
@@ -190,6 +194,11 @@ pub(super) struct Cost {
     pub(super) liquid: u32,
     pub(super) water: u32,
     pub(super) lava: u32,
+    /// Work units the terrain plan cost (zero off the terrain path): its
+    /// terrain cells, walk nodes, ramp steps and every covered-cell, stand and
+    /// arrangement read, bounded by the plan's `PLAN_WORK`. The site search
+    /// charges them to its shared budget.
+    pub(super) units: u32,
 }
 impl Cost {
     /// Cells of work; a fluid fill is one cell, exactly like a dry fill.
@@ -370,7 +379,9 @@ pub(super) struct Winner<'a> {
 }
 
 /// Revalidate the winner once against the current world, then materialize it
-/// exactly once. A winner that no longer passes is reported and dropped.
+/// exactly once. A winner that no longer passes is reported and dropped. Both
+/// plans run here (the re-check and the materialisation's own plan) are debited
+/// from `budget`: a winner is not work the shared site budget may skip.
 pub(super) fn materialize(
     state: &TickState,
     record: &SettlementRecord,
@@ -379,11 +390,13 @@ pub(super) fn materialize(
     survey: &mut Survey,
     images: &[super::super::inventory::Image],
     report: &mut Report,
+    budget: &mut u32,
 ) -> Option<FundedSite> {
     let size = winner
         .blueprint
         .footprint(Rotation::from_quarter_turns(winner.rotation));
-    if let Err(reason) = check(
+    survey.door = layout::door_outside(winner.blueprint, winner.origin, winner.rotation);
+    let rechecked = check(
         state,
         record,
         winner.origin,
@@ -391,7 +404,9 @@ pub(super) fn materialize(
         record.founding.as_ref(),
         survey,
         Some(floors),
-    ) {
+    );
+    *budget = budget.saturating_sub(std::mem::take(&mut survey.spent) / UNITS_PER_LOT);
+    if let Err(reason) = rechecked {
         report.reject(reason, winner.origin);
         return None;
     }
@@ -407,9 +422,16 @@ pub(super) fn materialize(
         builder: None,
         order_seq: None,
     };
-    let Ok((bounds, mut cells)) =
-        planned_cells(state, &project, winner.species, &mut survey.clearance)
-    else {
+    let mut work = 0;
+    let planned = planned_cells_billed(
+        state,
+        &project,
+        winner.species,
+        &mut survey.clearance,
+        &mut work,
+    );
+    *budget = budget.saturating_sub(work / UNITS_PER_LOT);
+    let Ok((bounds, mut cells)) = planned else {
         report.reject(Reason::Preparation, winner.origin);
         return None;
     };
@@ -510,7 +532,9 @@ pub(super) fn advance(
         };
         let rotation = lot.rotation;
         let size = blueprint.footprint(Rotation::from_quarter_turns(rotation));
-        match check(
+        survey.door = layout::door_outside(blueprint, lot.origin, rotation);
+        survey.spent = 0;
+        let checked = check(
             state,
             record,
             lot.origin,
@@ -518,7 +542,10 @@ pub(super) fn advance(
             record.founding.as_ref(),
             survey,
             Some(&floors[usize::from(rotation) % 4]),
-        ) {
+        );
+        // The terrain plan's work, refusals included, is the site budget's too.
+        *budget = budget.saturating_sub(std::mem::take(&mut survey.spent) / UNITS_PER_LOT);
+        match checked {
             Err(reason) => report.reject(reason, lot.origin),
             // `check` cannot model the tree plan, and `forestry::cells` refuses a
             // lot whose own trees have no walking route or whose tree work it
@@ -582,9 +609,11 @@ pub(super) fn advance(
     };
     // The world may have moved since that candidate was ranked: re-check it
     // now and restart this sweep when its cost changed. The pass's survey
-    // already describes this world, so a registered root is proved once.
+    // already describes this world, so a registered root is proved once. The
+    // re-check plans the lot again and pays for it like any examined candidate.
     let size = blueprint.footprint(Rotation::from_quarter_turns(rotation));
-    match check(
+    survey.door = layout::door_outside(blueprint, origin, rotation);
+    let rechecked = check(
         state,
         record,
         origin,
@@ -592,7 +621,9 @@ pub(super) fn advance(
         record.founding.as_ref(),
         survey,
         Some(&floors[usize::from(rotation) % 4]),
-    ) {
+    );
+    *budget = budget.saturating_sub(std::mem::take(&mut survey.spent) / UNITS_PER_LOT);
+    match rechecked {
         Ok(cost) if cost == stored => {
             if park {
                 // The caller may not admit this tick: keep the proven winner so
@@ -873,6 +904,7 @@ fn scan_site_kinds<'a>(
                             &mut survey,
                             images,
                             &mut report,
+                            &mut budget,
                         )
                     })
                     .flatten();
@@ -1279,7 +1311,17 @@ pub(super) struct Survey<'a> {
     walk: super::relayout::Walk,
     /// The deposit path's capacity, only while checking a pressured storehouse.
     pub(super) storage: Option<storage::Capacity<'a>>,
+    /// The column outside the candidate lot's door, set before each check: the
+    /// builder's terrain stands are walked from it (`reach`).
+    pub(super) door: Option<[i32; 2]>,
+    /// Work units the last check spent in the terrain plan, refusals included;
+    /// the sweep debits them from the shared site budget (`UNITS_PER_LOT`).
+    pub(super) spent: u32,
 }
+
+/// Terrain-plan work units one examined lot's worth of the site budget buys: a
+/// lot costs one unit of budget and one more per this many plan units.
+pub(super) const UNITS_PER_LOT: u32 = 128;
 
 /// `floors` are the footprint columns of this candidate's own authored floor.
 pub(super) fn check(
@@ -1299,7 +1341,11 @@ pub(super) fn check(
     // attribution. A founding site lies outside the parent's territory and
     // keeps every protection.
     let Survey {
-        clearance, walk, ..
+        clearance,
+        walk,
+        door,
+        spent,
+        ..
     } = survey;
     clearance.within(record);
     let max: [i32; 3] = std::array::from_fn(|axis| origin[axis] + i32::from(size[axis]) - 1);
@@ -1314,6 +1360,10 @@ pub(super) fn check(
     // Per-column discovered supports: the bowl also proves the interior below a
     // higher neighbour's support is solid ground (no cave pocket to descend in).
     let mut columns: Vec<([i32; 2], i32)> = Vec::new();
+    // Highest hillside cell above the authored roof the plan cuts, and every cell
+    // it cuts (the terrain plan orders them).
+    let mut cut_top = i32::MIN;
+    let mut cut_cells: Vec<[i32; 3]> = Vec::new();
     if record.buildings.values().any(|building| {
         !building.natural_zone
             && [0, 2].into_iter().all(|axis| {
@@ -1346,9 +1396,22 @@ pub(super) fn check(
                                     && !clearance.clearable(state, [x, y, z], Some(lot))
                             })
                         })
-                        .map_or(Reason::SurfaceUnavailable, |y| {
-                            tree_refusal(state, [x, y, z], record.contains([x, y, z]))
-                        })
+                        .map_or_else(
+                            || {
+                                // Inside the territory a slope or pit past the
+                                // search window is a lot nobody can work.
+                                if record.contains([x, floor, z])
+                                    && super::preparation::terrain::beyond_window(
+                                        state, floor, x, z,
+                                    )
+                                {
+                                    Reason::TerrainNoAccess
+                                } else {
+                                    Reason::SurfaceUnavailable
+                                }
+                            },
+                            |y| tree_refusal(state, [x, y, z], record.contains([x, y, z])),
+                        )
                 })?;
             lowest = lowest.min(height);
             columns.push(([x, z], height));
@@ -1408,9 +1471,7 @@ pub(super) fn check(
             // A single fill column deeper than this is a retaining wall, not a
             // foundation, unless every one of its cells is inside the territory
             // (the sphere is convex, so its lowest fill cell and the floor decide):
-            // there the builder fills it (owner 2026-11-17). The support was found
-            // within `SITE_BAND` of the floor, which bounds the depth to what a
-            // builder at the lot's perimeter reaches.
+            // there the builder fills it (owner D7/D45), as deep as a stand reaches.
             if floor - height > MAX_FILL_DEPTH
                 && !(record.contains([x, height + 1, z]) && record.contains([x, floor, z]))
             {
@@ -1464,10 +1525,15 @@ pub(super) fn check(
                         return Err(Reason::ProtectedObstruction);
                     }
                     cost.cut += 1;
+                    cut_cells.push([x, y, z]);
                 }
             }
-            // A hillside above the authored roof is beyond this window too:
-            // the plan would have to cut it to expose the building.
+            // A hillside above the authored roof: inside the territory the plan
+            // cuts the excavatable terrain to expose the building (owner D7/D45);
+            // outside it, outside the sphere, and for anything the excavation path
+            // cannot credit the site is refused. Every cut cell must be inside the
+            // sphere (it is convex: the roof cell and the top decide).
+            let mut column_top = i32::MIN;
             for y in max[1] + 1..=height {
                 let block = state
                     .world
@@ -1481,7 +1547,35 @@ pub(super) fn check(
                     continue;
                 }
                 if block != state.registry.states.air && !clearable(state, block) {
+                    if record.contains([x, y, z])
+                        && excavatable(state, block)
+                        && !state.block_entities.contains_key(&(x, y, z))
+                    {
+                        cost.cut += 1;
+                        cut_cells.push([x, y, z]);
+                        column_top = y;
+                        continue;
+                    }
                     return Err(Reason::CutBeyondEnvelope);
+                }
+            }
+            if column_top != i32::MIN {
+                cut_top = cut_top.max(column_top);
+            }
+        }
+    }
+    let top = max[1].max(cut_top);
+    // Fluid anywhere in the footprint's columns above the roof, up to the highest
+    // cut, is fluid beside a cut: refused before the cut could be blocked.
+    for x in origin[0]..=max[0] {
+        for z in origin[2]..=max[2] {
+            for y in max[1] + 1..=top {
+                let block = state
+                    .world
+                    .physics_block_at(x, y, z)
+                    .ok_or(Reason::Unloaded)?;
+                if liquid::has_fluid(state, block) || liquid::contained(state, block).is_some() {
+                    return Err(Reason::LiquidInWork);
                 }
             }
         }
@@ -1496,12 +1590,13 @@ pub(super) fn check(
             && [0, 2].into_iter().all(|axis| {
                 origin[axis] <= building.bounds.max[axis] && building.bounds.min[axis] <= max[axis]
             })
-            && building.bounds.min[1] <= max[1]
+            && building.bounds.min[1] <= top
             && prepared_min <= building.bounds.max[1]
     }) {
         return Err(Reason::BuildingBuffer);
     }
-    let volume = ScriptWorldBounds::new([origin[0], lowest, origin[2]], max).expect("work volume");
+    let volume = ScriptWorldBounds::new([origin[0], lowest, origin[2]], [max[0], top, max[2]])
+        .expect("work volume");
     // A fluid in the one-cell shell refuses before the bowl name: its supply is
     // outside this footprint, which is a different failure from an open ring.
     if shell_fluid(state, volume) {
@@ -1534,6 +1629,29 @@ pub(super) fn check(
             capacity,
         )?;
     }
+    // One rule with the builder executor (owner D7/D45): the plan the executor
+    // follows is built here, once, and the lot is accepted only when it exists.
+    let terrain = match super::preparation::terrain::plan(
+        state,
+        record.id,
+        "",
+        super::preparation::terrain::Lot { origin, size },
+        *door,
+        &columns,
+        &cut_cells,
+    ) {
+        Ok(terrain) => terrain,
+        Err(denied) => {
+            *spent = spent.saturating_add(denied.units);
+            return Err(match denied.why {
+                super::preparation::terrain::Why::NoAccess => Reason::TerrainNoAccess,
+                super::preparation::terrain::Why::FillBeyondTerritory => Reason::HeightVariance,
+                super::preparation::terrain::Why::CutBeyondTerritory => Reason::CutBeyondEnvelope,
+            });
+        }
+    };
+    *spent = spent.saturating_add(terrain.units);
+    cost.units = terrain.units;
     Ok(cost)
 }
 
