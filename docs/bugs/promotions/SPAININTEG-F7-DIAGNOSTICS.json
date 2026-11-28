@@ -1,0 +1,73 @@
+{
+  "id": "SPAININTEG-F7-DIAGNOSTICS",
+  "verdict": "promoted",
+  "fix_commit": "patch:46d22e7f1c4a45496c1f18d8a31e1f96d7719e92324f4adc32c719bfd38a2f5a",
+  "fix_commit_full": "patch:46d22e7f1c4a45496c1f18d8a31e1f96d7719e92324f4adc32c719bfd38a2f5a",
+  "promoted_at": "2026-11-28T19:07:19+00:00",
+  "tree_head": "42c2bb8fb4ab2169c6e2ad88eabb2d85401a42df",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "8b7781f4b57bc90f41833a8de4875e98f0d075d0afda0603d6277c74d1db8245",
+  "control_tree_head": "42c2bb8fb4ab2169c6e2ad88eabb2d85401a42df",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "46d22e7f1c4a45496c1f18d8a31e1f96d7719e92324f4adc32c719bfd38a2f5a",
+  "reversed_files": [
+    "crates/mc-core/src/settlements/allocator.rs",
+    "crates/mc-core/src/settlements/construction.rs",
+    "crates/mc-core/src/settlements/construction_preparation.rs",
+    "crates/mc-core/src/settlements/construction_site_refusals.rs",
+    "crates/mc-core/src/settlements/construction_storage.rs",
+    "crates/mc-core/src/settlements/registry.rs",
+    "crates/mc-core/src/villager/brain/social.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:settlements::construction::diagnostics_tests::planner_and_courtship_records_reach_the_phase_log": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/construction_diagnostics_tests.rs",
+        "line": 55,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "cargo:mc-core:settlements::decision_log::tests::courtship_summary_emits_once_per_eligible_window_per_town": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "restored": {
+    "cargo:mc-core:settlements::construction::diagnostics_tests::planner_and_courtship_records_reach_the_phase_log": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::decision_log::tests::courtship_summary_emits_once_per_eligible_window_per_town": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11138,
+      "after": 11138,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/CorePromote4/.analysis/validation/20261128T185144-ledger-promote-0hdp2psb"
+}

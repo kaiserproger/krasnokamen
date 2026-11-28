@@ -1,0 +1,1204 @@
+diff --git a/crates/mc-core/src/settlements/allocator.rs b/crates/mc-core/src/settlements/allocator.rs
+index 75c6735bb..07efdeaef 100644
+--- a/crates/mc-core/src/settlements/allocator.rs
++++ b/crates/mc-core/src/settlements/allocator.rs
+@@ -1738,6 +1738,47 @@ pub(crate) fn free_bed(
+     slot: EntitySlot,
+     path: &mut Vec<BlockPos>,
+ ) -> Option<BlockPos> {
++    search_free_bed(state, cache, slot, path).bed()
++}
++
++/// Why a spare-bed search ended. The courtship phase log counts these; the
++/// callers that only need a bed read [`BedSearch::bed`].
++pub(crate) enum BedSearch {
++    Found(BlockPos),
++    /// No bed was a legal candidate at all.
++    NoCandidate,
++    /// Candidates existed but none was reachable within the route budget.
++    RouteFailed,
++    /// The search stopped because the shared node allowance ran out; the next
++    /// cadence retries.
++    BudgetDeferred,
++}
++
++impl BedSearch {
++    pub(crate) fn bed(&self) -> Option<BlockPos> {
++        match *self {
++            Self::Found(pos) => Some(pos),
++            _ => None,
++        }
++    }
++
++    pub(crate) fn count(&self, counts: &mut super::decision_log::BedCounts) {
++        match self {
++            Self::Found(_) => counts.found += 1,
++            Self::NoCandidate => counts.no_candidate += 1,
++            Self::RouteFailed => counts.route_failed += 1,
++            Self::BudgetDeferred => counts.budget_deferred += 1,
++        }
++    }
++}
++
++pub(crate) fn search_free_bed(
++    state: &mut TickState,
++    cache: &mut PoiCache,
++    slot: EntitySlot,
++    path: &mut Vec<BlockPos>,
++) -> BedSearch {
++    let mut miss = BedSearch::NoCandidate;
+     let pos = state.entities.pos(slot);
+     let body = state.entities.body(slot);
+     let row = state.entities.row(slot);
+@@ -1766,7 +1807,7 @@ pub(crate) fn free_bed(
+         }
+         if !cache.spend_path(state, Consumer::Brain) {
+             cache.search_deferred = true;
+-            return None;
++            return BedSearch::BudgetDeferred;
+         }
+         let mut ctx = RouteCtx {
+             world: &state.world,
+@@ -1778,7 +1819,7 @@ pub(crate) fn free_bed(
+         if find_path_ctx(
+             &mut ctx, cache, pos, poi.pos, half_width, height, path, false, 48, 16, true,
+         ) {
+-            return Some(poi.pos);
++            return BedSearch::Found(poi.pos);
+         }
+         if ctx
+             .budget
+@@ -1786,8 +1827,9 @@ pub(crate) fn free_bed(
+             == 0
+         {
+             cache.search_deferred = true;
+-            return None;
++            return BedSearch::BudgetDeferred;
+         }
++        miss = BedSearch::RouteFailed;
+     }
+     // A settlement resident's spare bed is any free bed of its settlement's
+     // certified houses (docs/settlements/breeding.md), not only one inside the
+@@ -1798,7 +1840,7 @@ pub(crate) fn free_bed(
+     let (HousingScope::Bound { .. }, Some(record)) =
+         (scope, settlement.and_then(|id| state.settlements.get(id)))
+     else {
+-        return None;
++        return miss;
+     };
+     let mut candidates = std::mem::take(&mut cache.candidates);
+     candidates.clear();
+@@ -1828,10 +1870,12 @@ pub(crate) fn free_bed(
+     }
+     cache.candidates = candidates;
+     for _ in 0..FAR_BED_ROUTES {
+-        let (_, poi) = cache.candidates.pop()?;
++        let Some((_, poi)) = cache.candidates.pop() else {
++            break;
++        };
+         if !cache.spend_path(state, Consumer::Brain) {
+             cache.search_deferred = true;
+-            return None;
++            return BedSearch::BudgetDeferred;
+         }
+         let (horizontal, vertical) = route_bounds(at(pos), poi.pos);
+         let mut ctx = RouteCtx {
+@@ -1845,7 +1889,7 @@ pub(crate) fn free_bed(
+             &mut ctx, cache, pos, poi.pos, half_width, height, path, false, horizontal, vertical,
+             true,
+         ) {
+-            return Some(poi.pos);
++            return BedSearch::Found(poi.pos);
+         }
+         let exhausted = ctx
+             .budget
+@@ -1854,10 +1898,11 @@ pub(crate) fn free_bed(
+         cache.far_bed_tried.entry(owner).or_default().push(poi.pos);
+         if exhausted {
+             cache.search_deferred = true;
+-            return None;
++            return BedSearch::BudgetDeferred;
+         }
++        miss = BedSearch::RouteFailed;
+     }
+-    None
++    miss
+ }
+ 
+ /// One refresh feeds allocation and the following brain phase. Runtime indexes
+diff --git a/crates/mc-core/src/settlements/construction.rs b/crates/mc-core/src/settlements/construction.rs
+index bb0597e81..bfb864559 100644
+--- a/crates/mc-core/src/settlements/construction.rs
++++ b/crates/mc-core/src/settlements/construction.rs
+@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
+ 
+ use super::blueprints::{self, Rotation};
+ use super::buildings::{self, BuildingId, BuildingKind};
++use super::decision_log;
+ use super::{SettlementId, SettlementRecord, layout};
+ use crate::plugin_structures::settlement_builds as executor;
+ use crate::tick::TickState;
+@@ -34,7 +35,7 @@ pub(super) mod site_refusals;
+ // The funded site search and the off-cadence step live beside the sweeps they
+ // drive (code-health ratchet, 2026-11-26); the planner, `start_build` and the
+ // tick read them through these names.
+-use site_refusals::{FundedSite, SitePass, scan_sites, site_project, step_sites};
++use site_refusals::{FundedSite, ScanRequest, SitePass, scan_sites, site_project, step_sites};
+ 
+ #[path = "construction_site_turn.rs"]
+ pub(super) mod site_turn;
+@@ -1629,6 +1630,46 @@ fn plan(state: &mut TickState, id: SettlementId) {
+ /// The settlement's planner pass; its site slices come from `budget`. True
+ /// when it opened an autonomous project past the builder gate.
+ fn plan_pass(state: &mut TickState, id: SettlementId, budget: &mut site_turn::SiteBudget) -> bool {
++    // Sampled under `MC_CORE_PHASE_LOG` only: one record per town per minute of
++    // simulation, carrying the verdict of the pass that made it.
++    if decision_log::enabled()
++        && state.settlements.get(id).is_some()
++        && state
++            .settlements
++            .plan_log
++            .entry(id)
++            .or_default()
++            .claim(state.tick)
++    {
++        let mut diagnostic = decision_log::Plan::default();
++        let started = plan_pass_observed(state, id, budget, Some(&mut diagnostic));
++        diagnostic.emit(
++            id.0,
++            state.tick,
++            state.tick_control.game_ticks(state.tick),
++            started,
++        );
++        return started;
++    }
++    plan_pass_observed(state, id, budget, None)
++}
++
++/// The planner pass itself, with the branch that decided written to
++/// `diagnostic` when one is sampled.
++fn plan_pass_observed(
++    state: &mut TickState,
++    id: SettlementId,
++    budget: &mut site_turn::SiteBudget,
++    mut diagnostic: Option<&mut decision_log::Plan>,
++) -> bool {
++    macro_rules! finish {
++        ($verdict:literal, $result:expr) => {{
++            if let Some(log) = diagnostic {
++                log.verdict = $verdict;
++            }
++            return $result;
++        }};
++    }
+     // The settlement's own admission pass owns its stepping flag, and every
+     // early return below (a head order, the storehouse, the founding handover,
+     // the builder gate, no residents) must leave it cleared: a pass that cannot
+@@ -1645,38 +1686,41 @@ fn plan_pass(state: &mut TickState, id: SettlementId, budget: &mut site_turn::Si
+         .is_some_and(|record| access::head_order(record).is_some())
+         && founding::plan(state, id)
+     {
+-        return false;
++        finish!("ordered_founding", false);
+     }
+     // With a pending order, iron_demand considers only that order's bill.
+     if furnace::plan(state, id) {
+-        return false;
++        finish!("furnace", false);
+     }
+     if plan_order(state, id, budget) {
+-        return false;
++        finish!("owner_order", false);
+     }
+     let images = executor::source_images(state, id);
+-    if let Some(started) = storage::plan(state, id, budget, &images) {
++    if let Some(started) = storage::plan(state, id, budget, &images, diagnostic.as_deref_mut()) {
+         return started;
+     }
+     if founding::plan(state, id) {
+-        return false;
++        finish!("founding", false);
+     }
+     let Some(record) = state.settlements.get(id) else {
+-        return false;
++        finish!("missing_town", false);
+     };
+     // Autonomous work opens a site only when every active project has its
+     // builder and a resident could take one more: a site nobody can build only
+     // parks a slot and a lot and holds the planner (Spain seed 100: eight
+     // projects for three builders; later a fourth house unbound for 30k ticks).
+-    if claim_slot(state, id).is_err()
+-        || unbound_project(&state.settlements, id).is_some()
+-        || !builder_free(state, id)
+-    {
+-        return false;
++    if claim_slot(state, id).is_err() {
++        finish!("no_slot", false);
++    }
++    if unbound_project(&state.settlements, id).is_some() {
++        finish!("unbound", false);
++    }
++    if !builder_free(state, id) {
++        finish!("no_builder", false);
+     }
+     let residents = state.settlements.member_count(id);
+     if residents == 0 {
+-        return false;
++        finish!("no_residents", false);
+     }
+     // Keep the priority material worker out of optional street work, not out
+     // of the entire planner: another resident can build a funded later kind.
+@@ -1688,7 +1732,18 @@ fn plan_pass(state: &mut TickState, id: SettlementId, budget: &mut site_turn::Si
+     let mut sweeps = state.settlements.site_sweep.remove(&id).unwrap_or_default();
+     let scan = {
+         let record = state.settlements.get(id).expect("planned settlement");
+-        scan_sites(state, id, record, &images, &mut sweeps, budget, None)
++        scan_sites(
++            state,
++            id,
++            record,
++            &images,
++            &mut sweeps,
++            budget,
++            ScanRequest {
++                diagnostic: diagnostic.as_deref_mut(),
++                step: None,
++            },
++        )
+     };
+     // Only a pass that ended with no candidate while a walk it advanced still
+     // holds a legal lot leaves the settlement stepping (review round 3 C3).
+@@ -1704,7 +1759,10 @@ fn plan_pass(state: &mut TickState, id: SettlementId, budget: &mut site_turn::Si
+     );
+     state.settlements.site_sweep.insert(id, sweeps);
+     if let Some(site) = house {
+-        return begin_cells(state, site.project, site.bounds, site.cells);
++        finish!(
++            "priority_house_site",
++            begin_cells(state, site.project, site.bounds, site.cells)
++        );
+     }
+     let funded_kinds = funded_site.is_some();
+     if let Some(pass) = funded_site {
+@@ -1712,7 +1770,10 @@ fn plan_pass(state: &mut TickState, id: SettlementId, budget: &mut site_turn::Si
+         record.construction_cursor = pass.cursor;
+         record.revision = record.revision.saturating_add(1);
+         if let Some(site) = pass.site {
+-            return begin_cells(state, site.project, site.bounds, site.cells);
++            finish!(
++                "ordinary_l1_site",
++                begin_cells(state, site.project, site.bounds, site.cells)
++            );
+         }
+     }
+     // A kind's sweep is still running and already holds a legal candidate: its
+@@ -1726,7 +1787,7 @@ fn plan_pass(state: &mut TickState, id: SettlementId, budget: &mut site_turn::Si
+                 record.revision = record.revision.saturating_add(1);
+             }
+         }
+-        return false;
++        finish!("sweep_waiting", false);
+     }
+     let cursor = house_cursor;
+     // A funded new building may have no legal lot. Existing houses must still
+@@ -1742,11 +1803,23 @@ fn plan_pass(state: &mut TickState, id: SettlementId, budget: &mut site_turn::Si
+     // unbound for good and the gate above refuses everything (review B1).
+     if access::projects_of(&state.settlements, id).next().is_none()
+         && builders::upgrade_staffable(state, id)
+-        && let Some((project, species, color)) =
+-            preparation::upgrade_project(state, record, &images)
+-        && begin(state, project, &species, color)
++        && let Some((project, species, color)) = preparation::upgrade_project_observed(
++            state,
++            record,
++            &images,
++            diagnostic.as_deref_mut().map(|log| &mut log.upgrades),
++        )
+     {
+-        return true;
++        let started = begin(state, project, &species, color);
++        if let Some(log) = diagnostic.as_deref_mut()
++            && log.upgrades.count != 0
++        {
++            let last = log.upgrades.count - 1;
++            log.upgrades.funded[last].1 = if started { "started" } else { "begin_refused" };
++        }
++        if started {
++            finish!("upgrade", true);
++        }
+     }
+     if !funded_kinds {
+         let record = state.settlements.get_mut(id).expect("planned settlement");
+@@ -1766,10 +1839,13 @@ fn plan_pass(state: &mut TickState, id: SettlementId, budget: &mut site_turn::Si
+     // verbatim because it is the control patch's `+` side (review wave 2,
+     // minor 4).
+     let Some(record) = state.settlements.get(id) else {
+-        return false;
++        finish!("missing_town_after_upgrade", false);
+     };
+     if let Some(site) = meadow_site(state, record, residents, &images) {
+-        return begin_cells(state, site.project, site.bounds, site.cells);
++        finish!(
++            "meadow",
++            begin_cells(state, site.project, site.bounds, site.cells)
++        );
+     }
+     // The wall, its gates and the well come before street work: the streets
+     // reach every standing building in the radius and owe work without end,
+@@ -1779,15 +1855,21 @@ fn plan_pass(state: &mut TickState, id: SettlementId, budget: &mut site_turn::Si
+     // 2026-11-24 perimeter gate stood still for 1580 s with a staffed Miner (a
+     // certified natural Mine) while 768 cobblestone waited in storage.
+     if let Some(site) = fortification_site(state, record, residents, &images) {
+-        return begin_cells(state, site.project, site.bounds, site.cells);
++        finish!(
++            "infrastructure",
++            begin_cells(state, site.project, site.bounds, site.cells)
++        );
+     }
+     if gathering {
+-        return false;
++        finish!("gathering", false);
+     }
+     let Some(site) = street_site(state, record, &images) else {
+-        return false;
++        finish!("no_admissible_project", false);
+     };
+-    begin_cells(state, site.project, site.bounds, site.cells)
++    finish!(
++        "infrastructure",
++        begin_cells(state, site.project, site.bounds, site.cells)
++    )
+ }
+ /// The next funded piece of the perimeter wall, its gates or the well, from
+ /// [`FORTIFY_RESIDENTS`] residents. Each wall stretch, gatehouse or well is a
+diff --git a/crates/mc-core/src/settlements/construction_preparation.rs b/crates/mc-core/src/settlements/construction_preparation.rs
+index 513212f64..16de8f0f0 100644
+--- a/crates/mc-core/src/settlements/construction_preparation.rs
++++ b/crates/mc-core/src/settlements/construction_preparation.rs
+@@ -842,88 +842,116 @@ pub(super) fn upgrade_project(
+     state: &TickState,
+     record: &SettlementRecord,
+     images: &[crate::plugin_inventories::native::Image],
++) -> Option<(Project, String, u8)> {
++    upgrade_project_observed(state, record, images, None)
++}
++
++/// [`upgrade_project`] with the candidate loop written to `diagnostic` when the
++/// planner samples a phase-log record. The admission rules are unchanged.
++pub(super) fn upgrade_project_observed(
++    state: &TickState,
++    record: &SettlementRecord,
++    images: &[crate::plugin_inventories::native::Image],
++    mut diagnostic: Option<&mut crate::settlements::decision_log::Upgrades>,
+ ) -> Option<(Project, String, u8)> {
+     // One joint bill and one House reserve per call: both walk the projects,
+     // the POIs and the recipe index, and the per-building loop below must not
+     // repeat that work once per candidate.
+     let joint = super::joint_active_bill(state, record.id).unwrap_or_default();
+     let reserved = super::house_reserve_bill(state, record, images);
+-    record
+-        .buildings
+-        .values()
+-        .filter_map(|building| {
+-            let (blueprint, origin, rotation) = upgrade_blueprint(state, record.id, building)?;
+-            let level = building.level + 1;
+-            let (species, color) =
+-                funded_variant(state, record.id, &blueprint.level(level)?.materials, images)?;
+-            // Stock-only admission policy (docs settlements/construction.md):
+-            // the executor crafts bill items at haul (`reserve_wood` +
+-            // `ensure_units`), so `funded_variant` alone admits an upgrade that
+-            // is only *craftable* now; this rule instead skips an upgrade whose
+-            // bill cannot be hauled from store as it stands, because such a
+-            // site holds the planner (and the only builder) in the meantime -
+-            // the adopted village kept `lumber_camp:2` bound at 2 work units
+-            // from tick 5,420 with `oak_log` 140 and `oak_planks` 2, starving
+-            // Storage and House. The consequence is documented: an upgrade
+-            // whose bill contains crafted items waits until those items are in
+-            // store (a later pass admits it).
+-            // Checked on the CHOSEN bill, exactly what `begin` will build: the
+-            // selected species and bed colour (`selected_bill`), netted of what
+-            // other active projects are promised (`with_joint`, the rule
+-            // `jointly_fundable` applies to a new site), so a birch or spruce
+-            // village passes and a bill already promised away does not.
+-            let bill =
+-                super::selected_bill(state, record.id, &blueprint.level(level)?.materials, images)?;
+-            // The priority House's own bill is reserved while the village is
+-            // short of roofed beds: an upgrade never spends the stock the
+-            // House lane is waiting on (runs 2-3 of the final civ series). The
+-            // check is per item of the UPGRADE's own bill - `upgrade + joint +
+-            // reserve <= stock` for each item it needs - because the House bill
+-            // carries a bed nobody stocks autonomously (autocraft is
+-            // owner-command-only, the executor crafts at haul): a whole-bill
+-            // union would refuse every upgrade, forever, while a bed is short.
+-            // An upgrade OF a house adds beds and is the documented fallback
+-            // when no new House has a legal lot, so it is not reserved against
+-            // itself.
+-            let exempt = building.kind == super::BuildingKind::House;
+-            let promised = |item: u32| -> u32 {
+-                let of = |bill: &[(u32, u32)]| {
+-                    bill.iter()
+-                        .filter(|(known, _)| *known == item)
+-                        .map(|(_, count)| *count)
+-                        .sum()
+-                };
+-                of(&joint) + if exempt { 0 } else { of(&reserved) }
++    let mut funded = 0;
++    for building in record.buildings.values() {
++        let Some((blueprint, origin, rotation)) = upgrade_blueprint(state, record.id, building)
++        else {
++            continue;
++        };
++        let level = building.level + 1;
++        if let Some(log) = diagnostic.as_deref_mut() {
++            log.eligible += 1;
++        }
++        let Some(next) = blueprint.level(level) else {
++            continue;
++        };
++        let Some((species, color)) = funded_variant(state, record.id, &next.materials, images)
++        else {
++            continue;
++        };
++        // Stock-only admission policy (docs settlements/construction.md):
++        // the executor crafts bill items at haul (`reserve_wood` +
++        // `ensure_units`), so `funded_variant` alone admits an upgrade that
++        // is only *craftable* now. Autonomous admission nevertheless
++        // waits for literal stock. Owner orders may still use the
++        // canonical craftable funding proof.
++        // Checked on the CHOSEN bill, exactly what `begin` will build: the
++        // selected species and bed colour (`selected_bill`), netted of what
++        // other active projects are promised (`with_joint`, the rule
++        // `jointly_fundable` applies to a new site), so a birch or spruce
++        // village passes and a bill already promised away does not.
++        let Some(bill) = super::selected_bill(state, record.id, &next.materials, images) else {
++            continue;
++        };
++        // The priority House's own bill is reserved while the village is
++        // short of roofed beds: an upgrade never spends the stock the
++        // House lane is waiting on (runs 2-3 of the final civ series). The
++        // check is per item of the UPGRADE's own bill - `upgrade + joint +
++        // reserve <= stock` for each item it needs - because the House bill
++        // carries a bed nobody stocks autonomously (autocraft is
++        // owner-command-only, the executor crafts at haul): a whole-bill
++        // union would refuse every upgrade, forever, while a bed is short.
++        // An upgrade OF a house adds beds and is the documented fallback
++        // when no new House has a legal lot, so it is not reserved against
++        // itself.
++        let exempt = building.kind == super::BuildingKind::House;
++        let promised = |item: u32| -> u32 {
++            let of = |bill: &[(u32, u32)]| {
++                bill.iter()
++                    .filter(|(known, _)| *known == item)
++                    .map(|(_, count)| *count)
++                    .sum()
+             };
+-            let own: Vec<(u32, u32)> = bill
+-                .iter()
+-                .map(|&(item, count)| (item, count.saturating_add(promised(item))))
+-                .collect();
+-            if !crate::settlements::construction_crafting::missing_base(state, &own, images)
+-                .is_empty()
+-            {
+-                return None;
+-            }
+-            let species = species.to_owned();
+-            Some((
+-                Project {
+-                    settlement: record.id,
+-                    blueprint: blueprint.id.clone(),
+-                    level,
+-                    origin,
+-                    rotation,
+-                    building: Some(building.id),
+-                    structure: String::new(),
+-                    ordered: false,
+-                    builder: None,
+-                    order_seq: None,
++            of(&joint) + if exempt { 0 } else { of(&reserved) }
++        };
++        let own: Vec<(u32, u32)> = bill
++            .iter()
++            .map(|&(item, count)| (item, count.saturating_add(promised(item))))
++            .collect();
++        if !crate::settlements::construction_crafting::missing_base(state, &own, images).is_empty()
++        {
++            continue;
++        }
++        let project = Project {
++            settlement: record.id,
++            blueprint: blueprint.id.clone(),
++            level,
++            origin,
++            rotation,
++            building: Some(building.id),
++            structure: String::new(),
++            ordered: false,
++            builder: None,
++            order_seq: None,
++        };
++        let admitted = fence_admits(state, &project, species);
++        if let Some(log) = diagnostic.as_deref_mut() {
++            log.funded[funded] = (
++                building.id.0,
++                if admitted {
++                    "fence_admitted"
++                } else {
++                    "fence_refused"
+                 },
+-                species,
+-                color,
+-            ))
+-        })
+-        .take(UPGRADE_CANDIDATES)
+-        .find(|(project, species, _)| fence_admits(state, project, species))
++            );
++            log.count = funded + 1;
++        }
++        if admitted {
++            return Some((project, species.to_owned(), color));
++        }
++        funded += 1;
++        if funded == UPGRADE_CANDIDATES {
++            break;
++        }
++    }
++    None
+ }
+ 
+ /// Whether the placement fence admits this project's plan: the autonomous
+diff --git a/crates/mc-core/src/settlements/construction_site_refusals.rs b/crates/mc-core/src/settlements/construction_site_refusals.rs
+index f2d9d6ad8..c671c87c9 100644
+--- a/crates/mc-core/src/settlements/construction_site_refusals.rs
++++ b/crates/mc-core/src/settlements/construction_site_refusals.rs
+@@ -688,6 +688,40 @@ pub(super) struct SitePass {
+     /// `PLAN_CADENCE` admission pass (up to 20 x settlements ticks), so the
+     /// settlement stops stepping until that pass reports again.
+     pub(super) complete: bool,
++    /// This pass's completed walk materialized nothing (an admission whose
++    /// winner the world refused). Diagnostic only.
++    pub(super) materialization_failed: bool,
++    /// The House kind's own outcome in this pass, when the pass advanced it.
++    /// Diagnostic only: `summary` reports the whole pass, this field the lane.
++    pub(super) house_outcome: Option<&'static str>,
++}
++
++impl SitePass {
++    /// This pass as the phase log records it. Diagnostic only; the numbers are
++    /// the ones the pass already computed.
++    pub(super) fn summary(&self) -> decision_log::Site {
++        let unfunded = self.report.counts[Reason::MaterialBill as usize];
++        decision_log::Site {
++            outcome: if self.site.is_some() {
++                "site_ready"
++            } else if self.materialization_failed {
++                "materialization_refused"
++            } else if self.running && self.waiting {
++                "sweep_holding_site"
++            } else if self.running {
++                "sweep_incomplete"
++            } else if self.report.frontages == 0 {
++                "no_frontage"
++            } else if unfunded > 0 && self.report.examined == 0 {
++                "unfunded"
++            } else {
++                "sweep_empty"
++            },
++            frontages: self.report.frontages,
++            examined: self.report.examined,
++            unfunded,
++        }
++    }
+ }
+ 
+ /// Search the funded kinds in priority order over one shared street walk, for an
+@@ -757,6 +791,8 @@ fn scan_site_kinds<'a>(
+             waiting: false,
+             house_advanced: false,
+             complete: false,
++            materialization_failed: false,
++            house_outcome: Some("no_frontage"),
+         };
+     }
+     let mut cursor = start % count;
+@@ -771,8 +807,10 @@ fn scan_site_kinds<'a>(
+     let mut running = false;
+     let mut advanced: Vec<&'a str> = Vec::with_capacity(kinds.len());
+     let mut house_advanced = false;
++    let mut house_outcome = None;
+     let mut survey = Survey::default();
+     for blueprint in kinds {
++        let house = blueprint.kind == BuildingKind::House;
+         let Some(level) = blueprint.level(1) else {
+             continue;
+         };
+@@ -797,10 +835,16 @@ fn scan_site_kinds<'a>(
+         };
+         if slice.admit && species.is_none() {
+             report.reject(Reason::MaterialBill, record.anchor);
++            if house {
++                house_outcome = Some("unfunded");
++            }
+             continue;
+         }
+         if !slice.admit && !sweeps.funded(blueprint.id.as_str()) {
+             report.reject(Reason::MaterialBill, record.anchor);
++            if house {
++                house_outcome = Some("unfunded");
++            }
+             continue;
+         }
+         survey.storage = storage::Capacity::for_blueprint(state, record, blueprint, images);
+@@ -840,9 +884,15 @@ fn scan_site_kinds<'a>(
+             Advance::Incomplete(next) => {
+                 cursor = next;
+                 running = true;
++                if house {
++                    house_outcome = Some("sweep_incomplete");
++                }
+             }
+             Advance::Empty => {
+                 cursor = 0;
++                if house {
++                    house_outcome = Some("sweep_empty");
++                }
+             }
+             Advance::Cheapest(origin, rotation) => {
+                 // A step that may not admit leaves nothing to materialize: the
+@@ -872,6 +922,14 @@ fn scan_site_kinds<'a>(
+                         )
+                     })
+                     .flatten();
++                let materialization_failed = slice.admit && site.is_none();
++                if house {
++                    house_outcome = Some(if materialization_failed {
++                        "materialization_refused"
++                    } else {
++                        "site_ready"
++                    });
++                }
+                 // A refused materialization is not an admission: an earlier
+                 // kind's unfinished sweep that holds a lot keeps the slot.
+                 return SitePass {
+@@ -882,6 +940,8 @@ fn scan_site_kinds<'a>(
+                     waiting: sweeps.holding(advanced.iter().copied()),
+                     house_advanced,
+                     complete: true,
++                    materialization_failed,
++                    house_outcome,
+                 };
+             }
+         }
+@@ -895,6 +955,8 @@ fn scan_site_kinds<'a>(
+         waiting: sweeps.holding(advanced.iter().copied()),
+         house_advanced,
+         complete: false,
++        materialization_failed: false,
++        house_outcome,
+     }
+ }
+ 
+@@ -977,6 +1039,14 @@ fn funded_memo(
+ /// priority House's walk while it is unfinished, else the funded kinds), and
+ /// nothing is materialized. `None` is the admission pass, which takes one slice
+ /// per pass (the D42 planner budget) and materializes its winner.
++/// What a single pass is asked for: where it reports and, for an off-cadence
++/// step, the slice the caller already took. `None` diagnostic is the stepped
++/// path, `None` step is the admission path.
++pub(super) struct ScanRequest<'a> {
++    pub(super) diagnostic: Option<&'a mut decision_log::Plan>,
++    pub(super) step: Option<u32>,
++}
++
+ pub(super) fn scan_sites(
+     state: &TickState,
+     id: SettlementId,
+@@ -984,8 +1054,12 @@ pub(super) fn scan_sites(
+     images: &[super::super::inventory::Image],
+     sweeps: &mut Sweeps,
+     budget: &mut site_turn::SiteBudget,
+-    step: Option<u32>,
++    request: ScanRequest<'_>,
+ ) -> SiteScan {
++    let ScanRequest {
++        mut diagnostic,
++        step,
++    } = request;
+     let admit = step.is_none();
+     // In a step the priority House is scanned only while its own walk is
+     // unfinished; a finished (parked) one waits for the admission pass and
+@@ -1006,6 +1080,11 @@ pub(super) fn scan_sites(
+         _ => None,
+     };
+     let house_ran = house.is_some();
++    if let Some(log) = diagnostic.as_deref_mut()
++        && let Some(pass) = house.as_ref()
++    {
++        log.priority_house = Some(pass.summary());
++    }
+     let house = house.unwrap_or_else(|| SitePass {
+         site: None,
+         cursor: record.construction_cursor,
+@@ -1014,6 +1093,8 @@ pub(super) fn scan_sites(
+         waiting: false,
+         house_advanced: false,
+         complete: false,
++        materialization_failed: false,
++        house_outcome: None,
+     });
+     let mut running = house.running;
+     let mut waiting = house.waiting;
+@@ -1030,6 +1111,15 @@ pub(super) fn scan_sites(
+             funded_memo(state, record, images, sweeps)
+         };
+         if count != 0 {
++            let funded_house = kinds[..count]
++                .iter()
++                .flatten()
++                .any(|blueprint| blueprint.kind == BuildingKind::House);
++            if let Some(log) = diagnostic.as_deref_mut()
++                && candidate_kinds(state, record, images).any(|kind| kind == BuildingKind::House)
++            {
++                log.ordinary_house_funded = Some(funded_house);
++            }
+             let pass = scan_site_kinds(
+                 state,
+                 record,
+@@ -1077,6 +1167,12 @@ pub(super) fn scan_sites(
+                     "funded kinds found no legal site"
+                 );
+             }
++            if let Some(log) = diagnostic {
++                log.ordinary_site = Some(pass.summary());
++                if log.ordinary_house_funded == Some(true) {
++                    log.ordinary_house_sweep = pass.house_outcome;
++                }
++            }
+             funded = Some(pass);
+         }
+     }
+@@ -1128,7 +1224,18 @@ pub(super) fn step_sites(state: &mut TickState, budget: &mut site_turn::SiteBudg
+         let restarts = sweeps.restarts_total();
+         let scan = {
+             let record = state.settlements.get(id).expect("stepped settlement");
+-            scan_sites(state, id, record, &images, &mut sweeps, budget, Some(slice))
++            scan_sites(
++                state,
++                id,
++                record,
++                &images,
++                &mut sweeps,
++                budget,
++                ScanRequest {
++                    diagnostic: None,
++                    step: Some(slice),
++                },
++            )
+         };
+         // A finished walk waits for the settlement's next admission pass. An
+         // unfinished walk that still holds a lot keeps stepping; one that holds
+diff --git a/crates/mc-core/src/settlements/construction_storage.rs b/crates/mc-core/src/settlements/construction_storage.rs
+index fc0ec0b99..6b1160795 100644
+--- a/crates/mc-core/src/settlements/construction_storage.rs
++++ b/crates/mc-core/src/settlements/construction_storage.rs
+@@ -103,19 +103,33 @@ fn is_storehouse(state: &TickState, blueprint: &str) -> bool {
+ }
+ 
+ pub(super) fn needed(state: &TickState, record: &SettlementRecord, images: &[Image]) -> bool {
+-    if access::projects(record).any(|project| is_storehouse(state, &project.blueprint))
+-        || access::orders(record).any(|order| is_storehouse(state, &order.blueprint))
+-    {
++    if scheduled(state, record) {
+         return false;
+     }
+-    let missing = !has_storage(record);
++    let (free, total) = slot_counts(images);
++    !has_storage(record) || pressured(free, total)
++}
++
++/// A storehouse or one of its orders already owns the lane.
++fn scheduled(state: &TickState, record: &SettlementRecord) -> bool {
++    access::projects(record).any(|project| is_storehouse(state, &project.blueprint))
++        || access::orders(record).any(|order| is_storehouse(state, &order.blueprint))
++}
++
++/// Fewer than a quarter of the physical bank slots are empty.
++fn pressured(free: usize, total: usize) -> bool {
++    total != 0 && free * 4 < total
++}
++
++/// (empty slots, physical slots) across the settlement's own images.
++fn slot_counts(images: &[Image]) -> (usize, usize) {
+     let total: usize = images.iter().map(|image| image.slots.len()).sum();
+     let free = images
+         .iter()
+         .flat_map(|image| &image.slots)
+         .filter(|stack| stack.is_empty())
+         .count();
+-    missing || (total != 0 && free * 4 < total)
++    (free, total)
+ }
+ 
+ /// Some means storage owns the next autonomous admission, including its wait.
+@@ -125,20 +139,35 @@ pub(super) fn plan(
+     id: SettlementId,
+     budget: &mut site_turn::SiteBudget,
+     images: &[Image],
++    mut diagnostic: Option<&mut decision_log::Plan>,
+ ) -> Option<bool> {
+     let record = state.settlements.get(id)?;
+     if !has_storage(record) || !needed(state, record, images) {
+         return None;
+     }
+-    if state.settlements.member_count(id) == 0
+-        || claim_slot(state, id).is_err()
+-        || unbound_project(&state.settlements, id).is_some()
+-        || !builder_free(state, id)
+-    {
++    let gate = if state.settlements.member_count(id) == 0 {
++        Some("storage_no_residents")
++    } else if claim_slot(state, id).is_err() {
++        Some("storage_no_slot")
++    } else if unbound_project(&state.settlements, id).is_some() {
++        Some("storage_unbound")
++    } else if !builder_free(state, id) {
++        Some("storage_no_builder")
++    } else {
++        None
++    };
++    if let Some(reason) = gate {
++        if let Some(log) = diagnostic {
++            log.storage_slots = Some(slot_counts(images));
++            log.verdict = reason;
++        }
+         return Some(false);
+     }
+     let blueprint =
+         catalog(state, record).find(|blueprint| blueprint.kind == BuildingKind::Storage)?;
++    if let Some(log) = diagnostic.as_deref_mut() {
++        log.storage_slots = Some(slot_counts(images));
++    }
+     let mut sweeps = state.settlements.site_sweep.remove(&id).unwrap_or_default();
+     let record = state.settlements.get(id).expect("planning storehouse");
+     let pass = site_project(
+@@ -154,6 +183,10 @@ pub(super) fn plan(
+     // `step_sites` repeats only the autonomous scan, and a storehouse wait is
+     // one of the states that blocks it.
+     state.settlements.site_sweep.insert(id, sweeps);
++    if let Some(log) = diagnostic {
++        log.storage_site = Some(pass.summary());
++        log.verdict = "storage_turn";
++    }
+     site_refusals::observe(state, id, &blueprint.id, pass.report);
+     let record = state.settlements.get_mut(id).expect("planning storehouse");
+     if record.construction_cursor != pass.cursor {
+@@ -187,13 +220,8 @@ impl<'a> Capacity<'a> {
+         if blueprint.kind != BuildingKind::Storage || !has_storage(record) {
+             return None;
+         }
+-        let total: usize = images.iter().map(|image| image.slots.len()).sum();
+-        let free = images
+-            .iter()
+-            .flat_map(|image| &image.slots)
+-            .filter(|stack| stack.is_empty())
+-            .count();
+-        if total == 0 || free * 4 >= total {
++        let (free, total) = slot_counts(images);
++        if !pressured(free, total) {
+             return None;
+         }
+         Some(Self {
+diff --git a/crates/mc-core/src/settlements/registry.rs b/crates/mc-core/src/settlements/registry.rs
+index 2cfe169fc..3f7793268 100644
+--- a/crates/mc-core/src/settlements/registry.rs
++++ b/crates/mc-core/src/settlements/registry.rs
+@@ -136,6 +136,11 @@ pub struct Registry {
+     /// Whole-sweep cheapest-lot scratch, derived and never persisted. A restart
+     /// discards it and restarts the sweep from the persisted cursor.
+     pub(super) site_sweep: BTreeMap<SettlementId, super::construction::site_refusals::Sweeps>,
++    /// Phase-log rate limit for one town's planner verdict; never persisted.
++    pub(super) plan_log: BTreeMap<SettlementId, super::decision_log::Window>,
++    /// Courtship gate counters between two phase-log samples, per town; never
++    /// persisted.
++    pub(crate) courtship_log: BTreeMap<SettlementId, super::decision_log::Courtship>,
+     /// Independent outpost survey position; the registry is its runtime
+     /// authority, journaled and checkpointed as its own durable side row so a
+     /// restart continues the sweep instead of repeating it.
+@@ -682,6 +687,8 @@ impl Registry {
+         self.economic_active.remove(&id);
+         self.site_watch.remove(&id);
+         self.site_sweep.remove(&id);
++        self.plan_log.remove(&id);
++        self.courtship_log.remove(&id);
+         self.founding_cursor.remove(&id);
+         self.founding_cursor_changed.remove(&id);
+         self.site_orders.remove(&id);
+@@ -737,6 +744,8 @@ impl Registry {
+             self.economic_active.remove(&image.id);
+             self.site_watch.remove(&image.id);
+             self.site_sweep.remove(&image.id);
++            self.plan_log.remove(&image.id);
++            self.courtship_log.remove(&image.id);
+             self.founding_cursor.remove(&image.id);
+             self.founding_cursor_changed.remove(&image.id);
+             self.site_orders.remove(&image.id);
+diff --git a/crates/mc-core/src/villager/brain/social.rs b/crates/mc-core/src/villager/brain/social.rs
+index b61ab2705..39775f86e 100644
+--- a/crates/mc-core/src/villager/brain/social.rs
++++ b/crates/mc-core/src/villager/brain/social.rs
+@@ -2,6 +2,7 @@
+ //! Moved verbatim from `brain.rs`.
+ 
+ use super::*;
++use crate::settlements::decision_log;
+ 
+ pub(super) fn food_points(food: &FoodTable, item: u32) -> i32 {
+     food.entries
+@@ -16,16 +17,58 @@ pub(super) fn total_food(food: &FoodTable, v: &VillagerState) -> i32 {
+             .map(|s| s.count.max(0) * food_points(food, s.item_id))
+             .sum::<i32>()
+ }
++#[cfg(test)]
+ pub(super) fn willing(food: &FoodTable, v: &VillagerState) -> bool {
+-    v.age == 0 && !v.sleeping && v.activity != Activity::Panic && total_food(food, v) >= 12
++    willingness_refusal(food, v).is_none()
++}
++
++/// Why a resident is not willing to court. The order is the one the predicate
++/// applied: age, sleep, panic, then rations.
++enum WillingRefusal {
++    Child,
++    Cooldown,
++    Sleeping,
++    Panic,
++    Food,
++    ReservedFood,
++}
++
++fn willingness_refusal(food: &FoodTable, v: &VillagerState) -> Option<WillingRefusal> {
++    if v.age < 0 {
++        Some(WillingRefusal::Child)
++    } else if v.age > 0 {
++        Some(WillingRefusal::Cooldown)
++    } else if v.sleeping {
++        Some(WillingRefusal::Sleeping)
++    } else if v.activity == Activity::Panic {
++        Some(WillingRefusal::Panic)
++    } else if total_food(food, v) < 12 {
++        Some(WillingRefusal::Food)
++    } else {
++        None
++    }
+ }
+ fn willing_with_production(
+     state: &TickState,
+     slot: EntitySlot,
+     food: &FoodTable,
+     v: &VillagerState,
++    refusals: Option<&mut decision_log::WillingRefusals>,
+ ) -> bool {
+-    willing(food, v) && available_food(state, slot, food, v) >= 12
++    let refusal = willingness_refusal(food, v).or_else(|| {
++        (available_food(state, slot, food, v) < 12).then_some(WillingRefusal::ReservedFood)
++    });
++    if let (Some(refusal), Some(counts)) = (&refusal, refusals) {
++        match refusal {
++            WillingRefusal::Child => counts.child += 1,
++            WillingRefusal::Cooldown => counts.cooldown += 1,
++            WillingRefusal::Sleeping => counts.sleeping += 1,
++            WillingRefusal::Panic => counts.panic += 1,
++            WillingRefusal::Food => counts.food += 1,
++            WillingRefusal::ReservedFood => counts.reserved_food += 1,
++        }
++    }
++    refusal.is_none()
+ }
+ 
+ pub(super) fn available_food(
+@@ -623,17 +666,44 @@ pub(super) fn abort_courtship(v: &mut VillagerState) {
+     v.courtship_started_tick = None;
+ }
+ pub(crate) fn courtship(state: &mut TickState, cache: &mut PoiCache, changes: &mut ChangeSet) {
++    // Under `MC_CORE_PHASE_LOG` each actor's gates are counted per town, and
++    // the town's open window is closed after the loop. Off, this is one cached
++    // boolean test and the loop below adds one `Option` read per gate.
++    let mut diagnostic = decision_log::enabled().then(|| {
++        (
++            state.tick_control.game_ticks(state.tick),
++            std::mem::take(&mut state.settlements.courtship_log),
++        )
++    });
+     // Birth searches charge the same shared pool as movement.
+     let count = cache.actors().len();
+     for offset in 0..count {
+         let first = cache.actors()[offset];
++        let mut counts = diagnostic.as_mut().and_then(|(game_time, towns)| {
++            let id = state.entities.row(first).villager.as_ref()?.settlement?;
++            state.settlements.get(id)?;
++            let log = towns.entry(id).or_default();
++            log.observe(id.0, state.tick, *game_time);
++            Some(&mut log.counts)
++        });
++        macro_rules! count {
++            ($field:ident) => {
++                if let Some(c) = counts.as_deref_mut() {
++                    c.$field += 1;
++                }
++            };
++        }
++        count!(actors);
+         if !active(state, first) || !cache.admitted(first) {
+             continue;
+         }
++        count!(admitted);
+         let a = state.entities.row(first).villager.as_ref().unwrap();
+         let first_id = state.entities.body(first).id;
+         if let Some(partner) = a.partner {
++            count!(paired);
+             let Some(second) = state.entities.slot_of(partner) else {
++                count!(missing_partner);
+                 abort_courtship(state.entities.row_mut(first).villager.as_mut().unwrap());
+                 continue;
+             };
+@@ -650,14 +720,15 @@ pub(crate) fn courtship(state: &mut TickState, cache: &mut PoiCache, changes: &m
+                         b.partner == Some(first_id)
+                             && b.courtship_until == a.courtship_until
+                             && b.courtship_started_tick == a.courtship_started_tick
+-                            && willing_with_production(state, second, &cache.food, b)
++                            && willing_with_production(state, second, &cache.food, b, None)
+                     })
+-                && willing_with_production(state, first, &cache.food, a)
++                && willing_with_production(state, first, &cache.food, a, None)
+                 && a.courtship_started_tick.is_some()
+                 && crate::settlements::households::can_breed(state, [first_id, partner])
+                 && distance(state.entities.pos(first), state.entities.pos(second)) <= 8.0 * 8.0;
+             let due = a.courtship_until.is_some_and(|until| state.tick >= until);
+             if !valid {
++                count!(invalid_pair);
+                 abort_courtship(state.entities.row_mut(first).villager.as_mut().unwrap());
+                 if let Some(b) = state.entities.row_mut(second).villager.as_mut()
+                     && b.partner == Some(first_id)
+@@ -669,11 +740,13 @@ pub(crate) fn courtship(state: &mut TickState, cache: &mut PoiCache, changes: &m
+             if !due {
+                 continue;
+             }
++            count!(due);
+             if distance(state.entities.pos(first), state.entities.pos(second)) > 5.0 {
+                 abort_courtship(state.entities.row_mut(first).villager.as_mut().unwrap());
+                 abort_courtship(state.entities.row_mut(second).villager.as_mut().unwrap());
+                 continue;
+             }
++            count!(due_in_range);
+             let mut path = std::mem::take(
+                 &mut state
+                     .entities
+@@ -683,7 +756,11 @@ pub(crate) fn courtship(state: &mut TickState, cache: &mut PoiCache, changes: &m
+                     .unwrap()
+                     .navigation_path,
+             );
+-            let bed = free_bed(state, cache, first, &mut path);
++            let search = allocator::search_free_bed(state, cache, first, &mut path);
++            if let Some(c) = counts.as_deref_mut() {
++                search.count(&mut c.birth_bed);
++            }
++            let bed = search.bed();
+             if bed.is_none() && allocator::nodes_exhausted(state) {
+                 state
+                     .entities
+@@ -766,6 +843,7 @@ pub(crate) fn courtship(state: &mut TickState, cache: &mut PoiCache, changes: &m
+                 };
+                 let id = state.spawn_mob(type_id, pos, 20.0);
+                 if let Some(child) = state.entities.slot_of(id) {
++                    count!(born);
+                     let dimension = state.dimension.name().to_owned();
+                     let mut parents = [
+                         state.entities.row(first).uuid.to_string(),
+@@ -796,25 +874,42 @@ pub(crate) fn courtship(state: &mut TickState, cache: &mut PoiCache, changes: &m
+                 }
+                 changes.entities_spawned.push(id);
+             }
+-        } else if state.tick.is_multiple_of(20)
+-            && willing_with_production(state, first, &cache.food, a)
+-        {
++        } else if state.tick.is_multiple_of(20) {
++            count!(unpaired_on_cadence);
++            if !willing_with_production(
++                state,
++                first,
++                &cache.food,
++                a,
++                counts.as_deref_mut().map(|c| &mut c.ineligible),
++            ) {
++                continue;
++            }
++            count!(willing);
+             let pos = state.entities.pos(first);
+             let second = bodies_near(state, pos, 8.0, true).find(|&s| {
+-                s.0 > first.0
++                let in_range = s.0 > first.0
+                     && active(state, s)
+-                    && distance(pos, state.entities.pos(s)) <= 8.0 * 8.0
+-                    && state.entities.row(s).villager.as_ref().is_some_and(|b| {
+-                        b.partner.is_none() && willing_with_production(state, s, &cache.food, b)
+-                    })
+-                    && crate::settlements::households::can_breed(
+-                        state,
+-                        [first_id, state.entities.body(s).id],
+-                    )
++                    && distance(pos, state.entities.pos(s)) <= 8.0 * 8.0;
++                if !in_range {
++                    return false;
++                }
++                count!(neighbors_in_range);
++                if !state.entities.row(s).villager.as_ref().is_some_and(|b| {
++                    b.partner.is_none() && willing_with_production(state, s, &cache.food, b, None)
++                }) {
++                    return false;
++                }
++                count!(willing_neighbors);
++                crate::settlements::households::can_breed(
++                    state,
++                    [first_id, state.entities.body(s).id],
++                )
+             });
+             let Some(second) = second else {
+                 continue;
+             };
++            count!(compatible_pair);
+             // Vanilla spends a courtship's food even when no bed takes the
+             // baby. A settlement's stored rations are not wasted that way: a
+             // resident courts only while a spare bed is reachable, searched on
+@@ -835,10 +930,15 @@ pub(crate) fn courtship(state: &mut TickState, cache: &mut PoiCache, changes: &m
+                     .ration_at
+                     > state.tick
+                 {
++                    count!(ration_wait);
+                     continue;
+                 }
+                 let mut path = std::mem::take(&mut cache.candidate_path);
+-                let found = free_bed(state, cache, first, &mut path).is_some();
++                let search = allocator::search_free_bed(state, cache, first, &mut path);
++                if let Some(c) = counts.as_deref_mut() {
++                    search.count(&mut c.pairing_bed);
++                }
++                let found = search.bed().is_some();
+                 path.clear();
+                 cache.candidate_path = path;
+                 if !found {
+@@ -854,6 +954,7 @@ pub(crate) fn courtship(state: &mut TickState, cache: &mut PoiCache, changes: &m
+                     continue;
+                 }
+             }
++            count!(started);
+             let second_id = state.entities.body(second).id;
+             let duration = 275 + ((first_id.0 as u64 ^ second_id.0 as u64 ^ state.tick) % 50);
+             let until = state
+@@ -869,6 +970,9 @@ pub(crate) fn courtship(state: &mut TickState, cache: &mut PoiCache, changes: &m
+             b.courtship_started_tick = Some(state.tick);
+         }
+     }
++    if let Some((_, towns)) = diagnostic {
++        state.settlements.courtship_log = towns;
++    }
+ }
+ /// Vanilla `wantsToSpawnGolem`: slept within a day and saw no golem recently.
+ pub(super) fn wants_golem(v: &VillagerState, tick: u64) -> bool {

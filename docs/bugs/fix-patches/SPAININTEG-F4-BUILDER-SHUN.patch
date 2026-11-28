@@ -1,0 +1,214 @@
+diff --git a/crates/mc-core/src/settlements/construction.rs b/crates/mc-core/src/settlements/construction.rs
+index 3fbf41e5f..bfb864559 100644
+--- a/crates/mc-core/src/settlements/construction.rs
++++ b/crates/mc-core/src/settlements/construction.rs
+@@ -2154,12 +2154,15 @@ fn release_incumbent(
+ }
+ 
+ /// Builders work only 2000..9000 of the day. A project whose work counter
+-/// stands still for this many shift ticks (150 s of game time) has a builder
+-/// that cannot make progress (seed 24: a stationary zombie within eight blocks
+-/// of the only road to the lot kept the builder fleeing and returning for
+-/// 15,000 ticks, 35 of 239 cells, and held the single project slot).
++/// stands still for this many simulated shift ticks (150 s of game time) has a
++/// builder that cannot make progress (seed 24: a stationary zombie within eight
++/// blocks of the only road to the lot kept the builder fleeing and returning
++/// for 15,000 ticks, 35 of 239 cells, and held the single project slot).
++/// Frozen ticks are not shift time: only simulated ticks move villagers
++/// (tick.rs runs settlements and brains inside `if sim`), so a held world, and
++/// the retention gate's between-sprint observation, add no window.
+ const BUILDER_STALL_SHIFT_TICKS: u64 = 3_000;
+-/// The replaced builder is chosen last for this long.
++/// The replaced builder is chosen last for this many simulated ticks.
+ const BUILDER_SHUN_TICKS: u64 = 24_000;
+ /// Longest gap between two planning passes counted as shift time.
+ const BUILDER_WATCH_STEP: u64 = 100;
+@@ -2171,8 +2174,10 @@ const UNBOUND_PROJECT_TICKS: u64 = 24_000;
+ #[derive(Debug)]
+ pub(crate) struct BuilderWatch {
+     progress: (String, u32, u64),
++    /// Last simulated tick seen (`game_ticks`, not the global tick or the
++    /// day clock).
+     seen: u64,
+-    /// Shift ticks without progress.
++    /// Simulated shift ticks without progress.
+     idle: u64,
+     /// Active planner ticks without a builder in this progress episode.
+     unbound: u64,
+@@ -2180,7 +2185,8 @@ pub(crate) struct BuilderWatch {
+     refusal: Option<&'static str>,
+     /// First recovery outcome, consumed by this episode's repeated-stall report.
+     recovery: Option<&'static str>,
+-    /// Replaced builders and the tick until which they are chosen last.
++    /// Replaced builders and the simulated tick until which they are chosen
++    /// last.
+     shunned: Vec<(uuid::Uuid, u64)>,
+     /// Some builder was bound to the project during this episode: only a site
+     /// a builder failed is given back for another.
+@@ -2312,7 +2318,14 @@ fn watch_project(state: &mut TickState, id: SettlementId, project: &Project) ->
+         snapshot.current_stage_index,
+         snapshot.completed_work_units,
+     );
+-    let tick = state.tick;
++    // Shift time is simulated time: only simulated ticks move villagers
++    // (tick.rs runs settlements and brains inside `if sim`). Counting
++    // `state.tick` here expired the 3,000-tick window in ~190 shift ticks of
++    // the R7 gate and released a builder before a 58-block walk could finish.
++    // The monotonic simulation clock is `game_ticks`, not `day_time`: the
++    // latter holds under a disabled daylight cycle and jumps with
++    // `/time set|add`, so it decides only the shift phase.
++    let game = state.tick_control.game_ticks(state.tick);
+     let on_shift = (2_000..9_000).contains(&state.day_time.rem_euclid(24_000));
+     let watch = state
+         .settlements
+@@ -2320,7 +2333,7 @@ fn watch_project(state: &mut TickState, id: SettlementId, project: &Project) ->
+         .entry((id, project.structure.clone()))
+         .or_insert_with(|| BuilderWatch {
+             progress: progress.clone(),
+-            seen: tick,
++            seen: game,
+             idle: 0,
+             unbound: 0,
+             reported: false,
+@@ -2330,8 +2343,8 @@ fn watch_project(state: &mut TickState, id: SettlementId, project: &Project) ->
+             bound: false,
+             told: None,
+         });
+-    let elapsed = tick.saturating_sub(watch.seen).min(BUILDER_WATCH_STEP);
+-    watch.seen = tick;
++    let elapsed = game.saturating_sub(watch.seen).min(BUILDER_WATCH_STEP);
++    watch.seen = game;
+     if watch.progress != progress {
+         watch.progress = progress;
+         watch.idle = 0;
+@@ -2475,17 +2488,8 @@ fn watch_project(state: &mut TickState, id: SettlementId, project: &Project) ->
+         "project_paused"
+     } else if let Some(slot) = incumbent {
+         if release_incumbent(state, id, &project.structure, slot) {
+-            if let Some(watch) = state
+-                .settlements
+-                .builder_watch
+-                .get_mut(&(id, project.structure.clone()))
+-            {
+-                watch.shunned.retain(|&(_, until)| tick < until);
+-                watch.shunned.push((
+-                    state.entities.row(slot).uuid,
+-                    tick.saturating_add(BUILDER_SHUN_TICKS),
+-                ));
+-            }
++            let released = state.entities.row(slot).uuid;
++            shun(state, id, &project.structure, released, game);
+             "builder_released"
+         } else {
+             "builder_retained"
+diff --git a/crates/mc-core/src/settlements/construction_builders.rs b/crates/mc-core/src/settlements/construction_builders.rs
+index 9cb6e9ef2..f5c04cee0 100644
+--- a/crates/mc-core/src/settlements/construction_builders.rs
++++ b/crates/mc-core/src/settlements/construction_builders.rs
+@@ -250,20 +250,34 @@ pub(super) fn assign_builder(state: &mut TickState, id: SettlementId) -> bool {
+         && access::projects_of(&state.settlements, id).count() == 1;
+     let protected = protected_gatherer(state, id, ordered);
+     // A native Builder already on the settlement takes the first unbound
+-    // project directly; no recruitment and no profession change. It must still
+-    // be able to reach storage, or a walled builder would hold the project.
+-    let mut ready_cache = crate::settlements::allocator::PoiCache::default();
+-    let mut ready_path = Vec::new();
+-    let mut candidates: Vec<(u32, EntitySlot)> = residents(state, id)
+-        .filter(|&slot| free_native_builder(state, id, slot) && !storage_unreached(state, slot))
+-        .map(|slot| (0, slot))
+-        .collect();
+-    let mut tried = candidates.len();
+-    for (_, slot) in candidates.drain(..) {
+-        if probe_storage(state, id, slot, &mut ready_cache, &mut ready_path) {
+-            bind_first_unbound(state, id, slot);
+-            return false;
++    // project directly, with no recruitment and no profession change; it must
++    // still reach storage, or a walled builder would hold the project. A
++    // resident the stall watcher just released from this project is chosen
++    // after every candidate that was not released from it, whichever group it
++    // comes from: otherwise a shunned Builder beats a fresh retrain and the
++    // stall repeats for its own uuid. Inside each of those two groups the
++    // native Builder still comes before a retrain, and its usual priority
++    // order stands. The shun list is read once, on the simulation clock.
++    let game = state.tick_control.game_ticks(state.tick);
++    let shun_list = state
++        .settlements
++        .builder_watch
++        .get(&(id, target.clone()))
++        .map(|watch| watch.shunned.clone())
++        .unwrap_or_default();
++    let released = |uuid: uuid::Uuid| {
++        shun_list
++            .iter()
++            .any(|&(known, until)| known == uuid && game < until)
++    };
++    // (shunned, group, priority): group 0 is a native Builder, 1 a retrain.
++    let mut candidates: Vec<(u32, u32, u32, EntitySlot)> = Vec::new();
++    for slot in residents(state, id) {
++        if !free_native_builder(state, id, slot) || storage_unreached(state, slot) {
++            continue;
+         }
++        let uuid = state.entities.row(slot).uuid;
++        candidates.push((u32::from(released(uuid)), 0, 0, slot));
+     }
+     for slot in residents(state, id) {
+         if storage_unreached(state, slot) {
+@@ -272,23 +286,23 @@ pub(super) fn assign_builder(state: &mut TickState, id: SettlementId) -> bool {
+         let Some(priority) = recruit_priority(state, id, slot, may_borrow, protected) else {
+             continue;
+         };
+-        let shunned = state
+-            .settlements
+-            .builder_watch
+-            .get(&(id, target.clone()))
+-            .is_some_and(|watch| {
+-                watch.shunned.iter().any(|&(uuid, until)| {
+-                    uuid == state.entities.row(slot).uuid && state.tick < until
+-                })
+-            });
+-        candidates.push((priority + if shunned { 10 } else { 0 }, slot));
++        let uuid = state.entities.row(slot).uuid;
++        candidates.push((u32::from(released(uuid)), 1, priority, slot));
+     }
+-    // Stable: residents of equal priority keep their index order.
+-    candidates.sort_by_key(|&(priority, _)| priority);
++    // Stable: equal keys keep the resident order.
++    candidates.sort_by_key(|&(shunned, group, priority, _)| (shunned, group, priority));
+     let mut cache = crate::settlements::allocator::PoiCache::default();
+     let mut path = Vec::new();
++    let mut tried = 0;
++    let mut retrains = 0;
+     let mut chosen = None;
+-    for (_, slot) in candidates.into_iter().take(BUILDER_CANDIDATES) {
++    for (_, group, _, slot) in candidates {
++        if group == 1 {
++            if retrains == BUILDER_CANDIDATES {
++                continue;
++            }
++            retrains += 1;
++        }
+         tried += 1;
+         if probe_storage(state, id, slot, &mut cache, &mut path) {
+             chosen = Some(slot);
+@@ -298,8 +312,6 @@ pub(super) fn assign_builder(state: &mut TickState, id: SettlementId) -> bool {
+     let Some(slot) = chosen else {
+         return tried > 0;
+     };
+-    // Ordinary recruits keep the authored builder career. Only extraction
+-    // workers are loaned to construction and restored on completion.
+     let profession = state
+         .entities
+         .row(slot)
+@@ -308,6 +320,12 @@ pub(super) fn assign_builder(state: &mut TickState, id: SettlementId) -> bool {
+         .unwrap()
+         .data
+         .profession;
++    if profession == Profession::Builder {
++        bind_first_unbound(state, id, slot);
++        return false;
++    }
++    // Ordinary recruits keep the authored builder career. Only extraction
++    // workers are loaned to construction and restored on completion.
+     let borrowed = match profession {
+         Profession::Miner | Profession::Lumberjack => Some(profession),
+         _ => None,
