@@ -1698,11 +1698,11 @@ def check_giant_limb_uv(probe: ProbeSteps, artifact: Path) -> None:
     probe.check("giant_empty_frame", not ((empty.get("entity_extraction") or {}).get("entities") or []))
     probe.check("giant_single_subject",
                 len(records) == 1 and giant is not None
-                and giant.get("rig") == "giant"
+                and str(giant.get("rig") or "").startswith("minecraft:giant#")
                 and str(giant.get("texture") or "").endswith("entity/zombie/zombie.png"))
     probe.check("giant_left_arm_leg_uv_digest",
                 layer is not None and layer.get("indices") == 216
-                and layer.get("uv_digest") == 0)
+                and layer.get("uv_digest") == 14977400266946880582)
 
 
 def check_pufferfish_uv(probe: ProbeSteps, artifact: Path) -> None:

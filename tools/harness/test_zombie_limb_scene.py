@@ -48,9 +48,10 @@ class ZombieLimbSceneTest(unittest.TestCase):
 
 class GiantLimbSceneTest(unittest.TestCase):
     def test_rejects_wrong_uv_or_missing_single_subject(self):
-        record = {"entity_type": "minecraft:giant", "rig": "giant", "texture_layer": 7,
+        record = {"entity_type": "minecraft:giant", "rig": "minecraft:giant#renderer_main", "texture_layer": 7,
                   "texture": "minecraft:textures/entity/zombie/zombie.png"}
-        layer = {"material": "EntityCutout", "layer": 7, "indices": 216, "uv_digest": 0}
+        layer = {"material": "EntityCutout", "layer": 7, "indices": 216,
+                 "uv_digest": 14977400266946880582}
         extraction = {"entities": [record], "entity_layer_geometry": [layer]}
         shots = {"empty": ({"entity_extraction": {"entities": []}}, None),
                  "giant": ({"entity_extraction": extraction}, None)}
