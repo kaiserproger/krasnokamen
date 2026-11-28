@@ -170,7 +170,7 @@ pub(crate) fn grown_world(state: &mut TickState, roots: Vec<[i32; 3]>, stem: &st
 }
 
 // Wait on the actual regeneration result, never wall-clock sleeps or polling.
-fn warm(state: &TickState, at: [i32; 3]) {
+pub(crate) fn warm(state: &TickState, at: [i32; 3]) {
     let mut cache = state.settlements.forest.lock().unwrap();
     let started = std::time::Instant::now();
     while cache.block(state, at).is_none() {
@@ -1094,7 +1094,7 @@ fn protected_crown_above_access_headroom_stays_outside_the_territory() {
         .unwrap()
         .footprint(blueprints::Rotation::from_quarter_turns(project.rotation));
     let planned = |clearance: &mut Clearance| {
-        super::cells(&state, &project, size, clearance)
+        super::cells(&state, &project, size, clearance, None)
             .expect("the lot and its access plan")
             .cells
             .iter()

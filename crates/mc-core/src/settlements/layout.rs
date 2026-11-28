@@ -44,8 +44,8 @@ pub(crate) const PAVED: &str = "paved";
 /// First lot row, counted from a road centre line (road ±1, verge 2).
 /// What a villager walks between two neighbouring columns: up one block, down
 /// three (`allocator` path search). Street steps, verge and door steps keep it.
-const STEP_UP: i32 = 1;
-const STEP_DOWN: i32 = 3;
+pub(super) const STEP_UP: i32 = 1;
+pub(super) const STEP_DOWN: i32 = 3;
 const LOT_FRONT: i32 = 3;
 /// Deepest lot: the largest blueprint extent across its front (the wall's
 /// 13-block length runs along the road).
@@ -363,7 +363,32 @@ pub(super) fn sample_near(
     prepare_forest: bool,
     hint: Option<i32>,
 ) -> Column {
-    let anchor_y = record.anchor[1];
+    sample_area(state, record, x, z, prepare_forest, hint, None)
+}
+
+/// Forecast inside an outpost claim, without granting it the parent's civil
+/// territory permissions. Forestry still checks the actual owning record.
+pub(super) fn sample_founding(
+    state: &TickState,
+    record: &SettlementRecord,
+    area: ScriptWorldBounds,
+    x: i32,
+    z: i32,
+    hint: Option<i32>,
+) -> Column {
+    sample_area(state, record, x, z, true, hint, Some(area))
+}
+
+fn sample_area(
+    state: &TickState,
+    record: &SettlementRecord,
+    x: i32,
+    z: i32,
+    prepare_forest: bool,
+    hint: Option<i32>,
+    area: Option<ScriptWorldBounds>,
+) -> Column {
+    let anchor_y = area.map_or(record.anchor[1], |bounds| bounds.min[1]);
     if state.world.physics_block_at(x, anchor_y, z).is_none() {
         return Column::Unloaded;
     }
@@ -425,7 +450,13 @@ pub(super) fn sample_near(
     if ground.has_fluid()
         || NOT_FOOTING.iter().any(|suffix| name.ends_with(suffix))
         || !headroom
-        || !inside(record, [x, y + 1, z])
+        || !area.map_or_else(
+            || inside(record, [x, y + 1, z]),
+            |bounds| {
+                (bounds.min[0]..=bounds.max[0]).contains(&x)
+                    && (bounds.min[2]..=bounds.max[2]).contains(&z)
+            },
+        )
     {
         return Column::Blocked;
     }

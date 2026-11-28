@@ -1091,6 +1091,7 @@ pub(crate) fn cells(
     project: &super::construction::Project,
     size: [u8; 3],
     clearance: &mut Clearance,
+    expedition: Option<&super::construction::FoundingExpedition>,
 ) -> Option<Preparation> {
     use crate::plugin_structures::settlement_builds::PlannedCell;
     let record = state.settlements.get(project.settlement)?;
@@ -1130,11 +1131,14 @@ pub(crate) fn cells(
             lot.push([x, y, z]);
         }
     }
-    let route =
-        super::layout::Network::for_construction(state, record).construction_access(project);
+    let route = if let Some(expedition) = expedition {
+        super::construction::founding::outpost_access::route(state, record, expedition, project)
+    } else {
+        super::layout::Network::for_construction(state, record).construction_access(project)
+    };
     let mut columns = match route {
         Some(route) => route,
-        None if !lot_has_tree && !planted_crown_overlaps(state, bounds) => {
+        None if expedition.is_none() && !lot_has_tree && !planted_crown_overlaps(state, bounds) => {
             return Some(Preparation {
                 cells: Vec::new(),
                 corridor: None,

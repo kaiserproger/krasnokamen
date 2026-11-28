@@ -408,8 +408,9 @@ fn late_player_log_in_an_admitted_manifest_is_not_felled() {
     let size = blueprint
         .footprint(crate::settlements::blueprints::Rotation::from_quarter_turns(project.rotation));
     let mut clearance = crate::settlements::forestry::Clearance::default();
-    let preparation = crate::settlements::forestry::cells(&state, &project, size, &mut clearance)
-        .expect("the natural lot is admitted");
+    let preparation =
+        crate::settlements::forestry::cells(&state, &project, size, &mut clearance, None)
+            .expect("the natural lot is admitted");
     assert!(
         !state.block_log.enabled(),
         "capture disabled: no attribution"

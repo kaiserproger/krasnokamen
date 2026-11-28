@@ -7,6 +7,13 @@ static BREAD: std::sync::LazyLock<mc_data::Identifier> =
 
 const FOUNDING_POPULATION: usize = 24;
 const CHILD_RADIUS: u32 = 32;
+/// Half-chunk spacing keeps neighbouring outpost footprints overlapping while
+/// each planning pass still surveys only one candidate.
+const SITE_STEP: i32 = 8;
+const CLAIM_SIZE: [i32; 3] = [25, 11, 31];
+
+#[path = "construction_founding_access.rs"]
+pub(in crate::settlements) mod outpost_access;
 const SITES: [(&str, [i32; 3]); 4] = [
     ("spanish_house", [0, 0, 0]),
     ("spanish_house", [0, 0, 10]),
@@ -18,11 +25,7 @@ impl FoundingExpedition {
     pub(crate) fn bounds(&self) -> ScriptWorldBounds {
         ScriptWorldBounds::new(
             self.destination,
-            [
-                self.destination[0] + 24,
-                self.destination[1] + 10,
-                self.destination[2] + 30,
-            ],
+            std::array::from_fn(|axis| self.destination[axis] + CLAIM_SIZE[axis] - 1),
         )
         .expect("validated founding coordinates")
     }
@@ -251,10 +254,19 @@ fn admit(state: &mut TickState, parent: SettlementId) {
         .unwrap();
     let ready = household_ready(state, parent, household, true);
     let distance = i32::try_from(record.radius).expect("bounded radius") + 40;
-    let [dx, dz] =
-        [[1, 0], [0, 1], [-1, 0], [0, -1]][cursor as usize / record.households.len() % 4];
-    let x = record.anchor[0].checked_add(dx * distance);
-    let z = record.anchor[2].checked_add(dz * distance);
+    // Four fixed compass points can all be steep even when a neighbouring
+    // loaded lot is legal. Sweep sideways along each face of the same ring.
+    let candidate = cursor as usize / record.households.len();
+    let [dx, dz] = [[1, 0], [0, 1], [-1, 0], [0, -1]][candidate % 4];
+    let lateral = (candidate / 4 % (2 * (distance / SITE_STEP) + 1) as usize) as i32;
+    let step = if lateral % 2 == 1 {
+        SITE_STEP
+    } else {
+        -SITE_STEP
+    };
+    let offset = (lateral + 1) / 2 * step;
+    let x = record.anchor[0].checked_add(dx * distance - dz * offset);
+    let z = record.anchor[2].checked_add(dz * distance + dx * offset);
     let candidate = ready
         .then(|| {
             x.zip(z).and_then(|(x, z)| {
@@ -299,7 +311,7 @@ fn admit(state: &mut TickState, parent: SettlementId) {
             blueprint.footprint(Rotation(0)),
             Some(&expedition),
             &mut survey,
-        ) && planned_cells(
+        ) && preparation::founding_cells(
             state,
             &Project {
                 settlement: parent,
@@ -315,6 +327,7 @@ fn admit(state: &mut TickState, parent: SettlementId) {
             },
             "oak",
             &mut survey.clearance,
+            &expedition,
         )
         .is_ok()
     }) {

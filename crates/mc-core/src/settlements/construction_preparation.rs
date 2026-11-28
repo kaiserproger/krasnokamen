@@ -27,7 +27,18 @@ pub(super) fn planned_cells(
     species: &str,
     clearance: &mut crate::settlements::forestry::Clearance,
 ) -> Result<Plan, site_refusals::Reason> {
-    cell_plan(state, project, species, clearance, true)
+    cell_plan(state, project, species, clearance, true, None)
+}
+
+/// Admission of a proposed outpost: its civil record does not exist yet.
+pub(super) fn founding_cells(
+    state: &TickState,
+    project: &Project,
+    species: &str,
+    clearance: &mut crate::settlements::forestry::Clearance,
+    expedition: &FoundingExpedition,
+) -> Result<Plan, site_refusals::Reason> {
+    cell_plan(state, project, species, clearance, true, Some(expedition))
 }
 
 /// The same plan, with the upgrade placement fence optionally applied. The
@@ -39,6 +50,7 @@ fn cell_plan(
     species: &str,
     clearance: &mut crate::settlements::forestry::Clearance,
     fence: bool,
+    expedition: Option<&FoundingExpedition>,
 ) -> Result<Plan, site_refusals::Reason> {
     use site_refusals::Reason::Preparation;
     // Every `Preparation` exit above names its stage in the planner log: a lot
@@ -86,6 +98,11 @@ fn cell_plan(
         .settlements
         .get(project.settlement)
         .ok_or_else(|| stage("record"))?;
+    let expedition = expedition.or_else(|| {
+        founding::owns_project(record, project)
+            .then_some(record.founding.as_ref())
+            .flatten()
+    });
     // Owner D27.4: the plan reads no player history inside its own territory.
     clearance.within(record);
     // Village paths and farmland a new site covers: the detour stands before
@@ -202,8 +219,9 @@ fn cell_plan(
     }
     apply_species(state, &mut cells, species).ok_or_else(|| stage("species"))?;
     if project.building.is_none() {
-        let preparation = crate::settlements::forestry::cells(state, project, size, clearance)
-            .ok_or_else(|| stage("forestry_cells"))?;
+        let preparation =
+            crate::settlements::forestry::cells(state, project, size, clearance, expedition)
+                .ok_or_else(|| stage("forestry_cells"))?;
         corridor = preparation.corridor;
         let mut preparation = preparation.cells;
         if !preparation.is_empty() {
@@ -388,7 +406,8 @@ pub(super) fn refusal(state: &TickState, project: &Project, species: &str) -> Op
         project.origin,
     )
     .ok()?;
-    let (_, cells) = cell_plan(state, project, species, &mut Default::default(), false).ok()?;
+    let (_, cells) =
+        cell_plan(state, project, species, &mut Default::default(), false, None).ok()?;
     placement_actions(
         state,
         project.settlement,

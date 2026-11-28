@@ -339,6 +339,23 @@ plaza. Construction progress (stages, completed work and the advance watermark)
 remains in the existing structure ledger. An outpost is not yet a civil
 settlement, and its beds are not available to the parent allocator.
 
+Admission surveys one loaded outpost candidate per planning pass. It starts at
+the four compass points `radius + 40` blocks from the parent, then alternates
+eight-block lateral offsets along each face of that ring. All households and
+candidate faces share the existing construction cursor. A steep compass point
+does not permanently exclude neighbouring legal ground; the same territory,
+forest provenance, overlap, support and paid-preparation checks still apply.
+Neither a completed church nor a fortress is a founding prerequisite.
+
+An outpost's preparation walks its own bounded claim from the future plaza's
+western storage apron to each authored entrance, not the parent's street lattice.
+This loaded-ground graph is transient and grants no civil territory: it uses
+the parent's actual record for forest provenance, retained edits and planted
+tree protection. The ordinary preparation manifest contains its corridor and
+lot clearing, and the existing executor credits felled logs to physical parent
+storage. Every outpost lot needs a proven route, even when tree-free; no chunk
+load, radius change, free clearing or alternate loot path is part of the proof.
+
 After all four physical structures are committed and validate, one native
 tick prepares and publishes the parent, daughter, reissued daughter building
 IDs, transferred structure-ledger ownership, unchanged resident bodies and
