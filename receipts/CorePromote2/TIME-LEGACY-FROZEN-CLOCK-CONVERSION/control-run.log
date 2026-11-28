@@ -1,0 +1,404 @@
+mem-run: scope -p MemoryMax=12G -p MemorySwapMax=1G -p CPUQuota=800% -p CPUWeight=50 nice=19 exclusive=0 perf=0 cpus=all slice=solaris-heavy.slice target=/run/media/kaiserroman/games/solaris-work/targets/slot-i expect=349MiB key='cargo nextest run -p mc-core -p mc-world-conversion -p mc-world-tools -E (package(mc-core) & test(=core::native_checkpoint_crash_tests::persistence_drills::clock_conversion_tests::legacy_game_clock_conversion_folds_tail_anchors_active_and_drops_phantom_debt)) | (package(mc-core) & test(=native_checkpoint::game_clock_upgrade::tests::conversion_memory_inclusive_boundaries_and_future_refusal)) | (package(mc-core) & test(=native_checkpoint::game_clock_upgrade::tests::conversion_normalizes_only_the_live_law_gate)) | (package(mc-core) & test(=native_checkpoint::game_clock_upgrade::tests::conversion_zero_game_one_tick_skips_all_memories)) | (package(mc-world-conversion) & test(=pre_rename::tests::pre_rename_debt_without_historical_held_witness_refuses)) | (package(mc-world-tools) & test(=game_clock_upgrade::tests::copy_command_checkpoints_legacy_tail_then_archives_identical_wal)) --ignore-default-filter --no-fail-fast --no-tests=fail --status-level pass'
+mimalloc: option 'show_errors': 0
+mimalloc: option 'show_stats': 1
+mimalloc: option 'verbose': 1
+mimalloc: option 'eager_commit': 1
+mimalloc: option 'arena_eager_commit': 2
+mimalloc: option 'purge_decommits': 1
+mimalloc: option 'allow_large_os_pages': 0
+mimalloc: option 'reserve_huge_os_pages': 0
+mimalloc: option 'reserve_huge_os_pages_at': -1
+mimalloc: option 'reserve_os_memory': 0
+mimalloc: option 'deprecated_segment_cache': 0
+mimalloc: option 'deprecated_page_reset': 0
+mimalloc: option 'abandoned_page_purge': 0
+mimalloc: option 'deprecated_segment_reset': 0
+mimalloc: option 'eager_commit_delay': 1
+mimalloc: option 'purge_delay': 10
+mimalloc: option 'use_numa_nodes': 0
+mimalloc: option 'limit_os_alloc': 0
+mimalloc: option 'os_tag': 100
+mimalloc: option 'max_errors': 16
+mimalloc: option 'max_warnings': 16
+mimalloc: option 'max_segment_reclaim': 8
+mimalloc: option 'destroy_on_exit': 0
+mimalloc: option 'arena_reserve': 1048576
+mimalloc: option 'arena_purge_mult': 10
+mimalloc: option 'purge_extend_delay': 1
+mimalloc: process init: 0x7b6f90154200
+mimalloc: secure level: 0
+mimalloc: mem tracking: none
+heap stats:     peak       total       freed     current        unit       count   
+  reserved:     0           0           0           0                                ok
+ committed:     0           0           0           0                                ok
+     reset:     0      
+    purged:     0      
+   touched:     0           0           0           0                                ok
+  segments:     0           0           0           0                                ok
+-abandoned:     0           0           0           0                                ok
+   -cached:     0           0           0           0                                ok
+     pages:     0           0           0           0                                ok
+-abandoned:     0           0           0           0                                ok
+ -extended:     0      
+ -noretire:     0      
+     mmaps:     0      
+   commits:     0      
+    resets:     0      
+    purges:     0      
+   threads:     0           0           0           0                                ok
+  searches:     0.0 avg
+mimalloc: using 1 numa regions
+numa nodes:     1
+   elapsed:     0.050 s
+   process: user: 0.022 s, system: 0.010 s, faults: 0, rss: 13.2 MiB
+mimalloc: process done: 0x7b6f90154200
+warning: linker stderr: mimalloc: process init: 0x7605BF5067C0
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x7605BF4E6000, alignment: 0x10000, commit: 1)
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x7605BF11D000, alignment: 0x10000, commit: 1)
+         v3.2.8, relwithdebinfo (built on Feb 23 2026, 20:29:59)
+         option 'show_errors': 0 
+         option 'show_stats': 1 
+         option 'verbose': 1 
+         option 'deprecated_eager_commit': 1 
+         option 'arena_eager_commit': 2 
+         option 'purge_decommits': 1 
+         option 'allow_large_os_pages': 0 
+         option 'reserve_huge_os_pages': 0 
+         option 'reserve_huge_os_pages_at': -1 
+         option 'reserve_os_memory': 0 KiB
+         option 'deprecated_segment_cache': 0 
+         option 'deprecated_page_reset': 0 
+         option 'deprecated_abandoned_page_purge': 0 
+         option 'deprecated_segment_reset': 0 
+         option 'deprecated_eager_commit_delay': 1 
+         option 'purge_delay': 1000 
+         option 'use_numa_nodes': 0 
+         option 'disallow_os_alloc': 0 
+         option 'os_tag': 100 
+         option 'max_errors': 32 
+         option 'max_warnings': 32 
+         option 'deprecated_max_segment_reclaim': 10 
+         option 'destroy_on_exit': 0 
+         option 'arena_reserve': 1048576 KiB
+         option 'arena_purge_mult': 1 
+         option 'deprecated_purge_extend_delay': 1 
+         option 'disallow_arena_alloc': 0 
+         option 'retry_on_oom': 400 
+         option 'visit_abandoned': 0 
+         option 'guarded_min': 0 
+         option 'guarded_max': 1073741824 
+         option 'guarded_precise': 0 
+         option 'guarded_sample_rate': 0 
+         option 'guarded_sample_seed': 0 
+         option 'generic_collect': 10000 
+         option 'page_reclaim_on_free': 0 
+         option 'page_full_retain': 2 
+         option 'page_max_candidates': 4 
+         option 'max_vabits': 0 
+         option 'pagemap_commit': 0 
+         option 'page_commit_on_demand': 0 
+         option 'page_max_reclaim': -1 
+         option 'page_cross_thread_max_reclaim': 32 
+         option 'allow_thp': 1 
+         option 'minimal_purge_size': 0 KiB
+         option 'arena_max_object_size': 2097152 KiB
+         debug level : 0
+         secure level: 0
+         mem tracking: none
+         mimalloc: reserved 1048576 KiB memory
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `workspace-features` (build script) generated 1 warning
+warning: linker stderr: mimalloc: process init: 0x7A6E1B0AB7C0
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x7A6E1ACFD000, alignment: 0x10000, commit: 1)
+         v3.2.8, relwithdebinfo (built on Feb 23 2026, 20:29:59)
+         option 'show_errors': 0 
+         option 'show_stats': 1 
+         option 'verbose': 1 
+         option 'deprecated_eager_commit': 1 
+         option 'arena_eager_commit': 2 
+         option 'purge_decommits': 1 
+         option 'allow_large_os_pages': 0 
+         option 'reserve_huge_os_pages': 0 
+         option 'reserve_huge_os_pages_at': -1 
+         option 'reserve_os_memory': 0 KiB
+         option 'deprecated_segment_cache': 0 
+         option 'deprecated_page_reset': 0 
+         option 'deprecated_abandoned_page_purge': 0 
+         option 'deprecated_segment_reset': 0 
+         option 'deprecated_eager_commit_delay': 1 
+         option 'purge_delay': 1000 
+         option 'use_numa_nodes': 0 
+         option 'disallow_os_alloc': 0 
+         option 'os_tag': 100 
+         option 'max_errors': 32 
+         option 'max_warnings': 32 
+         option 'deprecated_max_segment_reclaim': 10 
+         option 'destroy_on_exit': 0 
+         option 'arena_reserve': 1048576 KiB
+         option 'arena_purge_mult': 1 
+         option 'deprecated_purge_extend_delay': 1 
+         option 'disallow_arena_alloc': 0 
+         option 'retry_on_oom': 400 
+         option 'visit_abandoned': 0 
+         option 'guarded_min': 0 
+         option 'guarded_max': 1073741824 
+         option 'guarded_precise': 0 
+         option 'guarded_sample_rate': 0 
+         option 'guarded_sample_seed': 0 
+         option 'generic_collect': 10000 
+         option 'page_reclaim_on_free': 0 
+         option 'page_full_retain': 2 
+         option 'page_max_candidates': 4 
+         option 'max_vabits': 0 
+         option 'pagemap_commit': 0 
+         option 'page_commit_on_demand': 0 
+         option 'page_max_reclaim': -1 
+         option 'page_cross_thread_max_reclaim': 32 
+         option 'allow_thp': 1 
+         option 'minimal_purge_size': 0 KiB
+         option 'arena_max_object_size': 2097152 KiB
+         debug level : 0
+         secure level: 0
+         mem tracking: none
+         mimalloc: reserved 1048576 KiB memory
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: linker stderr: mimalloc: process init: 0x7CF1DCCC27C0
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x7CF1DCCA2000, alignment: 0x10000, commit: 1)
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x7CF1DCCA2000, alignment: 0x10000, commit: 1)
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x7CF1DCCA2000, alignment: 0x10000, commit: 1)
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x7CF1DCCA2000, alignment: 0x10000, commit: 1)
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x7CF1DCCA2000, alignment: 0x10000, commit: 1)
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x7CF1DCCA2000, alignment: 0x10000, commit: 1)
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x7CF1DCCA2000, alignment: 0x10000, commit: 1)
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x7CF1DCCA2000, alignment: 0x10000, commit: 1)
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x7CF1DCCA2000, alignment: 0x10000, commit: 1)
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x7CF1DCCA2000, alignment: 0x10000, commit: 1)
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x7CF1DCCA2000, alignment: 0x10000, commit: 1)
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x7CF1DCCA2000, alignment: 0x10000, commit: 1)
+         v3.2.8, relwithdebinfo (built on Feb 23 2026, 20:29:59)
+         option 'show_errors': 0 
+         option 'show_stats': 1 
+         option 'verbose': 1 
+         option 'deprecated_eager_commit': 1 
+         option 'arena_eager_commit': 2 
+         option 'purge_decommits': 1 
+         option 'allow_large_os_pages': 0 
+         option 'reserve_huge_os_pages': 0 
+         option 'reserve_huge_os_pages_at': -1 
+         option 'reserve_os_memory': 0 KiB
+         option 'deprecated_segment_cache': 0 
+         option 'deprecated_page_reset': 0 
+         option 'deprecated_abandoned_page_purge': 0 
+         option 'deprecated_segment_reset': 0 
+         option 'deprecated_eager_commit_delay': 1 
+         option 'purge_delay': 1000 
+         option 'use_numa_nodes': 0 
+         option 'disallow_os_alloc': 0 
+         option 'os_tag': 100 
+         option 'max_errors': 32 
+         option 'max_warnings': 32 
+         option 'deprecated_max_segment_reclaim': 10 
+         option 'destroy_on_exit': 0 
+         option 'arena_reserve': 1048576 KiB
+         option 'arena_purge_mult': 1 
+         option 'deprecated_purge_extend_delay': 1 
+         option 'disallow_arena_alloc': 0 
+         option 'retry_on_oom': 400 
+         option 'visit_abandoned': 0 
+         option 'guarded_min': 0 
+         option 'guarded_max': 1073741824 
+         option 'guarded_precise': 0 
+         option 'guarded_sample_rate': 0 
+         option 'guarded_sample_seed': 0 
+         option 'generic_collect': 10000 
+         option 'page_reclaim_on_free': 0 
+         option 'page_full_retain': 2 
+         option 'page_max_candidates': 4 
+         option 'max_vabits': 0 
+         option 'pagemap_commit': 0 
+         option 'page_commit_on_demand': 0 
+         option 'page_max_reclaim': -1 
+         option 'page_cross_thread_max_reclaim': 32 
+         option 'allow_thp': 1 
+         option 'minimal_purge_size': 0 KiB
+         option 'arena_max_object_size': 2097152 KiB
+         debug level : 0
+         secure level: 0
+         mem tracking: none
+         mimalloc: reserved 1048576 KiB memory
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `mc-world-tools` (lib test) generated 1 warning
+warning: `mc-world-conversion` (lib test) generated 1 warning
+warning: linker stderr: mimalloc: process init: 0x76C7AC9697C0
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x76C7AC487000, alignment: 0x10000, commit: 1)
+         v3.2.8, relwithdebinfo (built on Feb 23 2026, 20:29:59)
+         option 'show_errors': 0 
+         option 'show_stats': 1 
+         option 'verbose': 1 
+         option 'deprecated_eager_commit': 1 
+         option 'arena_eager_commit': 2 
+         option 'purge_decommits': 1 
+         option 'allow_large_os_pages': 0 
+         option 'reserve_huge_os_pages': 0 
+         option 'reserve_huge_os_pages_at': -1 
+         option 'reserve_os_memory': 0 KiB
+         option 'deprecated_segment_cache': 0 
+         option 'deprecated_page_reset': 0 
+         option 'deprecated_abandoned_page_purge': 0 
+         option 'deprecated_segment_reset': 0 
+         option 'deprecated_eager_commit_delay': 1 
+         option 'purge_delay': 1000 
+         option 'use_numa_nodes': 0 
+         option 'disallow_os_alloc': 0 
+         option 'os_tag': 100 
+         option 'max_errors': 32 
+         option 'max_warnings': 32 
+         option 'deprecated_max_segment_reclaim': 10 
+         option 'destroy_on_exit': 0 
+         option 'arena_reserve': 1048576 KiB
+         option 'arena_purge_mult': 1 
+         option 'deprecated_purge_extend_delay': 1 
+         option 'disallow_arena_alloc': 0 
+         option 'retry_on_oom': 400 
+         option 'visit_abandoned': 0 
+         option 'guarded_min': 0 
+         option 'guarded_max': 1073741824 
+         option 'guarded_precise': 0 
+         option 'guarded_sample_rate': 0 
+         option 'guarded_sample_seed': 0 
+         option 'generic_collect': 10000 
+         option 'page_reclaim_on_free': 0 
+         option 'page_full_retain': 2 
+         option 'page_max_candidates': 4 
+         option 'max_vabits': 0 
+         option 'pagemap_commit': 0 
+         option 'page_commit_on_demand': 0 
+         option 'page_max_reclaim': -1 
+         option 'page_cross_thread_max_reclaim': 32 
+         option 'allow_thp': 1 
+         option 'minimal_purge_size': 0 KiB
+         option 'arena_max_object_size': 2097152 KiB
+         debug level : 0
+         secure level: 0
+         mem tracking: none
+         mimalloc: reserved 1048576 KiB memory
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: linker stderr: mimalloc: process init: 0x7D72632E27C0
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x7D72632C2000, alignment: 0x10000, commit: 1)
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x7D726296D000, alignment: 0x10000, commit: 1)
+         v3.2.8, relwithdebinfo (built on Feb 23 2026, 20:29:59)
+         option 'show_errors': 0 
+         option 'show_stats': 1 
+         option 'verbose': 1 
+         option 'deprecated_eager_commit': 1 
+         option 'arena_eager_commit': 2 
+         option 'purge_decommits': 1 
+         option 'allow_large_os_pages': 0 
+         option 'reserve_huge_os_pages': 0 
+         option 'reserve_huge_os_pages_at': -1 
+         option 'reserve_os_memory': 0 KiB
+         option 'deprecated_segment_cache': 0 
+         option 'deprecated_page_reset': 0 
+         option 'deprecated_abandoned_page_purge': 0 
+         option 'deprecated_segment_reset': 0 
+         option 'deprecated_eager_commit_delay': 1 
+         option 'purge_delay': 1000 
+         option 'use_numa_nodes': 0 
+         option 'disallow_os_alloc': 0 
+         option 'os_tag': 100 
+         option 'max_errors': 32 
+         option 'max_warnings': 32 
+         option 'deprecated_max_segment_reclaim': 10 
+         option 'destroy_on_exit': 0 
+         option 'arena_reserve': 1048576 KiB
+         option 'arena_purge_mult': 1 
+         option 'deprecated_purge_extend_delay': 1 
+         option 'disallow_arena_alloc': 0 
+         option 'retry_on_oom': 400 
+         option 'visit_abandoned': 0 
+         option 'guarded_min': 0 
+         option 'guarded_max': 1073741824 
+         option 'guarded_precise': 0 
+         option 'guarded_sample_rate': 0 
+         option 'guarded_sample_seed': 0 
+         option 'generic_collect': 10000 
+         option 'page_reclaim_on_free': 0 
+         option 'page_full_retain': 2 
+         option 'page_max_candidates': 4 
+         option 'max_vabits': 0 
+         option 'pagemap_commit': 0 
+         option 'page_commit_on_demand': 0 
+         option 'page_max_reclaim': -1 
+         option 'page_cross_thread_max_reclaim': 32 
+         option 'allow_thp': 1 
+         option 'minimal_purge_size': 0 KiB
+         option 'arena_max_object_size': 2097152 KiB
+         debug level : 0
+         secure level: 0
+         mem tracking: none
+         mimalloc: reserved 1048576 KiB memory
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `mc-core` (bin "core-bench" test) generated 1 warning
+warning: `mc-core` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.27s
+────────────
+ Nextest run ID ab8097de-5eca-4a65-adb0-47e36eaf058d with nextest profile: default
+    Starting 6 tests across 4 binaries (5736 tests skipped)
+        PASS [   0.024s] (1/6) mc-world-conversion pre_rename::tests::pre_rename_debt_without_historical_held_witness_refuses
+        PASS [   0.028s] (2/6) mc-core native_checkpoint::game_clock_upgrade::tests::conversion_zero_game_one_tick_skips_all_memories
+        PASS [   0.029s] (3/6) mc-core native_checkpoint::game_clock_upgrade::tests::conversion_normalizes_only_the_live_law_gate
+        PASS [   0.033s] (4/6) mc-core native_checkpoint::game_clock_upgrade::tests::conversion_memory_inclusive_boundaries_and_future_refusal
+        FAIL [   2.420s] (5/6) mc-core core::native_checkpoint_crash_tests::persistence_drills::clock_conversion_tests::legacy_game_clock_conversion_folds_tail_anchors_active_and_drops_phantom_debt
+  stdout ───
+
+    running 1 test
+    test core::native_checkpoint_crash_tests::persistence_drills::clock_conversion_tests::legacy_game_clock_conversion_folds_tail_anchors_active_and_drops_phantom_debt ... FAILED
+
+    failures:
+
+    failures:
+        core::native_checkpoint_crash_tests::persistence_drills::clock_conversion_tests::legacy_game_clock_conversion_folds_tail_anchors_active_and_drops_phantom_debt
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5565 filtered out; finished in 2.37s
+
+  stderr ───
+
+    thread 'core::native_checkpoint_crash_tests::persistence_drills::clock_conversion_tests::legacy_game_clock_conversion_folds_tail_anchors_active_and_drops_phantom_debt' (2009703) panicked at crates/mc-core/src/native_clock_conversion_drill_tests.rs:117:6:
+    called `Result::unwrap()` on an `Err` value: Storage("world was frozen by an older binary; its catch-up debt cannot be reconstructed; run world upgrade-game-clock --copy <disposable-world-copy>")
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+        FAIL [  12.185s] (6/6) mc-world-tools game_clock_upgrade::tests::copy_command_checkpoints_legacy_tail_then_archives_identical_wal
+  stdout ───
+
+    running 1 test
+    test game_clock_upgrade::tests::copy_command_checkpoints_legacy_tail_then_archives_identical_wal ... FAILED
+
+    failures:
+
+    failures:
+        game_clock_upgrade::tests::copy_command_checkpoints_legacy_tail_then_archives_identical_wal
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 24 filtered out; finished in 12.14s
+
+  stderr ───
+    test_acceleration gathering_yield=1 construction_speed=1 birth_chance=1 migration_rate=1
+
+    thread 'game_clock_upgrade::tests::copy_command_checkpoints_legacy_tail_then_archives_identical_wal' (2009699) panicked at crates/mc-world-tools/src/game_clock_upgrade_tests.rs:130:5:
+    explicit conversion still refused this legacy frozen clock: Err(Storage("world was frozen by an older binary; its catch-up debt cannot be reconstructed; run world upgrade-game-clock --copy <disposable-world-copy>"))
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+────────────
+     Summary [  12.197s] 6 tests run: 4 passed, 2 failed, 5736 skipped
+        FAIL [   2.420s] (5/6) mc-core core::native_checkpoint_crash_tests::persistence_drills::clock_conversion_tests::legacy_game_clock_conversion_folds_tail_anchors_active_and_drops_phantom_debt
+        FAIL [  12.185s] (6/6) mc-world-tools game_clock_upgrade::tests::copy_command_checkpoints_legacy_tail_then_archives_identical_wal
+error: test run failed
