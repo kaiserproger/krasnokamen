@@ -2084,6 +2084,11 @@ fn a_deep_fill_snapshot_is_taller_than_64_and_survives() {
         "its bottom is the deepest fill"
     );
     assert_eq!(
+        origin[1],
+        floor - depth + 1,
+        "its bottom is the deepest fill"
+    );
+    assert_eq!(
         origin[1] + footprint[1] - 1,
         floor + i32::from(authored[1]) - 1,
         "its top is the authored roof, not the highest cut"
@@ -2298,6 +2303,7 @@ fn an_expensive_refusal_is_debited_from_the_shared_site_budget() {
 /// untouched and this goes red.
 #[test]
 fn the_winner_recheck_is_debited_from_the_shared_site_budget() {
+fn the_terrain_rule_follows_the_cell_not_the_stage() {
     let (mut state, id, _) = fixture();
     let site = only_lot(&mut state, id);
     dig_pit(&mut state, &site, 20);
@@ -2368,26 +2374,8 @@ fn the_winner_recheck_is_debited_from_the_shared_site_budget() {
 /// admission left to the perimeter rule, is not, even when the very same stage
 /// holds the deep cell.
 #[test]
-fn the_terrain_stage_is_scanned_once_per_stage() {
-    let (state, id, _) = fixture();
-    let scans = std::cell::Cell::new(0);
-    let ask = |stage: u32, len: usize| {
-        state
-            .settlements
-            .terrain_stage(id, "handle", stage, len, || {
-                scans.set(scans.get() + 1);
-                true
-            })
-    };
-    assert!(ask(0, 10));
-    assert!(ask(0, 10));
-    assert_eq!(scans.get(), 1, "the second decision reads the kept answer");
-    assert!(ask(1, 10));
-    assert!(ask(1, 11));
-    assert_eq!(
-        scans.get(),
-        3,
-        "a new stage or a changed length is scanned again"
+        crate::villager::building::terrain_lot(&state, &project, deep).is_some(),
+        "a fill below the perimeter band is terrain work"
     );
     assert!(
         crate::villager::building::terrain_lot(&state, &project, floor_row).is_none(),
