@@ -1,0 +1,146 @@
+{
+  "seed": 100,
+  "client_settings": {
+    "render_distance": 8,
+    "graphics_preset": "low",
+    "fov": 70
+  },
+  "steps": [
+    {
+      "wait_play": true
+    },
+    {
+      "cmd": "gamerule send_command_feedback false"
+    },
+    {
+      "cmd": "gamemode creative"
+    },
+    {
+      "cmd": "effect give @s minecraft:slow_falling 600 0 true"
+    },
+    {
+      "cmd": "gamerule spawn_mobs false"
+    },
+    {
+      "cmd": "gamerule doMobLoot false"
+    },
+    {
+      "cmd": "gamerule advance_time false"
+    },
+    {
+      "cmd": "time set 6000"
+    },
+    {
+      "cmd": "weather clear"
+    },
+    {
+      "tp": [
+        1000.5,
+        160,
+        1000.5,
+        0,
+        0
+      ]
+    },
+    {
+      "wait_play": true
+    },
+    {
+      "cmd": "fill 995 159 995 1005 159 1010 minecraft:stone"
+    },
+    {
+      "cmd": "fill 995 160 995 1005 166 1010 minecraft:air"
+    },
+    {
+      "tp": [
+        1000.5,
+        160,
+        1000.5,
+        0,
+        0
+      ]
+    },
+    {
+      "wait_ticks": 30
+    },
+    {
+      "shot": "empty"
+    },
+    {
+      "cmd": "summon minecraft:zombie 1000.5 160 1003.5 {NoAI:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f]}"
+    },
+    {
+      "cmd": "summon minecraft:husk 1001.8 160 1003.5 {NoAI:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f]}"
+    },
+    {
+      "cmd": "effect give @e[type=minecraft:zombie,distance=..16] minecraft:glowing 600 0 true"
+    },
+    {
+      "cmd": "effect give @e[type=minecraft:husk,distance=..16] minecraft:glowing 600 0 true"
+    },
+    {
+      "wait_ticks": 40
+    },
+    {
+      "shot": "zombie"
+    },
+    {
+      "require_entities": {
+        "name": "zombie-entities",
+        "types": [
+          "minecraft:zombie",
+          "minecraft:husk"
+        ],
+        "args": {
+          "radius": 16,
+          "limit": 64
+        }
+      }
+    },
+    {
+      "cmd": "kill @e[type=minecraft:zombie,distance=..16]"
+    },
+    {
+      "wait_ticks": 40
+    },
+    {
+      "shot": "husk"
+    },
+    {
+      "cmd": "kill @e[type=minecraft:husk,distance=..16]"
+    },
+    {
+      "cmd": "summon minecraft:giant 1000.5 160 1003.5 {NoAI:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f]}"
+    },
+    {
+      "cmd": "effect give @e[type=minecraft:giant,distance=..32] minecraft:glowing 600 0 true"
+    },
+    {
+      "tp": [
+        1000.5,
+        166,
+        989.5,
+        0,
+        0
+      ]
+    },
+    {
+      "wait_ticks": 40
+    },
+    {
+      "shot": "giant"
+    },
+    {
+      "require_entities": {
+        "name": "giant-entities",
+        "types": [
+          "minecraft:giant"
+        ],
+        "args": {
+          "radius": 32,
+          "limit": 64
+        }
+      }
+    }
+  ]
+}

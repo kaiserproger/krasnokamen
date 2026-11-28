@@ -1,0 +1,14 @@
+[[bug]]
+id = "MODEL-OPUS-1-GIANT"
+title = "The giant's left arm and left leg are invisible: the same pre-rename UV fix touches its rig and no frame had measured it."
+area = "client"
+repro = "source"
+severity = "major"
+status = "fixed"
+fix_commit = "client:b820caaa78c6"
+source = "Split 2026-11-28 from MODEL-OPUS-1, whose title covers zombie, husk and giant: a subject-only scene frame carries one rig per capture (the three share one texture atlas layer), and `ledger promote` takes one proving pair, so the giant gets its own row and its own pair."
+regression = ["harness:scene-shot:native-giant-limb-uv"]
+proving_refs = ["harness:scene-shot:native-giant-limb-uv"]
+proving_assertions = { "harness:scene-shot:native-giant-limb-uv" = "giant_left_arm_leg_uv_digest" }
+repro_check = "Pair `client:d8541701` (control) / `client:b820caaa` (re-land, published in client main `6e0d248f`), four lines: `left_arm` `uv [40,16] mirror` and `left_leg` `uv [0,16] mirror` removed in the control on `zombie.json` and `giant.json`. Scene `native-giant-limb-uv` on clean core `9f45fe10e`, server pin `9f45fe10e8e3`, client pins `d85417013f8a` (control) and `b820caaa78c6` (restore): restore passed at `giant_left_arm_leg_uv_digest` 14977400266946880582 (216 indices) in `.analysis/validation/20261128T140535-native-giant-limb-uv-n3erjobl`; control failed at the same assertion, 8371836660126928960, in `.analysis/validation/20261128T140728-native-giant-limb-uv-tt0pc401`. The giant is the only submitted entity in that frame, so the digest cannot belong to another rig."
+promotion = "docs/bugs/promotions/MODEL-OPUS-1-GIANT.json"

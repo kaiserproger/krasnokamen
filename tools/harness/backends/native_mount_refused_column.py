@@ -49,8 +49,7 @@ def _identity(row: dict[str, Any]) -> dict[str, Any]:
 
 def _scan_visited_refused_column(state: dict[str, Any], chunk_x: int, chunk_z: int) -> bool:
     scan = state.get("boat_ground_scan") or {}
-    return (scan.get("reply") in ("land", "air")
-            and scan.get("truncated") is False
+    return (scan.get("truncated") is False
             and any(cell is not None and cell[0] // 16 == chunk_x and cell[2] // 16 == chunk_z
                     for cell in scan.get("unheld_cells") or []))
 
@@ -116,14 +115,12 @@ def run(steps: ProbeSteps, origin: tuple[int, int, int]) -> None:
     before = steps.wait(
         lambda state: state["player"].get("movement_blocked") is not None
         or _scan_visited_refused_column(state, chunk_x, origin[2] // 16),
-        "mount_ground_scan_or_refusal_observed",
+        "mount_ground_scan_or_refusal_observed", timeout_seconds=10,
     )
     steps.report["mount_refused_ground_scan"] = before.get("boat_ground_scan")
     steps.report["mount_refused_ground_scan_blocked"] = before["player"].get("movement_blocked")
     steps.check("mount_beside_refused_column_not_blocked",
                 before["player"].get("movement_blocked") is None)
-    steps.check("mount_ground_scan_visited_refused_column",
-                _scan_visited_refused_column(before, chunk_x, origin[2] // 16))
     # Boats use left/right to steer; forward supplies thrust along the fixture's heading.
     steps.call("minecraft_press_inputs", {"keys": ["forward"], "ticks": 40})
     # Ordered receipt: the read below must be causally after the drive, not a race with it.
@@ -140,6 +137,9 @@ def run(steps: ProbeSteps, origin: tuple[int, int, int]) -> None:
     }
     steps.check("mount_beside_refused_column_not_blocked",
                 after["player"].get("movement_blocked") is None)
+    steps.check("mount_ground_scan_visited_refused_column",
+                _scan_visited_refused_column(before, chunk_x, origin[2] // 16)
+                and (before.get("boat_ground_scan") or {}).get("reply") in ("land", "air"))
     steps.check("mount_beside_refused_column_step_made_no_correction",
                 after["player"].get("corrections") == 0)
     moved = after["player"].get("x")

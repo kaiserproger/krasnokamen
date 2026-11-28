@@ -1,0 +1,60 @@
+{
+  "id": "MODEL-OPUS-1-HUSK",
+  "verdict": "promoted",
+  "fix_commit": "client:cc64c8977e8c",
+  "fix_commit_full": "cc64c8977e8c888b46ee5cbc2d5d267580049354",
+  "promoted_at": "2026-11-28T14:54:42+00:00",
+  "tree_head": "9f45fe10e8e3448c96ce0850cae5aed039fb1346",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "client_fix": true,
+  "control_tree": "client",
+  "control": "client_receipt_pair",
+  "negative_control": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/ClientModels1/.analysis/validation/20261128T145248-native-zombie-limb-uv-3o0sg7g7/result.json",
+    "client_head": "6fc731b2e8eb0e09eb8ff686cc9eced9ab133b5a",
+    "server_binary_sha256": "c37ea7b9713b2f70083aae96a3132d5b49ffcdfa2f2f19d54b25cbc04fbde94b",
+    "red": [
+      "harness:scene-shot:native-zombie-limb-uv"
+    ],
+    "states": {
+      "harness:scene-shot:native-zombie-limb-uv": "red"
+    }
+  },
+  "restored": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/ClientModels1/.analysis/validation/20261128T145413-native-zombie-limb-uv-p755bu20/result.json",
+    "client_head": "cc64c8977e8c888b46ee5cbc2d5d267580049354",
+    "server_binary_sha256": "c37ea7b9713b2f70083aae96a3132d5b49ffcdfa2f2f19d54b25cbc04fbde94b",
+    "green": [
+      "harness:scene-shot:native-zombie-limb-uv"
+    ],
+    "states": {
+      "harness:scene-shot:native-zombie-limb-uv": "green"
+    },
+    "tree_head": "9f45fe10e8e3448c96ce0850cae5aed039fb1346",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/ClientModels1/.analysis/validation/20261128T145413-native-zombie-limb-uv-p755bu20/result.json",
+    "client_head": "cc64c8977e8c888b46ee5cbc2d5d267580049354",
+    "server_binary_sha256": "c37ea7b9713b2f70083aae96a3132d5b49ffcdfa2f2f19d54b25cbc04fbde94b",
+    "green": [
+      "harness:scene-shot:native-zombie-limb-uv"
+    ],
+    "states": {
+      "harness:scene-shot:native-zombie-limb-uv": "green"
+    },
+    "tree_head": "9f45fe10e8e3448c96ce0850cae5aed039fb1346",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "client_control_delta": {
+    "fix_patch_id": "450cc2ff970796c6166ef4a4cdeb84458ae24b32",
+    "paths": [
+      "assets/krasnokamen/models/entity/husk.json"
+    ]
+  },
+  "candidate_refs": {},
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/ClientModels1/.analysis/validation/20261128T145442-ledger-promote-pg98ewfg"
+}

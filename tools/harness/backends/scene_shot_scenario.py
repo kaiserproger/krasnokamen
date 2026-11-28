@@ -34,6 +34,7 @@ from .scene_shot_checks import (
     check_toasts,
     check_use_pose,
     check_cminor_chicken, check_cminor_cows, check_cminor_holy_chest, check_cminor_nautilus,
+    check_zombie_limb_uv, check_giant_limb_uv,
     check_worn_head,
     player_head_skin_pack,
 )
@@ -69,6 +70,8 @@ NAMED_FIXTURES = {
     "native-entity-lightning": "entity_lightning_scene.json",
     "native-baby-armor": "baby_armor_scene.json",
     "native-cminor-chick": "cminor_models_scene.json",
+    "native-zombie-limb-uv": "zombie_limb_scene.json",
+    "native-giant-limb-uv": "zombie_limb_scene.json",
     "native-cminor-cows": "cminor_models_scene.json",
     "native-cminor-nautilus": "cminor_models_scene.json",
     "native-cminor-holy-chest": "cminor_models_scene.json",
@@ -421,6 +424,10 @@ def run(
                 check_baby_armor(probe, artifact)
             elif ctx.scenario_id == "native-cminor-chick":
                 check_cminor_chicken(probe, artifact)
+            elif ctx.scenario_id == "native-zombie-limb-uv":
+                check_zombie_limb_uv(probe, artifact)
+            elif ctx.scenario_id == "native-giant-limb-uv":
+                check_giant_limb_uv(probe, artifact)
             elif ctx.scenario_id == "native-cminor-cows":
                 check_cminor_cows(probe, artifact)
             elif ctx.scenario_id == "native-cminor-nautilus":
