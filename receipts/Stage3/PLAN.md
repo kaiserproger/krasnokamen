@@ -60,3 +60,14 @@ A lane never runs a whole-crate or workspace test suite: `cargo test -p <crate>
 equality. The single full `run correctness` before push is Main's. Sent to
 BlueprintCut (which was running all of `mc-core --lib` next to Main's L2) and
 PerfFix; applies to every later slice.
+
+## D164 (2026-11-29): the two L2 failures are separate
+
+`20261128T175544-correctness-c5wj_mii` failed for two independent reasons, tracked separately:
+1. the `natural_spawn` audit_s12 chunk-set mismatch — the pre-existing parallel-load flake, evidence
+   in `receipts/L2/20261129-batch-verdict.md`, open as `SPAWN-AUDIT-S12-CHUNK-SET-FLAKE-UNDER-LOAD`;
+2. a **record defect**: `HARNESS-JAVA-MATRIX-26-1-2-BOOT-JAR-ABSENT` had no `regression` field.
+   Fixed by adding `regression = []` — an honest "no control yet", not "no control needed"; the row
+   stays open and unproven. The full ledger validator (769 rows, `regressions._promotion_errors`)
+   now reports zero errors; it also caught a stale F3 patch digest after the merges, re-recorded as
+   `patch:ddd809ea…` with the reversal verified against main.
