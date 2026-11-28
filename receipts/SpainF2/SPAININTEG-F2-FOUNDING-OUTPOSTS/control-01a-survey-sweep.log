@@ -1,0 +1,30 @@
+# Control 1a — survey sweep (row SPAININTEG-F2-FOUNDING-OUTPOSTS)
+
+Commit under test: dccd36366 (port 1), hunk "Sweep sideways along each face of
+the same ring" in `crates/mc-core/src/settlements/construction_founding.rs`.
+
+Control: on the final branch tree, that hunk alone was replaced with the four
+fixed compass sites of the pre-fix code:
+
+    let [dx, dz] = [[1, 0], [0, 1], [-1, 0], [0, -1]][cursor as usize % 4];
+    let x = record.anchor[0].checked_add(dx * distance);
+    let z = record.anchor[2].checked_add(dz * distance);
+
+No other change.
+
+Command:
+    mem-run.sh -m 12G cargo nextest run -p mc-core --lib \
+      founding_surveys_neighbouring_lots_after_all_four_compass_sites_refuse
+
+Result: RED at the row's own assertion (construction_founding_tests.rs:330,
+the admission expectation after the four compass refusals):
+
+    FAIL [   3.327s] (1/1) mc-core settlements::construction::founding::tests::founding_surveys_neighbouring_lots_after_all_four_compass_sites_refuse
+    thread '...founding_surveys_neighbouring_lots_after_all_four_compass_sites_refuse' panicked at crates/mc-core/src/settlements/construction_founding_tests.rs:330:5:
+    assertion `left == right` failed
+      left: None
+     right: Some(FoundingExpedition { destination: [144, 200, 16], household: "1-1" })
+     Summary [   3.337s] 1 test run: 0 passed, 1 failed, 5514 skipped
+
+Restore: `cp` of the saved file; `git status` clean afterwards. The same test
+passes on the branch (85/85 founding tests green, job bg_11066).

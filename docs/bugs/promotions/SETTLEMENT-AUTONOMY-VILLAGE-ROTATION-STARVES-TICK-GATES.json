@@ -1,0 +1,73 @@
+{
+  "id": "SETTLEMENT-AUTONOMY-VILLAGE-ROTATION-STARVES-TICK-GATES",
+  "verdict": "promoted",
+  "fix_commit": "patch:7b9ddbcbb6e17f4921956268a3e18abb04ee7b30b109ee2a3c4a75cae1d1f932",
+  "fix_commit_full": "patch:7b9ddbcbb6e17f4921956268a3e18abb04ee7b30b109ee2a3c4a75cae1d1f932",
+  "promoted_at": "2026-11-28T12:50:56+00:00",
+  "tree_head": "cd2cd586ffc2f25dc40920c6387b383ac0c10c8b",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "f8e75435794c734bf66b2ef751e1b457236f98a028a2c102acca396337b29213",
+  "control_tree_head": "cd2cd586ffc2f25dc40920c6387b383ac0c10c8b",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "7b9ddbcbb6e17f4921956268a3e18abb04ee7b30b109ee2a3c4a75cae1d1f932",
+  "reversed_files": [
+    "crates/mc-core/src/settlements/autonomy.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:settlements::autonomy::tests::every_pending_village_takes_its_gate_clock_turn": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/autonomy_tests.rs",
+        "line": 2441,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "cargo:mc-core:settlements::autonomy::tests::every_pending_village_gate_steps_within_the_rotation_window": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/autonomy_tests.rs",
+        "line": 2644,
+        "error": "panic",
+        "class": "assertion"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:settlements::autonomy::tests::every_pending_village_takes_its_gate_clock_turn": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::autonomy::tests::every_pending_village_gate_steps_within_the_rotation_window": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11048,
+      "after": 11048,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/PromoteAuto/.analysis/validation/20261128T123602-ledger-promote-4qzfc1yi"
+}

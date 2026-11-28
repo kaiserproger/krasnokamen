@@ -1,0 +1,2706 @@
+diff --git a/crates/mc-core/src/dimensions_globals.rs b/crates/mc-core/src/dimensions_globals.rs
+index 4e3bea678..69a3b6194 100644
+--- a/crates/mc-core/src/dimensions_globals.rs
++++ b/crates/mc-core/src/dimensions_globals.rs
+@@ -54,6 +54,10 @@ pub(crate) struct Globals {
+     pub roster: Arc<[RosterPlayer]>,
+     /// Tick-local UUID custody, moved between worlds with the shared authorities.
+     pub reserved_uuids: std::collections::HashSet<uuid::Uuid>,
++    /// Household composition across every world this tick, counted once before
++    /// the coordinator takes the sibling dimensions: (living members, adults).
++    /// Cleared for a single-dimension tick, where every member is local.
++    pub household_composition: std::collections::BTreeMap<String, (usize, usize)>,
+     pub broadcasts: Vec<Broadcast>,
+ }
+ 
+diff --git a/crates/mc-core/src/dimensions_tick.rs b/crates/mc-core/src/dimensions_tick.rs
+index 05c2c24e1..ad9fa01fa 100644
+--- a/crates/mc-core/src/dimensions_tick.rs
++++ b/crates/mc-core/src/dimensions_tick.rs
+@@ -70,6 +70,12 @@ pub(crate) fn swap_globals(root: &mut TickState, world: &mut TickState) {
+         &mut root.dimension_globals.reserved_uuids,
+         &mut world.dimension_globals.reserved_uuids,
+     );
++    // Household composition counts every world, so each local planner reads the
++    // same authority while its siblings are outside the tick owner.
++    std::mem::swap(
++        &mut root.dimension_globals.household_composition,
++        &mut world.dimension_globals.household_composition,
++    );
+     // Settlement records remain dimension-local. Founding-grant counts,
+     // the allocator sequence and tick budget are global authorities.
+     crate::settlements::starter_chest::swap_globals(root, world);
+@@ -114,6 +120,9 @@ pub(crate) fn run_tick(
+         .is_some()
+         .then(std::time::Instant::now);
+     if state.other_dimensions.is_empty() {
++        // Single world: every household member is local, so no cross-dimension
++        // composition exists and planners take their own members as the whole.
++        state.dimension_globals.household_composition.clear();
+         let (mut output, mut drains, times) = crate::tick::run_dimension_tick(state, inputs);
+         let local_done = phase_start.map(|start| start.elapsed()).unwrap_or_default();
+         super::travel::finish(state, &mut output, &mut drains);
+@@ -169,6 +178,10 @@ pub(crate) fn run_tick(
+         }));
+     }
+     state.dimension_globals.reserved_uuids = reserved;
++    // Count household composition while every world is still owned here: a
++    // local planner must see the family that has an adult in a sibling
++    // dimension, and the taken worlds are invisible to it afterwards.
++    crate::settlements::households::measure_composition(state);
+     let mut routes = std::mem::take(&mut state.dimension_routes);
+     routes.clear();
+     routes.extend(inputs.iter().map(|input| input_dimension(state, input)));
+diff --git a/crates/mc-core/src/journal.rs b/crates/mc-core/src/journal.rs
+index f7b477452..59c4a3c1e 100644
+--- a/crates/mc-core/src/journal.rs
++++ b/crates/mc-core/src/journal.rs
+@@ -536,6 +536,13 @@ pub enum JournalEntry {
+         player: uuid::Uuid,
+         count: u64,
+     },
++    /// Absolute outpost survey position for one settlement: a durable side row,
++    /// never part of the civil record, so a refusal moves no civil state.
++    FoundingSurvey {
++        settlement: u64,
++        cursor: u32,
++        tick: u64,
++    },
+ }
+ 
+ fn deserialize_statistics_changes<'de, D: serde::Deserializer<'de>>(
+diff --git a/crates/mc-core/src/journal/replay.rs b/crates/mc-core/src/journal/replay.rs
+index b56a4abae..8d936a1b2 100644
+--- a/crates/mc-core/src/journal/replay.rs
++++ b/crates/mc-core/src/journal/replay.rs
+@@ -1186,6 +1186,13 @@ fn apply_batch_entries(
+             JournalEntry::Transit { id, record, .. } => {
+                 replay.settlement_tail.fold_transit(*id, record);
+             }
++            JournalEntry::FoundingSurvey {
++                settlement, cursor, ..
++            } => {
++                replay
++                    .settlement_tail
++                    .fold_founding_survey(*settlement, *cursor);
++            }
+             JournalEntry::Battle { value } => {
+                 crate::battle::persistence::fold_full(&mut replay, value);
+             }
+diff --git a/crates/mc-core/src/journal_budget.rs b/crates/mc-core/src/journal_budget.rs
+index 28f80b73e..4dd7e9249 100644
+--- a/crates/mc-core/src/journal_budget.rs
++++ b/crates/mc-core/src/journal_budget.rs
+@@ -506,6 +506,7 @@ fn entry_heap(entry: &JournalEntry) -> usize {
+         | E::ItemMotion { .. }
+         | E::EntityMotion { .. }
+         | E::StarterChestGranted { .. }
++        | E::FoundingSurvey { .. }
+         | E::RemoveEntity { .. } => 0,
+         // Rare per tick: a fixed allowance for small nested state, plus direct
+         // lengths where the payload can grow without bound.
+diff --git a/crates/mc-core/src/native_checkpoint/game_clock_upgrade.rs b/crates/mc-core/src/native_checkpoint/game_clock_upgrade.rs
+index e2eeb5877..7402bfc2d 100644
+--- a/crates/mc-core/src/native_checkpoint/game_clock_upgrade.rs
++++ b/crates/mc-core/src/native_checkpoint/game_clock_upgrade.rs
+@@ -318,6 +318,7 @@ pub fn write_converted_checkpoint(
+     image.globals.retain(|key, _| {
+         !key.starts_with("settlement/")
+             && !key.starts_with("transit/")
++            && !key.starts_with("founding/")
+             && key != "settlement_sequence"
+     });
+     image
+diff --git a/crates/mc-core/src/settlements/construction_founding.rs b/crates/mc-core/src/settlements/construction_founding.rs
+index daeb3521d..06af88b3c 100644
+--- a/crates/mc-core/src/settlements/construction_founding.rs
++++ b/crates/mc-core/src/settlements/construction_founding.rs
+@@ -7,6 +7,13 @@ static BREAD: std::sync::LazyLock<mc_data::Identifier> =
+ 
+ const FOUNDING_POPULATION: usize = 24;
+ const CHILD_RADIUS: u32 = 32;
++/// Half-chunk spacing keeps neighbouring outpost footprints overlapping while
++/// each planning pass still surveys only one candidate.
++const SITE_STEP: i32 = 8;
++const CLAIM_SIZE: [i32; 3] = [25, 11, 31];
++
++#[path = "construction_founding_access.rs"]
++pub(in crate::settlements) mod outpost_access;
+ const SITES: [(&str, [i32; 3]); 4] = [
+     ("spanish_house", [0, 0, 0]),
+     ("spanish_house", [0, 0, 10]),
+@@ -18,11 +25,7 @@ impl FoundingExpedition {
+     pub(crate) fn bounds(&self) -> ScriptWorldBounds {
+         ScriptWorldBounds::new(
+             self.destination,
+-            [
+-                self.destination[0] + 24,
+-                self.destination[1] + 10,
+-                self.destination[2] + 30,
+-            ],
++            std::array::from_fn(|axis| self.destination[axis] + CLAIM_SIZE[axis] - 1),
+         )
+         .expect("validated founding coordinates")
+     }
+@@ -142,6 +145,26 @@ pub(crate) fn member_unreserved(
+     })
+ }
+ 
++/// True when a living member of `household` sits outside this world. The tick's
++/// composition counts every world; a direct call with sibling worlds present
++/// (tests, recovery diagnostics) falls back to those worlds themselves.
++fn household_elsewhere(state: &TickState, household: &str, local: usize) -> bool {
++    match state.dimension_globals.household_composition.get(household) {
++        Some(&(alive, _)) => alive != local,
++        None => state.other_dimensions.values().any(|world| {
++            world.entities.slots().any(|slot| {
++                world.entities.body(slot).alive
++                    && world
++                        .entities
++                        .row(slot)
++                        .villager
++                        .as_ref()
++                        .is_some_and(|v| v.household.as_deref() == Some(household))
++            })
++        }),
++    }
++}
++
+ fn household_ready(state: &TickState, parent: SettlementId, household: &str, food: bool) -> bool {
+     let members = super::super::households::members(state, parent, household);
+     if !(2..=3).contains(&members.len())
+@@ -159,17 +182,9 @@ fn household_ready(state: &TickState, parent: SettlementId, household: &str, foo
+     {
+         return false;
+     }
+-    if state.other_dimensions.values().any(|world| {
+-        world.entities.slots().any(|slot| {
+-            world.entities.body(slot).alive
+-                && world
+-                    .entities
+-                    .row(slot)
+-                    .villager
+-                    .as_ref()
+-                    .is_some_and(|v| v.household.as_deref() == Some(household))
+-        })
+-    }) {
++    // A family with a member in another world is not a whole family: taking the
++    // local adults would leave the rest of the household behind.
++    if household_elsewhere(state, household, members.len()) {
+         return false;
+     }
+     let bread = if food {
+@@ -198,6 +213,88 @@ fn household_ready(state: &TickState, parent: SettlementId, household: &str, foo
+     })
+ }
+ 
++/// Transit members have no living body. Outbound walkers are still bodies but
++/// already committed to migration, so they cannot found another household.
++fn split_members(state: &TickState, parent: SettlementId) -> Option<[mc_domain::EntityId; 2]> {
++    let record = state.settlements.get(parent)?;
++    let mut chosen = None;
++    let mut largest = 2;
++    for key in record.households.keys() {
++        let size = state.settlements.household_size(key);
++        if size <= largest {
++            continue;
++        }
++        let members = super::super::households::members(state, parent, key);
++        // The composition already counts every world; a direct call with the
++        // sibling worlds in hand (tests) reads them itself.
++        let adults = match state.dimension_globals.household_composition.get(key) {
++            Some(&(_, adults)) => adults,
++            None => std::iter::once(state)
++                .chain(state.other_dimensions.values().map(|world| &**world))
++                .map(|world| {
++                    world
++                        .entities
++                        .slots()
++                        .filter(|&slot| {
++                            world.entities.body(slot).alive
++                                && world.entities.row(slot).villager.as_ref().is_some_and(|v| {
++                                    v.settlement == Some(parent)
++                                        && v.household.as_deref() == Some(key)
++                                        && v.age >= 0
++                                })
++                        })
++                        .count()
++                })
++                .sum::<usize>(),
++        };
++        if adults < 3 {
++            continue;
++        }
++        let mut lowest = [None, None];
++        for entity in members.into_iter().filter(|&entity| {
++            let slot = state
++                .entities
++                .slot_of(entity)
++                .expect("living household member");
++            let row = state.entities.row(slot);
++            let v = row.villager.as_ref().unwrap();
++            v.age >= 0
++                && !v.wandering
++                && v.data.profession != Profession::Builder
++                && member_unreserved(state, parent, entity)
++                && super::super::migration::target(state, row.uuid).is_none()
++        }) {
++            if lowest[0].is_none_or(|first| entity < first) {
++                lowest[1] = lowest[0];
++                lowest[0] = Some(entity);
++            } else if lowest[1].is_none_or(|second| entity < second) {
++                lowest[1] = Some(entity);
++            }
++        }
++        if let [Some(first), Some(second)] = lowest {
++            chosen = Some([first, second]);
++            largest = size;
++        }
++    }
++    chosen
++}
++
++/// Lateral position of one ring candidate, in `SITE_STEP` units. Near offsets
++/// come first (0, +1, -1, ...) and every face walks the half-open side
++/// `[-span, span)`, so the corners are sampled once per sweep and never twice.
++fn lateral_offset(index: u32, per_face: u32) -> i32 {
++    debug_assert!(index < per_face);
++    let span = i32::try_from(per_face / 2).expect("bounded ring");
++    if index + 1 == per_face {
++        return -span;
++    }
++    if index % 2 == 1 {
++        i32::try_from((index + 1) / 2).expect("bounded ring")
++    } else {
++        -i32::try_from(index / 2).expect("bounded ring")
++    }
++}
++
+ pub(super) fn site_reserved(
+     state: &TickState,
+     parent: SettlementId,
+@@ -243,31 +340,77 @@ fn admit(state: &mut TickState, parent: SettlementId) {
+     if record.households.is_empty() {
+         return;
+     }
+-    let cursor = record.construction_cursor;
+-    let household = record
++    let cursor = state
++        .settlements
++        .founding_cursor
++        .get(&parent)
++        .copied()
++        .unwrap_or(0);
++    // A complete eligible household always wins, regardless of survey cursor.
++    let whole = record
+         .households
+         .keys()
+-        .nth(cursor as usize % record.households.len())
+-        .unwrap();
+-    let ready = household_ready(state, parent, household, true);
++        .find(|key| household_ready(state, parent, key, true));
++    let split = whole
++        .is_none()
++        .then(|| split_members(state, parent))
++        .flatten();
++    let household = if let Some(whole) = whole {
++        whole.clone()
++    } else if let Some(members) = split {
++        // Detach twice, form once and admit once below. Refuse exhaustion before
++        // any mutation; all household operations then become infallible.
++        if record.revision > u64::MAX - 4 {
++            return;
++        }
++        let Some(sequence) = record.household_sequence.checked_add(1) else {
++            return;
++        };
++        let bread = state.registry.items.id_of(&BREAD);
++        if members.iter().any(|&entity| {
++            let v = state
++                .entities
++                .row(state.entities.slot_of(entity).unwrap())
++                .villager
++                .as_ref()
++                .unwrap();
++            v.food_level < 12
++                && v.inventory
++                    .iter()
++                    .flatten()
++                    .filter(|stack| Some(stack.item_id) == bread)
++                    .map(|stack| stack.count.max(0))
++                    .sum::<i32>()
++                    < 3
++        }) {
++            return;
++        }
++        format!("{}-{sequence}", parent.0)
++    } else {
++        return;
++    };
++    let anchor = record.anchor;
+     let distance = i32::try_from(record.radius).expect("bounded radius") + 40;
+-    let [dx, dz] =
+-        [[1, 0], [0, 1], [-1, 0], [0, -1]][cursor as usize / record.households.len() % 4];
+-    let x = record.anchor[0].checked_add(dx * distance);
+-    let z = record.anchor[2].checked_add(dz * distance);
+-    let candidate = ready
+-        .then(|| {
+-            x.zip(z).and_then(|(x, z)| {
+-                surface_y(state, record.anchor[1], x, z).map(|y| FoundingExpedition {
+-                    destination: [x, y, z],
+-                    household: household.clone(),
+-                })
+-            })
++    // The four compass points can all be steep even when a neighbouring loaded
++    // lot is legal, so sweep the whole square ring. Each face walks its
++    // half-open side, which keeps the four corners unique within one sweep.
++    let per_face = 2 * u32::try_from(distance / SITE_STEP).expect("bounded radius");
++    let [dx, dz] = [[1, 0], [0, 1], [-1, 0], [0, -1]][(cursor % 4) as usize];
++    let lateral = ((cursor / 4) % per_face) as u32;
++    let offset = lateral_offset(lateral, per_face) * SITE_STEP;
++    let x = anchor[0].checked_add(dx * distance - dz * offset);
++    let z = anchor[2].checked_add(dz * distance + dx * offset);
++    let candidate = x.zip(z).and_then(|(x, z)| {
++        surface_y(state, anchor[1], x, z).map(|y| FoundingExpedition {
++            destination: [x, y, z],
++            household,
+         })
+-        .flatten();
+-    let record = state.settlements.get_mut(parent).unwrap();
+-    record.construction_cursor = cursor.wrapping_add(1);
+-    record.revision = record.revision.saturating_add(1);
++    });
++    // Only the survey position moves on a refusal; the civil record, household
++    // composition and stock stay untouched.
++    state
++        .settlements
++        .set_founding_cursor(parent, cursor.wrapping_add(1));
+     let Some(expedition) = candidate else { return };
+     if expedition
+         .destination
+@@ -299,7 +442,7 @@ fn admit(state: &mut TickState, parent: SettlementId) {
+             blueprint.footprint(Rotation(0)),
+             Some(&expedition),
+             &mut survey,
+-        ) && planned_cells(
++        ) && preparation::founding_cells(
+             state,
+             &Project {
+                 settlement: parent,
+@@ -315,11 +458,28 @@ fn admit(state: &mut TickState, parent: SettlementId) {
+             },
+             "oak",
+             &mut survey.clearance,
++            &expedition,
+         )
+         .is_ok()
+     }) {
+         return;
+     }
++    if let Some(members) = split {
++        for entity in members {
++            super::super::households::detach(state, entity);
++        }
++        let formed = super::super::households::form(
++            state,
++            parent,
++            &members,
++            super::super::households::HouseholdOrigin::Split,
++        )
++        .expect("prevalidated founding split");
++        assert_eq!(formed, expedition.household);
++        #[cfg(test)]
++        tests::split_tests::observe_split(state);
++    }
++    let record = state.settlements.get(parent).unwrap();
+     let members = super::super::households::members(state, parent, &expedition.household);
+     let adults = members
+         .iter()
+diff --git a/crates/mc-core/src/settlements/construction_founding_access.rs b/crates/mc-core/src/settlements/construction_founding_access.rs
+new file mode 100644
+index 000000000..1965f86fe
+--- /dev/null
++++ b/crates/mc-core/src/settlements/construction_founding_access.rs
+@@ -0,0 +1,114 @@
++//! The authored outpost's own loaded walking graph, rooted at its future plaza.
++//! This is a work corridor, not an extension of the parent's civil territory.
++use super::*;
++use crate::settlements::layout::{self, Column};
++
++const WIDTH: usize = CLAIM_SIZE[0] as usize;
++const COLUMNS: usize = WIDTH * CLAIM_SIZE[2] as usize;
++
++#[derive(Clone, Copy)]
++struct Node {
++    parent: u16,
++    floor: i16,
++    depth: u16,
++}
++
++pub(in crate::settlements) fn route(
++    state: &TickState,
++    record: &SettlementRecord,
++    expedition: &FoundingExpedition,
++    project: &Project,
++) -> Option<Vec<[i32; 3]>> {
++    if !expedition
++        .sites()
++        .into_iter()
++        .any(|(name, at)| is_site(project, name, at))
++    {
++        return None;
++    }
++    let bounds = expedition.bounds();
++    let index = |x: i32, z: i32| {
++        ((bounds.min[0]..=bounds.max[0]).contains(&x)
++            && (bounds.min[2]..=bounds.max[2]).contains(&z))
++        .then(|| (x - bounds.min[0]) as usize + (z - bounds.min[2]) as usize * WIDTH)
++    };
++    let position = |at: usize| {
++        [
++            bounds.min[0] + (at % WIDTH) as i32,
++            bounds.min[2] + (at / WIDTH) as i32,
++        ]
++    };
++    let blueprint = blueprints::get(&state.registry, &project.blueprint)?;
++    let [ex, _, ez] = blueprint.level(1)?.entrance.map(i32::from);
++    let target = index(project.origin[0] + ex, project.origin[2] + ez)?;
++    // The storage apron faces the houses. Starting inside the future plaza
++    // would reserve that building's footprint in every house's clear corridor,
++    // preventing the plaza from being admitted beside those active projects.
++    let (_, plaza) = expedition.sites()[SITES.len() - 1];
++    let mut nodes = [None; COLUMNS];
++    let mut queue = [0_u16; COLUMNS];
++    let (mut head, mut tail) = (0, 0);
++    // Any supported west-apron column can supply access. A single player
++    // obstruction must not strand every unstarted outpost building.
++    for z in plaza[2]..plaza[2] + 7 {
++        let x = plaza[0] - 1;
++        let start = index(x, z)?;
++        let Column::Ground { y, .. } = layout::sample_founding(state, record, bounds, x, z, None)
++        else {
++            continue;
++        };
++        nodes[start] = Some(Node {
++            parent: start as u16,
++            floor: y as i16,
++            depth: 1,
++        });
++        queue[tail] = start as u16;
++        tail += 1;
++    }
++    while head < tail {
++        let at = usize::from(queue[head]);
++        let node = nodes[at].expect("queued column");
++        if at == target {
++            let mut path = Vec::with_capacity(usize::from(node.depth));
++            let mut cursor = at;
++            loop {
++                let node = nodes[cursor].expect("reached column");
++                let [x, z] = position(cursor);
++                path.push([x, i32::from(node.floor), z]);
++                if usize::from(node.parent) == cursor {
++                    break;
++                }
++                cursor = usize::from(node.parent);
++            }
++            path.reverse();
++            return Some(path);
++        }
++        let [x, z] = position(at);
++        for [dx, dz] in [[1, 0], [0, 1], [-1, 0], [0, -1]] {
++            let Some(next) = index(x + dx, z + dz) else {
++                continue;
++            };
++            if nodes[next].is_some() {
++                continue;
++            }
++            let from = i32::from(node.floor);
++            let Column::Ground { y, .. } =
++                layout::sample_founding(state, record, bounds, x + dx, z + dz, Some(from))
++            else {
++                continue;
++            };
++            if y - from > layout::STEP_UP || from - y > layout::STEP_DOWN {
++                continue;
++            }
++            nodes[next] = Some(Node {
++                parent: at as u16,
++                floor: y as i16,
++                depth: node.depth + 1,
++            });
++            queue[tail] = next as u16;
++            tail += 1;
++        }
++        head += 1;
++    }
++    None
++}
+diff --git a/crates/mc-core/src/settlements/construction_founding_access_tests.rs b/crates/mc-core/src/settlements/construction_founding_access_tests.rs
+new file mode 100644
+index 000000000..dd9f65290
+--- /dev/null
++++ b/crates/mc-core/src/settlements/construction_founding_access_tests.rs
+@@ -0,0 +1,632 @@
++//! Survey scheduling, independent apron access and corridor custody.
++use super::*;
++use crate::settlements::allocator::tests::block;
++use crate::settlements::forestry::tests::{grown_world, player_history, warm};
++
++fn house_project(parent: SettlementId, expedition: &FoundingExpedition) -> Project {
++    let (name, origin) = expedition.sites()[1];
++    Project {
++        settlement: parent,
++        blueprint: name.into(),
++        level: 1,
++        origin,
++        rotation: 0,
++        building: None,
++        structure: String::new(),
++        ordered: false,
++        builder: None,
++        order_seq: None,
++    }
++}
++
++#[test]
++fn survey_reaches_a_lateral_site_during_funded_autonomous_site_search() {
++    let (mut state, parent, mut expedition) = prepared(0);
++    open_plan(&mut state);
++    fund(&mut state, "spanish_house", 1);
++    let record = state.settlements.get(parent).unwrap();
++    let anchor = record.anchor;
++    let distance = i32::try_from(record.radius).unwrap() + 40;
++    let obsidian = block(&state, "minecraft:obsidian", &[]);
++    let mut protected = Vec::new();
++    for [dx, dz] in [[1, 0], [0, 1], [-1, 0], [0, -1]] {
++        expedition.destination = [anchor[0] + dx * distance, 200, anchor[2] + dz * distance];
++        flat_site(&mut state, &expedition);
++        protected.push([
++            expedition.destination[0] + 1,
++            202,
++            expedition.destination[2] + 1,
++        ]);
++    }
++    expedition.destination = [anchor[0] + distance, 200, anchor[2] + 8];
++    flat_site(&mut state, &expedition);
++    for [x, y, z] in protected {
++        state.world.set_block(x, y, z, obsidian);
++    }
++    // Keep funding in the physical chest, but deny every parent street lot.
++    // The ordinary funded search must finish empty and overwrite its cursor
++    // on every pass, not open a project that hides the shared-cursor bug.
++    for x in -16..32 {
++        for z in -16..32 {
++            for y in 201..225 {
++                if (x, y, z) != (1, 201, 1) {
++                    state.world.set_block(x, y, z, obsidian);
++                }
++            }
++        }
++    }
++    state.world.fold_overlay();
++    state.settlements.get_mut(parent).unwrap().founding = None;
++    assert!(builder_free(&state, parent));
++    let bill = &blueprints::get(&state.registry, "spanish_house")
++        .unwrap()
++        .level(1)
++        .unwrap()
++        .materials;
++    assert!(
++        funded_variant(
++            &state,
++            parent,
++            bill,
++            &executor::source_images(&state, parent)
++        )
++        .is_some()
++    );
++    for _ in 0..4 {
++        super::super::super::plan_pass(&mut state, parent, &mut site_turn::SiteBudget::default());
++        let record = state.settlements.get(parent).unwrap();
++        assert!(record.founding.is_none());
++        assert!(record.projects.is_empty());
++        assert_eq!(
++            record.construction_cursor, 0,
++            "autonomous search completed its empty sweep"
++        );
++        assert!(state.settlements.site_sweep.contains_key(&parent));
++        assert!(builder_free(&state, parent));
++    }
++    super::super::super::plan_pass(&mut state, parent, &mut site_turn::SiteBudget::default());
++    assert_eq!(
++        state.settlements.get(parent).unwrap().founding.as_ref(),
++        Some(&expedition)
++    );
++}
++
++#[test]
++fn one_blocked_apron_column_after_admission_keeps_other_sites_startable() {
++    let (mut state, parent, expedition) = prepared_at(0, [160, 200, 0]);
++    let blocked = [expedition.destination[0] + 13, 201, expedition.anchor()[2]];
++    let obstruction = block(&state, "minecraft:obsidian", &[]);
++    for y in blocked[1]..blocked[1] + 4 {
++        state
++            .world
++            .set_block(blocked[0], y, blocked[2], obstruction);
++    }
++    state.block_log = player_history(&state, blocked, 0);
++    let project = house_project(parent, &expedition);
++    let planned = planned_cells(&state, &project, "oak", &mut Default::default());
++    assert!(
++        planned.is_ok(),
++        "the remaining apron columns still reach the lot"
++    );
++    let (_, cells) = planned.unwrap();
++    assert!(
++        cells
++            .iter()
++            .all(|cell| (cell.at[0], cell.at[2]) != (blocked[0], blocked[2])),
++        "the corridor avoids the blocked apron column"
++    );
++    fund(&mut state, "spanish_house", 1);
++    assert!(begin(&mut state, project, "oak", 0));
++    for y in blocked[1]..blocked[1] + 4 {
++        assert_eq!(
++            state.world.physics_block_at(blocked[0], y, blocked[2]),
++            Some(obstruction)
++        );
++    }
++    assert_eq!(
++        state.settlements.get(parent).unwrap().founding.as_ref(),
++        Some(&expedition)
++    );
++}
++
++#[test]
++fn forestless_outpost_requires_a_route() {
++    let (mut state, parent, expedition) = prepared_at(0, [160, 200, 0]);
++    let project = house_project(parent, &expedition);
++    // The same fixture admits while the corridor is dry: the refusal below is
++    // the water barrier, not an unrelated default.
++    assert!(
++        planned_cells(&state, &project, "oak", &mut Default::default()).is_ok(),
++        "a dry corridor admits the same outpost"
++    );
++    let water = block(&state, "minecraft:water", &[]);
++    let bounds = expedition.bounds();
++    for z in bounds.min[2]..=bounds.max[2] {
++        state
++            .world
++            .set_block(expedition.destination[0] + 12, 201, z, water);
++    }
++    state.world.fold_overlay();
++    assert!(
++        planned_cells(&state, &project, "oak", &mut Default::default()).is_err(),
++        "a forestless lot still requires outpost access"
++    );
++}
++
++fn forested_corridor() -> (
++    TickState,
++    SettlementId,
++    FoundingExpedition,
++    Project,
++    [i32; 3],
++) {
++    let (mut state, parent, expedition) = prepared_at(0, [160, 200, 0]);
++    let project = house_project(parent, &expedition);
++    let bounds = expedition.bounds();
++    let (_, plaza) = expedition.sites()[3];
++    let apron = plaza[0] - 1;
++    let size = blueprints::get(&state.registry, &project.blueprint)
++        .unwrap()
++        .footprint(Rotation(0));
++    // The walk starts at one of the seven apron seed columns, so a trunk on the
++    // seed it chooses is on the corridor. Probe the seeds one at a time: one
++    // tree at a time keeps every trunk its own whole-tree component.
++    let mut found = None;
++    for z in plaza[2]..plaza[2] + 7 {
++        let probe = [apron, 201, z];
++        grown_world(&mut state, vec![probe], "birch");
++        let wanted = (bounds.min[0].div_euclid(16)..=bounds.max[0].div_euclid(16))
++            .flat_map(|x| {
++                (bounds.min[2].div_euclid(16)..=bounds.max[2].div_euclid(16))
++                    .map(move |z| (crate::boundary::ChunkPos { x, z }, 0))
++            })
++            .collect();
++        state.world.ensure_blocking(&wanted);
++        for x in bounds.min[0].div_euclid(16)..=bounds.max[0].div_euclid(16) {
++            for z in bounds.min[2].div_euclid(16)..=bounds.max[2].div_euclid(16) {
++                warm(&state, [x * 16, 200, z * 16]);
++            }
++        }
++        let Ok((_, cells)) = planned_cells(&state, &project, "oak", &mut Default::default()) else {
++            continue;
++        };
++        if cells
++            .iter()
++            .any(|cell| cell.at == probe && cell.portion == executor::PortionKind::Trees)
++        {
++            found = Some(probe);
++            break;
++        }
++    }
++    let Some(root) = found else {
++        panic!("no apron seed column carries the corridor trunk");
++    };
++    assert!(
++        root[0] >= project.origin[0] + i32::from(size[0]),
++        "tree is on the corridor, not on the lot"
++    );
++    assert!(!state.settlements.get(parent).unwrap().contains(root));
++    (state, parent, expedition, project, root)
++}
++
++#[test]
++fn player_touched_corridor_log_is_avoided_and_preserved() {
++    let (mut state, parent, _expedition, project, root) = forested_corridor();
++    let before = chest(&state);
++    let original = state
++        .world
++        .physics_block_at(root[0], root[1], root[2])
++        .unwrap();
++    state.block_log = player_history(&state, root, 0);
++    assert!(state.block_log.player_touched(root));
++    let planned = planned_cells(&state, &project, "oak", &mut Default::default());
++    assert!(
++        planned.is_ok(),
++        "the walk detours around the protected trunk"
++    );
++    let (_, cells) = planned.unwrap();
++    assert!(
++        cells
++            .iter()
++            .all(|cell| (cell.at[0], cell.at[2]) != (root[0], root[2])),
++        "the protected trunk is not on the manifest"
++    );
++    assert_eq!(
++        state.world.physics_block_at(root[0], root[1], root[2]),
++        Some(original)
++    );
++    assert_eq!(chest(&state), before);
++    fund(&mut state, "spanish_house", 1);
++    assert!(begin(&mut state, project, "oak", 0));
++    let handle = projects(state.settlements.get(parent).unwrap())
++        .next()
++        .unwrap()
++        .structure
++        .clone();
++    let builder = state.entities.slots().next().unwrap();
++    let uuid = state.entities.row(builder).uuid;
++    crate::settlements::construction::tests::bind_project(&mut state, parent, &handle, builder);
++    for _ in 0..256 {
++        executor::advance(&mut state, parent, &handle, uuid).unwrap();
++        if executor::status(&state, parent, &handle)
++            .unwrap()
++            .completed_work_units
++            > 0
++        {
++            break;
++        }
++    }
++    // The same work list advanced: lot and detour work was committed, while
++    // every block of the protected trunk is still there and no log was
++    // credited, because the only tree on this fixture is that trunk.
++    let status = executor::status(&state, parent, &handle).unwrap();
++    assert!(
++        status.completed_work_units > 0,
++        "the executor advanced work instead of exiting early"
++    );
++    assert_eq!(
++        birch_stock(&state),
++        0,
++        "the protected trunk is never felled"
++    );
++    for y in root[1]..root[1] + 4 {
++        assert_eq!(
++            state.world.physics_block_at(root[0], y, root[2]),
++            Some(original)
++        );
++    }
++}
++
++fn birch_stock(state: &TickState) -> i32 {
++    let item = state
++        .registry
++        .items
++        .id_of(&mc_data::Identifier::parse("minecraft:birch_log").unwrap())
++        .unwrap();
++    chest(state)
++        .iter()
++        .filter(|stack| stack.item_id == item)
++        .map(|stack| stack.count)
++        .sum()
++}
++
++fn recover_corridor(config: &CoreConfig) -> TickState {
++    let mut state = crate::core::recover_dimension_state(config, Dimension::Overworld).unwrap();
++    let wanted = [(0, 0), (10, 0), (10, 1), (11, 0), (11, 1)]
++        .into_iter()
++        .map(|(x, z)| (crate::boundary::ChunkPos { x, z }, 0))
++        .collect();
++    state.world.ensure_blocking(&wanted);
++    crate::tick::sync_chunk_block_entities(&mut state);
++    crate::plugin_structures::validate(&state).unwrap();
++    state
++}
++
++#[test]
++fn outpost_corridor_trees_restart_credits_each_log_once() {
++    let work = tempfile::tempdir().unwrap();
++    let mut config = CoreConfig::new(work.path().to_path_buf(), 42);
++    config.vanilla_data_dir =
++        Some(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla"));
++    let (mut state, parent, _, project, root) = forested_corridor();
++    let generator = state.world.generator();
++    // Use the same fixture generator, now backed by the actual native store:
++    // memory-only ChunkWorld intentionally captures no checkpoint chunks.
++    state.world = crate::world::ChunkWorld::new_native(
++        42,
++        crate::native_checkpoint::tests::fixture_store(&config).unwrap(),
++        0,
++        std::sync::Arc::clone(&generator),
++        &state.registry,
++        mc_world::BlockStateId(state.registry.states.air),
++        [8, 201, 8],
++        mc_world::OVERWORLD_GEOMETRY,
++    );
++    let wanted = [(0, 0), (10, 0), (10, 1), (11, 0), (11, 1)]
++        .into_iter()
++        .map(|(x, z)| (crate::boundary::ChunkPos { x, z }, 0))
++        .collect();
++    state.world.ensure_blocking(&wanted);
++    let planned = planned_cells(&state, &project, "oak", &mut Default::default());
++    assert!(
++        planned.is_ok(),
++        "the outpost corridor still plans after the native restart"
++    );
++    let (_, cells) = planned.unwrap();
++    assert!(
++        cells
++            .iter()
++            .any(|cell| cell.at == root && cell.portion == executor::PortionKind::Trees)
++    );
++    let builder = state.entities.slots().next().unwrap();
++    let builder_uuid = state.entities.row(builder).uuid;
++    fund(&mut state, "spanish_house", 1);
++    assert!(begin(&mut state, project, "oak", 0));
++    let handle = projects(state.settlements.get(parent).unwrap())
++        .next()
++        .unwrap()
++        .structure
++        .clone();
++    crate::settlements::construction::tests::bind_project(&mut state, parent, &handle, builder);
++    state
++        .world
++        .mark_block_entity_dirty(crate::boundary::BlockPos { x: 1, y: 201, z: 1 });
++    // This fixture uses a synthetic generator, unlike production recovery.
++    // Dirty the tree's chunk so its complete generated image, including the
++    // remaining trunk, is in the native checkpoint rather than regenerated.
++    let original = state
++        .world
++        .physics_block_at(root[0], root[1], root[2])
++        .unwrap();
++    state
++        .world
++        .set_block(root[0], root[1], root[2], state.registry.states.air);
++    state.world.set_block(root[0], root[1], root[2], original);
++    state.world.fold_overlay();
++    state.tick_control.set_frozen(true);
++    let (baseline, _, _) = crate::tick::run_tick(&mut state, &[]);
++    crate::core::journal_entries_for_tick(&mut state, &baseline).unwrap();
++    checkpoint(&mut state, &config);
++    let before = birch_stock(&state);
++    let from = state.tick + 1;
++    for _ in 0..256 {
++        executor::advance(&mut state, parent, &handle, builder_uuid).unwrap();
++        if birch_stock(&state) != before {
++            break;
++        }
++    }
++    assert_eq!(birch_stock(&state), before + 1);
++    let status = executor::status(&state, parent, &handle).unwrap();
++    assert_eq!(
++        status.stages[status.current_stage_index as usize].stage,
++        "trees"
++    );
++    let next = executor::next_cell(&state, parent, &handle).unwrap();
++    let (output, _, _) = crate::tick::run_tick(&mut state, &[]);
++    let entries = crate::core::journal_entries_for_tick(&mut state, &output).unwrap();
++    let mut writer = JournalWriter::open_test(work.path(), 1).unwrap();
++    writer.append(from, output.tick, &entries).unwrap();
++    writer.flush().unwrap();
++    drop(writer);
++    drop(state);
++    // Replaying the same durable checkpoint/WAL twice neither loses nor
++    // duplicates the first log, and resumes the middle of the Trees portion.
++    for _ in 0..2 {
++        let restored = recover_corridor(&config);
++        assert_eq!(birch_stock(&restored), before + 1);
++        assert_eq!(
++            executor::next_cell(&restored, parent, &handle).unwrap(),
++            next
++        );
++        assert_eq!(
++            restored.world.physics_block_at(root[0], root[1], root[2]),
++            Some(restored.registry.states.air)
++        );
++        for y in root[1] + 1..root[1] + 4 {
++            assert_eq!(
++                restored.world.physics_block_at(root[0], y, root[2]),
++                Some(original)
++            );
++        }
++    }
++    let mut restored = recover_corridor(&config);
++    // CoreConfig cannot encode the synthetic fixture generator. Regenerate
++    // cold immutable evidence with that same generator and the recovered native
++    // baseline. Preserve the entire recovered physical world, including WAL
++    // overlays, while the existing worker warms its evidence through its channel.
++    let evidence_world = crate::world::ChunkWorld::new_native(
++        42,
++        crate::native_checkpoint::tests::fixture_store(&config).unwrap(),
++        0,
++        generator,
++        &restored.registry,
++        mc_world::BlockStateId(restored.registry.states.air),
++        [8, 201, 8],
++        mc_world::OVERWORLD_GEOMETRY,
++    );
++    let physical_world = std::mem::replace(&mut restored.world, evidence_world);
++    warm(&restored, root);
++    restored.world = physical_world;
++    for _ in 0..256 {
++        if executor::next_material(&restored, parent, &handle)
++            .unwrap()
++            .is_some()
++        {
++            break;
++        }
++        executor::advance(&mut restored, parent, &handle, builder_uuid).unwrap();
++    }
++    assert_eq!(
++        birch_stock(&restored),
++        before + 4,
++        "the full corridor trunk is credited once"
++    );
++    for y in root[1]..root[1] + 4 {
++        assert_eq!(
++            restored.world.physics_block_at(root[0], y, root[2]),
++            Some(restored.registry.states.air)
++        );
++    }
++    checkpoint(&mut restored, &config);
++    drop(restored);
++    let restored = recover_corridor(&config);
++    assert_eq!(birch_stock(&restored), before + 4);
++}
++
++/// A settlement whose outpost survey is off, with a small radius so the whole
++/// ring fits in a test world.
++fn surveyed(radius: u32) -> (TickState, SettlementId) {
++    let (mut state, parent, _) = prepared(0);
++    let record = state.settlements.get_mut(parent).unwrap();
++    record.founding = None;
++    record.radius = radius;
++    (state, parent)
++}
++
++/// Every ring point on the grid, independently of the survey's own formula.
++fn ring_points(
++    anchor: [i32; 3],
++    distance: i32,
++    step: i32,
++) -> std::collections::BTreeSet<(i32, i32)> {
++    let mut points = std::collections::BTreeSet::new();
++    let mut t = -distance;
++    while t <= distance {
++        points.insert((anchor[0] + distance, anchor[2] + t));
++        points.insert((anchor[0] - distance, anchor[2] + t));
++        points.insert((anchor[0] + t, anchor[2] + distance));
++        points.insert((anchor[0] + t, anchor[2] - distance));
++        t += step;
++    }
++    points
++}
++
++#[test]
++fn founding_survey_sweeps_every_ring_position_exactly_once() {
++    let (mut state, parent) = surveyed(16);
++    let record = state.settlements.get(parent).unwrap();
++    let anchor = record.anchor;
++    let distance = i32::try_from(record.radius).unwrap() + 40;
++    let household = record.households.keys().next().unwrap().clone();
++    let ring = ring_points(anchor, distance, 8);
++    // Make the whole ring buildable, then let the survey walk it.
++    for &(x, z) in &ring {
++        flat_site(
++            &mut state,
++            &FoundingExpedition {
++                destination: [x, 200, z],
++                household: household.clone(),
++            },
++        );
++    }
++    let mut visited = std::collections::BTreeSet::new();
++    for step in 0..ring.len() {
++        admit(&mut state, parent);
++        let admitted = state
++            .settlements
++            .get(parent)
++            .unwrap()
++            .founding
++            .as_ref()
++            .unwrap_or_else(|| panic!("ring position {step} was not admitted"))
++            .destination;
++        assert!(
++            visited.insert((admitted[0], admitted[2])),
++            "position {step} repeats {:?}",
++            (admitted[0], admitted[2])
++        );
++        // Release the claim so the next ring position can be admitted.
++        state.settlements.get_mut(parent).unwrap().founding = None;
++    }
++    assert_eq!(
++        visited, ring,
++        "one sweep covers the whole ring, corners included, once each"
++    );
++}
++
++#[test]
++fn founding_survey_continues_after_replay_without_a_civil_change() {
++    // The natural radius: recovery regrows it from the population, so a
++    // shrunken fixture radius would move the ring under the test.
++    let (mut state, parent) = surveyed(96);
++    let record = state.settlements.get(parent).unwrap();
++    let anchor = record.anchor;
++    let distance = i32::try_from(record.radius).unwrap() + 40;
++    let household = record.households.keys().next().unwrap().clone();
++    // The first three ring positions are outside the loaded fixture: each
++    // refusal advances only the survey.
++    let before = tests::civil_image(&state);
++    let records = serde_json::to_value(state.settlements.records().collect::<Vec<_>>()).unwrap();
++    let sequence = state.settlement_sequence;
++    for step in 0..3 {
++        admit(&mut state, parent);
++        assert!(
++            state.settlements.get(parent).unwrap().founding.is_none(),
++            "unloaded position {step} cannot admit"
++        );
++        assert_eq!(
++            tests::civil_image(&state),
++            before,
++            "a refusal changes no civil state"
++        );
++    }
++    // Durable hand-off: checkpoint plus the tick's WAL tail.
++    let directory = tempfile::tempdir().unwrap();
++    let config = CoreConfig::new(directory.path().to_path_buf(), 42);
++    state.tick_control.set_frozen(true);
++    let (output, _, _) = crate::tick::run_tick(&mut state, &[]);
++    let entries = crate::core::journal_entries_for_tick(&mut state, &output).unwrap();
++    tests::checkpoint(&mut state, &config);
++    let mut writer = crate::journal::JournalWriter::open_test(directory.path(), 1).unwrap();
++    writer.append(output.tick, output.tick, &entries).unwrap();
++    writer.flush().unwrap();
++    drop(writer);
++    let recovered = crate::core::recover_dimension_state(&config, Dimension::Overworld);
++    assert!(
++        recovered.is_ok(),
++        "the checkpoint and its survey side rows recover"
++    );
++    let mut restored = recovered.unwrap();
++    // The recovered civil records are byte-for-byte the ones that were
++    // checkpointed; only the survey side rows moved.
++    assert_eq!(
++        serde_json::to_value(restored.settlements.records().collect::<Vec<_>>()).unwrap(),
++        records
++    );
++    assert_eq!(restored.settlement_sequence, sequence);
++    // The next position is the fourth of the ring (the north compass point:
++    // east, south, west, then north), not the first, so the replay continued
++    // the sweep instead of repeating it.
++    let north = FoundingExpedition {
++        destination: [anchor[0], 200, anchor[2] - distance],
++        household,
++    };
++    flat_site(&mut restored, &north);
++    admit(&mut restored, parent);
++    assert_eq!(
++        restored.settlements.get(parent).unwrap().founding.as_ref(),
++        Some(&north),
++        "the survey continues after the restart instead of repeating itself"
++    );
++}
++
++#[test]
++fn outpost_corridor_stays_inside_the_reserved_volume_height() {
++    let (mut state, parent, expedition) = prepared_at(0, [160, 200, 0]);
++    let project = house_project(parent, &expedition);
++    assert!(planned_cells(&state, &project, "oak", &mut Default::default()).is_ok());
++    let (_, plaza) = expedition.sites()[3];
++    let apron = plaza[0] - 1;
++    let seeds = plaza[2]..plaza[2] + 7;
++    // A one-block rise inside the claim is a legal step, not a refusal.
++    for z in seeds.clone() {
++        state
++            .world
++            .set_block(apron, 201, z, state.registry.states.stone);
++    }
++    state.world.fold_overlay();
++    assert!(
++        planned_cells(&state, &project, "oak", &mut Default::default()).is_ok(),
++        "a height step inside the reserved volume stays walkable"
++    );
++    // Two blocks below the claim floor leaves the reserved volume.
++    for z in seeds {
++        state
++            .world
++            .set_block(apron, 201, z, state.registry.states.air);
++        state
++            .world
++            .set_block(apron, 200, z, state.registry.states.air);
++        state
++            .world
++            .set_block(apron, 199, z, state.registry.states.air);
++        state
++            .world
++            .set_block(apron, 198, z, state.registry.states.stone);
++    }
++    state.world.fold_overlay();
++    assert!(
++        planned_cells(&state, &project, "oak", &mut Default::default()).is_err(),
++        "a corridor below the reserved volume has no route"
++    );
++}
+diff --git a/crates/mc-core/src/settlements/construction_founding_split_tests.rs b/crates/mc-core/src/settlements/construction_founding_split_tests.rs
+new file mode 100644
+index 000000000..5fa36f6d9
+--- /dev/null
++++ b/crates/mc-core/src/settlements/construction_founding_split_tests.rs
+@@ -0,0 +1,678 @@
++//! D68 admission: a split is a single native tick, never a durable half-step.
++use super::*;
++use crate::settlements::households::{self, HouseholdOrigin};
++use crate::{CoreConfig, dimensions::Dimension};
++use mc_domain::EntityId;
++
++thread_local! {
++    static AFTER_SPLIT: std::cell::RefCell<Option<Box<dyn FnOnce(&TickState)>>> =
++        std::cell::RefCell::new(None);
++}
++
++pub(in crate::settlements) fn observe_split(state: &TickState) {
++    AFTER_SPLIT.with(|observer| {
++        if let Some(observer) = observer.borrow_mut().take() {
++            observer(state);
++        }
++    });
++}
++
++fn spare(state: &TickState, parent: SettlementId, count: usize) -> Vec<EntityId> {
++    let mut members = state
++        .settlements
++        .member_ids(parent)
++        .filter(|&entity| {
++            let v = state
++                .entities
++                .row(state.entities.slot_of(entity).unwrap())
++                .villager
++                .as_ref()
++                .unwrap();
++            v.household.is_none() && v.data.profession != Profession::Builder
++        })
++        .collect::<Vec<_>>();
++    members.sort_unstable();
++    assert!(members.len() >= count);
++    members.truncate(count);
++    members
++}
++
++fn family(
++    state: &mut TickState,
++    parent: SettlementId,
++    adults: usize,
++    children: usize,
++) -> (String, Vec<EntityId>) {
++    let members = spare(state, parent, adults + children);
++    for (index, &entity) in members.iter().enumerate() {
++        let v = state
++            .entities
++            .row_mut(state.entities.slot_of(entity).unwrap())
++            .villager
++            .as_mut()
++            .unwrap();
++        v.age = if index < adults { 0 } else { -24000 };
++        v.food_level = 12;
++    }
++    let key = households::form(state, parent, &members, HouseholdOrigin::Adoption).unwrap();
++    (key, members)
++}
++
++fn prepared_split() -> (
++    TickState,
++    SettlementId,
++    String,
++    Vec<EntityId>,
++    FoundingExpedition,
++) {
++    let (mut state, parent, mut expedition) = tests::prepared(0);
++    state.settlements.get_mut(parent).unwrap().founding = None;
++    for entity in households::members(&state, parent, &expedition.household) {
++        households::detach(&mut state, entity);
++    }
++    households::finish(&mut state);
++    let (key, members) = family(&mut state, parent, 3, 2);
++    // Persist nonempty home memories and named carried items in the split family.
++    for (index, &entity) in members.iter().enumerate() {
++        let home = crate::boundary::BlockPos {
++            x: index as i32 + 2,
++            y: 201,
++            z: 2,
++        };
++        state
++            .entities
++            .row_mut(state.entities.slot_of(entity).unwrap())
++            .villager
++            .as_mut()
++            .unwrap()
++            .home = Some(home);
++    }
++    state
++        .settlements
++        .get_mut(parent)
++        .unwrap()
++        .households
++        .get_mut(&key)
++        .unwrap()
++        .home = Some([2, 201, 2]);
++    let record = state.settlements.get(parent).unwrap();
++    expedition.destination = [
++        record.anchor[0] + record.radius as i32 + 40,
++        200,
++        record.anchor[2],
++    ];
++    expedition.household = format!("{}-{}", parent.0, record.household_sequence + 1);
++    tests::flat_site(&mut state, &expedition);
++    (state, parent, key, members, expedition)
++}
++
++/// Membership changes are the only allowed entity changes; carried components,
++/// home/bed and job memories, identities, bodies and storage must stay untouched.
++fn possessions(state: &TickState) -> serde_json::Value {
++    let mut members = tests::members(state);
++    for member in members.as_array_mut().unwrap() {
++        member.as_object_mut().unwrap().remove("household");
++    }
++    serde_json::json!({"members": members,
++        "storage": state.block_entities.iter().map(|(at, chest)| (at, &chest.slots)).collect::<Vec<_>>()})
++}
++
++fn founded_household(state: &TickState, parent: SettlementId) -> String {
++    let Some(founding) = state.settlements.get(parent).unwrap().founding.as_ref() else {
++        panic!("the split admission took the site");
++    };
++    founding.household.clone()
++}
++
++#[test]
++fn founding_split_selects_largest_then_lowest_key_and_keeps_an_adult() {
++    // Equal families: the lowest key gives the pair.
++    let (mut state, parent, key, members, _) = prepared_split();
++    let (tie, tie_members) = family(&mut state, parent, 3, 2);
++    assert!(key < tie);
++    admit(&mut state, parent);
++    let split = founded_household(&state, parent);
++    assert_eq!(households::members(&state, parent, &split), members[..2]);
++    assert_eq!(households::members(&state, parent, &key), members[2..]);
++    assert_eq!(households::members(&state, parent, &tie), tie_members[..]);
++
++    // A larger family is taken before the smaller tie winner.
++    let (mut state, parent, key, members, _) = prepared_split();
++    let (_, larger) = family(&mut state, parent, 3, 3);
++    admit(&mut state, parent);
++    let split = founded_household(&state, parent);
++    assert_eq!(households::members(&state, parent, &split), larger[..2]);
++    assert_eq!(households::members(&state, parent, &key), members[..]);
++
++    // The larger family now has only two adults; its children cannot be left
++    // without an adult, even though it has more members than either rival.
++    let (mut state, parent, key, members, _) = prepared_split();
++    let (larger_key, larger) = family(&mut state, parent, 3, 3);
++    state
++        .entities
++        .row_mut(state.entities.slot_of(larger[2]).unwrap())
++        .villager
++        .as_mut()
++        .unwrap()
++        .age = -24000;
++    admit(&mut state, parent);
++    let split = founded_household(&state, parent);
++    assert_eq!(households::members(&state, parent, &split), members[..2]);
++    assert_eq!(households::members(&state, parent, &key), members[2..]);
++    assert_eq!(
++        households::members(&state, parent, &larger_key),
++        larger[..],
++        "a family that would lose its only remaining adult stays whole"
++    );
++}
++
++#[test]
++fn founding_split_skips_reserved_adults_without_reordering_available_ids() {
++    let (mut state, parent, _, members, _) = prepared_split();
++    // Give the parent four adults, then reserve the lowest id for conversion.
++    state
++        .entities
++        .row_mut(state.entities.slot_of(members[3]).unwrap())
++        .villager
++        .as_mut()
++        .unwrap()
++        .age = 0;
++    state
++        .entities
++        .row_mut(state.entities.slot_of(members[0]).unwrap())
++        .villager
++        .as_mut()
++        .unwrap()
++        .conversion_time = Some(100);
++    admit(&mut state, parent);
++    let split = founded_household(&state, parent);
++    assert_eq!(
++        households::members(&state, parent, &split),
++        [members[1], members[2]]
++    );
++}
++
++#[test]
++fn founding_split_skips_wandering_builders_and_outbound_walkers() {
++    for exclusion in ["wandering", "builder", "outbound"] {
++        let (mut state, parent, _, members, _) = prepared_split();
++        let slot = state.entities.slot_of(members[0]).unwrap();
++        match exclusion {
++            "wandering" => {
++                state
++                    .entities
++                    .row_mut(slot)
++                    .villager
++                    .as_mut()
++                    .unwrap()
++                    .wandering = true
++            }
++            "builder" => {
++                state
++                    .entities
++                    .row_mut(slot)
++                    .villager
++                    .as_mut()
++                    .unwrap()
++                    .data
++                    .profession = Profession::Builder
++            }
++            "outbound" => {
++                let uuid = state.entities.row(slot).uuid;
++                crate::settlements::migration::founding_fixture::mark_outbound(&mut state, uuid);
++                assert!(crate::settlements::migration::target(&state, uuid).is_some());
++            }
++            _ => unreachable!(),
++        }
++        admit(&mut state, parent);
++        let split = founded_household(&state, parent);
++        assert_eq!(
++            households::members(&state, parent, &split),
++            [members[1], members[2]],
++            "{exclusion}"
++        );
++    }
++}
++
++#[test]
++fn founding_split_counts_the_adult_staying_in_another_dimension() {
++    let (mut state, parent, key, members, _) = prepared_split();
++    state
++        .entities
++        .row_mut(state.entities.slot_of(members[2]).unwrap())
++        .villager
++        .as_mut()
++        .unwrap()
++        .age = -24000;
++    // Two local adults cannot fund a split of three children on their own.
++    admit(&mut state, parent);
++    assert!(state.settlements.get(parent).unwrap().founding.is_none());
++    let mut foreign = crate::settlements::allocator::tests::test_state();
++    foreign.dimension = Dimension::Nether;
++    foreign.entities.set_next_wire_id(100);
++    let slot = crate::settlements::allocator::tests::villager(&mut foreign, [8.5, 81.0, 8.5]);
++    let adult = foreign.entities.body(slot).id;
++    let v = foreign.entities.row_mut(slot).villager.as_mut().unwrap();
++    v.settlement = Some(parent);
++    v.household = Some(key.clone());
++    v.age = 0;
++    state
++        .other_dimensions
++        .insert(Dimension::Nether, Box::new(foreign));
++    households::rebuild_sizes(&mut state);
++    admit(&mut state, parent);
++    let split = founded_household(&state, parent);
++    assert_eq!(
++        households::members(&state, parent, &split),
++        [members[0], members[1]]
++    );
++    let foreign = &state.other_dimensions[&Dimension::Nether];
++    let v = foreign
++        .entities
++        .row(foreign.entities.slot_of(adult).unwrap())
++        .villager
++        .as_ref()
++        .unwrap();
++    assert_eq!(v.household.as_deref(), Some(key.as_str()));
++    assert_eq!(v.settlement, Some(parent));
++}
++
++#[test]
++fn founding_split_hungry_pair_without_bread_cannot_change_civil_state() {
++    let (mut state, parent, _, members, _) = prepared_split();
++    for &entity in &members[..2] {
++        let v = state
++            .entities
++            .row_mut(state.entities.slot_of(entity).unwrap())
++            .villager
++            .as_mut()
++            .unwrap();
++        v.food_level = 0;
++        v.inventory.fill(None);
++    }
++    let before = tests::civil_image(&state);
++    let sequence = state.settlements.get(parent).unwrap().household_sequence;
++    admit(&mut state, parent);
++    assert_eq!(tests::civil_image(&state), before);
++    assert_eq!(
++        state.settlements.get(parent).unwrap().household_sequence,
++        sequence
++    );
++    // The same fixture with the same pair fed splits: the refusal above was
++    // hunger, not an unrelated default.
++    let bread = state
++        .registry
++        .items
++        .id_of(&mc_data::Identifier::parse("minecraft:bread").unwrap());
++    for &entity in &members[..2] {
++        let v = state
++            .entities
++            .row_mut(state.entities.slot_of(entity).unwrap())
++            .villager
++            .as_mut()
++            .unwrap();
++        v.food_level = 12;
++        if let Some(bread) = bread {
++            v.inventory[0] = Some(mc_data::ItemStack::new(bread, 3));
++        }
++    }
++    admit(&mut state, parent);
++    let split = founded_household(&state, parent);
++    assert_eq!(households::members(&state, parent, &split), members[..2]);
++}
++
++#[test]
++fn founding_split_surveys_each_site_once_with_multiple_households() {
++    let (mut state, parent, _, _, mut expedition) = prepared_split();
++    family(&mut state, parent, 3, 1);
++    family(&mut state, parent, 3, 1);
++    let record = state.settlements.get(parent).unwrap();
++    assert_eq!(record.households.len(), 3);
++    expedition.household = format!("{}-{}", parent.0, record.household_sequence + 1);
++    let anchor = record.anchor;
++    let distance = i32::try_from(record.radius).unwrap() + 40;
++    let obsidian = crate::settlements::allocator::tests::block(&state, "minecraft:obsidian", &[]);
++    let mut protected = Vec::new();
++    for [dx, dz] in [[1, 0], [0, 1], [-1, 0], [0, -1]] {
++        expedition.destination = [anchor[0] + dx * distance, 200, anchor[2] + dz * distance];
++        tests::flat_site(&mut state, &expedition);
++        protected.push([
++            expedition.destination[0] + 1,
++            202,
++            expedition.destination[2] + 1,
++        ]);
++    }
++    expedition.destination = [anchor[0] + distance, 200, anchor[2] + 8];
++    tests::flat_site(&mut state, &expedition);
++    for &[x, y, z] in &protected {
++        state.world.set_block(x, y, z, obsidian);
++    }
++    state.world.fold_overlay();
++    let before = tests::civil_image(&state);
++    for face in 0..4 {
++        admit(&mut state, parent);
++        assert!(
++            state.settlements.get(parent).unwrap().founding.is_none(),
++            "compass face {face} is protected"
++        );
++        assert_eq!(
++            tests::civil_image(&state),
++            before,
++            "a refusal moves the survey, never the civil state"
++        );
++    }
++    admit(&mut state, parent);
++    assert_eq!(
++        state.settlements.get(parent).unwrap().founding.as_ref(),
++        Some(&expedition)
++    );
++}
++
++#[test]
++fn founding_split_admission_preserves_parent_children_beds_and_every_item() {
++    let (mut state, parent, key, members, expedition) = prepared_split();
++    let before = possessions(&state);
++    let original = state.settlements.get(parent).unwrap().households[&key].clone();
++    admit(&mut state, parent);
++    let record = state.settlements.get(parent).unwrap();
++    assert_eq!(record.founding.as_ref(), Some(&expedition));
++    assert_eq!(record.households[&key].home, original.home);
++    assert_eq!(
++        record.households[&expedition.household].origin,
++        HouseholdOrigin::Split
++    );
++    assert_eq!(
++        households::members(&state, parent, &expedition.household),
++        members[..2]
++    );
++    assert_eq!(households::members(&state, parent, &key), members[2..]);
++    assert_eq!(state.settlements.household_size(&key), 3);
++    assert_eq!(state.settlements.household_size(&expedition.household), 2);
++    assert_eq!(possessions(&state), before);
++    validate_claims(&state).unwrap();
++    // The actual member-loss rule still cancels a split expedition.
++    households::detach(&mut state, members[0]);
++    assert!(!plan(&mut state, parent));
++    assert!(state.settlements.get(parent).unwrap().founding.is_none());
++}
++
++#[test]
++fn founding_split_whole_household_goes_first_despite_cursor_on_larger_family() {
++    let (mut state, parent, key, members, _) = prepared_split();
++    let (whole, whole_members) = family(&mut state, parent, 2, 0);
++    let sequence = state.settlements.get(parent).unwrap().household_sequence;
++    admit(&mut state, parent);
++    let record = state.settlements.get(parent).unwrap();
++    let admitted = record.founding.as_ref();
++    assert!(admitted.is_some(), "the whole household admits first");
++    assert_eq!(admitted.unwrap().household, whole);
++    assert_eq!(record.household_sequence, sequence);
++    assert_eq!(households::members(&state, parent, &key), members);
++    assert_eq!(households::members(&state, parent, &whole), whole_members);
++}
++
++#[test]
++fn founding_split_refused_site_has_no_household_or_membership_effect() {
++    let (mut state, parent, key, members, mut expedition) = prepared_split();
++    let before = tests::civil_image(&state);
++    state.world.set_block(
++        expedition.destination[0],
++        expedition.destination[1] + 1,
++        expedition.destination[2],
++        state.registry.states.water,
++    );
++    admit(&mut state, parent);
++    assert_eq!(tests::civil_image(&state), before);
++    assert_eq!(
++        households::members(&state, parent, &key),
++        members[..],
++        "a refused site leaves the family whole"
++    );
++    // Only the survey advanced: the next compass face is legal and the same
++    // civil fixture admits there.
++    state.world.set_block(
++        expedition.destination[0],
++        expedition.destination[1] + 1,
++        expedition.destination[2],
++        state.registry.states.air,
++    );
++    let record = state.settlements.get(parent).unwrap();
++    let anchor = record.anchor;
++    let distance = i32::try_from(record.radius).unwrap() + 40;
++    expedition.destination = [anchor[0], 200, anchor[2] + distance];
++    tests::flat_site(&mut state, &expedition);
++    admit(&mut state, parent);
++    assert_eq!(
++        state.settlements.get(parent).unwrap().founding.as_ref(),
++        Some(&expedition)
++    );
++    assert_eq!(
++        households::members(&state, parent, &expedition.household),
++        members[..2]
++    );
++}
++
++#[test]
++fn founding_split_sigkill_recovers_whole_admission_or_unsplit_parent() {
++    use crate::journal::JournalWriter;
++    use std::io::{BufRead, Write};
++    if let Ok(stage) = std::env::var("MC_D68_CRASH_STAGE") {
++        let directory = std::path::PathBuf::from(std::env::var_os("MC_D68_CRASH_DIR").unwrap());
++        let config = CoreConfig::new(directory.clone(), 42);
++        let (mut state, parent, key, members, expedition) = prepared_split();
++        state.tick = (state.tick / PLAN_CADENCE + 1) * PLAN_CADENCE - 1;
++        state.tick_control.set_frozen(true);
++        let (output, _, _) = crate::tick::run_tick(&mut state, &[]);
++        crate::core::journal_entries_for_tick(&mut state, &output).unwrap();
++        tests::checkpoint(&mut state, &config);
++        std::fs::write(
++            directory.join("before.json"),
++            serde_json::to_vec(&tests::civil_image(&state)).unwrap(),
++        )
++        .unwrap();
++        if stage == "split" {
++            AFTER_SPLIT.with(|observer| {
++                *observer.borrow_mut() = Some(Box::new(move |state| {
++                    let record = state.settlements.get(parent).unwrap();
++                    assert!(record.founding.is_none());
++                    assert!(record.households.contains_key(&expedition.household));
++                    assert_eq!(households::members(state, parent, &key), members[2..]);
++                    println!("READY split");
++                    std::io::stdout().flush().unwrap();
++                    loop {
++                        std::thread::park();
++                    }
++                }))
++            });
++        }
++        state.tick_control.set_frozen(false);
++        let (output, _, _) = crate::tick::run_tick(&mut state, &[]);
++        assert!(
++            state.settlements.get(parent).unwrap().founding.is_some(),
++            "actual planning tick must admit the split"
++        );
++        let entries = crate::core::journal_entries_for_tick(&mut state, &output).unwrap();
++        std::fs::write(
++            directory.join("after.json"),
++            serde_json::to_vec(&tests::civil_image(&state)).unwrap(),
++        )
++        .unwrap();
++        if stage == "unpublished" {
++            *crate::journal::WAL_WRITE_OBSERVER.lock() = Some((
++                directory.join("journal"),
++                Box::new(|file, frame| {
++                    file.write_all(&frame[..frame.len() / 2]).unwrap();
++                    file.sync_all().unwrap();
++                    println!("READY unpublished");
++                    std::io::stdout().flush().unwrap();
++                    loop {
++                        std::thread::park();
++                    }
++                }),
++            ));
++        }
++        let mut writer = JournalWriter::open_test(&directory, 1).unwrap();
++        writer.append(output.tick, output.tick, &entries).unwrap();
++        writer.flush().unwrap();
++        println!("READY published");
++        std::io::stdout().flush().unwrap();
++        loop {
++            std::thread::park();
++        }
++    }
++    struct CrashChild(std::process::Child);
++    impl Drop for CrashChild {
++        fn drop(&mut self) {
++            let _ = self.0.kill();
++            let _ = self.0.wait();
++        }
++    }
++    for stage in ["split", "unpublished", "published"] {
++        let directory = tempfile::tempdir().unwrap();
++        let mut child = CrashChild(
++            std::process::Command::new(std::env::current_exe().unwrap())
++                .arg("founding_split_sigkill_recovers_whole_admission_or_unsplit_parent")
++                .arg("--nocapture")
++                .env("MC_D68_CRASH_STAGE", stage)
++                .env("MC_D68_CRASH_DIR", directory.path())
++                .stdout(std::process::Stdio::piped())
++                .stderr(std::process::Stdio::inherit())
++                .spawn()
++                .unwrap(),
++        );
++        let stdout = child.0.stdout.take().unwrap();
++        let (sender, ready) = std::sync::mpsc::channel();
++        let reader = std::thread::spawn(move || {
++            let observed = (|| {
++                for line in std::io::BufReader::new(stdout).lines() {
++                    if line.map_err(|error| error.to_string())?.trim() == format!("READY {stage}") {
++                        return Ok(());
++                    }
++                }
++                Err(format!("D68 child exited before {stage}"))
++            })();
++            let _ = sender.send(observed);
++        });
++        let observed = ready.recv_timeout(std::time::Duration::from_secs(90));
++        assert!(
++            observed.is_ok(),
++            "the D68 child must reach its crash boundary"
++        );
++        observed.unwrap().unwrap();
++        reader.join().unwrap();
++        child.0.kill().unwrap();
++        let status = child.0.wait().unwrap();
++        #[cfg(unix)]
++        {
++            use std::os::unix::process::ExitStatusExt;
++            assert_eq!(status.signal(), Some(9));
++        }
++        let config = CoreConfig::new(directory.path().to_path_buf(), 42);
++        let expected = if stage == "published" {
++            "after.json"
++        } else {
++            "before.json"
++        };
++        let expected: serde_json::Value =
++            serde_json::from_slice(&std::fs::read(directory.path().join(expected)).unwrap())
++                .unwrap();
++        for _ in 0..2 {
++            let mut restored =
++                crate::core::recover_dimension_state(&config, Dimension::Overworld).unwrap();
++            assert_eq!(
++                tests::civil_image(&restored),
++                expected,
++                "{stage}: split and admission must publish together"
++            );
++            // Also retain this boundary through a native checkpoint, not just a
++            // second fold of the same WAL.
++            tests::checkpoint(&mut restored, &config);
++        }
++    }
++}
++
++/// Two local adults whose child lives in the Nether: the household is only
++/// whole on paper, so the production tick must not take the pair for a family.
++fn family_with_a_child_abroad() -> (TickState, SettlementId, String, Vec<EntityId>, EntityId) {
++    let (mut state, parent, mut expedition) = tests::prepared(0);
++    for entity in households::members(&state, parent, &expedition.household) {
++        households::detach(&mut state, entity);
++    }
++    households::finish(&mut state);
++    state.settlements.get_mut(parent).unwrap().founding = None;
++    let (key, members) = family(&mut state, parent, 2, 0);
++    let mut foreign = crate::settlements::allocator::tests::test_state();
++    foreign.dimension = Dimension::Nether;
++    foreign.entities.set_next_wire_id(100);
++    let slot = crate::settlements::allocator::tests::villager(&mut foreign, [8.5, 81.0, 8.5]);
++    let child = foreign.entities.body(slot).id;
++    let v = foreign.entities.row_mut(slot).villager.as_mut().unwrap();
++    v.settlement = Some(parent);
++    v.household = Some(key.clone());
++    v.age = -24000;
++    v.food_level = 12;
++    let record = state.settlements.get(parent).unwrap();
++    let anchor = record.anchor;
++    let distance = i32::try_from(record.radius).unwrap() + 40;
++    expedition.household = key.clone();
++    expedition.destination = [anchor[0] + distance, 200, anchor[2]];
++    tests::flat_site(&mut state, &expedition);
++    households::rebuild_sizes(&mut state);
++    // The local projection holds the two adults; the child is only visible to
++    // the tick's cross-dimension composition, which is the point of the test.
++    assert_eq!(households::members(&state, parent, &key), members);
++    assert_eq!(state.settlements.household_size(&key), 2);
++    state
++        .other_dimensions
++        .insert(Dimension::Nether, Box::new(foreign));
++    (state, parent, key, members, child)
++}
++
++/// One real planning tick: align to the plan cadence, then run it unfrozen.
++fn run_planning_tick(state: &mut TickState) {
++    state.tick = (state.tick / PLAN_CADENCE + 1) * PLAN_CADENCE - 1;
++    state.tick_control.set_frozen(true);
++    crate::tick::run_tick(state, &[]);
++    state.tick_control.set_frozen(false);
++    crate::tick::run_tick(state, &[]);
++}
++
++#[test]
++fn founding_refuses_a_family_whose_child_is_in_another_world() {
++    let (mut state, parent, key, members, child) = family_with_a_child_abroad();
++    run_planning_tick(&mut state);
++    assert!(
++        state.settlements.get(parent).unwrap().founding.is_none(),
++        "two local adults are not a whole family while the child is abroad"
++    );
++    assert_eq!(households::members(&state, parent, &key), members);
++    let foreign = &state.other_dimensions[&Dimension::Nether];
++    let slot = foreign
++        .entities
++        .slot_of(child)
++        .expect("the child stays abroad");
++    assert_eq!(
++        foreign
++            .entities
++            .row(slot)
++            .villager
++            .as_ref()
++            .unwrap()
++            .household
++            .as_deref(),
++        Some(key.as_str())
++    );
++    // The child comes home: the same family of two adults now admits whole.
++    state.other_dimensions.clear();
++    households::rebuild_sizes(&mut state);
++    run_planning_tick(&mut state);
++    let admitted = state
++        .settlements
++        .get(parent)
++        .unwrap()
++        .founding
++        .as_ref()
++        .expect("the whole family admits once it is together");
++    assert_eq!(admitted.household, key);
++    assert_eq!(households::members(&state, parent, &key), members);
++}
+diff --git a/crates/mc-core/src/settlements/construction_founding_tests.rs b/crates/mc-core/src/settlements/construction_founding_tests.rs
+index 048c7ae81..884ef8f8d 100644
+--- a/crates/mc-core/src/settlements/construction_founding_tests.rs
++++ b/crates/mc-core/src/settlements/construction_founding_tests.rs
+@@ -5,7 +5,13 @@ use crate::settlements::construction::tests::{complete, fixture, fund, open_plan
+ use crate::settlements::{households, persistence};
+ use crate::{CoreConfig, dimensions::Dimension};
+ 
+-fn flat_site(state: &mut TickState, expedition: &FoundingExpedition) {
++#[path = "construction_founding_access_tests.rs"]
++mod access_tests;
++
++#[path = "construction_founding_split_tests.rs"]
++pub(super) mod split_tests;
++
++pub(super) fn flat_site(state: &mut TickState, expedition: &FoundingExpedition) {
+     let bounds = expedition.bounds();
+     let wanted = ((bounds.min[0] - 2).div_euclid(16)..=(bounds.max[0] + 2).div_euclid(16))
+         .flat_map(|x| {
+@@ -27,7 +33,7 @@ fn flat_site(state: &mut TickState, expedition: &FoundingExpedition) {
+     state.world.fold_overlay();
+ }
+ 
+-fn prepared(stages: usize) -> (TickState, SettlementId, FoundingExpedition) {
++pub(super) fn prepared(stages: usize) -> (TickState, SettlementId, FoundingExpedition) {
+     prepared_at(stages, [96, 200, 0])
+ }
+ 
+@@ -115,7 +121,7 @@ fn prepared_at(
+     (state, parent, expedition)
+ }
+ 
+-fn members(state: &TickState) -> serde_json::Value {
++pub(super) fn members(state: &TickState) -> serde_json::Value {
+     let mut rows: Vec<_> = state.entities.slots().filter_map(|slot| {
+         let row = state.entities.row(slot);
+         let v = row.villager.as_ref()?;
+@@ -128,7 +134,7 @@ fn members(state: &TickState) -> serde_json::Value {
+     serde_json::json!(rows)
+ }
+ 
+-fn civil_image(state: &TickState) -> serde_json::Value {
++pub(super) fn civil_image(state: &TickState) -> serde_json::Value {
+     serde_json::json!({"records": state.settlements.records().collect::<Vec<_>>(),
+         "sequence": state.settlement_sequence, "members": members(state), "plugins": state.plugins})
+ }
+@@ -247,7 +253,6 @@ fn admission_requires_fed_household_and_loaded_buildable_outpost() {
+     {
+         let record = state.settlements.get_mut(parent).unwrap();
+         record.founding = None;
+-        record.construction_cursor = 0;
+     }
+     // Binding the population expands the native radius to 96. Prepare the
+     // actual outside-radius candidate, not the old 48-radius fixture's lot.
+@@ -276,11 +281,6 @@ fn admission_requires_fed_household_and_loaded_buildable_outpost() {
+             .unwrap()
+             .food_level = 12;
+     }
+-    state
+-        .settlements
+-        .get_mut(parent)
+-        .unwrap()
+-        .construction_cursor = 0;
+     assert_eq!(state.settlements.member_count(parent), FOUNDING_POPULATION);
+     assert!(household_ready(&state, parent, &expedition.household, true));
+     admit(&mut state, parent);
+@@ -296,6 +296,203 @@ fn admission_requires_fed_household_and_loaded_buildable_outpost() {
+     validate_claims(&state).unwrap();
+ }
+ 
++#[test]
++fn founding_surveys_neighbouring_lots_after_all_four_compass_sites_refuse() {
++    let (mut state, parent, mut expedition) = prepared(0);
++    let record = state.settlements.get(parent).unwrap();
++    let anchor = record.anchor;
++    let distance = i32::try_from(record.radius).unwrap() + 40;
++    let obsidian = crate::settlements::allocator::tests::block(&state, "minecraft:obsidian", &[]);
++    let mut protected = Vec::new();
++    for [dx, dz] in [[1, 0], [0, 1], [-1, 0], [0, -1]] {
++        expedition.destination = [anchor[0] + dx * distance, 200, anchor[2] + dz * distance];
++        flat_site(&mut state, &expedition);
++        protected.push([
++            expedition.destination[0] + 1,
++            202,
++            expedition.destination[2] + 1,
++        ]);
++    }
++    // A legal site just eight blocks beside the first compass point. This is
++    // ordinary loaded ground, not a relaxed terrain/protection admission.
++    expedition.destination = [anchor[0] + distance, 200, anchor[2] + 8];
++    flat_site(&mut state, &expedition);
++    for &[x, y, z] in &protected {
++        state.world.set_block(x, y, z, obsidian);
++    }
++    state.world.fold_overlay();
++    state.settlements.get_mut(parent).unwrap().founding = None;
++    // The four fixed compass faces refuse; each refusal advances the survey.
++    for face in 0..4 {
++        admit(&mut state, parent);
++        assert!(
++            state.settlements.get(parent).unwrap().founding.is_none(),
++            "compass face {face} is blocked"
++        );
++    }
++    admit(&mut state, parent);
++    assert_eq!(
++        state.settlements.get(parent).unwrap().founding.as_ref(),
++        Some(&expedition)
++    );
++    for [x, y, z] in protected {
++        assert_eq!(state.world.physics_block_at(x, y, z), Some(obsidian));
++    }
++    validate_claims(&state).unwrap();
++}
++
++#[test]
++fn forested_outpost_uses_its_own_access_and_conserves_felled_logs() {
++    let (mut state, parent, expedition) = prepared_at(0, [160, 200, 0]);
++    let root = [
++        expedition.destination[0] + 2,
++        201,
++        expedition.destination[2] + 12,
++    ];
++    let bounds = expedition.bounds();
++    crate::settlements::forestry::tests::grown_world(&mut state, vec![root], "birch");
++    let wanted = (bounds.min[0].div_euclid(16)..=bounds.max[0].div_euclid(16))
++        .flat_map(|x| {
++            (bounds.min[2].div_euclid(16)..=bounds.max[2].div_euclid(16))
++                .map(move |z| (crate::boundary::ChunkPos { x, z }, 0))
++        })
++        .collect();
++    state.world.ensure_blocking(&wanted);
++    for x in bounds.min[0].div_euclid(16)..=bounds.max[0].div_euclid(16) {
++        for z in bounds.min[2].div_euclid(16)..=bounds.max[2].div_euclid(16) {
++            crate::settlements::forestry::tests::warm(&state, [x * 16, 200, z * 16]);
++        }
++    }
++    let project = Project {
++        settlement: parent,
++        blueprint: "spanish_house".into(),
++        level: 1,
++        origin: [
++            expedition.destination[0],
++            200,
++            expedition.destination[2] + 10,
++        ],
++        rotation: 0,
++        building: None,
++        structure: String::new(),
++        ordered: false,
++        builder: None,
++        order_seq: None,
++    };
++    let record = state.settlements.get(parent).unwrap();
++    let radius = record.radius;
++    assert!(
++        layout::Network::for_construction(&state, record)
++            .construction_access(&project)
++            .is_none()
++    );
++    let before = chest(&state);
++    let original = state
++        .world
++        .physics_block_at(root[0], root[1], root[2])
++        .unwrap();
++    let planned = planned_cells(&state, &project, "oak", &mut Default::default());
++    assert!(
++        planned.is_ok(),
++        "the outpost lot plans on its own apron route"
++    );
++    let (_, plan) = planned.unwrap();
++    assert!(
++        plan.iter()
++            .any(|cell| cell.at == root && cell.state == state.registry.states.air)
++    );
++    assert_eq!(
++        state.world.physics_block_at(root[0], root[1], root[2]),
++        Some(original)
++    );
++    assert!(
++        plan.iter().all(|cell| {
++            let at = cell.at;
++            [0, 2]
++                .into_iter()
++                .all(|axis| (bounds.min[axis]..=bounds.max[axis]).contains(&at[axis]))
++                && (bounds.min[1]..=bounds.max[1]).contains(&at[1])
++        }),
++        "the outpost's own work stays inside its reserved volume"
++    );
++    // The world is walkable beyond the claim, but a water barrier across the
++    // claim must refuse access rather than silently route around its boundary.
++    let water = crate::settlements::allocator::tests::block(&state, "minecraft:water", &[]);
++    let barrier = expedition.destination[0] + 12;
++    for z in bounds.min[2]..=bounds.max[2] {
++        state.world.set_block(barrier, 201, z, water);
++    }
++    assert!(
++        planned_cells(&state, &project, "oak", &mut Default::default()).is_err(),
++        "outpost preparation retains the loaded dry-ground and claim boundary fences"
++    );
++    for z in bounds.min[2]..=bounds.max[2] {
++        state
++            .world
++            .set_block(barrier, 201, z, state.registry.states.air);
++    }
++    assert_eq!(
++        chest(&state),
++        before,
++        "planning has no custody side effects"
++    );
++    let foreign = crate::settlements::allocator::tests::block(&state, "minecraft:oak_log", &[]);
++    state.world.set_block(root[0], root[1], root[2], foreign);
++    assert!(
++        planned_cells(&state, &project, "oak", &mut Default::default()).is_err(),
++        "an outpost is not parent territory: foreign logs retain their provenance fence"
++    );
++    state.world.set_block(root[0], root[1], root[2], original);
++    state.world.fold_overlay();
++    fund(&mut state, "spanish_house", 1);
++    let builder = state
++        .entities
++        .slots()
++        .find(|slot| {
++            state
++                .entities
++                .row(*slot)
++                .villager
++                .as_ref()
++                .is_some_and(|v| v.data.profession == Profession::Builder)
++        })
++        .unwrap();
++    assert!(begin(&mut state, project, "oak", 0));
++    let birch = state
++        .registry
++        .items
++        .id_of(&mc_data::Identifier::parse("minecraft:birch_log").unwrap())
++        .unwrap();
++    let count = |state: &TickState| {
++        chest(state)
++            .iter()
++            .filter(|s| s.item_id == birch)
++            .map(|s| s.count)
++            .sum::<i32>()
++    };
++    let old = count(&state);
++    for _ in 0..256 {
++        let handle = projects(state.settlements.get(parent).unwrap())
++            .next()
++            .unwrap()
++            .structure
++            .clone();
++        if executor::next_material(&state, parent, &handle)
++            .unwrap()
++            .is_some()
++        {
++            break;
++        }
++        crate::settlements::construction::tests::attempt(&mut state, parent, builder);
++    }
++    assert_eq!(
++        count(&state) - old,
++        4,
++        "all four natural trunk logs enter ordinary physical storage"
++    );
++    assert_eq!(state.settlements.get(parent).unwrap().radius, radius);
++}
++
+ #[test]
+ fn old_checkpoint_and_wal_rows_default_founding_to_none() {
+     use mc_world::native::NativeCheckpoint;
+@@ -940,11 +1137,15 @@ fn review_future_daughter_radius_fences_a_second_real_admission() {
+         "rectangles are disjoint"
+     );
+     flat_site(&mut state, &candidate);
+-    state
+-        .settlements
+-        .get_mut(other)
+-        .unwrap()
+-        .construction_cursor = 2;
++    // The east and south faces are outside the loaded fixture, so they refuse
++    // and only advance the survey; the third candidate is the fenced west lot.
++    for face in 0..2 {
++        admit(&mut state, other);
++        assert!(
++            state.settlements.get(other).unwrap().founding.is_none(),
++            "unloaded face {face} cannot admit"
++        );
++    }
+     admit(&mut state, other);
+     assert!(finish(&mut state, parent, &expedition));
+     let directory = tempfile::tempdir().unwrap();
+diff --git a/crates/mc-core/src/settlements/construction_growth_tests.rs b/crates/mc-core/src/settlements/construction_growth_tests.rs
+index fb82ddacc..71091f396 100644
+--- a/crates/mc-core/src/settlements/construction_growth_tests.rs
++++ b/crates/mc-core/src/settlements/construction_growth_tests.rs
+@@ -1245,7 +1245,7 @@ fn managed_crown_in_empty_access_envelope_does_not_block_paid_house() {
+             &state,
+             &project,
+             size,
+-            &mut super::super::forestry::Clearance::default()
++            &mut super::super::forestry::Clearance::default(),
+         )
+         .is_some()
+     );
+diff --git a/crates/mc-core/src/settlements/construction_preparation.rs b/crates/mc-core/src/settlements/construction_preparation.rs
+index b07401ba5..b106277f1 100644
+--- a/crates/mc-core/src/settlements/construction_preparation.rs
++++ b/crates/mc-core/src/settlements/construction_preparation.rs
+@@ -27,7 +27,18 @@ pub(super) fn planned_cells(
+     species: &str,
+     clearance: &mut crate::settlements::forestry::Clearance,
+ ) -> Result<Plan, site_refusals::Reason> {
+-    cell_plan(state, project, species, clearance, true)
++    cell_plan(state, project, species, clearance, true, None)
++}
++
++/// Admission of a proposed outpost: its civil record does not exist yet.
++pub(super) fn founding_cells(
++    state: &TickState,
++    project: &Project,
++    species: &str,
++    clearance: &mut crate::settlements::forestry::Clearance,
++    expedition: &FoundingExpedition,
++) -> Result<Plan, site_refusals::Reason> {
++    cell_plan(state, project, species, clearance, true, Some(expedition))
+ }
+ 
+ /// The same plan, with the upgrade placement fence optionally applied. The
+@@ -39,6 +50,7 @@ fn cell_plan(
+     species: &str,
+     clearance: &mut crate::settlements::forestry::Clearance,
+     fence: bool,
++    expedition: Option<&FoundingExpedition>,
+ ) -> Result<Plan, site_refusals::Reason> {
+     use site_refusals::Reason::Preparation;
+     // Every `Preparation` exit above names its stage in the planner log: a lot
+@@ -86,6 +98,11 @@ fn cell_plan(
+         .settlements
+         .get(project.settlement)
+         .ok_or_else(|| stage("record"))?;
++    let expedition = expedition.or_else(|| {
++        founding::owns_project(record, project)
++            .then_some(record.founding.as_ref())
++            .flatten()
++    });
+     // Owner D27.4: the plan reads no player history inside its own territory.
+     clearance.within(record);
+     // Village paths and farmland a new site covers: the detour stands before
+@@ -202,6 +219,9 @@ fn cell_plan(
+     }
+     apply_species(state, &mut cells, species).ok_or_else(|| stage("species"))?;
+     if project.building.is_none() {
++        // The claim rides the clearance because admission plans a site before
++        // its civil record exists; `forestry::cells` keeps its stable signature.
++        clearance.founding = expedition.cloned();
+         let preparation = crate::settlements::forestry::cells(state, project, size, clearance)
+             .ok_or_else(|| stage("forestry_cells"))?;
+         corridor = preparation.corridor;
+@@ -388,7 +408,15 @@ pub(super) fn refusal(state: &TickState, project: &Project, species: &str) -> Op
+         project.origin,
+     )
+     .ok()?;
+-    let (_, cells) = cell_plan(state, project, species, &mut Default::default(), false).ok()?;
++    let (_, cells) = cell_plan(
++        state,
++        project,
++        species,
++        &mut Default::default(),
++        false,
++        None,
++    )
++    .ok()?;
+     placement_actions(
+         state,
+         project.settlement,
+diff --git a/crates/mc-core/src/settlements/forestry.rs b/crates/mc-core/src/settlements/forestry.rs
+index 9f4882e8e..45dc8a473 100644
+--- a/crates/mc-core/src/settlements/forestry.rs
++++ b/crates/mc-core/src/settlements/forestry.rs
+@@ -49,6 +49,10 @@ pub(crate) struct Clearance {
+     /// inside the territory a registered planted tree on the route is felled
+     /// whole like a tree on the lot, so it is not an obstacle to reach a lot.
+     fells_planted: bool,
++    /// The outpost claim this plan belongs to, when it is a founding site. The
++    /// caller owns the value because admission plans a site before its civil
++    /// record exists; it also keeps `cells`' signature stable.
++    pub(super) founding: Option<super::construction::FoundingExpedition>,
+ }
+ 
+ impl Default for Clearance {
+@@ -63,6 +67,7 @@ impl Default for Clearance {
+             territory: None,
+             history_only: false,
+             fells_planted: false,
++            founding: None,
+         }
+     }
+ }
+@@ -1130,11 +1135,17 @@ pub(crate) fn cells(
+             lot.push([x, y, z]);
+         }
+     }
+-    let route =
+-        super::layout::Network::for_construction(state, record).construction_access(project);
++    let route = if let Some(expedition) = clearance.founding.as_ref() {
++        super::construction::founding::outpost_access::route(state, record, expedition, project)
++    } else {
++        super::layout::Network::for_construction(state, record).construction_access(project)
++    };
+     let mut columns = match route {
+         Some(route) => route,
+-        None if !lot_has_tree && !planted_crown_overlaps(state, bounds) => {
++        None if clearance.founding.is_none()
++            && !lot_has_tree
++            && !planted_crown_overlaps(state, bounds) =>
++        {
+             return Some(Preparation {
+                 cells: Vec::new(),
+                 corridor: None,
+diff --git a/crates/mc-core/src/settlements/forestry_tests.rs b/crates/mc-core/src/settlements/forestry_tests.rs
+index fd793411d..1fdcf8639 100644
+--- a/crates/mc-core/src/settlements/forestry_tests.rs
++++ b/crates/mc-core/src/settlements/forestry_tests.rs
+@@ -170,7 +170,7 @@ pub(crate) fn grown_world(state: &mut TickState, roots: Vec<[i32; 3]>, stem: &st
+ }
+ 
+ // Wait on the actual regeneration result, never wall-clock sleeps or polling.
+-fn warm(state: &TickState, at: [i32; 3]) {
++pub(crate) fn warm(state: &TickState, at: [i32; 3]) {
+     let mut cache = state.settlements.forest.lock().unwrap();
+     let started = std::time::Instant::now();
+     while cache.block(state, at).is_none() {
+diff --git a/crates/mc-core/src/settlements/households.rs b/crates/mc-core/src/settlements/households.rs
+index 62ce7296f..f3180912a 100644
+--- a/crates/mc-core/src/settlements/households.rs
++++ b/crates/mc-core/src/settlements/households.rs
+@@ -206,6 +206,49 @@ pub(crate) fn detach(state: &mut TickState, entity: EntityId) {
+     state.settlements.queue_household_change(household);
+ }
+ 
++/// Count every household's living members and adults across all worlds before
++/// the dimension coordinator takes the sibling dimensions. Founding admission
++/// reads this composition so a family with an adult in another world is never
++/// taken for a whole family, and a split still counts that adult.
++pub(crate) fn measure_composition(state: &mut TickState) {
++    let mut composition = std::mem::take(&mut state.dimension_globals.household_composition);
++    composition.clear();
++    // No owned settlement can plan a founding, so the scan is skipped outside
++    // civilisation; an idle world pays nothing.
++    let owned = std::iter::once(&*state)
++        .chain(state.other_dimensions.values().map(|world| &**world))
++        .any(|world| {
++            world
++                .settlements
++                .records()
++                .any(|record| record.owner.is_some())
++        });
++    if owned {
++        for world in
++            std::iter::once(&*state).chain(state.other_dimensions.values().map(|world| &**world))
++        {
++            for slot in world.entities.slots() {
++                if !world.entities.body(slot).alive {
++                    continue;
++                }
++                let row = world.entities.row(slot);
++                let Some(villager) = row.villager.as_ref() else {
++                    continue;
++                };
++                let Some(household) = villager.household.as_deref() else {
++                    continue;
++                };
++                let entry = composition.entry(household.to_owned()).or_insert((0, 0));
++                entry.0 += 1;
++                if villager.age >= 0 {
++                    entry.1 += 1;
++                }
++            }
++        }
++    }
++    state.dimension_globals.household_composition = composition;
++}
++
+ /// Recovery has already rebuilt each dimension's local projections. Summing
+ /// those maps counts visitors without scanning or persisting another roster.
+ pub(super) fn rebuild_sizes(state: &mut TickState) {
+diff --git a/crates/mc-core/src/settlements/layout.rs b/crates/mc-core/src/settlements/layout.rs
+index 138cfc83a..ed2782e7b 100644
+--- a/crates/mc-core/src/settlements/layout.rs
++++ b/crates/mc-core/src/settlements/layout.rs
+@@ -44,8 +44,8 @@ pub(crate) const PAVED: &str = "paved";
+ /// First lot row, counted from a road centre line (road ±1, verge 2).
+ /// What a villager walks between two neighbouring columns: up one block, down
+ /// three (`allocator` path search). Street steps, verge and door steps keep it.
+-const STEP_UP: i32 = 1;
+-const STEP_DOWN: i32 = 3;
++pub(super) const STEP_UP: i32 = 1;
++pub(super) const STEP_DOWN: i32 = 3;
+ const LOT_FRONT: i32 = 3;
+ /// Deepest lot: the largest blueprint extent across its front (the wall's
+ /// 13-block length runs along the road).
+@@ -363,7 +363,32 @@ pub(super) fn sample_near(
+     prepare_forest: bool,
+     hint: Option<i32>,
+ ) -> Column {
+-    let anchor_y = record.anchor[1];
++    sample_area(state, record, x, z, prepare_forest, hint, None)
++}
++
++/// Forecast inside an outpost claim, without granting it the parent's civil
++/// territory permissions. Forestry still checks the actual owning record.
++pub(super) fn sample_founding(
++    state: &TickState,
++    record: &SettlementRecord,
++    area: ScriptWorldBounds,
++    x: i32,
++    z: i32,
++    hint: Option<i32>,
++) -> Column {
++    sample_area(state, record, x, z, true, hint, Some(area))
++}
++
++fn sample_area(
++    state: &TickState,
++    record: &SettlementRecord,
++    x: i32,
++    z: i32,
++    prepare_forest: bool,
++    hint: Option<i32>,
++    area: Option<ScriptWorldBounds>,
++) -> Column {
++    let anchor_y = area.map_or(record.anchor[1], |bounds| bounds.min[1]);
+     if state.world.physics_block_at(x, anchor_y, z).is_none() {
+         return Column::Unloaded;
+     }
+@@ -413,6 +438,14 @@ pub(super) fn sample_near(
+     if name == "farmland" {
+         return Column::Occupied;
+     }
++    // An outpost corridor stays inside the reserved volume in all three axes:
++    // its floor, passage and the head the walk clears must fit between the
++    // claim's floor and ceiling, not merely under it.
++    if let Some(bounds) = area
++        && (y < bounds.min[1] || y + 2 > bounds.max[1])
++    {
++        return Column::Blocked;
++    }
+     let headroom = [y + 1, y + 2].into_iter().all(|above| {
+         state
+             .world
+@@ -425,7 +458,13 @@ pub(super) fn sample_near(
+     if ground.has_fluid()
+         || NOT_FOOTING.iter().any(|suffix| name.ends_with(suffix))
+         || !headroom
+-        || !inside(record, [x, y + 1, z])
++        || !area.map_or_else(
++            || inside(record, [x, y + 1, z]),
++            |bounds| {
++                (bounds.min[0]..=bounds.max[0]).contains(&x)
++                    && (bounds.min[2]..=bounds.max[2]).contains(&z)
++            },
++        )
+     {
+         return Column::Blocked;
+     }
+diff --git a/crates/mc-core/src/settlements/migration.rs b/crates/mc-core/src/settlements/migration.rs
+index c0c6e6cae..54a106da8 100644
+--- a/crates/mc-core/src/settlements/migration.rs
++++ b/crates/mc-core/src/settlements/migration.rs
+@@ -1169,3 +1169,21 @@ pub(crate) fn info(state: &TickState, id: SettlementId) -> String {
+     }
+     message
+ }
++#[cfg(test)]
++pub(in crate::settlements) mod founding_fixture {
++    //! Test-only departure marker: a founding split must never take an outbound
++    //! walker. It lives in an inline cfg(test) module, so it is a test hunk and
++    //! never a production API.
++    use super::*;
++
++    pub(in crate::settlements) fn mark_outbound(state: &mut TickState, resident: uuid::Uuid) {
++        state.settlements.migration.targets.insert(
++            resident,
++            BlockPos {
++                x: 64,
++                y: 201,
++                z: 8,
++            },
++        );
++    }
++}
+diff --git a/crates/mc-core/src/settlements/persistence.rs b/crates/mc-core/src/settlements/persistence.rs
+index dfadfc262..16b4be11c 100644
+--- a/crates/mc-core/src/settlements/persistence.rs
++++ b/crates/mc-core/src/settlements/persistence.rs
+@@ -67,6 +67,18 @@ pub(crate) fn row_key(id: SettlementId) -> String {
+     format!("settlement/{}", id.0)
+ }
+ 
++/// Durable side row for one settlement's outpost survey position. It never
++/// rides the civil record, so a survey advance journals no civil change.
++pub(crate) fn founding_key(id: SettlementId) -> String {
++    format!("founding/{}", id.0)
++}
++
++/// Parse a `founding/<u64>` key.
++pub(crate) fn parse_founding_key(key: &str) -> Option<SettlementId> {
++    let suffix = key.strip_prefix("founding/")?;
++    parse_row_key(&format!("settlement/{suffix}"))
++}
++
+ /// Durable per-record row: the home dimension alongside the record. One row
+ /// per global id, keyed canonically; never an aggregate registry blob.
+ #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+@@ -120,6 +132,17 @@ pub(crate) fn checkpoint_rows(
+             );
+         }
+         super::transit::checkpoint_rows(world, tick, &mut rows)?;
++        for (id, cursor) in world.settlements.founding_surveys() {
++            let payload = serde_json::to_vec(&Row {
++                dimension: world.dimension,
++                value: cursor,
++            })
++            .map_err(|error| CoreError::Storage(error.to_string()))?;
++            rows.insert(
++                founding_key(id),
++                crate::native_checkpoint::record(tick, payload),
++            );
++        }
+     }
+     let sequence = std::iter::once(state)
+         .chain(state.other_dimensions.values().map(|world| &**world))
+@@ -152,6 +175,13 @@ pub(crate) fn journal_entries(state: &mut TickState, tick: u64, entries: &mut Ve
+             tick,
+         });
+     }
++    for (id, cursor) in state.settlements.take_founding_cursor_changes() {
++        entries.push(JournalEntry::FoundingSurvey {
++            settlement: id.0,
++            cursor,
++            tick,
++        });
++    }
+     super::transit::journal_entries(state, tick, entries);
+ }
+ 
+@@ -209,6 +239,27 @@ pub(crate) fn hydrate_dimension(
+             });
+         }
+     }
++    // Survey side rows: this dimension's checkpoint rows first, then its WAL
++    // tail. A restart therefore continues the sweep at the recorded position.
++    for (key, record) in checkpoint {
++        let Some(id) = parse_founding_key(key) else {
++            continue;
++        };
++        if record.version != 1 {
++            return Err(invalid(format!("row {key} has unsupported version")));
++        }
++        let row: Row<u32> = serde_json::from_slice(&record.payload)
++            .map_err(|error| invalid(format!("row {key} unreadable: {error}")))?;
++        if row.dimension != state.dimension {
++            continue;
++        }
++        state.settlements.apply_founding_cursor(id, row.value);
++    }
++    for (&id, &cursor) in &replay.settlement_tail.founding_surveys {
++        state
++            .settlements
++            .apply_founding_cursor(SettlementId(id), cursor);
++    }
+     state.settlements.set_high_water(sequence);
+     state
+         .settlements
+diff --git a/crates/mc-core/src/settlements/persistence_tail.rs b/crates/mc-core/src/settlements/persistence_tail.rs
+index 99caf739d..17c64c63e 100644
+--- a/crates/mc-core/src/settlements/persistence_tail.rs
++++ b/crates/mc-core/src/settlements/persistence_tail.rs
+@@ -18,6 +18,8 @@ pub struct Tail {
+     pub(in crate::settlements) high_water: u64,
+     pub(in crate::settlements) transits: BTreeMap<uuid::Uuid, Option<Arc<String>>>,
+     pub(in crate::settlements) starter_chest_grants: BTreeMap<uuid::Uuid, u64>,
++    /// Outpost survey positions, a durable side row per settlement.
++    pub(in crate::settlements) founding_surveys: BTreeMap<u64, u32>,
+ }
+ 
+ impl Tail {
+@@ -42,6 +44,10 @@ impl Tail {
+     pub(crate) fn fold_starter_chest_grant(&mut self, player: uuid::Uuid, count: u64) {
+         self.starter_chest_grants.insert(player, count);
+     }
++
++    pub(crate) fn fold_founding_survey(&mut self, settlement: u64, cursor: u32) {
++        self.founding_surveys.insert(settlement, cursor);
++    }
+ }
+ 
+ /// The existing offline settlement fold: keep decode/re-encode (including
+@@ -77,6 +83,24 @@ pub(crate) fn fold_checkpoint(
+                 globals.remove(&format!("settlement/{id}"));
+             }
+         }
++        // A survey row follows its record: rewritten while the settlement
++        // lives, dropped with it (stale_rows prunes the leftover key).
++        for (&id, &cursor) in &tail.founding_surveys {
++            if !tail.settlements.contains_key(&id) {
++                continue;
++            }
++            globals.insert(
++                super::founding_key(crate::settlements::SettlementId(id)),
++                record(
++                    tick,
++                    serde_json::to_vec(&Row {
++                        dimension,
++                        value: cursor,
++                    })
++                    .map_err(|e| CoreError::Storage(e.to_string()))?,
++                ),
++            );
++        }
+     }
+     let root = &dimensions[&Dimension::Overworld];
+     for (&player, &count) in &root.settlement_tail.starter_chest_grants {
+@@ -102,7 +126,9 @@ pub(crate) fn stale_rows(
+     globals
+         .keys()
+         .filter(|key| {
+-            (key.starts_with("settlement/") || key.starts_with("transit/"))
++            (key.starts_with("settlement/")
++                || key.starts_with("transit/")
++                || key.starts_with("founding/"))
+                 && !captured.contains_key(key.as_str())
+         })
+         .cloned()
+diff --git a/crates/mc-core/src/settlements/registry.rs b/crates/mc-core/src/settlements/registry.rs
+index 7eb8a023d..2cfe169fc 100644
+--- a/crates/mc-core/src/settlements/registry.rs
++++ b/crates/mc-core/src/settlements/registry.rs
+@@ -136,6 +136,12 @@ pub struct Registry {
+     /// Whole-sweep cheapest-lot scratch, derived and never persisted. A restart
+     /// discards it and restarts the sweep from the persisted cursor.
+     pub(super) site_sweep: BTreeMap<SettlementId, super::construction::site_refusals::Sweeps>,
++    /// Independent outpost survey position; the registry is its runtime
++    /// authority, journaled and checkpointed as its own durable side row so a
++    /// restart continues the sweep instead of repeating it.
++    pub(super) founding_cursor: BTreeMap<SettlementId, u32>,
++    /// Survey positions advanced this tick; the WAL entry is emitted once each.
++    pub(super) founding_cursor_changed: BTreeSet<SettlementId>,
+     /// Settlements whose funded new building searches for a site, with the
+     /// sequence of the order searched last; derived and never persisted
+     /// (`construction::site_turn`).
+@@ -676,6 +682,8 @@ impl Registry {
+         self.economic_active.remove(&id);
+         self.site_watch.remove(&id);
+         self.site_sweep.remove(&id);
++        self.founding_cursor.remove(&id);
++        self.founding_cursor_changed.remove(&id);
+         self.site_orders.remove(&id);
+         self.order_refusal
+             .retain(|(settlement, _), _| *settlement != id);
+@@ -729,6 +737,8 @@ impl Registry {
+             self.economic_active.remove(&image.id);
+             self.site_watch.remove(&image.id);
+             self.site_sweep.remove(&image.id);
++            self.founding_cursor.remove(&image.id);
++            self.founding_cursor_changed.remove(&image.id);
+             self.site_orders.remove(&image.id);
+             self.order_refusal
+                 .retain(|(settlement, _), _| *settlement != image.id);
+@@ -817,6 +827,35 @@ impl Registry {
+         self.household_sizes.get(household).copied().unwrap_or(0)
+     }
+ 
++    /// Advance this settlement's outpost survey. Marking the change is what
++    /// makes the position durable; an unchanged position writes nothing.
++    pub(super) fn set_founding_cursor(&mut self, id: SettlementId, cursor: u32) {
++        if self.founding_cursor.get(&id).copied() == Some(cursor) {
++            return;
++        }
++        self.founding_cursor.insert(id, cursor);
++        self.founding_cursor_changed.insert(id);
++    }
++
++    /// Recovery's only writer: hydrate from the checkpoint and its WAL tail.
++    pub(super) fn apply_founding_cursor(&mut self, id: SettlementId, cursor: u32) {
++        self.founding_cursor.insert(id, cursor);
++    }
++
++    pub(super) fn founding_surveys(&self) -> impl Iterator<Item = (SettlementId, u32)> + '_ {
++        self.founding_cursor
++            .iter()
++            .map(|(&id, &cursor)| (id, cursor))
++    }
++
++    /// Survey positions advanced this tick, in one durable row each.
++    pub(super) fn take_founding_cursor_changes(&mut self) -> Vec<(SettlementId, u32)> {
++        std::mem::take(&mut self.founding_cursor_changed)
++            .into_iter()
++            .filter_map(|id| self.founding_cursor.get(&id).map(|&cursor| (id, cursor)))
++            .collect()
++    }
++
+     pub(super) fn set_household_size(&mut self, household: &str, size: usize) {
+         if size == 0 {
+             self.household_sizes.remove(household);
+diff --git a/crates/mc-world/src/native/checkpoint.rs b/crates/mc-world/src/native/checkpoint.rs
+index 60ebaf0a7..a9c75849f 100644
+--- a/crates/mc-world/src/native/checkpoint.rs
++++ b/crates/mc-world/src/native/checkpoint.rs
+@@ -339,6 +339,28 @@ fn validate_globals(
+         .keys()
+         .filter(|key| key.starts_with("settlement/"))
+         .count();
++    // Outpost survey side rows: `founding/<canonical settlement id>`, one per
++    // surveyed settlement, never part of the civil record.
++    let mut founding_rows = 0;
++    for (key, record) in globals {
++        let Some(suffix) = key.strip_prefix("founding/") else {
++            continue;
++        };
++        if suffix.is_empty()
++            || suffix.len() > 20
++            || (suffix.len() > 1 && suffix.starts_with('0'))
++            || !suffix.bytes().all(|byte: u8| byte.is_ascii_digit())
++            || suffix.parse::<u64>().unwrap_or(0) == 0
++        {
++            return Err(failure("global", "non-canonical founding survey row key"));
++        }
++        validate_envelope(record)?;
++        if record.captured_tick != tick {
++            return Err(failure(key.as_str(), "capture tick mismatch"));
++        }
++        json(key.as_str(), record)?;
++        founding_rows += 1;
++    }
+     if let Some(record) = globals.get("settlement_sequence") {
+         validate_envelope(record)?;
+         if record.captured_tick != tick {
+@@ -461,6 +483,7 @@ fn validate_globals(
+             + command_storage_rows
+             + battle_rows
+             + transit_rows
++            + founding_rows
+     {
+         return Err(NativeError::GlobalDomains);
+     }

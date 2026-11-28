@@ -1,0 +1,40 @@
+mem-run: scope -p MemoryMax=12G -p MemorySwapMax=1G -p CPUQuota=800% -p CPUWeight=50 nice=19 exclusive=0 perf=0 cpus=all slice=solaris-heavy.slice target=/run/media/kaiserroman/games/solaris-work/targets/slot-a expect=4096MiB key='cargo nextest run -p mc-core -E (package(mc-core) & test(=settlements::autonomy::tests::an_adopted_house_piece_that_holds_a_workstation_certifies_both)) | (package(mc-core) & test(=settlements::autonomy::tests::the_pair_rule_is_only_for_the_generated_caller)) | (package(mc-core) & test(=settlements::autonomy::tests::piece_kinds_separates_the_house_the_workstation_and_neither)) | (package(mc-core) & test(=settlements::autonomy::tests::a_piece_over_an_unreadable_column_is_classified_later_not_never)) | (package(mc-core) & test(=settlements::autonomy::tests::generated_certification_tests::a_real_plains_small_house_box_certifies_as_a_house)) | (package(mc-core) & test(=settlements::autonomy::tests::generated_certification_tests::a_real_plains_medium_house_box_certifies_as_a_house)) | (package(mc-core) & test(=settlements::autonomy::tests::generated_certification_tests::a_piece_that_holds_its_own_workstation_certifies_as_the_pair)) | (package(mc-core) & test(=settlements::autonomy::tests::generated_certification_tests::a_lone_bed_and_door_do_not_make_a_house)) | (package(mc-core) & test(=settlements::autonomy::tests::generated_certification_tests::a_real_house_reduced_to_its_furniture_refuses)) | (package(mc-core) & test(=settlements::autonomy::tests::generated_certification_tests::a_floor_only_ruin_does_not_certify)) | (package(mc-core) & test(=settlements::autonomy::tests::generated_certification_tests::a_stone_floor_with_an_open_bed_does_not_certify)) | (package(mc-core) & test(=settlements::autonomy::tests::generated_certification_tests::an_air_box_certifies_nothing)) | (package(mc-core) & test(=settlements::autonomy::tests::generated_certification_tests::the_structure_floor_is_the_boundary)) | (package(mc-core) & test(=settlements::construction::planner_tests::funded_project_keeps_iron_demand_for_the_skipped_house_bed)) | (package(mc-core) & test(=villager::smelting_tests::employed_miner_smelts_construction_iron_through_native_ticks)) | (package(mc-core) & test(=settlements::construction::planner_tests::a_furnace_site_stays_at_the_store_level_not_on_a_platform_above_it)) --ignore-default-filter --no-fail-fast --no-tests=fail'
+   Compiling mc-nbt v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/D145Gameplay2/crates/mc-nbt)
+   Compiling mc-domain v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/D145Gameplay2/crates/mc-domain)
+   Compiling mc-data v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/D145Gameplay2/crates/mc-data)
+   Compiling mc-world v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/D145Gameplay2/crates/mc-world)
+   Compiling mc-script v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/D145Gameplay2/crates/mc-script)
+   Compiling mc-physics v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/D145Gameplay2/crates/mc-physics)
+   Compiling mc-light v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/D145Gameplay2/crates/mc-light)
+   Compiling mc-inventory v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/D145Gameplay2/crates/mc-inventory)
+   Compiling workspace-features v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/D145Gameplay2/crates/workspace-features)
+   Compiling mc-worldgen v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/D145Gameplay2/crates/mc-worldgen)
+   Compiling mc-survival v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/D145Gameplay2/crates/mc-survival)
+   Compiling mc-chunk-loader v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/D145Gameplay2/crates/mc-chunk-loader)
+   Compiling mc-plugin-host v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/D145Gameplay2/crates/mc-plugin-host)
+   Compiling mc-loader v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/D145Gameplay2/crates/mc-loader)
+   Compiling mc-placement v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/D145Gameplay2/crates/mc-placement)
+   Compiling mc-melee-range v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/D145Gameplay2/crates/mc-melee-range)
+   Compiling mc-core v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/D145Gameplay2/crates/mc-core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6m 18s
+────────────
+ Nextest run ID 669fda61-2154-4cc7-b3da-d38ec55362be with nextest profile: default
+    Starting 16 tests across 2 binaries (5485 tests skipped)
+        PASS [   3.093s] ( 1/16) mc-core settlements::autonomy::tests::generated_certification_tests::a_real_house_reduced_to_its_furniture_refuses
+        PASS [   3.253s] ( 2/16) mc-core settlements::autonomy::tests::generated_certification_tests::a_real_plains_medium_house_box_certifies_as_a_house
+        PASS [   3.595s] ( 3/16) mc-core settlements::autonomy::tests::a_piece_over_an_unreadable_column_is_classified_later_not_never
+        PASS [   3.703s] ( 4/16) mc-core settlements::autonomy::tests::generated_certification_tests::a_piece_that_holds_its_own_workstation_certifies_as_the_pair
+        PASS [   3.951s] ( 5/16) mc-core settlements::autonomy::tests::generated_certification_tests::a_lone_bed_and_door_do_not_make_a_house
+        PASS [   4.342s] ( 6/16) mc-core settlements::autonomy::tests::generated_certification_tests::a_floor_only_ruin_does_not_certify
+        PASS [   4.524s] ( 7/16) mc-core settlements::autonomy::tests::an_adopted_house_piece_that_holds_a_workstation_certifies_both
+        PASS [   4.813s] ( 8/16) mc-core settlements::autonomy::tests::generated_certification_tests::a_real_plains_small_house_box_certifies_as_a_house
+        PASS [   2.728s] ( 9/16) mc-core settlements::autonomy::tests::generated_certification_tests::a_stone_floor_with_an_open_bed_does_not_certify
+        PASS [   2.742s] (10/16) mc-core settlements::autonomy::tests::generated_certification_tests::the_structure_floor_is_the_boundary
+        PASS [   3.333s] (11/16) mc-core settlements::autonomy::tests::generated_certification_tests::an_air_box_certifies_nothing
+        PASS [   2.712s] (12/16) mc-core settlements::autonomy::tests::the_pair_rule_is_only_for_the_generated_caller
+        PASS [   3.409s] (13/16) mc-core settlements::autonomy::tests::piece_kinds_separates_the_house_the_workstation_and_neither
+        PASS [   3.607s] (14/16) mc-core settlements::construction::planner_tests::funded_project_keeps_iron_demand_for_the_skipped_house_bed
+        PASS [   5.825s] (15/16) mc-core settlements::construction::planner_tests::a_furnace_site_stays_at_the_store_level_not_on_a_platform_above_it
+        PASS [  17.421s] (16/16) mc-core villager::smelting_tests::employed_miner_smelts_construction_iron_through_native_ticks
+────────────
+     Summary [  22.257s] 16 tests run: 16 passed, 5485 skipped

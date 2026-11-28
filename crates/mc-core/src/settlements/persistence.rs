@@ -67,6 +67,18 @@ pub(crate) fn row_key(id: SettlementId) -> String {
     format!("settlement/{}", id.0)
 }
 
+/// Durable side row for one settlement's outpost survey position. It never
+/// rides the civil record, so a survey advance journals no civil change.
+pub(crate) fn founding_key(id: SettlementId) -> String {
+    format!("founding/{}", id.0)
+}
+
+/// Parse a `founding/<u64>` key.
+pub(crate) fn parse_founding_key(key: &str) -> Option<SettlementId> {
+    let suffix = key.strip_prefix("founding/")?;
+    parse_row_key(&format!("settlement/{suffix}"))
+}
+
 /// Durable per-record row: the home dimension alongside the record. One row
 /// per global id, keyed canonically; never an aggregate registry blob.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -120,6 +132,17 @@ pub(crate) fn checkpoint_rows(
             );
         }
         super::transit::checkpoint_rows(world, tick, &mut rows)?;
+        for (id, cursor) in world.settlements.founding_surveys() {
+            let payload = serde_json::to_vec(&Row {
+                dimension: world.dimension,
+                value: cursor,
+            })
+            .map_err(|error| CoreError::Storage(error.to_string()))?;
+            rows.insert(
+                founding_key(id),
+                crate::native_checkpoint::record(tick, payload),
+            );
+        }
     }
     let sequence = std::iter::once(state)
         .chain(state.other_dimensions.values().map(|world| &**world))
@@ -149,6 +172,13 @@ pub(crate) fn journal_entries(state: &mut TickState, tick: u64, entries: &mut Ve
         entries.push(JournalEntry::Settlement {
             image: Box::new(image),
             high_water,
+            tick,
+        });
+    }
+    for (id, cursor) in state.settlements.take_founding_cursor_changes() {
+        entries.push(JournalEntry::FoundingSurvey {
+            settlement: id.0,
+            cursor,
             tick,
         });
     }
@@ -208,6 +238,27 @@ pub(crate) fn hydrate_dimension(
                 value: None,
             });
         }
+    }
+    // Survey side rows: this dimension's checkpoint rows first, then its WAL
+    // tail. A restart therefore continues the sweep at the recorded position.
+    for (key, record) in checkpoint {
+        let Some(id) = parse_founding_key(key) else {
+            continue;
+        };
+        if record.version != 1 {
+            return Err(invalid(format!("row {key} has unsupported version")));
+        }
+        let row: Row<u32> = serde_json::from_slice(&record.payload)
+            .map_err(|error| invalid(format!("row {key} unreadable: {error}")))?;
+        if row.dimension != state.dimension {
+            continue;
+        }
+        state.settlements.apply_founding_cursor(id, row.value);
+    }
+    for (&id, &cursor) in &replay.settlement_tail.founding_surveys {
+        state
+            .settlements
+            .apply_founding_cursor(SettlementId(id), cursor);
     }
     state.settlements.set_high_water(sequence);
     state

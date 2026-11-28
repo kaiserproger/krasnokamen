@@ -81,6 +81,30 @@ the uncommitted state, so commit anything unrelated only after the promote.
 Check: `git -C <worktree> log -1 --format=%H` is the head you report and
 `git -C <worktree> status --short` lists none of your files.
 
+**A lane committed after its gate, so the receipt stopped matching the tree.**
+(2026-11-28) The gameplay lane gated `ISSUE-1-09` at `503e95bd03e3` and then
+committed the evidence in `af014f2d7788`. `ledger promote` refused the receipt
+on the new HEAD. Keep the candidate frozen until promotion and continue other
+work in a separate tree. Check that the receipt's HEAD and working-state hash
+match the tree being promoted.
+
+**A "already on main" claim was read from a dirty worktree.** (2026-11-28)
+A stopped lane reported that F4's builder-shun hunks already sat on `af9094c23`,
+citing line numbers; it had read the owner lane's worktree with uncommitted
+edits, and Main passed the claim on as an instruction to port tests only.
+`git show af9094c23:crates/mc-core/src/settlements/construction.rs` still had
+`let tick = state.tick;` at 2205 and `construction_builders.rs` still built
+`Vec<(u32, EntitySlot)>` candidates at 257. A claim about a tree quotes
+`git show <sha>:<path>`; a worktree file with uncommitted edits describes a
+candidate, not the head. Check: the cited line under `git show` matches the
+claim.
+
+**The shared checkout advanced after its candidate was frozen.**
+(2026-11-28 16:48) The `main` reflog records three client-test cherry-picks
+(`d1b0da59f`, `afaabc4b9`, `3d5dd3f40`) after `2216e1069`. It does not identify
+who ran them. Receipts for `2216e1069` still apply to that frozen worktree,
+not to the new `main`. Check the receipt's tree, not the name of the branch.
+
 **A pipeline hid the failure it should have reported.** A piped test run was
 read as green from the last command's status (2026-11-23), and a pin-citation
 scan with `rg -o -h` printed nothing, so a cited crash pin was classified
@@ -105,6 +129,35 @@ receipt and run count, read from the receipt itself; say "3 of 3", not "always",
 and "not run" for an unrun platform. Check: `.analysis/releases/<tag>/claims.md`
 maps each sentence to a receipt before review
 ([release text](development/release-and-tags.md#core-release-cut)).
+
+**A live long run was declared dead from one empty `ps`.** A `ledger promote`
+(2026-11-28) was still running — `proc://` showed it up, its cargo child was alive
+on stage 8 — when one `ps -p <pid> -o etime=` printed nothing and a duplicate
+promote was launched, then a pitfall entry was written claiming the first run died
+silently. A run's liveness is the runner's own registration (`proc://<name>`) and
+its child processes, never a single `ps` line; before relaunching, check both, and
+before writing an incident entry, check that the claimed failure reproduces.
+Check: `proc://<name>` says exited/absent and no child of it is alive, or the log
+carries its final `exit=`/`[ledger]` line.
+
+**Open rows sat 13 hours without executors.** On 2026-11-28 the turn ended after
+the SUMMON promotion and the next worker (BEDPatch) was not started until 15:08,
+while `docs/bugs/rows` held 198 open rows (4 blockers) and nothing else was
+dispatched on them. The cause of that dispatch gap is not established; open
+hypotheses are (a) no turn-boundary check that counts open ledger rows,
+(b) dependence on a single worker whose handoff ends the turn, (c) lanes closed
+without replacements being started. The queue is `docs/bugs/rows`, counted by
+`python3 -m tools.harness ledger list`; a stale cursor is deleted, not appended
+(D147 as amended by D148, incident receipt receipts/D147/D147-QUEUE-SINGLE-SOURCE.md,
+ledger rows). Check: a closing report quotes `ledger list`'s open count and the
+next rows with owners.
+
+**An old or combined lane tip was mistaken for the reviewed fix.** On
+2026-11-28 Main aborted two F1 merge attempts: the first also included unreviewed
+F3 persistence changes, and the second targeted the commit marked `changes`
+while the F1 amendment was still uncommitted. Check: before merging, compare the
+incoming commits with the intended family and match the exact head to the review
+and amendment in `receipts/D142/SPAIN-DISPOSITION.md`.
 
 ## The owner host
 
@@ -176,6 +229,19 @@ Start a failing gate from its receipt
 ([receipts and failure diagnosis](AGENT_TOOLING.md#receipts-and-failure-diagnosis)),
 and classify it (fixture, environment, stale binary, product) before you change
 product code.
+
+**The snapshot variable pointed at the server binary.** A civilization gate
+(2026-11-28, `receipts/GateProgram/CIV2-ENV-ERROR.md`) ran 55 live minutes and then
+died at the birth snapshot with `unexpected argument '--addr'`: the launch set
+`KRASNOKAMEN_SNAPSHOT_BINARY` to the pinned `krasnokamen` **server**, while
+`village_autonomy_qa.py:705-733` runs that step through `player-scale-bots`, whose hash
+check only compares whatever path it is given. Probe the binary's own `--help` for
+`--native-snapshot` at launch, and give the bots pin to `KRASNOKAMEN_SNAPSHOT_BINARY`
+and `KRASNOKAMEN_BOTS_BINARY`. The reader's spec must be the run's own
+`birth-snapshot-spec.json` (`native_seed` 24 here, not an invented 100, which fails as
+`invalid native record: identity mismatch`); test it against a retained stopped world
+before booking another slot. Check: `player-scale-bots --help | grep -- --native-snapshot`
+and one offline snapshot that prints `success True`.
 
 **A gate ran a stale or foreign binary.** `cargo test` does not rebuild the
 `krasnokamen` binary; pooled target directories once served another tree's
@@ -271,3 +337,12 @@ undoes the mark. Check: a test that drops the packet and sees it sent again.
 **Encoding the whole join view on the connection task starved the client.** It
 took about 11 s in a debug build. Chunk streaming belongs to the pump, not the
 connection task. Check: join-to-Play time on a debug server stays bounded.
+
+**Planning cannot see the sibling dimensions.** `dimensions_tick::run_tick`
+takes `other_dimensions` out before any local tick, so a planner that scans
+`state.other_dimensions` sees nothing during production and only tests that
+call it directly see the other worlds (founding household admission, SpainInteg
+family 2, 2026-11-28). Count cross-dimension facts once into a global authority
+(`Globals::household_composition`) before the worlds are taken. Check: a test
+through `crate::tick::run_tick` with a member in another world, not a direct
+call.

@@ -136,6 +136,17 @@ pub struct Registry {
     /// Whole-sweep cheapest-lot scratch, derived and never persisted. A restart
     /// discards it and restarts the sweep from the persisted cursor.
     pub(super) site_sweep: BTreeMap<SettlementId, super::construction::site_refusals::Sweeps>,
+    /// Phase-log rate limit for one town's planner verdict; never persisted.
+    pub(super) plan_log: BTreeMap<SettlementId, super::decision_log::Window>,
+    /// Courtship gate counters between two phase-log samples, per town; never
+    /// persisted.
+    pub(crate) courtship_log: BTreeMap<SettlementId, super::decision_log::Courtship>,
+    /// Independent outpost survey position; the registry is its runtime
+    /// authority, journaled and checkpointed as its own durable side row so a
+    /// restart continues the sweep instead of repeating it.
+    pub(super) founding_cursor: BTreeMap<SettlementId, u32>,
+    /// Survey positions advanced this tick; the WAL entry is emitted once each.
+    pub(super) founding_cursor_changed: BTreeSet<SettlementId>,
     /// Settlements whose funded new building searches for a site, with the
     /// sequence of the order searched last; derived and never persisted
     /// (`construction::site_turn`).
@@ -676,6 +687,10 @@ impl Registry {
         self.economic_active.remove(&id);
         self.site_watch.remove(&id);
         self.site_sweep.remove(&id);
+        self.plan_log.remove(&id);
+        self.courtship_log.remove(&id);
+        self.founding_cursor.remove(&id);
+        self.founding_cursor_changed.remove(&id);
         self.site_orders.remove(&id);
         self.order_refusal
             .retain(|(settlement, _), _| *settlement != id);
@@ -729,6 +744,10 @@ impl Registry {
             self.economic_active.remove(&image.id);
             self.site_watch.remove(&image.id);
             self.site_sweep.remove(&image.id);
+            self.plan_log.remove(&image.id);
+            self.courtship_log.remove(&image.id);
+            self.founding_cursor.remove(&image.id);
+            self.founding_cursor_changed.remove(&image.id);
             self.site_orders.remove(&image.id);
             self.order_refusal
                 .retain(|(settlement, _), _| *settlement != image.id);
@@ -815,6 +834,35 @@ impl Registry {
 
     pub(crate) fn household_size(&self, household: &str) -> usize {
         self.household_sizes.get(household).copied().unwrap_or(0)
+    }
+
+    /// Advance this settlement's outpost survey. Marking the change is what
+    /// makes the position durable; an unchanged position writes nothing.
+    pub(super) fn set_founding_cursor(&mut self, id: SettlementId, cursor: u32) {
+        if self.founding_cursor.get(&id).copied() == Some(cursor) {
+            return;
+        }
+        self.founding_cursor.insert(id, cursor);
+        self.founding_cursor_changed.insert(id);
+    }
+
+    /// Recovery's only writer: hydrate from the checkpoint and its WAL tail.
+    pub(super) fn apply_founding_cursor(&mut self, id: SettlementId, cursor: u32) {
+        self.founding_cursor.insert(id, cursor);
+    }
+
+    pub(super) fn founding_surveys(&self) -> impl Iterator<Item = (SettlementId, u32)> + '_ {
+        self.founding_cursor
+            .iter()
+            .map(|(&id, &cursor)| (id, cursor))
+    }
+
+    /// Survey positions advanced this tick, in one durable row each.
+    pub(super) fn take_founding_cursor_changes(&mut self) -> Vec<(SettlementId, u32)> {
+        std::mem::take(&mut self.founding_cursor_changed)
+            .into_iter()
+            .filter_map(|id| self.founding_cursor.get(&id).map(|&cursor| (id, cursor)))
+            .collect()
     }
 
     pub(super) fn set_household_size(&mut self, household: &str, size: usize) {

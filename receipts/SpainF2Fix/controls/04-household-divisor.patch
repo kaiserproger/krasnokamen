@@ -1,0 +1,16 @@
+diff --git a/crates/mc-core/src/settlements/construction_founding.rs b/crates/mc-core/src/settlements/construction_founding.rs
+index 06af88b3c..5a5dcae79 100644
+--- a/crates/mc-core/src/settlements/construction_founding.rs
++++ b/crates/mc-core/src/settlements/construction_founding.rs
+@@ -395,8 +395,9 @@ fn admit(state: &mut TickState, parent: SettlementId) {
+     // lot is legal, so sweep the whole square ring. Each face walks its
+     // half-open side, which keeps the four corners unique within one sweep.
+     let per_face = 2 * u32::try_from(distance / SITE_STEP).expect("bounded radius");
+-    let [dx, dz] = [[1, 0], [0, 1], [-1, 0], [0, -1]][(cursor % 4) as usize];
+-    let lateral = ((cursor / 4) % per_face) as u32;
++    let candidate = (cursor / record.households.len() as u32) as usize;
++    let [dx, dz] = [[1, 0], [0, 1], [-1, 0], [0, -1]][candidate % 4];
++    let lateral = ((candidate / 4) % per_face as usize) as u32;
+     let offset = lateral_offset(lateral, per_face) * SITE_STEP;
+     let x = anchor[0].checked_add(dx * distance - dz * offset);
+     let z = anchor[2].checked_add(dz * distance + dx * offset);

@@ -170,7 +170,7 @@ pub(crate) fn grown_world(state: &mut TickState, roots: Vec<[i32; 3]>, stem: &st
 }
 
 // Wait on the actual regeneration result, never wall-clock sleeps or polling.
-fn warm(state: &TickState, at: [i32; 3]) {
+pub(crate) fn warm(state: &TickState, at: [i32; 3]) {
     let mut cache = state.settlements.forest.lock().unwrap();
     let started = std::time::Instant::now();
     while cache.block(state, at).is_none() {

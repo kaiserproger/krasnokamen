@@ -1,0 +1,31 @@
+# Control 1b — independent outpost access (row SPAININTEG-F2-FOUNDING-OUTPOSTS)
+
+Commit under test: dccd36366 (port 1), hunk "Route paid forest preparation
+through the outpost claim" in `crates/mc-core/src/settlements/forestry.rs`
+(`cells` chooses `founding::outpost_access::route` whenever an expedition owns
+the project).
+
+Control: on the final branch tree that branch was replaced with the parent's
+street lattice only:
+
+    let route =
+        super::layout::Network::for_construction(state, record).construction_access(project);
+
+No other change.
+
+Command:
+    mem-run.sh -m 12G cargo nextest run -p mc-core --lib \
+      forested_outpost_uses_its_own_access_and_conserves_felled_logs
+
+Result: RED at the test's own access assertion — the outpost lot is refused
+because the parent street lattice has no route to it:
+
+    thread '...forested_outpost_uses_its_own_access_and_conserves_felled_logs' panicked at crates/mc-core/src/settlements/construction_founding_tests.rs:390:85:
+    called `Result::unwrap()` on an `Err` value: Preparation
+     Summary [   4.354s] 1 test run: 0 passed, 1 failed, 5514 skipped
+
+(The preceding `assert!(layout::Network::for_construction(...).construction_access(&project).is_none())`
+holds in both trees; the control fails on the outpost plan itself.)
+
+Restore: `cp` of the saved file; `git status` clean afterwards. Green on the
+branch (85/85 founding tests, job bg_11066).

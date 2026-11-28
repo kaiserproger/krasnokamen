@@ -643,9 +643,9 @@ fn undoes_solid_slot_bypass(
                 return false;
             }
             let solid = |y| {
-                world.physics_block_at(x, y, z).is_some_and(|state| {
-                    registry.materials.classify(state) == BlockMaterial::Solid
-                })
+                world
+                    .physics_block_at(x, y, z)
+                    .is_some_and(|state| registry.materials.classify(state) == BlockMaterial::Solid)
             };
             // An obstruction in the slot, not a drop or a wall merely in front
             // of an otherwise reachable slot. Unknown cells are not proof.
@@ -661,8 +661,8 @@ fn undoes_solid_slot_bypass(
     else {
         return false;
     };
-    let norm = mc_physics::mth::length2(turn[0], turn[1])
-        * mc_physics::mth::length2(next[0], next[1]);
+    let norm =
+        mc_physics::mth::length2(turn[0], turn[1]) * mc_physics::mth::length2(next[0], next[1]);
     norm > 1e-12 && turn[0] * next[0] + turn[1] * next[1] <= -0.5 * norm
 }
 

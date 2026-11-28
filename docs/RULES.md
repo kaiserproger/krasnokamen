@@ -22,6 +22,7 @@ Design choices are in [DECISIONS.md](../DECISIONS.md), mistakes already made in
 - Fix every visible gap; a gap stays a work item until fixed, never an implicit acceptance. (2026-11-07)
 - An autonomous goal is the whole objective and queue: a finished or expired subtask does not end it. Take the next authorized item, or name the blocker and what will unblock it; stop only on an owner stop or the goal's own stop condition. (contract, D105)
 - Keep the complete ordered queue across compaction and handoff, blocked items included. Only the owner or a recorded dependency reorders it; side requests append. (contract, D106, D118)
+- Queue hygiene: the ledger is the only queue — `docs/bugs/rows/*.toml`, counted with `python3 -m tools.harness ledger list`. Count it at the start of a turn and before a final answer; while open > 0, name the next rows with their owners before the turn ends. A stale cursor or queue document is deleted, not appended. (owner D147 item 2; D148 withdrew the causal explanation of the 2026-11-28 idle gap, not this rule)
 - Ready fixes go to integration, review and proof before new inventories, reruns of unchanged green checks, reports or extra workers. (D118)
 - "Won't make it" does not exist: when behind, add agents, moderately, instead of cutting scope. (D20, D28)
 - Open bugs stay visible: reconcile the ledger at goal start and before status or release decisions, and report material open bugs while doing features. (D81)

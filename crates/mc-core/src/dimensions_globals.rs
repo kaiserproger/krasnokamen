@@ -54,6 +54,10 @@ pub(crate) struct Globals {
     pub roster: Arc<[RosterPlayer]>,
     /// Tick-local UUID custody, moved between worlds with the shared authorities.
     pub reserved_uuids: std::collections::HashSet<uuid::Uuid>,
+    /// Household composition across every world this tick, counted once before
+    /// the coordinator takes the sibling dimensions: (living members, adults).
+    /// Cleared for a single-dimension tick, where every member is local.
+    pub household_composition: std::collections::BTreeMap<String, (usize, usize)>,
     pub broadcasts: Vec<Broadcast>,
 }
 
