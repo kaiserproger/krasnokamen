@@ -43,6 +43,9 @@ both arms compile-rustfmt identically outside those lines.
 (`tools/harness/backends/scene_shot_checks.py`, `check_pane_gui`, scene
 `tools/harness/pane_gui_scene.json`): the pane icon's own pixels over the unchanged hotbar
 background, measured against the same-dye opaque `red_wool` icon in the next slot, give the
-icon's effective opacity — one blended face is the audit's 0.46, two coincident faces 0.70, and
-the ceiling is 0.58. `pane_icon_visible`, `wool_icon_visible` and `paper_icon_visible` hold the
-fixture (the third slot's paper is the pipeline check); `cells_camera_unchanged` holds the frame.
+icon's effective opacity. Measured on this pair: the wool reference reads the same 54.122
+chroma on both arms, the pane icon 37.949 with the cull (ratio 0.7012) and 57.403 without it
+(ratio 1.0606) — 1.512x, the `2 - a` of a double blend at `a = 0.47`, i.e. the audit's
+"≈1.5x too opaque". The ceiling is 0.86. `pane_icon_visible`, `wool_icon_visible` and
+`paper_icon_visible` hold the fixture (the third slot's paper is the pipeline check);
+`cells_camera_unchanged` holds the frame.

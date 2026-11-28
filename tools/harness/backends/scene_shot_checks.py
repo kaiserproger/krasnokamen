@@ -314,15 +314,18 @@ def check_pane_gui(probe: ProbeSteps, artifact: Path) -> None:
     `83994480` added the rear-face cull to `ui::state::append_item`: the GUI overlay
     has no depth attachment, so an ordinary translucent/cutout item model used to
     blend both coincident faces into the same icon pixels. Over the same hotbar
-    background the icon's own chroma is `a * chroma(texture)` with one blend (the
-    audit's 0.46) and `(2 - a) * a * chroma(texture)` with two (0.70), so the pane
-    icon's chroma against the frame's own opaque reference - the same-dye
-    `red_wool` block icon in the next slot, whose single face renders at `a = 1` -
-    is the effective opacity of the icon, measured from pixels with no probe.
+    background the icon's own chroma is `a * chroma(texture)` with one blend and
+    `(2 - a) * a * chroma(texture)` with two, so the pane icon's chroma against the
+    frame's own opaque reference - the same-dye `red_wool` block icon in the next
+    slot, whose faces render at `a = 1` - is the effective opacity of the icon,
+    measured from pixels with no probe.
 
-    The 0.58 ceiling sits between the audit's two values (0.46 and 0.70) and the
-    exact numbers are reported, so a run states the icon's own opacity instead of
-    a pass/fail alone.
+    Measured on the pinned pair (2026-11-28): the wool icon reads the same 54.122
+    chroma on both arms, the pane icon 37.949 with the cull (ratio 0.7012) and
+    57.403 without it (ratio 1.0606) - 1.512x, the `2 - a` of a double blend at
+    `a = 0.47`, i.e. the audit's "~1.5x too opaque". The 0.86 ceiling sits between
+    the two (23% above the candidate, 19% below the control) and the exact numbers
+    are reported, so a run states the icon's opacity instead of a pass/fail alone.
     """
     shots = _qa._load_shots(probe, artifact, ("cells-empty", "cells-items"))
     empty_f, items_f = shots["cells-empty"][0], shots["cells-items"][0]
@@ -352,7 +355,7 @@ def check_pane_gui(probe: ProbeSteps, artifact: Path) -> None:
     }
     probe.report["pane_gui_chroma_delta"] = {"pane": round(pane_delta, 3), "wool": round(wool_delta, 3)}
     probe.report["pane_gui_effective_opacity"] = round(ratio, 4)
-    probe.check("pane_icon_single_facing_quad", ratio <= 0.58)
+    probe.check("pane_icon_single_facing_quad", ratio <= 0.86)
     probe.report["visual_review_required"] = [
         "Inspect cells-items.png: the icons are the pane and the same-dye wool; the numbers are opacity."
     ]

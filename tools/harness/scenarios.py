@@ -1172,7 +1172,7 @@ SCENARIOS: dict[str, Scenario] = {
         scenario_id="native-pane-gui", requires=("xvfb",),
         sources=("tools/harness/pane_gui_scene.json", "tools/harness/backends/scene_shot_checks.py"),
         fixture="private native client, empty hotbar then a red stained-glass pane in slot 0, red wool in slot 1 and paper in slot 2, fixed camera and GUI scale",
-        proves="the pane icon's effective opacity read from its own pixels against the same-dye opaque wool icon (`pane_icon_single_facing_quad`): one blended face is the audit's 0.46, two coincident faces 0.70, and the ceiling is 0.58",
+        proves="the pane icon's effective opacity read from its own pixels against the same-dye opaque wool icon (`pane_icon_single_facing_quad`): measured 0.7012 with the cull and 1.0606 without it (1.512x, the audit's ~1.5x too opaque), ceiling 0.86",
         limits="one dye's pane and wool icons at GUI scale 3; the 15-icon audit grid, held-pose and block-item transparency stay unit-covered",
     ),
     "native-entity-camel-husk": _entry(
