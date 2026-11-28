@@ -293,3 +293,12 @@ undoes the mark. Check: a test that drops the packet and sees it sent again.
 **Encoding the whole join view on the connection task starved the client.** It
 took about 11 s in a debug build. Chunk streaming belongs to the pump, not the
 connection task. Check: join-to-Play time on a debug server stays bounded.
+
+**Planning cannot see the sibling dimensions.** `dimensions_tick::run_tick`
+takes `other_dimensions` out before any local tick, so a planner that scans
+`state.other_dimensions` sees nothing during production and only tests that
+call it directly see the other worlds (founding household admission, SpainInteg
+family 2, 2026-11-28). Count cross-dimension facts once into a global authority
+(`Globals::household_composition`) before the worlds are taken. Check: a test
+through `crate::tick::run_tick` with a member in another world, not a direct
+call.

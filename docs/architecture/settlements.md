@@ -334,6 +334,11 @@ can retain an adult: its two lowest-id available adults form a new `Split`
 household. Reserved adults, wandering villagers, Builders and outbound migration
 walkers cannot leave; transit members have no living body and cannot be selected.
 The selected adults must satisfy the same food admission as a whole household.
+A whole household must also be together in this world: the tick counts every
+dimension's living members and adults once, before the dimension coordinator
+takes the sibling worlds, so a family with an adult or child in another
+dimension is never taken for a whole family. A split still counts the adult who
+stays in another dimension when it decides that the family can spare two.
 Children stay. No resident is spawned and the outpost still has three house beds.
 
 Only after the entire site survey succeeds do existing `detach`/`form` operations
@@ -359,15 +364,21 @@ settlement, and its beds are not available to the parent allocator.
 
 Admission surveys one loaded outpost candidate per planning pass. It starts at
 the four compass points `radius + 40` blocks from the parent, then alternates
-eight-block lateral offsets along each face of that ring. Candidate faces use
-a dedicated runtime-only cursor per settlement, independent of autonomous site
-search; restarting the server restarts this survey. A steep
+eight-block lateral offsets along each face of that ring. Each face walks its
+half-open side, so one sweep visits every ring column, and the four corners
+exactly once. Candidate faces use a dedicated survey position per settlement,
+independent of autonomous site search, journaled and checkpointed as its own
+`founding/<id>` side row: a restart continues the sweep instead of repeating
+it, and a refusal moves no civil record. A steep
 compass point does not permanently exclude neighbouring legal ground; the same
 territory, forest provenance, overlap, support and paid-preparation checks apply.
 Neither a completed church nor a fortress is a founding prerequisite.
 
 An outpost's preparation walks its own bounded claim from the future plaza's
 western storage apron to each authored entrance, not the parent's street lattice.
+The corridor is bounded by the reserved volume in all three axes: its floor and
+its cleared head must stay between the claim's floor and ceiling, so a walk that
+descends below the claim is not access.
 All seven supported west-side columns seed the graph; blocking one after
 admission leaves the other approach columns available. If the entire apron or every
 route is obstructed, unstarted sites wait for access rather than clear a
