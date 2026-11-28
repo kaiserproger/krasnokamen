@@ -8,7 +8,7 @@ use crate::{CoreConfig, dimensions::Dimension};
 #[path = "construction_founding_access_tests.rs"]
 mod access_tests;
 
-fn flat_site(state: &mut TickState, expedition: &FoundingExpedition) {
+pub(super) fn flat_site(state: &mut TickState, expedition: &FoundingExpedition) {
     let bounds = expedition.bounds();
     let wanted = ((bounds.min[0] - 2).div_euclid(16)..=(bounds.max[0] + 2).div_euclid(16))
         .flat_map(|x| {
@@ -30,7 +30,7 @@ fn flat_site(state: &mut TickState, expedition: &FoundingExpedition) {
     state.world.fold_overlay();
 }
 
-fn prepared(stages: usize) -> (TickState, SettlementId, FoundingExpedition) {
+pub(super) fn prepared(stages: usize) -> (TickState, SettlementId, FoundingExpedition) {
     prepared_at(stages, [96, 200, 0])
 }
 
@@ -118,7 +118,7 @@ fn prepared_at(
     (state, parent, expedition)
 }
 
-fn members(state: &TickState) -> serde_json::Value {
+pub(super) fn members(state: &TickState) -> serde_json::Value {
     let mut rows: Vec<_> = state.entities.slots().filter_map(|slot| {
         let row = state.entities.row(slot);
         let v = row.villager.as_ref()?;
@@ -131,7 +131,7 @@ fn members(state: &TickState) -> serde_json::Value {
     serde_json::json!(rows)
 }
 
-fn civil_image(state: &TickState) -> serde_json::Value {
+pub(super) fn civil_image(state: &TickState) -> serde_json::Value {
     serde_json::json!({"records": state.settlements.records().collect::<Vec<_>>(),
         "sequence": state.settlement_sequence, "members": members(state), "plugins": state.plugins})
 }

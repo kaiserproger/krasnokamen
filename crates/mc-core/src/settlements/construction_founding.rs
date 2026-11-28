@@ -201,6 +201,67 @@ fn household_ready(state: &TickState, parent: SettlementId, household: &str, foo
     })
 }
 
+/// Transit members have no living body. Outbound walkers are still bodies but
+/// already committed to migration, so they cannot found another household.
+fn split_members(state: &TickState, parent: SettlementId) -> Option<[mc_domain::EntityId; 2]> {
+    let record = state.settlements.get(parent)?;
+    let mut chosen = None;
+    let mut largest = 2;
+    for key in record.households.keys() {
+        let size = state.settlements.household_size(key);
+        if size <= largest {
+            continue;
+        }
+        let members = super::super::households::members(state, parent, key);
+        let adults = std::iter::once(state)
+            .chain(state.other_dimensions.values().map(|world| &**world))
+            .map(|world| {
+                world
+                    .entities
+                    .slots()
+                    .filter(|&slot| {
+                        world.entities.body(slot).alive
+                            && world.entities.row(slot).villager.as_ref().is_some_and(|v| {
+                                v.settlement == Some(parent)
+                                    && v.household.as_deref() == Some(key)
+                                    && v.age >= 0
+                            })
+                    })
+                    .count()
+            })
+            .sum::<usize>();
+        if adults < 3 {
+            continue;
+        }
+        let mut lowest = [None, None];
+        for entity in members.into_iter().filter(|&entity| {
+            let slot = state
+                .entities
+                .slot_of(entity)
+                .expect("living household member");
+            let row = state.entities.row(slot);
+            let v = row.villager.as_ref().unwrap();
+            v.age >= 0
+                && !v.wandering
+                && v.data.profession != Profession::Builder
+                && member_unreserved(state, parent, entity)
+                && super::super::migration::target(state, row.uuid).is_none()
+        }) {
+            if lowest[0].is_none_or(|first| entity < first) {
+                lowest[1] = lowest[0];
+                lowest[0] = Some(entity);
+            } else if lowest[1].is_none_or(|second| entity < second) {
+                lowest[1] = Some(entity);
+            }
+        }
+        if let [Some(first), Some(second)] = lowest {
+            chosen = Some([first, second]);
+            largest = size;
+        }
+    }
+    chosen
+}
+
 pub(super) fn site_reserved(
     state: &TickState,
     parent: SettlementId,
@@ -252,12 +313,49 @@ fn admit(state: &mut TickState, parent: SettlementId) {
         .get(&parent)
         .copied()
         .unwrap_or(0);
-    let household = record
+    // A complete eligible household always wins, regardless of survey cursor.
+    let whole = record
         .households
         .keys()
-        .nth(cursor as usize % record.households.len())
-        .unwrap();
-    let ready = household_ready(state, parent, household, true);
+        .find(|key| household_ready(state, parent, key, true));
+    let split = whole
+        .is_none()
+        .then(|| split_members(state, parent))
+        .flatten();
+    let household = if let Some(whole) = whole {
+        whole.clone()
+    } else if let Some(members) = split {
+        // Detach twice, form once and admit once below. Refuse exhaustion before
+        // any mutation; all household operations then become infallible.
+        if record.revision > u64::MAX - 4 {
+            return;
+        }
+        let Some(sequence) = record.household_sequence.checked_add(1) else {
+            return;
+        };
+        let bread = state.registry.items.id_of(&BREAD);
+        if members.iter().any(|&entity| {
+            let v = state
+                .entities
+                .row(state.entities.slot_of(entity).unwrap())
+                .villager
+                .as_ref()
+                .unwrap();
+            v.food_level < 12
+                && v.inventory
+                    .iter()
+                    .flatten()
+                    .filter(|stack| Some(stack.item_id) == bread)
+                    .map(|stack| stack.count.max(0))
+                    .sum::<i32>()
+                    < 3
+        }) {
+            return;
+        }
+        format!("{}-{sequence}", parent.0)
+    } else {
+        return;
+    };
     let distance = i32::try_from(record.radius).expect("bounded radius") + 40;
     // Four fixed compass points can all be steep even when a neighbouring
     // loaded lot is legal. Sweep sideways along each face of the same ring.
@@ -272,16 +370,12 @@ fn admit(state: &mut TickState, parent: SettlementId) {
     let offset = (lateral + 1) / 2 * step;
     let x = record.anchor[0].checked_add(dx * distance - dz * offset);
     let z = record.anchor[2].checked_add(dz * distance + dx * offset);
-    let candidate = ready
-        .then(|| {
-            x.zip(z).and_then(|(x, z)| {
-                surface_y(state, record.anchor[1], x, z).map(|y| FoundingExpedition {
-                    destination: [x, y, z],
-                    household: household.clone(),
-                })
-            })
+    let candidate = x.zip(z).and_then(|(x, z)| {
+        surface_y(state, record.anchor[1], x, z).map(|y| FoundingExpedition {
+            destination: [x, y, z],
+            household,
         })
-        .flatten();
+    });
     state
         .settlements
         .founding_cursor
@@ -339,6 +433,22 @@ fn admit(state: &mut TickState, parent: SettlementId) {
     }) {
         return;
     }
+    if let Some(members) = split {
+        for entity in members {
+            super::super::households::detach(state, entity);
+        }
+        let formed = super::super::households::form(
+            state,
+            parent,
+            &members,
+            super::super::households::HouseholdOrigin::Split,
+        )
+        .expect("prevalidated founding split");
+        assert_eq!(formed, expedition.household);
+        #[cfg(test)]
+        split_tests::observe_split(state);
+    }
+    let record = state.settlements.get(parent).unwrap();
     let members = super::super::households::members(state, parent, &expedition.household);
     let adults = members
         .iter()
@@ -583,3 +693,7 @@ pub(super) mod tests;
 #[cfg(test)]
 #[path = "construction_founding_household_tests.rs"]
 mod household_tests;
+
+#[cfg(test)]
+#[path = "construction_founding_split_tests.rs"]
+mod split_tests;

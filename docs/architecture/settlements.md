@@ -326,10 +326,24 @@ alongside the world and telemetry; the chronicle does not invent lost history.
 The owner-approved founding schema and its five committee amendments are
 recorded in [owner decisions](../settlements/OWNER_DECISIONS.md#daughter-founding--owner-approved-2026-11-15).
 Main requires independent persistence review before integration.
-A styled owned town with at least 24 residents considers one complete, fed
-household at a time. The initial outpost has three house beds, so admission
-requires two or three members, including at least two adults, with no military,
-conversion or economic reservation. No resident is spawned for expansion.
+A styled owned town with at least 24 residents first considers a complete, fed
+household of two or three members, including at least two adults, with no military,
+conversion or economic reservation. Otherwise D68 splits the largest household
+(ties: lowest key) that can retain an adult: its two lowest-id available adults
+form a new `Split` household. Reserved adults and outbound migration walkers
+cannot leave; transit members have no living body and cannot be selected.
+The selected adults must satisfy the same food admission as a whole household.
+Children stay. No resident is spawned and the outpost still has three house beds.
+
+Only after the entire site survey succeeds do existing `detach`/`form` operations
+allocate the new household key, change those two memberships and assign
+`founding.household`, synchronously in one native tick. The parent retains its
+household key, home, bed memories, remaining members and all physical stock;
+leavers keep their carried inventories, without copying or transferring stock.
+There are no new persisted fields or schema changes: the existing settlement
+post-image (household sequence, household records and founding) and villager
+post-images (household keys) share one native WAL batch. A crash between the
+in-memory split and admission has no published batch and recovers the old image.
 
 The parent persists only an optional `founding` object containing a ground-level
 `destination` and the existing `household` key. It reserves a loaded, buildable
@@ -341,9 +355,9 @@ settlement, and its beds are not available to the parent allocator.
 
 Admission surveys one loaded outpost candidate per planning pass. It starts at
 the four compass points `radius + 40` blocks from the parent, then alternates
-eight-block lateral offsets along each face of that ring. All households and
-candidate faces use a dedicated runtime-only cursor per settlement, independent
-of autonomous site search; restarting the server restarts this survey. A steep
+eight-block lateral offsets along each face of that ring. Candidate faces use
+a dedicated runtime-only cursor per settlement, independent of autonomous site
+search; restarting the server restarts this survey. A steep
 compass point does not permanently exclude neighbouring legal ground; the same
 territory, forest provenance, overlap, support and paid-preparation checks apply.
 Neither a completed church nor a fortress is a founding prerequisite.
