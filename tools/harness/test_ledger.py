@@ -1076,11 +1076,18 @@ class LoaderFixTests(unittest.TestCase):
         self.assertEqual(ledger.load_rows(self.root)[0]['status'], 'open')
 
     def test_promotes_a_client_surface_row_with_a_bound_graphical_receipt(self):
-        """A loader reversal plus a passing graphical receipt of the same fixed Loader promotes (b)."""
+        """A loader reversal plus a passing graphical receipt of the same fixed Loader promotes (b).
+
+        The acceptance goes through `self.fail` so a promotion that refuses the shape is an assertion
+        failure, not an error: the row registers this test as the proving ref of the shape
+        (LEDGER-REFUSES-LOADER-FIX-ON-CLIENT-ROW)."""
         self.write_client_row()
         calls = []
-        promoted = ledger.promote('LOADER-ROW', root=self.root, ctx=self.ctx(),
-                                  loader_runner=self.runner(calls), client_receipt=self.client_receipt())
+        try:
+            promoted = ledger.promote('LOADER-ROW', root=self.root, ctx=self.ctx(),
+                                      loader_runner=self.runner(calls), client_receipt=self.client_receipt())
+        except ledger.Refused as error:
+            self.fail(str(error))
         self.assertEqual(promoted['control'], 'loader_reversal')
         self.assertEqual(calls, [True, False])
         self.assertEqual(promoted['graphical_assertions'],

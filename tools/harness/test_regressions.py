@@ -2153,6 +2153,43 @@ class LedgerToolTests(unittest.TestCase):
         with self.assertRaisesRegex(ledger.Refused, 'fix no longer reverses on the candidate'):
             self.promote(root, self.runner())
 
+    def test_a_tree_that_moves_during_the_promotion_is_refused(self):
+        """A commit landing in the promoted checkout mid-run must not be stamped by a stale receipt.
+
+        The control worktree is reset to the captured head, so a clean HEAD move reproduces the
+        captured fingerprint and used to pass; the row then said `fixed` for a tree the repository's
+        HEAD no longer was (LEDGER-PROMOTE-STAMPS-A-ROW-WHILE-MAIN-MOVES)."""
+        root = self.scratch()
+        moved = []
+
+        def runner(ctx, refs, tree, client):
+            if not moved:
+                moved.append(True)
+                (root / 'docs/note.md').write_text('a commit landed while the control ran\n')
+                self.git(root, 'add', '-A')
+                self.git(root, 'commit', '-qm', 'docs commit during the promote')
+            buggy = 'buggy' in (tree / 'src/engine.rs').read_text()
+            assertion = {'file': 'crates/mc-core/src/tests.rs', 'line': 1, 'error': 'panic', 'class': 'assertion'}
+            return {ref: ({'state': ledger.RED, 'detail': '', 'assertion': assertion} if buggy
+                          else {'state': ledger.GREEN, 'detail': ''}) for ref in refs}
+
+        try:
+            self.promote(root, runner)
+        except ledger.Refused as error:
+            self.assertIn('changed while its control ran', str(error))
+        else:
+            self.fail('a promotion must not stamp a row for a tree that moved under it')
+        self.assertIn('status = "open"', ledger.document(root))
+        self.assertNotEqual(self.head, self.git(root, 'rev-parse', 'HEAD'))
+
+    def test_a_tree_that_stays_frozen_still_promotes(self):
+        """The final fingerprint check refuses movement, not the ordinary unchanged candidate."""
+        root = self.scratch()
+        receipt = self.promote(root, self.runner())
+        self.assertEqual(receipt['tree_head'], self.head)
+        self.assertEqual(receipt['tree_sha256'], ledger.tree_fingerprint(root)['sha256'])
+        self.assertIn('status = "fixed"', ledger.document(root))
+
     def test_negative_control_that_stays_green_is_refused(self):
         root = self.scratch()
         before = ledger.document(root)
@@ -3177,3 +3214,146 @@ class ControlCoversEveryProvingRefTests(unittest.TestCase):
         if fn is None:
             raise AssertionError('ledger lets proving_refs drop a ref that flips')
         return fn
+
+
+class ToolingReversalTests(LedgerToolTests):
+    """A harness row whose refs are python unittests of a tools/** fix is proved by its reversal.
+
+    No real-client run observes a tooling fix: the reversal that reds the script's own unittest is
+    the whole proof, and the fix must stay inside tools/ so nothing it changes can reach the running
+    game or client (LEDGER-NO-PROOF-KIND-FOR-SCRIPT-TOOLING)."""
+
+    REF = 'python:tools.harness.test_script:ScriptTests.test_guard'
+
+    def scratch_tooling(self, *, area='harness', repro='manual', with_crate=False, refs=None):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name) / 'repo'
+        for part in ('tools/dev', 'tools/harness', 'docs/bugs'):
+            (root / part).mkdir(parents=True)
+        self.git(root, 'init', '-q')
+        (root / 'tools/dev/scene-slot.sh').write_text('echo buggy\n')
+        (root / 'tools/harness/test_script.py').write_text(
+            'import unittest\n\n\nclass ScriptTests(unittest.TestCase):\n'
+            '    def test_guard(self):\n        self.assertEqual("fixed", "fixed")\n')
+        if with_crate:
+            (root / 'crates/demo/src').mkdir(parents=True)
+            (root / 'crates/demo/Cargo.toml').write_text('[package]\nname = "demo"\nversion = "0.1.0"\n')
+            (root / 'crates/demo/src/lib.rs').write_text('value = buggy\n')
+        self.git(root, 'add', '-A')
+        self.git(root, 'commit', '-qm', 'base')
+        (root / 'tools/dev/scene-slot.sh').write_text('echo fixed\n')
+        if with_crate:
+            (root / 'crates/demo/src/lib.rs').write_text('value = fixed\n')
+        self.git(root, 'add', '-A')
+        self.git(root, 'commit', '-qm', 'fix')
+        self.fix = self.git(root, 'rev-parse', 'HEAD')
+        ledger.write_rows(root, f'''[[bug]]
+id = "TOOL"
+title = "tooling"
+area = "{area}"
+repro = "{repro}"
+severity = "major"
+status = "open"
+source = "s"
+fix_commit = "{self.fix}"
+regression = {json.dumps(refs or [self.REF])}
+''')
+        self.git(root, 'add', '-A')
+        self.git(root, 'commit', '-qm', 'ledger')
+        self.root = root
+        self.artifacts = Path(directory.name) / 'artifacts'
+        self.artifacts.mkdir()
+        return root
+
+    def script_runner(self, seen=None):
+        def run(ctx, refs, tree, client):
+            text = (tree / 'tools/dev/scene-slot.sh').read_text()
+            if seen is not None:
+                seen.append(text)
+            reverted = 'buggy' in text
+            entry = {'state': ledger.RED if reverted else ledger.GREEN,
+                     'detail': 'test assertion failed' if reverted else '',
+                     'assertion': {'file': 'tools/harness/test_script.py', 'line': 6, 'error': 'AssertionError'}}
+            return {ref: entry for ref in refs}
+        return run
+
+    def promote_row(self, runner, **kwargs):
+        return ledger.promote('TOOL', root=self.root, ctx=profiles.ProfileContext(self.artifacts),
+                              runner=runner, **{'test_lister': no_tests, **kwargs})
+
+    def test_a_tools_only_python_row_promotes_on_its_reversal(self):
+        root = self.scratch_tooling()
+        seen = []
+        try:
+            receipt = self.promote_row(self.script_runner(seen))
+        except ledger.Refused as error:
+            self.fail(str(error))
+        self.assertEqual(receipt['control'], 'tooling_reversal')
+        self.assertEqual(receipt['reversed_files'], ['tools/dev/scene-slot.sh'])
+        self.assertEqual(seen, ['echo buggy\n', 'echo fixed\n'])
+        self.assertEqual(ledger.load_rows(root)[0]['status'], 'fixed')
+
+    def test_a_tools_row_whose_fix_touches_a_crate_still_needs_a_real_client_check(self):
+        self.scratch_tooling(with_crate=True)
+        runner = self.script_runner()
+        try:
+            self.promote_row(runner)
+        except ledger.Refused as error:
+            self.assertIn('stays inside tools/', str(error))
+        else:
+            self.fail('a tools-only proof must not carry a crate hunk to a fixed row')
+        self.assertIn('status = "open"', ledger.document(self.root))
+
+    def test_a_python_only_fix_outside_a_harness_row_still_needs_a_real_client_check(self):
+        self.scratch_tooling(area='gameplay')
+        try:
+            self.promote_row(self.script_runner())
+        except ledger.Refused as error:
+            self.assertIn('client-surface row has no real-client harness ref', str(error))
+        else:
+            self.fail('a gameplay row with a python-only ref set must keep its real-client requirement')
+
+    def test_a_mixed_ref_row_keeps_the_real_client_requirement(self):
+        self.scratch_tooling(refs=[self.REF, 'cargo:demo:demo_tests::guard'])
+        try:
+            self.promote_row(self.script_runner())
+        except ledger.Refused as error:
+            self.assertIn('client-surface row has no real-client harness ref', str(error))
+        else:
+            self.fail('one non-python ref keeps the row on the real-client rule')
+
+    def test_a_python_ref_outside_tools_keeps_the_real_client_requirement(self):
+        self.scratch_tooling(refs=['python:scripts.test_script:ScriptTests.test_guard'])
+        with self.assertRaisesRegex(ledger.Refused, 'client-surface row has no real-client harness ref'):
+            self.promote_row(self.script_runner())
+
+    def test_run_accepts_a_fixed_tooling_row_and_refuses_a_non_tools_receipt(self):
+        root = self.scratch_tooling()
+        text = ledger.document(root).replace('status = "open"', 'status = "fixed"')
+        text += '\npromotion = "docs/bugs/promotions/TOOL.json"\n'
+        ledger.write_rows(root, text)
+        (root / 'docs/bugs/promotions').mkdir(parents=True, exist_ok=True)
+        receipt = {'id': 'TOOL', 'verdict': 'promoted', 'fix_commit': self.fix,
+                   'control': 'tooling_reversal', 'reversed_files': ['tools/dev/scene-slot.sh'],
+                   'kept_test_files': ['tools/harness/test_script.py']}
+        promotion = root / 'docs/bugs/promotions/TOOL.json'
+        promotion.write_text(json.dumps(receipt))
+        python = {('tools.harness.test_script', 'ScriptTests.test_guard'): (ledger.GREEN, '', None)}
+        with patch.object(regressions, 'REPO_ROOT', root), \
+             patch.object(regressions, 'BASE_FIXED', frozenset()), \
+             patch.object(ledger, '_run_python', return_value=python):
+            try:
+                details = regressions.run(profiles.ProfileContext(self.artifacts))
+            except ValueError as error:
+                self.fail(f'a fixed tools-only python row must not need a real-client check: {error}')
+            self.assertEqual(details['fixed'], 1)
+            receipt['reversed_files'] = ['crates/demo/src/lib.rs']
+            promotion.write_text(json.dumps(receipt))
+            with self.assertRaisesRegex(ValueError, 'not a tools/-only fix'):
+                regressions.run(profiles.ProfileContext(self.artifacts))
+            receipt['reversed_files'] = ['tools/dev/scene-slot.sh']
+            receipt['control'] = 'reversed_fix_hunks'
+            promotion.write_text(json.dumps(receipt))
+            with self.assertRaisesRegex(ValueError, 'needs a real-client check'):
+                regressions.run(profiles.ProfileContext(self.artifacts))

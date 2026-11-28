@@ -281,6 +281,17 @@ worker, runs the negative control.
      introduced the guard (`git blame -C -C`). The patch is exactly the
      guarding hunks at HEAD. The control must go red on the row's own
      loss/panic assertion, not on a refusal or a precondition.
+   - **No test-side reversal exception.** Patch mode reverses production
+     hunks only. Reversing a matching test call-site update as well can change
+     the fixture or the call path that supplies an assertion, even when the
+     assertion expressions themselves are pinned verbatim; the resulting red
+     can then come from the edited test rather than the production reversal.
+     `SPAININTEG-F5-BREAKS-PAID-RESIDENT-CONSTRUCTION` is such a case: keeping
+     HEAD's seven-argument `pickup_point` caller makes the production-only
+     reversal unrunnable, while reversing the test caller would not prove that
+     the same test input drives the same production path. It stays outside
+     patch-mode control until its ref drives a common production entrypoint
+     whose call shape and fixtures compile unchanged on both trees.
 2. The row has at least one registered check.
 3. For `area = "client"` or `repro` in `manual`/`client`: a graphical harness
    ref, and `--client-receipt <result.json>` of a real-client run whose status
@@ -296,6 +307,20 @@ worker, runs the negative control.
    `<sha256>.json` is still read). An unregistered or foreign
    `KRASNOKAMEN_SERVER_BINARY`, or a binary pinned from an older source, proves
    nothing about this source and is refused.
+
+   **Tooling rows whose refs are all tools python unittests.** A `harness`
+   row whose every registered ref is a `python:tools.*` unittest of a fix that
+   changes nothing outside `tools/` has no real-client observable: no scene can
+   flip on a script, so the reversal that reds its own unittest is the whole
+   proof. Such a row needs neither a graphical ref nor `--client-receipt`;
+   `promote` records `control: "tooling_reversal"` and refuses any fix whose
+   reversed or kept paths leave `tools/`, so a fix that can reach the running
+   game or client still needs the graphical proof. A non-tools python module,
+   a mixed ref set, or a non-harness area keeps the old real-client rule.
+   `regressions` accepts such a `fixed` row only on that receipt (area
+   `harness`, every ref `python:tools.*`, every recorded path under `tools/`),
+   so a gameplay or client row keeps the real-client rule
+   (LEDGER-NO-PROOF-KIND-FOR-SCRIPT-TOOLING).
 
    **Client rows whose real fix predates the client rename** (`f0a6abf6`,
    2026-11-12) have no buildable pre-fix client, because `pin-release --client`
@@ -339,7 +364,13 @@ worker, runs the negative control.
    A deletion at an inline module boundary is ambiguous and is refused.
 5. The restore, always on a worktree of the exact candidate (never at
    `fix_commit`): every ref is **green**, so a regression after the fix
-   refuses promotion. A ref already passed by the supplied client receipt (same
+   refuses promotion. The promoted tree must still be that candidate when the
+   receipt is written: `promote` re-reads its fingerprint and refuses when HEAD
+   or the uncommitted state moved during the run, so a commit landing in the
+   checkout is never stamped by a receipt that describes the tree before it
+   (rerun on the settled tree,
+   LEDGER-PROMOTE-STAMPS-A-ROW-WHILE-MAIN-MOVES). A ref already passed by the
+   supplied client receipt (same
    `HEAD`) is not rerun, unless it carried the red control. A client ref is red
    only when the failed receipt carries an explicitly failing verdict for that
    profile check (a failed run's `details.scenario` is read from the probe's own

@@ -143,6 +143,17 @@ def _promotion_errors(ident, bug):
             return [f'{ident}: a loader_reversal receipt records no reversed production file']
     elif control == 'loader_reversal':
         return [f'{ident}: control = loader_reversal on a row whose fix_commit is not loader:<sha>']
+    # A tools/-only python reversal: no real-client run observes such a fix, so the receipt must show
+    # that every path it reversed is tooling, and the row must be a harness row of tools python refs.
+    if control == 'tooling_reversal':
+        if bug.get('area') != 'harness':
+            return [f'{ident}: control = tooling_reversal on a row whose area is {bug.get("area")!r}, not harness']
+        refs = bug.get('regression') or []
+        if not refs or not all(isinstance(ref, str) and ref.startswith('python:tools.') for ref in refs):
+            return [f'{ident}: control = tooling_reversal needs every registered ref to be a python:tools.* unittest']
+        files = list(receipt.get('reversed_files') or []) + list(receipt.get('kept_test_files') or [])
+        if not files or any(not isinstance(path, str) or not path.startswith('tools/') for path in files):
+            return [f'{ident}: control = tooling_reversal reversed {files}, which is not a tools/-only fix']
     if bug.get('test_only_fix') is True:
         if control != 'test_hunks':
             return [f'{ident}: a test_only_fix receipt must record control = test_hunks, not {control!r}']
@@ -725,6 +736,31 @@ def needs_real_client(bug):
     return bug.get('area') == 'client' or bug.get('repro') in ('manual', 'client')
 
 
+def _tooling_promotion(bug):
+    """True when the promotion receipt records the tools/-only python reversal shape.
+
+    A harness row whose every ref is a `python:tools.*` unittest and whose fix stays inside `tools/`
+    has no real-client observable; `ledger promote` records `control = tooling_reversal` and the
+    reversed paths (docs/bugs/README.md). The receipt is the evidence; this shape check keeps a row
+    from claiming the exemption without one, and never exempts an area-client or a non-tools row."""
+    if bug.get('area') != 'harness':
+        return False
+    refs = bug.get('regression') or []
+    if not refs or not all(isinstance(ref, str) and ref.startswith('python:tools.') for ref in refs):
+        return False
+    promotion = bug.get('promotion')
+    if not isinstance(promotion, str) or not promotion:
+        return False
+    try:
+        receipt = json.loads((REPO_ROOT / promotion).read_text())
+    except (OSError, ValueError):
+        return False
+    if not isinstance(receipt, dict) or receipt.get('control') != 'tooling_reversal':
+        return False
+    files = list(receipt.get('reversed_files') or []) + list(receipt.get('kept_test_files') or [])
+    return bool(files) and all(isinstance(path, str) and path.startswith('tools/') for path in files)
+
+
 def is_graphical_ref(ref):
     parts = ref.split(':', 2)
     return len(parts) == 3 and parts[0] == 'harness' and _graphical_check(parts[1], parts[2])
@@ -842,11 +878,12 @@ def run(ctx, *, cargo_junit: Path | None = None):
                 clients[ref].add(ident)
         if (bug.get('status') == 'fixed' and needs_real_client(bug)
                 and not any(is_graphical_ref(ref) for ref in refs)):
-            if not str(bug.get('fix_commit', '')).startswith('client-test:'):
+            if str(bug.get('fix_commit', '')).startswith('client-test:'):
+                if not isinstance(bug.get('client_test_reason'), str) or len(bug['client_test_reason'].strip()) < 20:
+                    errors.append(f'{ident}: a client-test:<sha> fix registers no graphical ref, so it needs '
+                                  'client_test_reason: the exact observable no scene can flip (or the owner decision)')
+            elif not _tooling_promotion(bug):
                 errors.append(f'{ident}: original or client-surface repro needs a real-client check')
-            elif not isinstance(bug.get('client_test_reason'), str) or len(bug['client_test_reason'].strip()) < 20:
-                errors.append(f'{ident}: a client-test:<sha> fix registers no graphical ref, so it needs '
-                              'client_test_reason: the exact observable no scene can flip (or the owner decision)')
         if isinstance(bug.get('fix_commit'), str) and bug['fix_commit'].startswith('client-test:') and not any(
                 ref.startswith(('client:', 'client-gate:')) for ref in refs):
             errors.append(f'{ident}: a client-test:<sha> fix needs a client:<crate>:<test> or '
