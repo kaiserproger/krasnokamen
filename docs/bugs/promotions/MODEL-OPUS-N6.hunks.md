@@ -45,6 +45,27 @@ a8d34e7d`) equals the restore commit's own non-test patch id, which is what
   (MODEL-OPUS-N1 and the rig-key mapping). Texel density is a property of the shells alone.
 * (c) documentation — `docs/AGENT_TESTING.md`.
 
+## Promotion-shaped receipts (`ledger probe --client`, HEAD `1e09e245af4f`)
+
+Taken by `python3 -m tools.harness ledger probe MODEL-OPUS-N5 MODEL-OPUS-N6 MODEL-OPUS-N7 --client`
+from this worktree on the clean candidate (`tree.head = 1e09e245af4f0eaf93de39eefb7d4c74a11f53fe`,
+`tree.sha256 = e3b0c442…`, so the dirty diff is empty) with the ledger-registered server
+`a892b2e8b774b0a9…` (`pins/1e09e245af4f-server`, registered in `.analysis/ledger-builds`). All three
+receipts carry that same core fingerprint and server, and differ only in the pinned client:
+
+| role | client | receipt | row assertions |
+|---|---|---|---|
+| restore | `a8d34e7d` | `.analysis/validation/20261128T165822-native-baby-armor-shells-m14trdbq/result.json` (passed) | all true |
+| control (`N5/N6 shell control`) | `7c3c72e9` | `.analysis/validation/20261128T165855-native-baby-armor-shells-ad794kzg/result.json` (failed) | ``baby_leggings_band_is_the_jars` and `baby_armor_shell_faces_sample_the_jar_rects`` false |
+
+The probe's coarse row verdict is `red` on every row for either control (the scene fails as a whole);
+the promotion reads the named assertion, which is false only on this row's own control receipt.
+
+### Promote at this HEAD
+
+Promote from HEAD `1e09e245af4f` with the tree otherwise clean — `docs/bugs` edits (these maps, the
+row files) are excluded from `tree_fingerprint`, so do not commit them before the probe/promote.
+
 ## What the pair shows
 
 The check compares all 20 shells (270 faces) against `javap`-verified jar numbers

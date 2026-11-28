@@ -4,9 +4,11 @@ title = "The generic `armor_baby_{head,chest,legs,feet}` are unreachable."
 area = "client"
 repro = "source"
 severity = "major"
-status = "open"
+status = "fixed"
+fix_commit = "client:a8d34e7d"
 source = "/run/media/kaiserroman/games/solaris-work/scenarios/terra-armada-20261101/model-audit/model-review-opus-finish-20261102.md:136"
 repro_check = "Vanilla has no generic baby armour mesh: the jar authors per-family *_baby#helmet/chestplate/leggings/boots layers and armor_stand_small#* (adult boxes scaled 0.5 through the bone hierarchy) for small stands, so deleting armor_baby_{head,chest,legs,feet} (client:dcbb8916) is the fix and client:da704d9b's family table makes all six wearers reachable. Scene native-baby-armor-shells asserts the 20 family files exist, the 4 generic files do not, and the frame's ArmorCutoutNoCull slice carries the four drowned shells' 54 quads/324 indices: control client:c410861d (generics resurrected) red on baby_armor_family_shells_reachable (receipts/ArmourBaby/N7-control), restore client:a8d34e7d green. Client regression entities::resources::tests::baby_armor_only_embeds_reachable_family_shells is red on the same control."
 regression = ["harness:scene-shot:native-baby-armor-shells"]
 proving_refs = ["harness:scene-shot:native-baby-armor-shells"]
 proving_assertions = { "harness:scene-shot:native-baby-armor-shells" = "baby_armor_family_shells_reachable" }
+promotion = "docs/bugs/promotions/MODEL-OPUS-N7.json"

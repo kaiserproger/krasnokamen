@@ -44,6 +44,27 @@ Pair patch id: `2190afc4d96b1024fa1de13b082b8195406e0011` — `git diff c410861d
   a different subject; the pair only removes assets.
 * (c) documentation — `docs/ENTITY_MODELS.md` ("there is no generic baby shell") in `dcbb8916`.
 
+## Promotion-shaped receipts (`ledger probe --client`, HEAD `1e09e245af4f`)
+
+Taken by `python3 -m tools.harness ledger probe MODEL-OPUS-N5 MODEL-OPUS-N6 MODEL-OPUS-N7 --client`
+from this worktree on the clean candidate (`tree.head = 1e09e245af4f0eaf93de39eefb7d4c74a11f53fe`,
+`tree.sha256 = e3b0c442…`, so the dirty diff is empty) with the ledger-registered server
+`a892b2e8b774b0a9…` (`pins/1e09e245af4f-server`, registered in `.analysis/ledger-builds`). All three
+receipts carry that same core fingerprint and server, and differ only in the pinned client:
+
+| role | client | receipt | row assertions |
+|---|---|---|---|
+| restore | `a8d34e7d` | `.analysis/validation/20261128T165822-native-baby-armor-shells-m14trdbq/result.json` (passed) | all true |
+| control (`N7 generic-rigs control`) | `c410861d` | `.analysis/validation/20261128T165934-native-baby-armor-shells-1rho4jqo/result.json` (failed) | ``baby_armor_family_shells_reachable`` false |
+
+The probe's coarse row verdict is `red` on every row for either control (the scene fails as a whole);
+the promotion reads the named assertion, which is false only on this row's own control receipt.
+
+### Promote at this HEAD
+
+Promote from HEAD `1e09e245af4f` with the tree otherwise clean — `docs/bugs` edits (these maps, the
+row files) are excluded from `tree_fingerprint`, so do not commit them before the probe/promote.
+
 ## What the pair shows
 
 Same scene and server pin (`253d8955…`, `964d7f628927-server`) as N5/N6; the frame is identical on
