@@ -1,0 +1,15 @@
+base: d3b459f55210056d70dc17625555fed742f042f7
+house.json level cert/block-union (x,z over levels 1..N)
+level 1: cert=[7, 5, 7] cert_box x[0,6] z[0,6] block_union x[0,6] z[0,6]
+level 2: cert=[11, 5, 7] cert_box x[0,10] z[0,6] block_union x[0,10] z[0,6]
+level 3: cert=[11, 5, 7] cert_box x[0,10] z[0,6] block_union x[0,10] z[0,7]
+level 3 z=7 (8th row) per y layer:
+  y=0: '...c.......'
+  y=1: '........nn.'
+  y=2: 'h.h.h.hh.h.'
+  y=3: 'q.S.S.q...q'
+  y=4: 'XXXXXXXXXXX'
+  y=5: 'nnLfLnnnnnn'
+  y=6: '..efw......'
+  y=7: '...p.......'
+  y=8: '...........'

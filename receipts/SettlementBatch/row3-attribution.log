@@ -1,0 +1,20 @@
+base: d3b459f55210056d70dc17625555fed742f042f7
+
+$ git diff --stat d0fb357d1..HEAD -- crates/mc-core/src/settlements/construction_crafting.rs crates/mc-core/src/settlements/construction_preparation.rs crates/mc-core/src/settlements/construction_site_refusals.rs
+ .../src/settlements/construction_preparation.rs    | 310 +++++++++++++++++----
+ .../src/settlements/construction_site_refusals.rs  | 297 ++++++++++++++++++--
+ 2 files changed, 522 insertions(+), 85 deletions(-)
+
+$ git log --oneline -S 542,572 -- docs/settlements/construction.md
+d0fb357d1 fix(settlements): upgrade admission uses the chosen bill, joints, and a non-borrowing builder (review round 4)
+
+recorded table (docs/settlements/construction.md:125):
+The deterministic adopted-village closure runs the native root tick, including renewable growth and block publication, rather than advancing only autonomy, sett
+lements and brains. It still requires all four harvested source types, built storage and housing, certified natural worksites and a Builder; construction eviden
+ce is published plank placement rather than an undrained pending-write buffer. Closure is deterministic at tick 72,901 on the base tree; with the D123 cadence l
+ane and the stock-only upgrade policy it closes at tick 26,573 (12,276 funding proofs, 542,572 recipe candidates: off-clock steps 47,189 / 17,085 / 1,825,275, c
+adence without the policy never closes and stops at 1.9M). The test is bounded at 80,000 ticks and never substitutes a shorter successful scenario. Instead of a
+ wall-clock guard it checks a deterministic work budget on every tick: at most 30,000 full funding proofs and 1,900,000 recipe candidates over the run (the adop
+ted village uses 12,276 and 542,572 with the cadence lane; about 20,000 and 870,000 on the base tree). Disabling the recipe index, dependency admission or the f
+unding memo separately exceeds that budget. Timings belong to profiling runs, not to this test. This is fixture evidence, not server-capacity or graphical accep
+tance. Movement follows admitted navigation targets in this fixture; graphical movement remains the separate real-client gate.
