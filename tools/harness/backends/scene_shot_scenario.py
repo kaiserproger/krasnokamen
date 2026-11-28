@@ -30,7 +30,8 @@ from .scene_shot_checks import (
     check_item_bars, check_pig_saddle, check_pane_gui, check_entity_camel_husk,
     check_placed_head, check_player_head, check_player_head_registry, check_shade_override,
     check_baby_armor, check_entity_bogged, check_entity_stray, check_wither_skull_selection, check_pufferfish_uv, check_item_pose, check_entity_fire, check_entity_tnt, check_entity_falling_block, check_entity_lightning,
-    check_rig_allay, check_rig_guardian, check_rig_parity, check_shelf_clock, check_shield_gui, check_structure_box,
+    check_rig_allay, check_rig_guardian, check_rig_hoglin, check_rig_parity, check_rig_strider,
+    check_shelf_clock, check_shield_gui, check_structure_box,
     check_toasts,
     check_use_pose,
     check_crossbow_pose,
@@ -65,6 +66,8 @@ NAMED_FIXTURES = {
     "native-rig-parity": "rig_parity_scene.json",
     "native-rig-guardian": "rig_guardian_scene.json",
     "native-rig-allay": "rig_allay_scene.json",
+    "native-rig-hoglin": "rig_hoglin_scene.json",
+    "native-rig-strider": "rig_strider_scene.json",
     "native-entity-fire": "entity_fire_scene.json",
     "native-entity-tnt": "entity_tnt_scene.json",
     "native-entity-falling-block": "entity_falling_block_scene.json",
@@ -414,6 +417,10 @@ def run(
                 check_rig_guardian(probe, artifact)
             elif ctx.scenario_id == "native-rig-allay":
                 check_rig_allay(probe, artifact)
+            elif ctx.scenario_id == "native-rig-hoglin":
+                check_rig_hoglin(probe, artifact)
+            elif ctx.scenario_id == "native-rig-strider":
+                check_rig_strider(probe, artifact)
             elif ctx.scenario_id == "native-entity-fire":
                 check_entity_fire(probe, artifact)
             elif ctx.scenario_id == "native-entity-tnt":

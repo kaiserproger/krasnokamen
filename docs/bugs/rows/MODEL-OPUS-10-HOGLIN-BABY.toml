@@ -1,0 +1,10 @@
+[[bug]]
+id = "MODEL-OPUS-10-HOGLIN-BABY"
+title = "The baby hoglin rig still carries the invented pre-4092ac53 shape: tusks, an 18-degree head and 0.835 scale that the 26.3 BabyHoglinModel does not have."
+area = "client"
+repro = "source"
+severity = "minor"
+status = "open"
+source = "Found 2026-11-28 while auditing MODEL-OPUS-10-HOGLIN against the vanilla 26.3 jar (receipts/RigHoof/VANILLA-263-RIGS.md): the adult hoglin and strider now equal their `createBodyLayer` constants, but `hoglin_baby.json` does not. `strider_baby.json` already matches."
+regression = []
+repro_check = "The 26.3 `BabyHoglinModel.createBodyLayer` constants differ from `assets/krasnokamen/models/entity/hoglin_baby.json`: the published rig carries tusk bones, an 18-degree head rotation, a 0.835 scale and `uv 0,0` on parts the vanilla layer sizes differently. The comparison is the same decompile-and-diff the adult rows used (`receipts/RigHoof/vanilla-26.3-rigs.py` prints both rigs' extents); no scene exists for a baby hoglin yet, so this row starts from the model comparison and needs its own subject-only frame and reversal pair before it can close."
