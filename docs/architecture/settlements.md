@@ -342,13 +342,18 @@ settlement, and its beds are not available to the parent allocator.
 Admission surveys one loaded outpost candidate per planning pass. It starts at
 the four compass points `radius + 40` blocks from the parent, then alternates
 eight-block lateral offsets along each face of that ring. All households and
-candidate faces share the existing construction cursor. A steep compass point
-does not permanently exclude neighbouring legal ground; the same territory,
-forest provenance, overlap, support and paid-preparation checks still apply.
+candidate faces use a dedicated runtime-only cursor per settlement, independent
+of autonomous site search; restarting the server restarts this survey. A steep
+compass point does not permanently exclude neighbouring legal ground; the same
+territory, forest provenance, overlap, support and paid-preparation checks apply.
 Neither a completed church nor a fortress is a founding prerequisite.
 
 An outpost's preparation walks its own bounded claim from the future plaza's
 western storage apron to each authored entrance, not the parent's street lattice.
+All seven supported west-side columns seed the graph; blocking one after
+admission leaves the other approach columns available. If the entire apron or every
+route is obstructed, unstarted sites wait for access rather than clear a
+protected obstruction or cancel the household's expedition.
 This loaded-ground graph is transient and grants no civil territory: it uses
 the parent's actual record for forest provenance, retained edits and planted
 tree protection. The ordinary preparation manifest contains its corridor and

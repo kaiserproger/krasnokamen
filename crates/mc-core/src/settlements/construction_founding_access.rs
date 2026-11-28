@@ -45,22 +45,26 @@ pub(in crate::settlements) fn route(
     // would reserve that building's footprint in every house's clear corridor,
     // preventing the plaza from being admitted beside those active projects.
     let (_, plaza) = expedition.sites()[SITES.len() - 1];
-    let anchor = [plaza[0] - 1, plaza[1], expedition.anchor()[2]];
-    let start = index(anchor[0], anchor[2])?;
-    let Column::Ground { y, .. } =
-        layout::sample_founding(state, record, bounds, anchor[0], anchor[2], None)
-    else {
-        return None;
-    };
     let mut nodes = [None; COLUMNS];
     let mut queue = [0_u16; COLUMNS];
-    nodes[start] = Some(Node {
-        parent: start as u16,
-        floor: y as i16,
-        depth: 1,
-    });
-    queue[0] = start as u16;
-    let (mut head, mut tail) = (0, 1);
+    let (mut head, mut tail) = (0, 0);
+    // Any supported west-apron column can supply access. A single player
+    // obstruction must not strand every unstarted outpost building.
+    for z in plaza[2]..plaza[2] + 7 {
+        let x = plaza[0] - 1;
+        let start = index(x, z)?;
+        let Column::Ground { y, .. } = layout::sample_founding(state, record, bounds, x, z, None)
+        else {
+            continue;
+        };
+        nodes[start] = Some(Node {
+            parent: start as u16,
+            floor: y as i16,
+            depth: 1,
+        });
+        queue[tail] = start as u16;
+        tail += 1;
+    }
     while head < tail {
         let at = usize::from(queue[head]);
         let node = nodes[at].expect("queued column");

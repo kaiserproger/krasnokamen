@@ -5,6 +5,9 @@ use crate::settlements::construction::tests::{complete, fixture, fund, open_plan
 use crate::settlements::{households, persistence};
 use crate::{CoreConfig, dimensions::Dimension};
 
+#[path = "construction_founding_access_tests.rs"]
+mod access_tests;
+
 fn flat_site(state: &mut TickState, expedition: &FoundingExpedition) {
     let bounds = expedition.bounds();
     let wanted = ((bounds.min[0] - 2).div_euclid(16)..=(bounds.max[0] + 2).div_euclid(16))
@@ -247,7 +250,7 @@ fn admission_requires_fed_household_and_loaded_buildable_outpost() {
     {
         let record = state.settlements.get_mut(parent).unwrap();
         record.founding = None;
-        record.construction_cursor = 0;
+        state.settlements.founding_cursor.remove(&parent);
     }
     // Binding the population expands the native radius to 96. Prepare the
     // actual outside-radius candidate, not the old 48-radius fixture's lot.
@@ -276,11 +279,7 @@ fn admission_requires_fed_household_and_loaded_buildable_outpost() {
             .unwrap()
             .food_level = 12;
     }
-    state
-        .settlements
-        .get_mut(parent)
-        .unwrap()
-        .construction_cursor = 0;
+    state.settlements.founding_cursor.insert(parent, 0);
     assert_eq!(state.settlements.member_count(parent), FOUNDING_POPULATION);
     assert!(household_ready(&state, parent, &expedition.household, true));
     admit(&mut state, parent);
@@ -323,11 +322,7 @@ fn founding_surveys_neighbouring_lots_after_all_four_compass_sites_refuse() {
     state.world.fold_overlay();
     state.settlements.get_mut(parent).unwrap().founding = None;
     for cursor in 0..4 {
-        state
-            .settlements
-            .get_mut(parent)
-            .unwrap()
-            .construction_cursor = cursor;
+        state.settlements.founding_cursor.insert(parent, cursor);
         admit(&mut state, parent);
         assert!(state.settlements.get(parent).unwrap().founding.is_none());
     }
@@ -1129,11 +1124,7 @@ fn review_future_daughter_radius_fences_a_second_real_admission() {
         "rectangles are disjoint"
     );
     flat_site(&mut state, &candidate);
-    state
-        .settlements
-        .get_mut(other)
-        .unwrap()
-        .construction_cursor = 2;
+    state.settlements.founding_cursor.insert(other, 2);
     admit(&mut state, other);
     assert!(finish(&mut state, parent, &expedition));
     let directory = tempfile::tempdir().unwrap();

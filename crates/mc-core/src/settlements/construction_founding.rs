@@ -246,7 +246,12 @@ fn admit(state: &mut TickState, parent: SettlementId) {
     if record.households.is_empty() {
         return;
     }
-    let cursor = record.construction_cursor;
+    let cursor = state
+        .settlements
+        .founding_cursor
+        .get(&parent)
+        .copied()
+        .unwrap_or(0);
     let household = record
         .households
         .keys()
@@ -277,9 +282,10 @@ fn admit(state: &mut TickState, parent: SettlementId) {
             })
         })
         .flatten();
-    let record = state.settlements.get_mut(parent).unwrap();
-    record.construction_cursor = cursor.wrapping_add(1);
-    record.revision = record.revision.saturating_add(1);
+    state
+        .settlements
+        .founding_cursor
+        .insert(parent, cursor.wrapping_add(1));
     let Some(expedition) = candidate else { return };
     if expedition
         .destination

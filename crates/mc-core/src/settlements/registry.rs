@@ -136,6 +136,8 @@ pub struct Registry {
     /// Whole-sweep cheapest-lot scratch, derived and never persisted. A restart
     /// discards it and restarts the sweep from the persisted cursor.
     pub(super) site_sweep: BTreeMap<SettlementId, super::construction::site_refusals::Sweeps>,
+    /// Independent outpost survey position; runtime only and reset on restart.
+    pub(super) founding_cursor: BTreeMap<SettlementId, u32>,
     /// Settlements whose funded new building searches for a site, with the
     /// sequence of the order searched last; derived and never persisted
     /// (`construction::site_turn`).
@@ -676,6 +678,7 @@ impl Registry {
         self.economic_active.remove(&id);
         self.site_watch.remove(&id);
         self.site_sweep.remove(&id);
+        self.founding_cursor.remove(&id);
         self.site_orders.remove(&id);
         self.order_refusal
             .retain(|(settlement, _), _| *settlement != id);
@@ -729,6 +732,7 @@ impl Registry {
             self.economic_active.remove(&image.id);
             self.site_watch.remove(&image.id);
             self.site_sweep.remove(&image.id);
+            self.founding_cursor.remove(&image.id);
             self.site_orders.remove(&image.id);
             self.order_refusal
                 .retain(|(settlement, _), _| *settlement != image.id);
