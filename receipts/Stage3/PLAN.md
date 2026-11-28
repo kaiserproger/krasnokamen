@@ -49,3 +49,12 @@ Dispatched 2026-11-29: `worker-kimi` is running `BlueprintCut` (the
 mc-blueprint extraction), `worker-kimi2` is running `PerfProfile` (profile one
 run, name the hotspot, then fix only if provable). Both accepted the brief, so
 the pool is visible and my earlier "not visible" line was wrong.
+
+## D162 (2026-11-29): lanes run scoped tests only
+
+A lane never runs a whole-crate or workspace test suite: `cargo test -p <crate>
+--lib <filter>` for the touched module and its direct consumers, and
+`cargo test -p <crate> --lib -- --list | sort` before/after to prove test-count
+equality. The single full `run correctness` before push is Main's. Sent to
+BlueprintCut (which was running all of `mc-core --lib` next to Main's L2) and
+PerfFix; applies to every later slice.
