@@ -509,6 +509,6 @@ fn shared_scan_keeps_needed_whole_trees_local_to_the_selected_candidate() {
         crate::settlements::blueprints::get(&state.registry, &project.blueprint).unwrap();
     let size = blueprint
         .footprint(crate::settlements::blueprints::Rotation::from_quarter_turns(project.rotation));
-    let preparation = cells(&state, &project, size, &mut clearance, None).unwrap();
+    let preparation = cells(&state, &project, size, &mut clearance).unwrap();
     assert!(!preparation.cells.iter().any(|cell| cell.at == root));
 }

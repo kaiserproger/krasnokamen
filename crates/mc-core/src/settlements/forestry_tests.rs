@@ -1094,7 +1094,7 @@ fn protected_crown_above_access_headroom_stays_outside_the_territory() {
         .unwrap()
         .footprint(blueprints::Rotation::from_quarter_turns(project.rotation));
     let planned = |clearance: &mut Clearance| {
-        super::cells(&state, &project, size, clearance, None)
+        super::cells(&state, &project, size, clearance)
             .expect("the lot and its access plan")
             .cells
             .iter()

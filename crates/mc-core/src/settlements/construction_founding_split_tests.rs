@@ -9,7 +9,7 @@ thread_local! {
         std::cell::RefCell::new(None);
 }
 
-pub(super) fn observe_split(state: &TickState) {
+pub(in crate::settlements) fn observe_split(state: &TickState) {
     AFTER_SPLIT.with(|observer| {
         if let Some(observer) = observer.borrow_mut().take() {
             observer(state);
@@ -103,7 +103,6 @@ fn prepared_split() -> (
     ];
     expedition.household = format!("{}-{}", parent.0, record.household_sequence + 1);
     tests::flat_site(&mut state, &expedition);
-    state.settlements.founding_cursor.insert(parent, 0);
     (state, parent, key, members, expedition)
 }
 
@@ -118,19 +117,37 @@ fn possessions(state: &TickState) -> serde_json::Value {
         "storage": state.block_entities.iter().map(|(at, chest)| (at, &chest.slots)).collect::<Vec<_>>()})
 }
 
+fn founded_household(state: &TickState, parent: SettlementId) -> String {
+    let Some(founding) = state.settlements.get(parent).unwrap().founding.as_ref() else {
+        panic!("the split admission took the site");
+    };
+    founding.household.clone()
+}
+
 #[test]
 fn founding_split_selects_largest_then_lowest_key_and_keeps_an_adult() {
+    // Equal families: the lowest key gives the pair.
     let (mut state, parent, key, members, _) = prepared_split();
-    let (tie, _) = family(&mut state, parent, 3, 2);
+    let (tie, tie_members) = family(&mut state, parent, 3, 2);
     assert!(key < tie);
-    assert_eq!(
-        split_members(&state, parent),
-        Some([members[0], members[1]])
-    );
+    admit(&mut state, parent);
+    let split = founded_household(&state, parent);
+    assert_eq!(households::members(&state, parent, &split), members[..2]);
+    assert_eq!(households::members(&state, parent, &key), members[2..]);
+    assert_eq!(households::members(&state, parent, &tie), tie_members[..]);
+
+    // A larger family is taken before the smaller tie winner.
+    let (mut state, parent, key, members, _) = prepared_split();
     let (_, larger) = family(&mut state, parent, 3, 3);
-    assert_eq!(split_members(&state, parent), Some([larger[0], larger[1]]));
-    // The largest family now has only two adults; its children cannot be left
+    admit(&mut state, parent);
+    let split = founded_household(&state, parent);
+    assert_eq!(households::members(&state, parent, &split), larger[..2]);
+    assert_eq!(households::members(&state, parent, &key), members[..]);
+
+    // The larger family now has only two adults; its children cannot be left
     // without an adult, even though it has more members than either rival.
+    let (mut state, parent, key, members, _) = prepared_split();
+    let (larger_key, larger) = family(&mut state, parent, 3, 3);
     state
         .entities
         .row_mut(state.entities.slot_of(larger[2]).unwrap())
@@ -138,9 +155,14 @@ fn founding_split_selects_largest_then_lowest_key_and_keeps_an_adult() {
         .as_mut()
         .unwrap()
         .age = -24000;
+    admit(&mut state, parent);
+    let split = founded_household(&state, parent);
+    assert_eq!(households::members(&state, parent, &split), members[..2]);
+    assert_eq!(households::members(&state, parent, &key), members[2..]);
     assert_eq!(
-        split_members(&state, parent),
-        Some([members[0], members[1]])
+        households::members(&state, parent, &larger_key),
+        larger[..],
+        "a family that would lose its only remaining adult stays whole"
     );
 }
 
@@ -162,9 +184,11 @@ fn founding_split_skips_reserved_adults_without_reordering_available_ids() {
         .as_mut()
         .unwrap()
         .conversion_time = Some(100);
+    admit(&mut state, parent);
+    let split = founded_household(&state, parent);
     assert_eq!(
-        split_members(&state, parent),
-        Some([members[1], members[2]])
+        households::members(&state, parent, &split),
+        [members[1], members[2]]
     );
 }
 
@@ -200,9 +224,11 @@ fn founding_split_skips_wandering_builders_and_outbound_walkers() {
             }
             _ => unreachable!(),
         }
+        admit(&mut state, parent);
+        let split = founded_household(&state, parent);
         assert_eq!(
-            split_members(&state, parent),
-            Some([members[1], members[2]]),
+            households::members(&state, parent, &split),
+            [members[1], members[2]],
             "{exclusion}"
         );
     }
@@ -218,7 +244,9 @@ fn founding_split_counts_the_adult_staying_in_another_dimension() {
         .as_mut()
         .unwrap()
         .age = -24000;
-    assert_eq!(split_members(&state, parent), None);
+    // Two local adults cannot fund a split of three children on their own.
+    admit(&mut state, parent);
+    assert!(state.settlements.get(parent).unwrap().founding.is_none());
     let mut foreign = crate::settlements::allocator::tests::test_state();
     foreign.dimension = Dimension::Nether;
     foreign.entities.set_next_wire_id(100);
@@ -232,12 +260,12 @@ fn founding_split_counts_the_adult_staying_in_another_dimension() {
         .other_dimensions
         .insert(Dimension::Nether, Box::new(foreign));
     households::rebuild_sizes(&mut state);
-    assert_eq!(
-        split_members(&state, parent),
-        Some([members[0], members[1]])
-    );
     admit(&mut state, parent);
-    assert!(state.settlements.get(parent).unwrap().founding.is_some());
+    let split = founded_household(&state, parent);
+    assert_eq!(
+        households::members(&state, parent, &split),
+        [members[0], members[1]]
+    );
     let foreign = &state.other_dimensions[&Dimension::Nether];
     let v = foreign
         .entities
@@ -270,6 +298,27 @@ fn founding_split_hungry_pair_without_bread_cannot_change_civil_state() {
         state.settlements.get(parent).unwrap().household_sequence,
         sequence
     );
+    // The same fixture with the same pair fed splits: the refusal above was
+    // hunger, not an unrelated default.
+    let bread = state
+        .registry
+        .items
+        .id_of(&mc_data::Identifier::parse("minecraft:bread").unwrap());
+    for &entity in &members[..2] {
+        let v = state
+            .entities
+            .row_mut(state.entities.slot_of(entity).unwrap())
+            .villager
+            .as_mut()
+            .unwrap();
+        v.food_level = 12;
+        if let Some(bread) = bread {
+            v.inventory[0] = Some(mc_data::ItemStack::new(bread, 3));
+        }
+    }
+    admit(&mut state, parent);
+    let split = founded_household(&state, parent);
+    assert_eq!(households::members(&state, parent, &split), members[..2]);
 }
 
 #[test]
@@ -299,10 +348,18 @@ fn founding_split_surveys_each_site_once_with_multiple_households() {
         state.world.set_block(x, y, z, obsidian);
     }
     state.world.fold_overlay();
-    for cursor in 0..4 {
+    let before = tests::civil_image(&state);
+    for face in 0..4 {
         admit(&mut state, parent);
-        assert!(state.settlements.get(parent).unwrap().founding.is_none());
-        assert_eq!(state.settlements.founding_cursor[&parent], cursor + 1);
+        assert!(
+            state.settlements.get(parent).unwrap().founding.is_none(),
+            "compass face {face} is protected"
+        );
+        assert_eq!(
+            tests::civil_image(&state),
+            before,
+            "a refusal moves the survey, never the civil state"
+        );
     }
     admit(&mut state, parent);
     assert_eq!(
@@ -344,10 +401,11 @@ fn founding_split_whole_household_goes_first_despite_cursor_on_larger_family() {
     let (mut state, parent, key, members, _) = prepared_split();
     let (whole, whole_members) = family(&mut state, parent, 2, 0);
     let sequence = state.settlements.get(parent).unwrap().household_sequence;
-    state.settlements.founding_cursor.insert(parent, 0);
     admit(&mut state, parent);
     let record = state.settlements.get(parent).unwrap();
-    assert_eq!(record.founding.as_ref().unwrap().household, whole);
+    let admitted = record.founding.as_ref();
+    assert!(admitted.is_some(), "the whole household admits first");
+    assert_eq!(admitted.unwrap().household, whole);
     assert_eq!(record.household_sequence, sequence);
     assert_eq!(households::members(&state, parent, &key), members);
     assert_eq!(households::members(&state, parent, &whole), whole_members);
@@ -355,7 +413,7 @@ fn founding_split_whole_household_goes_first_despite_cursor_on_larger_family() {
 
 #[test]
 fn founding_split_refused_site_has_no_household_or_membership_effect() {
-    let (mut state, parent, _, _, expedition) = prepared_split();
+    let (mut state, parent, key, members, mut expedition) = prepared_split();
     let before = tests::civil_image(&state);
     state.world.set_block(
         expedition.destination[0],
@@ -365,6 +423,33 @@ fn founding_split_refused_site_has_no_household_or_membership_effect() {
     );
     admit(&mut state, parent);
     assert_eq!(tests::civil_image(&state), before);
+    assert_eq!(
+        households::members(&state, parent, &key),
+        members[..],
+        "a refused site leaves the family whole"
+    );
+    // Only the survey advanced: the next compass face is legal and the same
+    // civil fixture admits there.
+    state.world.set_block(
+        expedition.destination[0],
+        expedition.destination[1] + 1,
+        expedition.destination[2],
+        state.registry.states.air,
+    );
+    let record = state.settlements.get(parent).unwrap();
+    let anchor = record.anchor;
+    let distance = i32::try_from(record.radius).unwrap() + 40;
+    expedition.destination = [anchor[0], 200, anchor[2] + distance];
+    tests::flat_site(&mut state, &expedition);
+    admit(&mut state, parent);
+    assert_eq!(
+        state.settlements.get(parent).unwrap().founding.as_ref(),
+        Some(&expedition)
+    );
+    assert_eq!(
+        households::members(&state, parent, &expedition.household),
+        members[..2]
+    );
 }
 
 #[test]
@@ -502,4 +587,90 @@ fn founding_split_sigkill_recovers_whole_admission_or_unsplit_parent() {
             tests::checkpoint(&mut restored, &config);
         }
     }
+}
+
+/// Two local adults whose child lives in the Nether: the household is only
+/// whole on paper, so the production tick must not take the pair for a family.
+fn family_with_a_child_abroad() -> (TickState, SettlementId, String, Vec<EntityId>, EntityId) {
+    let (mut state, parent, mut expedition) = tests::prepared(0);
+    for entity in households::members(&state, parent, &expedition.household) {
+        households::detach(&mut state, entity);
+    }
+    households::finish(&mut state);
+    state.settlements.get_mut(parent).unwrap().founding = None;
+    let (key, members) = family(&mut state, parent, 2, 0);
+    let mut foreign = crate::settlements::allocator::tests::test_state();
+    foreign.dimension = Dimension::Nether;
+    foreign.entities.set_next_wire_id(100);
+    let slot = crate::settlements::allocator::tests::villager(&mut foreign, [8.5, 81.0, 8.5]);
+    let child = foreign.entities.body(slot).id;
+    let v = foreign.entities.row_mut(slot).villager.as_mut().unwrap();
+    v.settlement = Some(parent);
+    v.household = Some(key.clone());
+    v.age = -24000;
+    v.food_level = 12;
+    let record = state.settlements.get(parent).unwrap();
+    let anchor = record.anchor;
+    let distance = i32::try_from(record.radius).unwrap() + 40;
+    expedition.household = key.clone();
+    expedition.destination = [anchor[0] + distance, 200, anchor[2]];
+    tests::flat_site(&mut state, &expedition);
+    households::rebuild_sizes(&mut state);
+    // The local projection holds the two adults; the child is only visible to
+    // the tick's cross-dimension composition, which is the point of the test.
+    assert_eq!(households::members(&state, parent, &key), members);
+    assert_eq!(state.settlements.household_size(&key), 2);
+    state
+        .other_dimensions
+        .insert(Dimension::Nether, Box::new(foreign));
+    (state, parent, key, members, child)
+}
+
+/// One real planning tick: align to the plan cadence, then run it unfrozen.
+fn run_planning_tick(state: &mut TickState) {
+    state.tick = (state.tick / PLAN_CADENCE + 1) * PLAN_CADENCE - 1;
+    state.tick_control.set_frozen(true);
+    crate::tick::run_tick(state, &[]);
+    state.tick_control.set_frozen(false);
+    crate::tick::run_tick(state, &[]);
+}
+
+#[test]
+fn founding_refuses_a_family_whose_child_is_in_another_world() {
+    let (mut state, parent, key, members, child) = family_with_a_child_abroad();
+    run_planning_tick(&mut state);
+    assert!(
+        state.settlements.get(parent).unwrap().founding.is_none(),
+        "two local adults are not a whole family while the child is abroad"
+    );
+    assert_eq!(households::members(&state, parent, &key), members);
+    let foreign = &state.other_dimensions[&Dimension::Nether];
+    let slot = foreign
+        .entities
+        .slot_of(child)
+        .expect("the child stays abroad");
+    assert_eq!(
+        foreign
+            .entities
+            .row(slot)
+            .villager
+            .as_ref()
+            .unwrap()
+            .household
+            .as_deref(),
+        Some(key.as_str())
+    );
+    // The child comes home: the same family of two adults now admits whole.
+    state.other_dimensions.clear();
+    households::rebuild_sizes(&mut state);
+    run_planning_tick(&mut state);
+    let admitted = state
+        .settlements
+        .get(parent)
+        .unwrap()
+        .founding
+        .as_ref()
+        .expect("the whole family admits once it is together");
+    assert_eq!(admitted.household, key);
+    assert_eq!(households::members(&state, parent, &key), members);
 }

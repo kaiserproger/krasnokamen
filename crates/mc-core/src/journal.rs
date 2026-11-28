@@ -536,6 +536,13 @@ pub enum JournalEntry {
         player: uuid::Uuid,
         count: u64,
     },
+    /// Absolute outpost survey position for one settlement: a durable side row,
+    /// never part of the civil record, so a refusal moves no civil state.
+    FoundingSurvey {
+        settlement: u64,
+        cursor: u32,
+        tick: u64,
+    },
 }
 
 fn deserialize_statistics_changes<'de, D: serde::Deserializer<'de>>(

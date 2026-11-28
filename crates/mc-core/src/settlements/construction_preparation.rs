@@ -219,9 +219,11 @@ fn cell_plan(
     }
     apply_species(state, &mut cells, species).ok_or_else(|| stage("species"))?;
     if project.building.is_none() {
-        let preparation =
-            crate::settlements::forestry::cells(state, project, size, clearance, expedition)
-                .ok_or_else(|| stage("forestry_cells"))?;
+        // The claim rides the clearance because admission plans a site before
+        // its civil record exists; `forestry::cells` keeps its stable signature.
+        clearance.founding = expedition.cloned();
+        let preparation = crate::settlements::forestry::cells(state, project, size, clearance)
+            .ok_or_else(|| stage("forestry_cells"))?;
         corridor = preparation.corridor;
         let mut preparation = preparation.cells;
         if !preparation.is_empty() {

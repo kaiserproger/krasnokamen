@@ -145,6 +145,26 @@ pub(crate) fn member_unreserved(
     })
 }
 
+/// True when a living member of `household` sits outside this world. The tick's
+/// composition counts every world; a direct call with sibling worlds present
+/// (tests, recovery diagnostics) falls back to those worlds themselves.
+fn household_elsewhere(state: &TickState, household: &str, local: usize) -> bool {
+    match state.dimension_globals.household_composition.get(household) {
+        Some(&(alive, _)) => alive != local,
+        None => state.other_dimensions.values().any(|world| {
+            world.entities.slots().any(|slot| {
+                world.entities.body(slot).alive
+                    && world
+                        .entities
+                        .row(slot)
+                        .villager
+                        .as_ref()
+                        .is_some_and(|v| v.household.as_deref() == Some(household))
+            })
+        }),
+    }
+}
+
 fn household_ready(state: &TickState, parent: SettlementId, household: &str, food: bool) -> bool {
     let members = super::super::households::members(state, parent, household);
     if !(2..=3).contains(&members.len())
@@ -162,17 +182,9 @@ fn household_ready(state: &TickState, parent: SettlementId, household: &str, foo
     {
         return false;
     }
-    if state.other_dimensions.values().any(|world| {
-        world.entities.slots().any(|slot| {
-            world.entities.body(slot).alive
-                && world
-                    .entities
-                    .row(slot)
-                    .villager
-                    .as_ref()
-                    .is_some_and(|v| v.household.as_deref() == Some(household))
-        })
-    }) {
+    // A family with a member in another world is not a whole family: taking the
+    // local adults would leave the rest of the household behind.
+    if household_elsewhere(state, household, members.len()) {
         return false;
     }
     let bread = if food {
@@ -213,23 +225,28 @@ fn split_members(state: &TickState, parent: SettlementId) -> Option<[mc_domain::
             continue;
         }
         let members = super::super::households::members(state, parent, key);
-        let adults = std::iter::once(state)
-            .chain(state.other_dimensions.values().map(|world| &**world))
-            .map(|world| {
-                world
-                    .entities
-                    .slots()
-                    .filter(|&slot| {
-                        world.entities.body(slot).alive
-                            && world.entities.row(slot).villager.as_ref().is_some_and(|v| {
-                                v.settlement == Some(parent)
-                                    && v.household.as_deref() == Some(key)
-                                    && v.age >= 0
-                            })
-                    })
-                    .count()
-            })
-            .sum::<usize>();
+        // The composition already counts every world; a direct call with the
+        // sibling worlds in hand (tests) reads them itself.
+        let adults = match state.dimension_globals.household_composition.get(key) {
+            Some(&(_, adults)) => adults,
+            None => std::iter::once(state)
+                .chain(state.other_dimensions.values().map(|world| &**world))
+                .map(|world| {
+                    world
+                        .entities
+                        .slots()
+                        .filter(|&slot| {
+                            world.entities.body(slot).alive
+                                && world.entities.row(slot).villager.as_ref().is_some_and(|v| {
+                                    v.settlement == Some(parent)
+                                        && v.household.as_deref() == Some(key)
+                                        && v.age >= 0
+                                })
+                        })
+                        .count()
+                })
+                .sum::<usize>(),
+        };
         if adults < 3 {
             continue;
         }
@@ -260,6 +277,22 @@ fn split_members(state: &TickState, parent: SettlementId) -> Option<[mc_domain::
         }
     }
     chosen
+}
+
+/// Lateral position of one ring candidate, in `SITE_STEP` units. Near offsets
+/// come first (0, +1, -1, ...) and every face walks the half-open side
+/// `[-span, span)`, so the corners are sampled once per sweep and never twice.
+fn lateral_offset(index: u32, per_face: u32) -> i32 {
+    debug_assert!(index < per_face);
+    let span = i32::try_from(per_face / 2).expect("bounded ring");
+    if index + 1 == per_face {
+        return -span;
+    }
+    if index % 2 == 1 {
+        i32::try_from((index + 1) / 2).expect("bounded ring")
+    } else {
+        -i32::try_from(index / 2).expect("bounded ring")
+    }
 }
 
 pub(super) fn site_reserved(
@@ -356,30 +389,28 @@ fn admit(state: &mut TickState, parent: SettlementId) {
     } else {
         return;
     };
+    let anchor = record.anchor;
     let distance = i32::try_from(record.radius).expect("bounded radius") + 40;
-    // Four fixed compass points can all be steep even when a neighbouring
-    // loaded lot is legal. Sweep sideways along each face of the same ring.
-    let candidate = cursor as usize;
-    let [dx, dz] = [[1, 0], [0, 1], [-1, 0], [0, -1]][candidate % 4];
-    let lateral = (candidate / 4 % (2 * (distance / SITE_STEP) + 1) as usize) as i32;
-    let step = if lateral % 2 == 1 {
-        SITE_STEP
-    } else {
-        -SITE_STEP
-    };
-    let offset = (lateral + 1) / 2 * step;
-    let x = record.anchor[0].checked_add(dx * distance - dz * offset);
-    let z = record.anchor[2].checked_add(dz * distance + dx * offset);
+    // The four compass points can all be steep even when a neighbouring loaded
+    // lot is legal, so sweep the whole square ring. Each face walks its
+    // half-open side, which keeps the four corners unique within one sweep.
+    let per_face = 2 * u32::try_from(distance / SITE_STEP).expect("bounded radius");
+    let [dx, dz] = [[1, 0], [0, 1], [-1, 0], [0, -1]][(cursor % 4) as usize];
+    let lateral = ((cursor / 4) % per_face) as u32;
+    let offset = lateral_offset(lateral, per_face) * SITE_STEP;
+    let x = anchor[0].checked_add(dx * distance - dz * offset);
+    let z = anchor[2].checked_add(dz * distance + dx * offset);
     let candidate = x.zip(z).and_then(|(x, z)| {
-        surface_y(state, record.anchor[1], x, z).map(|y| FoundingExpedition {
+        surface_y(state, anchor[1], x, z).map(|y| FoundingExpedition {
             destination: [x, y, z],
             household,
         })
     });
+    // Only the survey position moves on a refusal; the civil record, household
+    // composition and stock stay untouched.
     state
         .settlements
-        .founding_cursor
-        .insert(parent, cursor.wrapping_add(1));
+        .set_founding_cursor(parent, cursor.wrapping_add(1));
     let Some(expedition) = candidate else { return };
     if expedition
         .destination
@@ -446,7 +477,7 @@ fn admit(state: &mut TickState, parent: SettlementId) {
         .expect("prevalidated founding split");
         assert_eq!(formed, expedition.household);
         #[cfg(test)]
-        split_tests::observe_split(state);
+        tests::split_tests::observe_split(state);
     }
     let record = state.settlements.get(parent).unwrap();
     let members = super::super::households::members(state, parent, &expedition.household);
@@ -693,7 +724,3 @@ pub(super) mod tests;
 #[cfg(test)]
 #[path = "construction_founding_household_tests.rs"]
 mod household_tests;
-
-#[cfg(test)]
-#[path = "construction_founding_split_tests.rs"]
-mod split_tests;

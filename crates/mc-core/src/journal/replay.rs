@@ -1186,6 +1186,13 @@ fn apply_batch_entries(
             JournalEntry::Transit { id, record, .. } => {
                 replay.settlement_tail.fold_transit(*id, record);
             }
+            JournalEntry::FoundingSurvey {
+                settlement, cursor, ..
+            } => {
+                replay
+                    .settlement_tail
+                    .fold_founding_survey(*settlement, *cursor);
+            }
             JournalEntry::Battle { value } => {
                 crate::battle::persistence::fold_full(&mut replay, value);
             }

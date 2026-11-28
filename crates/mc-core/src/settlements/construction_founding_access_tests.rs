@@ -103,14 +103,18 @@ fn one_blocked_apron_column_after_admission_keeps_other_sites_startable() {
     }
     state.block_log = player_history(&state, blocked, 0);
     let project = house_project(parent, &expedition);
-    let record = state.settlements.get(parent).unwrap();
-    let route = outpost_access::route(&state, record, &expedition, &project).unwrap();
+    let planned = planned_cells(&state, &project, "oak", &mut Default::default());
     assert!(
-        route
-            .iter()
-            .all(|at| (at[0], at[2]) != (blocked[0], blocked[2]))
+        planned.is_ok(),
+        "the remaining apron columns still reach the lot"
     );
-    assert!(planned_cells(&state, &project, "oak", &mut Default::default()).is_ok());
+    let (_, cells) = planned.unwrap();
+    assert!(
+        cells
+            .iter()
+            .all(|cell| (cell.at[0], cell.at[2]) != (blocked[0], blocked[2])),
+        "the corridor avoids the blocked apron column"
+    );
     fund(&mut state, "spanish_house", 1);
     assert!(begin(&mut state, project, "oak", 0));
     for y in blocked[1]..blocked[1] + 4 {
@@ -129,6 +133,12 @@ fn one_blocked_apron_column_after_admission_keeps_other_sites_startable() {
 fn forestless_outpost_requires_a_route() {
     let (mut state, parent, expedition) = prepared_at(0, [160, 200, 0]);
     let project = house_project(parent, &expedition);
+    // The same fixture admits while the corridor is dry: the refusal below is
+    // the water barrier, not an unrelated default.
+    assert!(
+        planned_cells(&state, &project, "oak", &mut Default::default()).is_ok(),
+        "a dry corridor admits the same outpost"
+    );
     let water = block(&state, "minecraft:water", &[]);
     let bounds = expedition.bounds();
     for z in bounds.min[2]..=bounds.max[2] {
@@ -136,15 +146,7 @@ fn forestless_outpost_requires_a_route() {
             .world
             .set_block(expedition.destination[0] + 12, 201, z, water);
     }
-    assert!(
-        outpost_access::route(
-            &state,
-            state.settlements.get(parent).unwrap(),
-            &expedition,
-            &project
-        )
-        .is_none()
-    );
+    state.world.fold_overlay();
     assert!(
         planned_cells(&state, &project, "oak", &mut Default::default()).is_err(),
         "a forestless lot still requires outpost access"
@@ -160,35 +162,45 @@ fn forested_corridor() -> (
 ) {
     let (mut state, parent, expedition) = prepared_at(0, [160, 200, 0]);
     let project = house_project(parent, &expedition);
-    let route = outpost_access::route(
-        &state,
-        state.settlements.get(parent).unwrap(),
-        &expedition,
-        &project,
-    )
-    .unwrap();
-    let [x, y, z] = route
-        .into_iter()
-        .find(|at| at[0] == expedition.destination[0] + 12)
-        .unwrap();
-    let root = [x, y + 1, z];
-    grown_world(&mut state, vec![root], "birch");
     let bounds = expedition.bounds();
-    let wanted = (bounds.min[0].div_euclid(16)..=bounds.max[0].div_euclid(16))
-        .flat_map(|x| {
-            (bounds.min[2].div_euclid(16)..=bounds.max[2].div_euclid(16))
-                .map(move |z| (crate::boundary::ChunkPos { x, z }, 0))
-        })
-        .collect();
-    state.world.ensure_blocking(&wanted);
-    for x in bounds.min[0].div_euclid(16)..=bounds.max[0].div_euclid(16) {
-        for z in bounds.min[2].div_euclid(16)..=bounds.max[2].div_euclid(16) {
-            warm(&state, [x * 16, 200, z * 16]);
-        }
-    }
+    let (_, plaza) = expedition.sites()[3];
+    let apron = plaza[0] - 1;
     let size = blueprints::get(&state.registry, &project.blueprint)
         .unwrap()
         .footprint(Rotation(0));
+    // The walk starts at one of the seven apron seed columns, so a trunk on the
+    // seed it chooses is on the corridor. Probe the seeds one at a time: one
+    // tree at a time keeps every trunk its own whole-tree component.
+    let mut found = None;
+    for z in plaza[2]..plaza[2] + 7 {
+        let probe = [apron, 201, z];
+        grown_world(&mut state, vec![probe], "birch");
+        let wanted = (bounds.min[0].div_euclid(16)..=bounds.max[0].div_euclid(16))
+            .flat_map(|x| {
+                (bounds.min[2].div_euclid(16)..=bounds.max[2].div_euclid(16))
+                    .map(move |z| (crate::boundary::ChunkPos { x, z }, 0))
+            })
+            .collect();
+        state.world.ensure_blocking(&wanted);
+        for x in bounds.min[0].div_euclid(16)..=bounds.max[0].div_euclid(16) {
+            for z in bounds.min[2].div_euclid(16)..=bounds.max[2].div_euclid(16) {
+                warm(&state, [x * 16, 200, z * 16]);
+            }
+        }
+        let Ok((_, cells)) = planned_cells(&state, &project, "oak", &mut Default::default()) else {
+            continue;
+        };
+        if cells
+            .iter()
+            .any(|cell| cell.at == probe && cell.portion == executor::PortionKind::Trees)
+        {
+            found = Some(probe);
+            break;
+        }
+    }
+    let Some(root) = found else {
+        panic!("no apron seed column carries the corridor trunk");
+    };
     assert!(
         root[0] >= project.origin[0] + i32::from(size[0]),
         "tree is on the corridor, not on the lot"
@@ -199,7 +211,7 @@ fn forested_corridor() -> (
 
 #[test]
 fn player_touched_corridor_log_is_avoided_and_preserved() {
-    let (mut state, parent, expedition, project, root) = forested_corridor();
+    let (mut state, parent, _expedition, project, root) = forested_corridor();
     let before = chest(&state);
     let original = state
         .world
@@ -207,19 +219,17 @@ fn player_touched_corridor_log_is_avoided_and_preserved() {
         .unwrap();
     state.block_log = player_history(&state, root, 0);
     assert!(state.block_log.player_touched(root));
-    let route = outpost_access::route(
-        &state,
-        state.settlements.get(parent).unwrap(),
-        &expedition,
-        &project,
-    )
-    .unwrap();
-    assert!(route.iter().all(|at| (at[0], at[2]) != (root[0], root[2])));
-    let (_, cells) = planned_cells(&state, &project, "oak", &mut Default::default()).unwrap();
+    let planned = planned_cells(&state, &project, "oak", &mut Default::default());
+    assert!(
+        planned.is_ok(),
+        "the walk detours around the protected trunk"
+    );
+    let (_, cells) = planned.unwrap();
     assert!(
         cells
             .iter()
-            .all(|cell| (cell.at[0], cell.at[2]) != (root[0], root[2]))
+            .all(|cell| (cell.at[0], cell.at[2]) != (root[0], root[2])),
+        "the protected trunk is not on the manifest"
     );
     assert_eq!(
         state.world.physics_block_at(root[0], root[1], root[2]),
@@ -237,25 +247,34 @@ fn player_touched_corridor_log_is_avoided_and_preserved() {
     let uuid = state.entities.row(builder).uuid;
     crate::settlements::construction::tests::bind_project(&mut state, parent, &handle, builder);
     for _ in 0..256 {
-        if executor::next_material(&state, parent, &handle)
+        executor::advance(&mut state, parent, &handle, uuid).unwrap();
+        if executor::status(&state, parent, &handle)
             .unwrap()
-            .is_some()
+            .completed_work_units
+            > 0
         {
             break;
         }
-        executor::advance(&mut state, parent, &handle, uuid).unwrap();
     }
+    // The same work list advanced: lot and detour work was committed, while
+    // every block of the protected trunk is still there and no log was
+    // credited, because the only tree on this fixture is that trunk.
+    let status = executor::status(&state, parent, &handle).unwrap();
+    assert!(
+        status.completed_work_units > 0,
+        "the executor advanced work instead of exiting early"
+    );
+    assert_eq!(
+        birch_stock(&state),
+        0,
+        "the protected trunk is never felled"
+    );
     for y in root[1]..root[1] + 4 {
         assert_eq!(
             state.world.physics_block_at(root[0], y, root[2]),
             Some(original)
         );
     }
-    assert_eq!(
-        birch_stock(&state),
-        0,
-        "the protected trunk is never felled"
-    );
 }
 
 fn birch_stock(state: &TickState) -> i32 {
@@ -308,7 +327,12 @@ fn outpost_corridor_trees_restart_credits_each_log_once() {
         .map(|(x, z)| (crate::boundary::ChunkPos { x, z }, 0))
         .collect();
     state.world.ensure_blocking(&wanted);
-    let (_, cells) = planned_cells(&state, &project, "oak", &mut Default::default()).unwrap();
+    let planned = planned_cells(&state, &project, "oak", &mut Default::default());
+    assert!(
+        planned.is_ok(),
+        "the outpost corridor still plans after the native restart"
+    );
+    let (_, cells) = planned.unwrap();
     assert!(
         cells
             .iter()
@@ -427,4 +451,182 @@ fn outpost_corridor_trees_restart_credits_each_log_once() {
     drop(restored);
     let restored = recover_corridor(&config);
     assert_eq!(birch_stock(&restored), before + 4);
+}
+
+/// A settlement whose outpost survey is off, with a small radius so the whole
+/// ring fits in a test world.
+fn surveyed(radius: u32) -> (TickState, SettlementId) {
+    let (mut state, parent, _) = prepared(0);
+    let record = state.settlements.get_mut(parent).unwrap();
+    record.founding = None;
+    record.radius = radius;
+    (state, parent)
+}
+
+/// Every ring point on the grid, independently of the survey's own formula.
+fn ring_points(
+    anchor: [i32; 3],
+    distance: i32,
+    step: i32,
+) -> std::collections::BTreeSet<(i32, i32)> {
+    let mut points = std::collections::BTreeSet::new();
+    let mut t = -distance;
+    while t <= distance {
+        points.insert((anchor[0] + distance, anchor[2] + t));
+        points.insert((anchor[0] - distance, anchor[2] + t));
+        points.insert((anchor[0] + t, anchor[2] + distance));
+        points.insert((anchor[0] + t, anchor[2] - distance));
+        t += step;
+    }
+    points
+}
+
+#[test]
+fn founding_survey_sweeps_every_ring_position_exactly_once() {
+    let (mut state, parent) = surveyed(16);
+    let record = state.settlements.get(parent).unwrap();
+    let anchor = record.anchor;
+    let distance = i32::try_from(record.radius).unwrap() + 40;
+    let household = record.households.keys().next().unwrap().clone();
+    let ring = ring_points(anchor, distance, 8);
+    // Make the whole ring buildable, then let the survey walk it.
+    for &(x, z) in &ring {
+        flat_site(
+            &mut state,
+            &FoundingExpedition {
+                destination: [x, 200, z],
+                household: household.clone(),
+            },
+        );
+    }
+    let mut visited = std::collections::BTreeSet::new();
+    for step in 0..ring.len() {
+        admit(&mut state, parent);
+        let admitted = state
+            .settlements
+            .get(parent)
+            .unwrap()
+            .founding
+            .as_ref()
+            .unwrap_or_else(|| panic!("ring position {step} was not admitted"))
+            .destination;
+        assert!(
+            visited.insert((admitted[0], admitted[2])),
+            "position {step} repeats {:?}",
+            (admitted[0], admitted[2])
+        );
+        // Release the claim so the next ring position can be admitted.
+        state.settlements.get_mut(parent).unwrap().founding = None;
+    }
+    assert_eq!(
+        visited, ring,
+        "one sweep covers the whole ring, corners included, once each"
+    );
+}
+
+#[test]
+fn founding_survey_continues_after_replay_without_a_civil_change() {
+    // The natural radius: recovery regrows it from the population, so a
+    // shrunken fixture radius would move the ring under the test.
+    let (mut state, parent) = surveyed(96);
+    let record = state.settlements.get(parent).unwrap();
+    let anchor = record.anchor;
+    let distance = i32::try_from(record.radius).unwrap() + 40;
+    let household = record.households.keys().next().unwrap().clone();
+    // The first three ring positions are outside the loaded fixture: each
+    // refusal advances only the survey.
+    let before = tests::civil_image(&state);
+    let records = serde_json::to_value(state.settlements.records().collect::<Vec<_>>()).unwrap();
+    let sequence = state.settlement_sequence;
+    for step in 0..3 {
+        admit(&mut state, parent);
+        assert!(
+            state.settlements.get(parent).unwrap().founding.is_none(),
+            "unloaded position {step} cannot admit"
+        );
+        assert_eq!(
+            tests::civil_image(&state),
+            before,
+            "a refusal changes no civil state"
+        );
+    }
+    // Durable hand-off: checkpoint plus the tick's WAL tail.
+    let directory = tempfile::tempdir().unwrap();
+    let config = CoreConfig::new(directory.path().to_path_buf(), 42);
+    state.tick_control.set_frozen(true);
+    let (output, _, _) = crate::tick::run_tick(&mut state, &[]);
+    let entries = crate::core::journal_entries_for_tick(&mut state, &output).unwrap();
+    tests::checkpoint(&mut state, &config);
+    let mut writer = crate::journal::JournalWriter::open_test(directory.path(), 1).unwrap();
+    writer.append(output.tick, output.tick, &entries).unwrap();
+    writer.flush().unwrap();
+    drop(writer);
+    let recovered = crate::core::recover_dimension_state(&config, Dimension::Overworld);
+    assert!(
+        recovered.is_ok(),
+        "the checkpoint and its survey side rows recover"
+    );
+    let mut restored = recovered.unwrap();
+    // The recovered civil records are byte-for-byte the ones that were
+    // checkpointed; only the survey side rows moved.
+    assert_eq!(
+        serde_json::to_value(restored.settlements.records().collect::<Vec<_>>()).unwrap(),
+        records
+    );
+    assert_eq!(restored.settlement_sequence, sequence);
+    // The next position is the fourth of the ring (the north compass point:
+    // east, south, west, then north), not the first, so the replay continued
+    // the sweep instead of repeating it.
+    let north = FoundingExpedition {
+        destination: [anchor[0], 200, anchor[2] - distance],
+        household,
+    };
+    flat_site(&mut restored, &north);
+    admit(&mut restored, parent);
+    assert_eq!(
+        restored.settlements.get(parent).unwrap().founding.as_ref(),
+        Some(&north),
+        "the survey continues after the restart instead of repeating itself"
+    );
+}
+
+#[test]
+fn outpost_corridor_stays_inside_the_reserved_volume_height() {
+    let (mut state, parent, expedition) = prepared_at(0, [160, 200, 0]);
+    let project = house_project(parent, &expedition);
+    assert!(planned_cells(&state, &project, "oak", &mut Default::default()).is_ok());
+    let (_, plaza) = expedition.sites()[3];
+    let apron = plaza[0] - 1;
+    let seeds = plaza[2]..plaza[2] + 7;
+    // A one-block rise inside the claim is a legal step, not a refusal.
+    for z in seeds.clone() {
+        state
+            .world
+            .set_block(apron, 201, z, state.registry.states.stone);
+    }
+    state.world.fold_overlay();
+    assert!(
+        planned_cells(&state, &project, "oak", &mut Default::default()).is_ok(),
+        "a height step inside the reserved volume stays walkable"
+    );
+    // Two blocks below the claim floor leaves the reserved volume.
+    for z in seeds {
+        state
+            .world
+            .set_block(apron, 201, z, state.registry.states.air);
+        state
+            .world
+            .set_block(apron, 200, z, state.registry.states.air);
+        state
+            .world
+            .set_block(apron, 199, z, state.registry.states.air);
+        state
+            .world
+            .set_block(apron, 198, z, state.registry.states.stone);
+    }
+    state.world.fold_overlay();
+    assert!(
+        planned_cells(&state, &project, "oak", &mut Default::default()).is_err(),
+        "a corridor below the reserved volume has no route"
+    );
 }

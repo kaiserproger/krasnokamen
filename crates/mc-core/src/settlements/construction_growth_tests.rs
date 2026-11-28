@@ -1246,7 +1246,6 @@ fn managed_crown_in_empty_access_envelope_does_not_block_paid_house() {
             &project,
             size,
             &mut super::super::forestry::Clearance::default(),
-            None,
         )
         .is_some()
     );

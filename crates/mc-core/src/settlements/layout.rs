@@ -438,6 +438,14 @@ fn sample_area(
     if name == "farmland" {
         return Column::Occupied;
     }
+    // An outpost corridor stays inside the reserved volume in all three axes:
+    // its floor, passage and the head the walk clears must fit between the
+    // claim's floor and ceiling, not merely under it.
+    if let Some(bounds) = area
+        && (y < bounds.min[1] || y + 2 > bounds.max[1])
+    {
+        return Column::Blocked;
+    }
     let headroom = [y + 1, y + 2].into_iter().all(|above| {
         state
             .world

@@ -8,6 +8,9 @@ use crate::{CoreConfig, dimensions::Dimension};
 #[path = "construction_founding_access_tests.rs"]
 mod access_tests;
 
+#[path = "construction_founding_split_tests.rs"]
+pub(super) mod split_tests;
+
 pub(super) fn flat_site(state: &mut TickState, expedition: &FoundingExpedition) {
     let bounds = expedition.bounds();
     let wanted = ((bounds.min[0] - 2).div_euclid(16)..=(bounds.max[0] + 2).div_euclid(16))
@@ -250,7 +253,6 @@ fn admission_requires_fed_household_and_loaded_buildable_outpost() {
     {
         let record = state.settlements.get_mut(parent).unwrap();
         record.founding = None;
-        state.settlements.founding_cursor.remove(&parent);
     }
     // Binding the population expands the native radius to 96. Prepare the
     // actual outside-radius candidate, not the old 48-radius fixture's lot.
@@ -279,7 +281,6 @@ fn admission_requires_fed_household_and_loaded_buildable_outpost() {
             .unwrap()
             .food_level = 12;
     }
-    state.settlements.founding_cursor.insert(parent, 0);
     assert_eq!(state.settlements.member_count(parent), FOUNDING_POPULATION);
     assert!(household_ready(&state, parent, &expedition.household, true));
     admit(&mut state, parent);
@@ -321,10 +322,13 @@ fn founding_surveys_neighbouring_lots_after_all_four_compass_sites_refuse() {
     }
     state.world.fold_overlay();
     state.settlements.get_mut(parent).unwrap().founding = None;
-    for cursor in 0..4 {
-        state.settlements.founding_cursor.insert(parent, cursor);
+    // The four fixed compass faces refuse; each refusal advances the survey.
+    for face in 0..4 {
         admit(&mut state, parent);
-        assert!(state.settlements.get(parent).unwrap().founding.is_none());
+        assert!(
+            state.settlements.get(parent).unwrap().founding.is_none(),
+            "compass face {face} is blocked"
+        );
     }
     admit(&mut state, parent);
     assert_eq!(
@@ -387,7 +391,12 @@ fn forested_outpost_uses_its_own_access_and_conserves_felled_logs() {
         .world
         .physics_block_at(root[0], root[1], root[2])
         .unwrap();
-    let (_, plan) = planned_cells(&state, &project, "oak", &mut Default::default()).unwrap();
+    let planned = planned_cells(&state, &project, "oak", &mut Default::default());
+    assert!(
+        planned.is_ok(),
+        "the outpost lot plans on its own apron route"
+    );
+    let (_, plan) = planned.unwrap();
     assert!(
         plan.iter()
             .any(|cell| cell.at == root && cell.state == state.registry.states.air)
@@ -396,12 +405,16 @@ fn forested_outpost_uses_its_own_access_and_conserves_felled_logs() {
         state.world.physics_block_at(root[0], root[1], root[2]),
         Some(original)
     );
-    let route = outpost_access::route(&state, record, &expedition, &project).unwrap();
-    assert!(route.iter().all(|at| {
-        [0, 2]
-            .into_iter()
-            .all(|axis| (bounds.min[axis]..=bounds.max[axis]).contains(&at[axis]))
-    }));
+    assert!(
+        plan.iter().all(|cell| {
+            let at = cell.at;
+            [0, 2]
+                .into_iter()
+                .all(|axis| (bounds.min[axis]..=bounds.max[axis]).contains(&at[axis]))
+                && (bounds.min[1]..=bounds.max[1]).contains(&at[1])
+        }),
+        "the outpost's own work stays inside its reserved volume"
+    );
     // The world is walkable beyond the claim, but a water barrier across the
     // claim must refuse access rather than silently route around its boundary.
     let water = crate::settlements::allocator::tests::block(&state, "minecraft:water", &[]);
@@ -1124,7 +1137,15 @@ fn review_future_daughter_radius_fences_a_second_real_admission() {
         "rectangles are disjoint"
     );
     flat_site(&mut state, &candidate);
-    state.settlements.founding_cursor.insert(other, 2);
+    // The east and south faces are outside the loaded fixture, so they refuse
+    // and only advance the survey; the third candidate is the fenced west lot.
+    for face in 0..2 {
+        admit(&mut state, other);
+        assert!(
+            state.settlements.get(other).unwrap().founding.is_none(),
+            "unloaded face {face} cannot admit"
+        );
+    }
     admit(&mut state, other);
     assert!(finish(&mut state, parent, &expedition));
     let directory = tempfile::tempdir().unwrap();

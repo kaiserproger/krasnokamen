@@ -18,6 +18,8 @@ pub struct Tail {
     pub(in crate::settlements) high_water: u64,
     pub(in crate::settlements) transits: BTreeMap<uuid::Uuid, Option<Arc<String>>>,
     pub(in crate::settlements) starter_chest_grants: BTreeMap<uuid::Uuid, u64>,
+    /// Outpost survey positions, a durable side row per settlement.
+    pub(in crate::settlements) founding_surveys: BTreeMap<u64, u32>,
 }
 
 impl Tail {
@@ -41,6 +43,10 @@ impl Tail {
 
     pub(crate) fn fold_starter_chest_grant(&mut self, player: uuid::Uuid, count: u64) {
         self.starter_chest_grants.insert(player, count);
+    }
+
+    pub(crate) fn fold_founding_survey(&mut self, settlement: u64, cursor: u32) {
+        self.founding_surveys.insert(settlement, cursor);
     }
 }
 
@@ -77,6 +83,24 @@ pub(crate) fn fold_checkpoint(
                 globals.remove(&format!("settlement/{id}"));
             }
         }
+        // A survey row follows its record: rewritten while the settlement
+        // lives, dropped with it (stale_rows prunes the leftover key).
+        for (&id, &cursor) in &tail.founding_surveys {
+            if !tail.settlements.contains_key(&id) {
+                continue;
+            }
+            globals.insert(
+                super::founding_key(crate::settlements::SettlementId(id)),
+                record(
+                    tick,
+                    serde_json::to_vec(&Row {
+                        dimension,
+                        value: cursor,
+                    })
+                    .map_err(|e| CoreError::Storage(e.to_string()))?,
+                ),
+            );
+        }
     }
     let root = &dimensions[&Dimension::Overworld];
     for (&player, &count) in &root.settlement_tail.starter_chest_grants {
@@ -102,7 +126,9 @@ pub(crate) fn stale_rows(
     globals
         .keys()
         .filter(|key| {
-            (key.starts_with("settlement/") || key.starts_with("transit/"))
+            (key.starts_with("settlement/")
+                || key.starts_with("transit/")
+                || key.starts_with("founding/"))
                 && !captured.contains_key(key.as_str())
         })
         .cloned()

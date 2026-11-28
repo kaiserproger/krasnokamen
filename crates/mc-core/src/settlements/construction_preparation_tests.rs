@@ -195,14 +195,8 @@ fn registered_sapling_precedes_a_natural_tree_in_the_clear_manifest() {
         .planted_trees
         .insert(sapling_at);
     let project = expected.clone();
-    let preparation = forestry::cells(
-        &state,
-        &project,
-        size,
-        &mut forestry::Clearance::default(),
-        None,
-    )
-    .unwrap();
+    let preparation =
+        forestry::cells(&state, &project, size, &mut forestry::Clearance::default()).unwrap();
     assert!(
         preparation.cells.iter().any(|cell| cell.at == natural),
         "the natural tree is clearable preparation"
