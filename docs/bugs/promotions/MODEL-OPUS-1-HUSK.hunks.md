@@ -15,9 +15,9 @@ published main).
 
 | original file | hunk | class |
 | --- | --- | --- |
-| `zombie.json` arm and leg | `@@ -31,7 +31,7 @@`, `@@ -43,7 +43,7 @@` | (a) another row's behaviour: `MODEL-OPUS-1` |
-| `giant.json` arm and leg | `@@ -31,7 +31,7 @@`, `@@ -43,7 +43,7 @@` | (a) another row's behaviour: `MODEL-OPUS-1-GIANT` |
-| the rest of the commit | 400+ other files | (a) other rows and subjects |
+| `zombie.json` arm and leg | `@@ -31,7 +31,7 @@`, `@@ -43,7 +43,7 @@` | (a) another row's behaviour (`MODEL-OPUS-1`) and present on both sides of this pair, so not part of its delta |
+| `giant.json` arm and leg | `@@ -31,7 +31,7 @@`, `@@ -43,7 +43,7 @@` | (a) another row's behaviour (`MODEL-OPUS-1-GIANT`) and present on both sides of this pair, so not part of its delta |
+| the rest of the commit | 234 files by `git show 43362918 --name-only \| wc -l` | (a) other rows and subjects |
 
 The historical commit `43362918` cannot itself be the row's `fix_commit`: one of
 its hunks (`launcher/src/main.rs`) straddles a `#[cfg(test)]` boundary and the
