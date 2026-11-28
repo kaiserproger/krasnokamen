@@ -406,8 +406,15 @@ pub(super) fn refusal(state: &TickState, project: &Project, species: &str) -> Op
         project.origin,
     )
     .ok()?;
-    let (_, cells) =
-        cell_plan(state, project, species, &mut Default::default(), false, None).ok()?;
+    let (_, cells) = cell_plan(
+        state,
+        project,
+        species,
+        &mut Default::default(),
+        false,
+        None,
+    )
+    .ok()?;
     placement_actions(
         state,
         project.settlement,

@@ -1,0 +1,24 @@
+# Control 2b — seven west-apron seed columns (row SPAININTEG-F2-FOUNDING-OUTPOSTS)
+
+Commit under test: b952c7543 (port 2), hunk "Seed all seven supported west-apron
+columns" in `construction_founding_access.rs`.
+
+Control: on the final branch tree the graph was seeded from the single apron
+anchor column of port 1 again (`[plaza[0] - 1, plaza[1], anchor()[2]]`), with
+`return None` when that column is unsupported. No other change.
+
+Command:
+    mem-run.sh -m 12G cargo nextest run -p mc-core --lib \
+      one_blocked_apron_column_after_admission_keeps_other_sites_startable
+
+Result: RED at the test's own route assertion: the one blocked apron column is
+the only seed, so every house route disappears
+(construction_founding_access_tests.rs:107):
+
+    FAIL [   1.922s] (1/1) mc-core settlements::construction::founding::tests::access_tests::one_blocked_apron_column_after_admission_keeps_other_sites_startable
+    thread '...' panicked at crates/mc-core/src/settlements/construction_founding_access_tests.rs:107:78:
+    called `Option::unwrap()` on a `None` value
+     Summary [   1.932s] 1 test run: 0 passed, 1 failed, 5514 skipped
+
+Restore: `cp` of the saved file; `git status` clean afterwards. Green on the
+branch (85/85 founding tests, job bg_11066).

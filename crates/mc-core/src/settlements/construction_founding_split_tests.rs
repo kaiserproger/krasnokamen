@@ -1,8 +1,8 @@
 //! D68 admission: a split is a single native tick, never a durable half-step.
 use super::*;
-use mc_domain::EntityId;
 use crate::settlements::households::{self, HouseholdOrigin};
 use crate::{CoreConfig, dimensions::Dimension};
+use mc_domain::EntityId;
 
 thread_local! {
     static AFTER_SPLIT: std::cell::RefCell<Option<Box<dyn FnOnce(&TickState)>>> =
