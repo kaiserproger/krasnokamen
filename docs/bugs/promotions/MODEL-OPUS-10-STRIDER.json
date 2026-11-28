@@ -1,0 +1,65 @@
+{
+  "id": "MODEL-OPUS-10-STRIDER",
+  "verdict": "promoted",
+  "fix_commit": "client:502573364c99",
+  "fix_commit_full": "502573364c99ba51fc34c1be5626193f9e6604a4",
+  "promoted_at": "2026-11-28T16:09:51+00:00",
+  "tree_head": "65cf507bc43618b1bab2ca8bf61af46d530bccbf",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "client_fix": true,
+  "control_tree": "client",
+  "control": "client_receipt_pair",
+  "negative_control": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/RigHoof/.analysis/validation/20261128T160853-native-rig-strider-0df1ooz_/result.json",
+    "client_head": "65ddad2399a43fae7be0177fe5f1a7de08d44168",
+    "server_binary_sha256": "253d895543da855816d5b1cf9ae4f6784abedb2a79120461ab55405682196dac",
+    "red": [
+      "harness:scene-shot:native-rig-strider"
+    ],
+    "states": {
+      "harness:scene-shot:native-rig-strider": "red"
+    }
+  },
+  "restored": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/RigHoof/.analysis/validation/20261128T160836-native-rig-strider-qf9cyops/result.json",
+    "client_head": "502573364c99ba51fc34c1be5626193f9e6604a4",
+    "server_binary_sha256": "253d895543da855816d5b1cf9ae4f6784abedb2a79120461ab55405682196dac",
+    "green": [
+      "harness:scene-shot:native-rig-strider"
+    ],
+    "states": {
+      "harness:scene-shot:native-rig-strider": "green"
+    },
+    "tree_head": "65cf507bc43618b1bab2ca8bf61af46d530bccbf",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/RigHoof/.analysis/validation/20261128T160836-native-rig-strider-qf9cyops/result.json",
+    "client_head": "502573364c99ba51fc34c1be5626193f9e6604a4",
+    "server_binary_sha256": "253d895543da855816d5b1cf9ae4f6784abedb2a79120461ab55405682196dac",
+    "green": [
+      "harness:scene-shot:native-rig-strider"
+    ],
+    "states": {
+      "harness:scene-shot:native-rig-strider": "green"
+    },
+    "tree_head": "65cf507bc43618b1bab2ca8bf61af46d530bccbf",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "client_control_delta": {
+    "fix_patch_id": "650e5b24ee4073c7f1f52f46adfb2256ba53b7c3",
+    "paths": [
+      "assets/krasnokamen/models/entity/strider.json"
+    ]
+  },
+  "candidate_refs": {
+    "client:krasnokamen-client:entities::asset_model_regression_tests::hoglin_strider_and_bee_keep_their_signature_parts": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/RigHoof/.analysis/validation/20261128T160950-ledger-promote-q0nxj6kz"
+}
