@@ -1,0 +1,82 @@
+{
+  "id": "HARNESS-JAVA-MATRIX-26-1-2-EVENTS-NONE-ADAPTER-TYPEERROR",
+  "verdict": "promoted",
+  "fix_commit": "patch:fcf8cb5b986dfc90cb2f2f2d180d18c0dff07884c7e9bcf72f9e58a486bc5777",
+  "fix_commit_full": "patch:fcf8cb5b986dfc90cb2f2f2d180d18c0dff07884c7e9bcf72f9e58a486bc5777",
+  "promoted_at": "2026-11-28T18:20:22+00:00",
+  "tree_head": "9565c79ca4a9e708ee83080fe39b7e7c839028e9",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "3536649f7de8626319815ddb6449bb503562e963ca38e39b887d5d5d57b81b3f",
+  "control_tree_head": "9565c79ca4a9e708ee83080fe39b7e7c839028e9",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "fcf8cb5b986dfc90cb2f2f2d180d18c0dff07884c7e9bcf72f9e58a486bc5777",
+  "reversed_files": [
+    "tools/harness/java_matrix_client.py"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "python:tools.harness.test_java_matrix_client:JavaMatrixClientTest.test_cumulative_system_chat_requires_lossless_ordered_receipts": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p2-candidate/tools/harness/test_java_matrix_client.py",
+        "line": 46,
+        "error": "AssertionError"
+      }
+    },
+    "python:tools.harness.test_java_matrix_client:JavaMatrixClientTest.test_events_use_applied_system_chat_not_gui_history": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p2-candidate/tools/harness/test_java_matrix_client.py",
+        "line": 27,
+        "error": "AssertionError"
+      }
+    },
+    "python:tools.harness.test_java_matrix_client:JavaMatrixClientTest.test_incomplete_system_chat_journal_fails_closed": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p2-candidate/tools/harness/test_java_matrix_client.py",
+        "line": 33,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.harness.test_java_matrix_client:JavaMatrixClientTest.test_cumulative_system_chat_requires_lossless_ordered_receipts": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_java_matrix_client:JavaMatrixClientTest.test_events_use_applied_system_chat_not_gui_history": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_java_matrix_client:JavaMatrixClientTest.test_incomplete_system_chat_journal_fails_closed": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19618,
+      "after": 19618,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/CorePromote3/.analysis/validation/20261128T181316-ledger-promote-0fg9evvn"
+}
