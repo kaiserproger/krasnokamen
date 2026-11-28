@@ -717,14 +717,9 @@ pub(super) fn upgrade_project(
             // Stock-only admission policy (docs settlements/construction.md):
             // the executor crafts bill items at haul (`reserve_wood` +
             // `ensure_units`), so `funded_variant` alone admits an upgrade that
-            // is only *craftable* now; this rule instead skips an upgrade whose
-            // bill cannot be hauled from store as it stands, because such a
-            // site holds the planner (and the only builder) in the meantime -
-            // the adopted village kept `lumber_camp:2` bound at 2 work units
-            // from tick 5,420 with `oak_log` 140 and `oak_planks` 2, starving
-            // Storage and House. The consequence is documented: an upgrade
-            // whose bill contains crafted items waits until those items are in
-            // store (a later pass admits it).
+            // is only *craftable* now. Autonomous admission nevertheless
+            // waits for literal stock. Owner orders may still use the
+            // canonical craftable funding proof.
             // Checked on the CHOSEN bill, exactly what `begin` will build: the
             // selected species and bed colour (`selected_bill`), netted of what
             // other active projects are promised (`with_joint`, the rule

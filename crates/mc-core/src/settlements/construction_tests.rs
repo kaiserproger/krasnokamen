@@ -919,6 +919,94 @@ fn upgrade_uses_diff_and_certifies_level_two() {
     assert_eq!(state.plugin_block_writes.len() - old_writes, planned.len());
 }
 
+#[test]
+fn a_lumber_camp_upgrade_spends_crafted_planks_at_an_existing_floor_cell() {
+    let (mut state, id, builder) = fixture();
+    open_plan(&mut state);
+    let item = |state: &TickState, name| {
+        state
+            .registry
+            .items
+            .id_of(&mc_data::Identifier::parse(name).unwrap())
+            .unwrap()
+    };
+    let log = item(&state, "minecraft:oak_log");
+    let plank = item(&state, "minecraft:oak_planks");
+    let torch = item(&state, "minecraft:torch");
+    let stock = |state: &mut TickState| {
+        let slots = &mut state.block_entities.get_mut(&(1, 201, 1)).unwrap().slots;
+        slots.fill(ItemStack::EMPTY);
+        for (slot, (item, count)) in
+            slots
+                .iter_mut()
+                .zip([(log, 64), (log, 64), (log, 12), (plank, 2), (torch, 16)])
+        {
+            *slot = ItemStack::new(item, count);
+        }
+    };
+    stock(&mut state);
+    start(&mut state, id, "lumber_camp", 1, None);
+    complete(&mut state, id, builder);
+    let camp = *state
+        .settlements
+        .get(id)
+        .unwrap()
+        .buildings
+        .keys()
+        .next()
+        .unwrap();
+    let old_floor = block(&state, "minecraft:oak_slab", &[("type", "double")]);
+    let new_floor = block(&state, "minecraft:oak_planks", &[]);
+    assert_eq!(state.world.block_at(9, 200, 4), Some(old_floor));
+    // Replacing an old floor block credits its canonical loot. The minimal
+    // fixture registry lacks the double-slab loot table used by the server.
+    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla");
+    std::sync::Arc::make_mut(&mut state.registry).loot =
+        crate::registry::CoreRegistry::load(Some(&data))
+            .unwrap()
+            .loot;
+    stock(&mut state);
+    upgrade_started(&mut state, id, camp);
+    let handle = state.settlements.get(id).unwrap().projects[0]
+        .structure
+        .clone();
+    for _ in 0..128 {
+        attempt(&mut state, id, builder);
+        if state.world.block_at(9, 200, 4) == Some(new_floor) {
+            break;
+        }
+    }
+    assert_eq!(
+        state.world.block_at(9, 200, 4),
+        Some(new_floor),
+        "the upgrade must place the plank beyond its first two cells: {:?}",
+        project_status(&state, id),
+    );
+    let placed_planks = executor::status(&state, id, &handle)
+        .unwrap()
+        .consumed
+        .into_iter()
+        .find(|line| line.resource == "minecraft:oak_planks")
+        .unwrap()
+        .quantity;
+    let carried_planks: u64 = state
+        .entities
+        .row(builder)
+        .villager
+        .as_ref()
+        .unwrap()
+        .inventory
+        .iter()
+        .flatten()
+        .filter(|stack| stack.item_id == plank)
+        .map(|stack| stack.count as u64)
+        .sum();
+    assert!(
+        placed_planks + carried_planks > 2,
+        "the haul supplied new planks beyond the two initially in stock"
+    );
+}
+
 /// The structure executor refuses to write over a stocked container. Storage
 /// is where deliveries land, so its upgrade must keep every level-one
 /// container and their stock instead of stalling on the first one.
