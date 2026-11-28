@@ -1049,6 +1049,15 @@ SCENARIOS: dict[str, Scenario] = {
         proves="the armour layer's own bbox (`entity_extraction.entity_layer_geometry`, CM-4, the largest `Armor*` slice) as the scale-free ratio depth/width (`armour_z_over_x_in_range` 1.00..1.15): measured on the pair's own pinned clients before the ledger pair, the jar's `createBabyArmorMeshSet` shells span 9.02 x 12.86 x 9.66 px, ratio 1.071, against the hand-fitted pre-image's 16.38 x 16.13 x 10.50, ratio 0.641; `baby_armor_cpu_path` holds the fixture on the CPU path and the yaw-0 summon keeps x and z apart",
         limits="the drowned family's shells' own bounding depths only; the shoulder texels (the see-through row), the legging band under the boots and the generic `armor_baby_*` reachability stay with MODEL-OPUS-N5/N7 and their own witnesses, and the pair is recorded in docs/bugs/promotions/MODEL-OPUS-N1.hunks.md",
     ),
+    "native-zombie-limb-uv": _entry(
+        id="native-zombie-limb-uv", summary="A zombie submits its authored limb UVs",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-zombie-limb-uv", requires=("xvfb",),
+        sources=("tools/harness/zombie_limb_scene.json", "tools/harness/backends/scene_shot_checks.py"),
+        fixture="private native client, one stationary glowing zombie at a fixed pad and camera; glowing routes the visible body to the CPU path",
+        proves="the received zombie's 216-index EntityCutout body layer uses the fixed authored UV digest, including the left arm and left leg; the empty frame and CPU fallback are asserted",
+        limits="one zombie frame and its submitted UVs; husk and giant asset texels remain covered by the limb visibility unit regression",
+    ),
     "native-cminor-chick": _entry(
         id="native-cminor-chick", summary="A baby chicken draws the child assembly, not the adult-style stack",
         owner="core:harness", evidence="graphical", profile="scene-shot",

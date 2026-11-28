@@ -1639,6 +1639,32 @@ def check_wither_skull_selection(probe: ProbeSteps, artifact: Path) -> None:
                 and int(record.get("texture_layer") or 0) > 0)
 
 
+def check_zombie_limb_uv(probe: ProbeSteps, artifact: Path) -> None:
+    """MODEL-OPUS-1: the CPU-submitted zombie rig samples the fixed limb atlas windows."""
+    shots = _qa._load_shots(probe, artifact, ("empty", "zombie"))
+    empty, frame = shots["empty"][0], shots["zombie"][0]
+    extraction = frame.get("entity_extraction") or {}
+    records = extraction.get("entities") or []
+    record = next((entry for entry in records
+                   if entry.get("entity_type") == "minecraft:zombie"), None)
+    fallback = (extraction.get("crowd_fallback") or {}).get("minecraft:zombie") or {}
+    layers = extraction.get("entity_layer_geometry") or []
+    layer = next((entry for entry in layers
+                  if entry.get("material") == "EntityCutout"
+                  and entry.get("layer") == (record or {}).get("texture_layer")), None)
+    probe.report["zombie_limb_record"] = record
+    probe.report["zombie_limb_layer"] = layer
+    probe.check("zombie_empty_frame", not ((empty.get("entity_extraction") or {}).get("entities") or []))
+    probe.check("zombie_limb_cpu_path", record is not None and fallback.get("invisible or glowing") == 1)
+    probe.check("zombie_limb_texture",
+                str((record or {}).get("texture") or "").endswith("entity/zombie/zombie.png"))
+    # Captured from the 26.3 authored zombie rig after its limb UV fix; the index-ordered
+    # 1/65535-quantized FNV digest covers all 36 cube faces, including both left limbs.
+    probe.check("zombie_limb_authored_uv_digest",
+                layer is not None and layer.get("indices") == 216
+                and layer.get("uv_digest") == 14977400266946880582)
+
+
 def check_pufferfish_uv(probe: ProbeSteps, artifact: Path) -> None:
     """MODEL-OPUS-9: the pufferfish layer samples the vanilla UV window.
 
