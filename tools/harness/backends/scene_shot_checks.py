@@ -927,9 +927,104 @@ def check_use_pose(probe: ProbeSteps, artifact: Path) -> None:
     probe.report["use_pose_trident_raised_changed"] = raised
     probe.check("trident_use_pose_raised", max(raised.values()) > 800)
     probe.check("use_poses_differ_by_item", probe.report["use_pose_drawn_vs_spyglass_changed"] > 2500)
+    # CLIENT-HELD-TRIDENT-ORIENTATION: the drawn trident's own item layer, in the frame's world
+    # coordinates, reported and not asserted. The item matrix is rigid (the third-person display
+    # transform has scale 1), so the AABB diagonal is a lower bound on the rig's true diameter:
+    # source `TridentModel.createLayer` spans Y -4..27 = 31/16 = 1.9375 blocks (the shaft 2..27 and
+    # the middle spike to -4), the pre-fix planar approximation Y -22..8 = 30/16 = 1.875. Measured
+    # 2026-11-28 on the createLayer asset: 1.991, i.e. above its own diameter by the box's rotation
+    # slack, which is wider than the 0.0625-block difference between the two authored rigs. A frame
+    # number therefore cannot separate the two rigs honestly; the row's proving assertions are the
+    # rig-frame tests `held_trident_preserves_coordinates_for_the_resource_item_graph` and
+    # `authored_trident_prongs_join_crossbar_at_shaft_tip`.
+    item_layers = [
+        layer for layer in
+        (shots["trident-hold-hold"][0].get("entity_extraction") or {}).get("entity_layer_geometry") or []
+        if layer.get("material") == "ItemCutout"
+    ]
+    probe.report["trident_held_item_layers"] = item_layers
+    if item_layers:
+        lo = [min(float(layer["min"][axis]) for layer in item_layers) for axis in range(3)]
+        hi = [max(float(layer["max"][axis]) for layer in item_layers) for axis in range(3)]
+        probe.report["trident_held_aabb_lo"] = [round(value, 3) for value in lo]
+        probe.report["trident_held_aabb_hi"] = [round(value, 3) for value in hi]
+        probe.report["trident_held_aabb_diagonal"] = round(math.dist(lo, hi), 3)
     probe.report["visual_review_required"] = [
         "Inspect trident-idle / trident-hold-hold for the overhead pose and bow-draw-hold / "
         "spyglass-use-hold for the per-item difference."
+    ]
+
+
+def check_crossbow_pose(probe: ProbeSteps, artifact: Path) -> None:
+    """MODEL-CROSSBOW-CAST: the held crossbow leaves the idle item pose while the charge is held.
+
+    The own avatar stands in third person with a crossbow in the main hand: one shot idle, then
+    `use` held. Source `AnimationUtils.animateCrossbowCharge` (local 26.3 decompile, retained in
+    `receipts/ClientQ04Variants/`) assigns both arms -0.97079635 about x, while the idle item pose
+    holds the same arm at `gait * 0.5 - 18 degrees` (= -0.3141593 standing). The hand sits at the
+    far end of the 12-px arm bone, 0.75 blocks from the shoulder pivot, so the authored angles move
+    the hand by:
+
+        rise    = 0.75 * (cos(0.3141593) - cos(0.97079635)) = 0.290 blocks
+        forward = 0.75 * (sin(0.97079635) - sin(0.3141593)) = 0.388 blocks
+
+    The measurement is the drawn crossbow's own world AABB, from the frame's `ItemCutout` layer
+    geometry. The item rotates rigidly with the hand, so the box's lowest and forward corners move
+    at least with the hand and further by the item's own half-length under the 0.657 rad rotation;
+    the corner deltas are therefore a bracket, not an equality, and this check asserts only that
+    the charge pose is applied at the pose's scale: floors at half of the hand prediction. Measured
+    2026-11-28, restore tree: rise 0.611 and forward 0.353 blocks; control tree that deletes the
+    charge arms: rise 0.000 and forward 0.001. The exact authored angle is asserted in model space
+    by `animation_tests::animation_crossbow_charge_hold_release_and_identity_reset`, which compares
+    the evaluated arm matrices with -0.97079635, the -PI/2 lerp end, 0.4..0.85 and the hold's
+    -PI/2 + 0.1 / -1.5.
+    """
+    names = ("crossbow-idle", "crossbow-charge-start", "crossbow-charge-hold")
+    shots = _qa._load_shots(probe, artifact, names)
+    ref = shots["crossbow-idle"][0]
+    for name in names[1:]:
+        frame = shots[name][0]
+        probe.check(f"{name}_camera_unchanged", all(
+            abs(a - b) < 0.01 for a, b in zip(ref["camera_position"], frame["camera_position"])
+        ) and abs(ref["yaw"] - frame["yaw"]) < 0.01 and abs(ref["pitch"] - frame["pitch"]) < 0.01)
+
+    def item_box(frame):
+        layers = [
+            layer for layer in
+            (frame.get("entity_extraction") or {}).get("entity_layer_geometry") or []
+            if layer.get("material") == "ItemCutout"
+        ]
+        if not layers:
+            return None
+        return (
+            [min(float(layer["min"][axis]) for layer in layers) for axis in range(3)],
+            [max(float(layer["max"][axis]) for layer in layers) for axis in range(3)],
+        )
+
+    idle = item_box(ref)
+    hold_frame = shots["crossbow-charge-hold"][0]
+    hold = item_box(hold_frame)
+    probe.report["crossbow_item_box_lo"] = None if idle is None else [round(v, 3) for v in idle[0]]
+    probe.report["crossbow_item_box_hi"] = None if idle is None else [round(v, 3) for v in idle[1]]
+    probe.report["crossbow_charge_box_lo"] = None if hold is None else [round(v, 3) for v in hold[0]]
+    probe.report["crossbow_charge_box_hi"] = None if hold is None else [round(v, 3) for v in hold[1]]
+    probe.report["crossbow_charge_prediction_blocks"] = {"rise": 0.290, "forward": 0.388}
+    probe.check("crossbow_charge_holding_use", bool(
+        ((hold_frame.get("entity_extraction") or {}).get("animated") or 0) >= 1))
+    if idle is None or hold is None:
+        probe.check("crossbow_charge_arm_rises", False)
+        probe.check("crossbow_charge_arm_advances", False)
+        return
+    rise = hold[0][1] - idle[0][1]
+    # Yaw 0 faces +Z: the charge swings the hand forward, so the box's forward corner advances.
+    forward = hold[1][2] - idle[1][2]
+    probe.report["crossbow_charge_rise_blocks"] = round(rise, 3)
+    probe.report["crossbow_charge_forward_blocks"] = round(forward, 3)
+    probe.check("crossbow_charge_arm_rises", rise >= 0.145)
+    probe.check("crossbow_charge_arm_advances", forward >= 0.19)
+    probe.report["visual_review_required"] = [
+        "Inspect crossbow-idle / crossbow-charge-hold: the arms hold the crossbow forward and the "
+        "AABB deltas are the authored angles; the texture is not reviewed here."
     ]
 
 

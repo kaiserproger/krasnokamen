@@ -33,6 +33,7 @@ from .scene_shot_checks import (
     check_rig_allay, check_rig_guardian, check_rig_parity, check_shelf_clock, check_shield_gui, check_structure_box,
     check_toasts,
     check_use_pose,
+    check_crossbow_pose,
     check_cminor_chicken, check_cminor_cows, check_cminor_holy_chest, check_cminor_nautilus,
     check_zombie_limb_uv, check_giant_limb_uv,
     check_worn_head,
@@ -85,6 +86,7 @@ NAMED_FIXTURES = {
     "native-pig-saddle": "pig_saddle_scene.json",
     "native-element-emission": "element_emission_scene.json",
     "native-use-pose": "use_pose_scene.json",
+    "native-crossbow-pose": "crossbow_pose_scene.json",
     "native-structure-box": "structure_box_scene.json",
     "native-worn-head": "worn_head_scene.json",
     "native-player-head-registry": "player_head_registry_scene.json",
@@ -452,6 +454,8 @@ def run(
                 check_pig_saddle(probe, artifact)
             elif ctx.scenario_id == "native-use-pose":
                 check_use_pose(probe, artifact)
+            elif ctx.scenario_id == "native-crossbow-pose":
+                check_crossbow_pose(probe, artifact)
             elif ctx.scenario_id == "native-structure-box":
                 check_structure_box(probe, artifact)
             elif ctx.scenario_id == "native-worn-head":
