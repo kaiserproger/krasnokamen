@@ -584,11 +584,86 @@ pub(crate) fn deflect_foot(
     heading: [f64; 2],
     side: f64,
 ) -> [f64; 2] {
-    match steer(world, registry, pos, half_width, drive, heading, side) {
+    let turned = steer(world, registry, pos, half_width, drive, heading, side);
+    foot_drive(world, registry, pos, turned)
+}
+
+/// A foot soldier holding a stationary formation slot can stand when the
+/// slot is itself obstructed and the next bypass would undo this step.
+pub(crate) fn deflect_held_foot(
+    world: &ChunkWorld,
+    registry: &CoreRegistry,
+    pos: [f64; 3],
+    half_width: f64,
+    drive: [f64; 2],
+    heading: [f64; 2],
+) -> [f64; 2] {
+    let turned = steer_branch(world, registry, pos, half_width, drive, heading, 1.0);
+    if let Steered::Bypass(turn) = turned
+        && undoes_solid_slot_bypass(world, registry, pos, half_width, drive, heading, turn)
+    {
+        return [0.0; 2];
+    }
+    foot_drive(world, registry, pos, turned.into_result())
+}
+
+fn foot_drive(
+    world: &ChunkWorld,
+    registry: &CoreRegistry,
+    pos: [f64; 3],
+    drive: Result<[f64; 2], [f64; 2]>,
+) -> [f64; 2] {
+    match drive {
         Ok(out) => out,
         Err(out) if exit(world, registry, pos).is_some() => out,
         Err(_) => [0.0; 2],
     }
+}
+
+fn undoes_solid_slot_bypass(
+    world: &ChunkWorld,
+    registry: &CoreRegistry,
+    pos: [f64; 3],
+    half_width: f64,
+    drive: [f64; 2],
+    heading: [f64; 2],
+    turn: [f64; 2],
+) -> bool {
+    let length = mc_physics::mth::length2(heading[0], heading[1]);
+    if length < 1e-9 {
+        return false;
+    }
+    let goal = [pos[0] + heading[0], pos[1], pos[2] + heading[1]];
+    let (xs, zs) = footprint(goal, half_width);
+    let feet = (pos[1] + CONTACT).floor() as i32;
+    let obstructed_slot = leading_cells(pos, half_width, heading.map(|v| v / length))
+        .into_iter()
+        .any(|(x, z)| {
+            if !xs.contains(&x) || !zs.contains(&z) {
+                return false;
+            }
+            let solid = |y| {
+                world
+                    .physics_block_at(x, y, z)
+                    .is_some_and(|state| registry.materials.classify(state) == BlockMaterial::Solid)
+            };
+            // An obstruction in the slot, not a drop or a wall merely in front
+            // of an otherwise reachable slot. Unknown cells are not proof.
+            solid(feet + 1) || (solid(feet) && solid(feet + 2))
+        });
+    if !obstructed_slot || under_rock(world, registry, pos) {
+        return false;
+    }
+    let step = turn.map(|v| v * mc_physics::TICK_SECONDS);
+    let pos = [pos[0] + step[0], pos[1], pos[2] + step[1]];
+    let heading = [heading[0] - step[0], heading[1] - step[1]];
+    let Steered::Bypass(next) = steer_branch(world, registry, pos, half_width, drive, heading, 1.0)
+    else {
+        return false;
+    };
+    let norm =
+        mc_physics::mth::length2(turn[0], turn[1]) * mc_physics::mth::length2(next[0], next[1]);
+    norm > 1e-12 && turn[0] * next[0] + turn[1] * next[1] <= -0.5 * norm
 }
 
 /// Ticks a mounted body boxed in by terrain keeps its way back out.
@@ -690,8 +765,22 @@ pub(crate) fn deflect_mounted(
     boxed
 }
 
-/// A terrain turn, or `Err` with the drive to keep when the body is
-/// boxed in (no way ahead, no turn of up to 90 degrees crossable).
+/// Direct or deflected travel, or the requested drive when no way is clear.
+enum Steered {
+    Direct([f64; 2]),
+    Bypass([f64; 2]),
+    Boxed([f64; 2]),
+}
+
+impl Steered {
+    fn into_result(self) -> Result<[f64; 2], [f64; 2]> {
+        match self {
+            Self::Direct(drive) | Self::Bypass(drive) => Ok(drive),
+            Self::Boxed(drive) => Err(drive),
+        }
+    }
+}
+
 fn steer(
     world: &ChunkWorld,
     registry: &CoreRegistry,
@@ -701,6 +790,19 @@ fn steer(
     heading: [f64; 2],
     side: f64,
 ) -> Result<[f64; 2], [f64; 2]> {
+    steer_branch(world, registry, pos, half_width, drive, heading, side).into_result()
+}
+
+/// A terrain turn, the direct way, or the drive to keep when the body is boxed in.
+fn steer_branch(
+    world: &ChunkWorld,
+    registry: &CoreRegistry,
+    pos: [f64; 3],
+    half_width: f64,
+    drive: [f64; 2],
+    heading: [f64; 2],
+    side: f64,
+) -> Steered {
     // A body under rock walks out toward open sky, at least at walking pace
     // (a body holding its slot has almost no drive), whatever its slot,
     // flight or crowd says; `crossable` never lets it under more rock.
@@ -711,7 +813,7 @@ fn steer(
             let length = mc_physics::mth::length2(out[0], out[1]);
             (out.map(|v| v / length * walk), out, walk)
         }
-        None if speed < 1e-9 => return Ok(drive),
+        None if speed < 1e-9 => return Steered::Direct(drive),
         None => (drive, heading, speed),
     };
     let length = mc_physics::mth::length2(heading[0], heading[1]);
@@ -728,7 +830,7 @@ fn steer(
             dir.map(|v| v * speed)
         };
         if let Some(out) = slide(world, registry, pos, half_width, wanted) {
-            return Ok(out);
+            return Steered::Direct(out);
         }
     }
     // A positive turn rotates toward the left of the heading. Blocks are
@@ -777,11 +879,11 @@ fn steer(
                 && let Some(out) =
                     slide(world, registry, pos, half_width, turned.map(|v| v * speed))
             {
-                return Ok(out);
+                return Steered::Bypass(out);
             }
         }
     }
-    Err(drive)
+    Steered::Boxed(drive)
 }
 
 #[cfg(test)]
