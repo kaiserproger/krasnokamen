@@ -2,7 +2,8 @@
 
 Row: `SPAININTEG-F2-FOUNDING-OUTPOSTS` (`docs/bugs/rows/`).
 Source branch: `wt/SpainInteg` `99b3bf0154da`. Base: `origin/main` `3511c5e81`.
-Branch: `wt/SpainF2`, head `e00161aeae` (four commits, nothing pushed).
+Branch: `wt/SpainF2`, head `25866bf11c` (four ports plus one rustfmt commit;
+nothing pushed).
 
 Owner D142/D143: port feature by feature, no wholesale merge. Each port is one
 commit with its own tests and its own fix-hunk-reversed control.
@@ -16,7 +17,12 @@ commit with its own tests and its own fix-hunk-reversed control.
 | `98eab23e3` | `8f9d2b3a8` | D68 large-household daughter split: whole eligible household first, else the largest household that keeps an adult; two lowest-id unreserved non-wandering non-Builder adult walkers; `detach`/`form` published in the same native tick as admission | `founding::split_tests::*` (10 tests) |
 | `a0ae2b282` | `e00161aeae` | One survey advance per site (obsolete household divisor removed); exclusion and cross-dimension coverage; lexical tie and cancellation documentation | `founding::split_tests::founding_split_surveys_each_site_once_with_multiple_households`, `...::founding_split_skips_wandering_builders_and_outbound_walkers`, `...::founding_split_counts_the_adult_staying_in_another_dimension`, `...::founding_split_hungry_pair_without_bread_cannot_change_civil_state` |
 
-Code patch (`origin/main..e00161aeae`): `patch:806acdfc62abcc0ccd55f041e300ae39159ce3823d93bca910b0d6d5f280e1c3`.
+Code patch (`origin/main..25866bf11c`, `crates` + `docs`):
+`patch:8b2d7bd448d6539fe827771acba9196485d4ff1afffd3de5cdad4b93b1eddce3`.
+
+`25866bf11c` is `cargo fmt -p mc-core` output for the two ported hunks (import
+order in the split tests, wrapped refusal call in preparation); no behaviour
+change. It exists because the ports were committed before the fmt check ran.
 
 ## Controls (fix hunks reversed, one per port)
 
