@@ -27,7 +27,7 @@ from .scene_shot_checks import (
     check_263_entity_rigs, check_crowd_stream, check_decorated_pot, check_dynamic_context, check_elytra,
     check_entity_visuals,
     check_element_emission, check_entity_relative_trajectory, check_gait_spider, check_held_tool_rest,
-    check_item_bars, check_pig_saddle,
+    check_item_bars, check_pig_saddle, check_pane_gui, check_entity_camel_husk,
     check_placed_head, check_player_head, check_player_head_registry, check_shade_override,
     check_baby_armor, check_entity_bogged, check_entity_stray, check_wither_skull_selection, check_pufferfish_uv, check_item_pose, check_entity_fire, check_entity_tnt, check_entity_falling_block, check_entity_lightning,
     check_rig_allay, check_rig_guardian, check_rig_parity, check_shelf_clock, check_shield_gui, check_structure_box,
@@ -58,6 +58,8 @@ NAMED_FIXTURES = {
     "native-toast": "toast_scene.json",
     "native-item-bars": "item_bars_scene.json",
     "native-shield-gui": "shield_gui_scene.json",
+    "native-pane-gui": "pane_gui_scene.json",
+    "native-entity-camel-husk": "camel_husk_scene.json",
     "native-rig-parity": "rig_parity_scene.json",
     "native-rig-guardian": "rig_guardian_scene.json",
     "native-rig-allay": "rig_allay_scene.json",
@@ -397,6 +399,10 @@ def run(
                 check_item_bars(probe, artifact)
             elif ctx.scenario_id == "native-shield-gui":
                 check_shield_gui(probe, artifact)
+            elif ctx.scenario_id == "native-pane-gui":
+                check_pane_gui(probe, artifact)
+            elif ctx.scenario_id == "native-entity-camel-husk":
+                check_entity_camel_husk(probe, artifact)
             elif ctx.scenario_id == "native-rig-parity":
                 check_rig_parity(probe, artifact)
             elif ctx.scenario_id == "native-rig-guardian":
