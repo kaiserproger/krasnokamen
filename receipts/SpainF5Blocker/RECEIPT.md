@@ -129,13 +129,15 @@ assertion at `construction_tests.rs:447` that the row quotes.
 ## Promotion prerequisites found
 
 1. `ledger promote` reverses a fix commit's **non-test** hunks and keeps HEAD's
-   test files (docs/bugs/README.md, "What `ledger promote` checks", rule 1).
-   For `fix_commit = "102ed9d6a"` that is the tree that just failed to compile
-   above, so promotion stops at the control build instead of observing a red
-   assertion. The compiling control is the whole commit (section 3). Main must
-   either promote from a fix commit whose production hunks reverse against
-   unchanged HEAD tests, or keep the test-file update inside the controlled
-   patch (`patch:` mode with `docs/bugs/fix-patches/<ID>.patch` carrying it).
+   test files (`tools/harness/ledger.py:1109` `non_test_patch` splits the fix;
+   `:3147` applies only that patch's reverse to the control tree; `:3152` runs
+   the refs on it). For `fix_commit = "102ed9d6a"` that is the tree that just
+   failed to compile above, so control A would report a build failure instead
+   of a red assertion and the promote refuses. The compiling control is the
+   whole commit (section 3). Main must either promote from a fix commit whose
+   production hunks reverse against unchanged HEAD tests, or keep the test-file
+   update inside the controlled patch (`patch:` mode with
+   `docs/bugs/fix-patches/<ID>.patch` carrying it).
 2. `fix_commit = "102ed9d6a"` and the current re-run evidence are recorded on
    the row in this branch's commit; `status` stays `open` and only
    `ledger promote` may close it. My control run is evidence for that gate, not
