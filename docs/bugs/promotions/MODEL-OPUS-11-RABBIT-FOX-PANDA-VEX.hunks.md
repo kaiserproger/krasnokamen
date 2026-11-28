@@ -37,15 +37,15 @@ layer dump, in blocks:
 | species | cubes | authored spans (px) | authored spans (blocks) | control `5265f31fb1` | fix `066763a910` |
 |---|---|---|---|---|---|
 | rabbit | 9 | 11.675 x 17.127 x 15.311 | 0.7297 x 1.0704 x 0.9569 | 0.278 x 0.504 x 0.408, 396 indices (red) | 0.726 x 1.081 x 0.953, 324 |
-| fox | 10 | 8.0 x 11.501 x 29.197 | 0.5 x 0.7188 x 1.8248 | 15 cubes, 540 indices, red | 0.5 x 0.72 x 1.823, 360 |
-| panda | 9 | 19.0 x 20.5 x 36.0 | 1.1875 x 1.28125 x 2.25 | 11 cubes, 396 indices, red | 1.194 x 1.267 x 2.262, 324 |
-| vex | 7 | 5.8 x 11.0 x 11.5 | 0.3625 x 0.6875 x 0.71875 | 0.8939 x 0.7 x 0.7119 at the same 252 indices | 0.364 x 0.684 x 0.721, 252 |
+| fox | 10 | 8.0 x 11.501 x 29.197 | 0.5 x 0.7188 x 1.8248 | 0.374 x 0.702 x 1.508, 540 indices (red) | 0.5 x 0.72 x 1.823, 360 |
+| panda | 9 | 19.0 x 20.5 x 36.0 | 1.1875 x 1.28125 x 2.25 | 1.076 x 1.236 x 2.437, 396 indices (red) | 1.194 x 1.267 x 2.262, 324 |
+| vex | 7 | 5.8 x 11.0 x 11.5 | 0.3625 x 0.6875 x 0.71875 | 0.928 x 0.695 x 0.758 at the same 252 indices | 0.364 x 0.684 x 0.721, 252 |
 
 The vex is the reason the spans are the assertion: both trees submit 42 quads (252 indices), so its
 `<species>_rig_cube_count` passes on the control and only `_rig_spans_are_vanilla` separates the
 baked-spread wings (14.303 px across against 5.8 px). The tolerance is 0.06 block: a bound on the client's own
 idle pose (the same binary's spans move by up to 0.041 block between runs) plus the 1/1000-block
-rounding, not a separator; the control's deviations are 0.45 / 0.13 / 0.11 / 0.53 block.
+rounding, not a separator; the control's deviations are 0.45 / 0.13 / 0.11 / 0.57 block (and 396/540/396 indices for rabbit/fox/panda).
 
 ## What the row's rigs are, against vanilla
 
