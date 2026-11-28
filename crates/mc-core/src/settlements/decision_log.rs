@@ -17,19 +17,19 @@ pub(crate) fn enabled() -> bool {
     *ENABLED
 }
 
-/// Test-only override for [`enabled`]: the environment is read once per
-/// process, so a test cannot set `MC_CORE_PHASE_LOG` for its own run. The guard
-/// clears the flag again on drop, including on a panic.
-///
-/// The flag is thread-local on purpose. `tracing` caches one interest per
-/// callsite for the whole process, and a callsite first reached with no
-/// subscriber present is cached as `Interest::never` for good: a later
-/// `with_default` only rebuilds the callsites already registered, so an event
-/// that a concurrently running test triggered on a bare thread can drop the
-/// capturing test's own line. A process-wide flag lets every other test's
-/// planner pass and courtship loop reach those callsites while the capturing
-/// test holds the guard; scoping it to the thread that took it keeps the
-/// callsites first reached inside that thread's subscriber.
+// Test-only override for [`enabled`]: the environment is read once per
+// process, so a test cannot set `MC_CORE_PHASE_LOG` for its own run. The guard
+// clears the flag again on drop, including on a panic.
+//
+// The flag is thread-local on purpose. `tracing` caches one interest per
+// callsite for the whole process, and a callsite first reached with no
+// subscriber present is cached as `Interest::never` for good: a later
+// `with_default` only rebuilds the callsites already registered, so an event
+// that a concurrently running test triggered on a bare thread can drop the
+// capturing test's own line. A process-wide flag lets every other test's
+// planner pass and courtship loop reach those callsites while the capturing
+// test holds the guard; scoping it to the thread that took it keeps the
+// callsites first reached inside that thread's subscriber.
 #[cfg(test)]
 thread_local! {
     static FORCED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };

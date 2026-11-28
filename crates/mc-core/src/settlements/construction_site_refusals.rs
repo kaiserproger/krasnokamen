@@ -378,6 +378,15 @@ pub(super) struct Winner<'a> {
     pub(super) color: u8,
 }
 
+/// The rooms a materialising pass writes into: the walk's survey, the site's
+/// refusal report and the shared site budget. Bundled so the call site reads as
+/// one pass rather than eight positional arguments.
+pub(super) struct PassRooms<'a> {
+    pub(super) survey: &'a mut Survey<'a>,
+    pub(super) report: &'a mut Report,
+    pub(super) budget: &'a mut u32,
+}
+
 /// Revalidate the winner once against the current world, then materialize it
 /// exactly once. A winner that no longer passes is reported and dropped. Both
 /// plans run here (the re-check and the materialisation's own plan) are debited
@@ -387,11 +396,14 @@ pub(super) fn materialize(
     record: &SettlementRecord,
     winner: Winner<'_>,
     floors: &BTreeSet<[i32; 2]>,
-    survey: &mut Survey,
     images: &[super::super::inventory::Image],
-    report: &mut Report,
-    budget: &mut u32,
+    rooms: PassRooms<'_>,
 ) -> Option<FundedSite> {
+    let PassRooms {
+        survey,
+        report,
+        budget,
+    } = rooms;
     let size = winner
         .blueprint
         .footprint(Rotation::from_quarter_turns(winner.rotation));
@@ -901,10 +913,12 @@ fn scan_site_kinds<'a>(
                                 color,
                             },
                             &floors[usize::from(rotation) % 4],
-                            &mut survey,
                             images,
-                            &mut report,
-                            &mut budget,
+                            PassRooms {
+                                survey: &mut survey,
+                                report: &mut report,
+                                budget: &mut budget,
+                            },
                         )
                     })
                     .flatten();

@@ -2531,7 +2531,7 @@ fn late_lava_in_a_dry_fill_cell_is_refused_without_debit() {
         Err(mc_script::ScriptOperationFailure::Blocked)
     );
     assert_eq!(
-        stock(&state, dirt) + carried(&mut state, builder, dirt),
+        stock(&state, dirt) + carried(&state, builder, dirt),
         before,
         "no dirt was paid"
     );
