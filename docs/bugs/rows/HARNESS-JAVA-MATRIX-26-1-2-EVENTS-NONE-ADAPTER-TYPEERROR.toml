@@ -4,9 +4,10 @@ title = "java-matrix 26.1.2 rows pass solaris-auth, then the death_respawn adapt
 area = "harness"
 repro = "source"
 severity = "major"
-status = "open"
+status = "fixed"
 source = "JavaAuthAck acceptance: 8/8 runs authenticated, then the adapter TypeError (receipts/JavaAuthAck/report.md)."
 regression = ["python:tools.harness.test_java_matrix_client:JavaMatrixClientTest.test_events_use_applied_system_chat_not_gui_history", "python:tools.harness.test_java_matrix_client:JavaMatrixClientTest.test_incomplete_system_chat_journal_fails_closed", "python:tools.harness.test_java_matrix_client:JavaMatrixClientTest.test_cumulative_system_chat_requires_lossless_ordered_receipts"]
-repro_check = "candidate; receipts/XHarnessJava/NC-R2-reverse-e99902e71.log (both non-test files reversed -> 14 red incl. all three refs: a lossy journal raises MissingCapability instead of handing events=None to the TypeError); client row, real-client gate pending (stage 3); the refs live on wt/XHarnessJava (new test files test_end_restart.py, matrix_domains/test_combat.py, test_screen_audio_graph.py) and become runnable after Main merges that branch"
+repro_check = "Regenerated control (CorePromote3, 2026-11-29): docs/bugs/fix-patches/HARNESS-JAVA-MATRIX-26-1-2-EVENTS-NONE-ADAPTER-TYPEERROR.patch reverses e99902e71's java_matrix_client.py hunk only (snapshot events stay None and no loss counter is refused), a/-side from git show e99902e71^; on the reversed tree all three refs fail at their own assertions (None != the journal; MissingCapability not raised) and HEAD keeps them green. The same commit's matrix_domains/_items.py hunks are the item-fixture chunk-loading change, not the adapter symptom these refs observe, so they are not in this row's control."
 failing_first = "reported"
-fix_commit = "e99902e71"
+fix_commit = "patch:fcf8cb5b986dfc90cb2f2f2d180d18c0dff07884c7e9bcf72f9e58a486bc5777"
+promotion = "docs/bugs/promotions/HARNESS-JAVA-MATRIX-26-1-2-EVENTS-NONE-ADAPTER-TYPEERROR.json"
