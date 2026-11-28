@@ -61,6 +61,11 @@ fixed ledger rows that point to a promotion with a real-client receipt
 | Native client, singleplayer | Native-gated | 2026-11-28 `native-zombie-limb-uv`, `native-giant-limb-uv`, `native-pane-gui`, `native-entity-camel-husk`, `native-crossbow-pose`; 2026-11-27 `native-model-layers`; 2026-11-25 `native-sp-slow-machine` | `native-model-layers`: 101/101; `native-sp-slow-machine`: 15/15. 41 rows on client presentation. RC5 assets: see [Release](#release) |
 | Joins under load | Native-gated | 2026-11-24 `join-lag-gate` | 3/3, 23 passing runs. Measured numbers: [profiles](performance/PROFILES.md) |
 
+**Tested:** Entity `CustomName` retains styled literals when summoned, imported
+from Anvil, or applied with a name tag. Scoped tests cover journal replay,
+checkpoint/reopen, armor stand drops, and the entity metadata wire payload.
+See the [styled names receipt](../receipts/StyledNames/LEDGER.md).
+
 ## Coverage by client
 
 What each client can be asked for today. `yes`: works; `part`: works with the
@@ -104,8 +109,7 @@ by its evidence above. Ledger rows track individual bugs.
   `/loot` refuses mine and fish contexts; unsupported attribute kinds are
   refused; player `scale` and `step_height` reach clients but not server
   collision. Command blocks lack comparator output, command minecarts and the
-  editor (configure them through `/data`). Styled `CustomName` compounds are
-  refused (`ENTITY-STYLED-CUSTOM-NAME-REFUSED`, owner decision pending).
+  editor (configure them through `/data`).
   Bossbars are not exported to Anvil.
 - **Movement and combat.** Mounted portal travel is unsupported. An eye of
   ender rises and hovers smoothly instead of oscillating.
