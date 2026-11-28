@@ -78,9 +78,14 @@ modern-forwarding stand-in: it logs the private native client in, answers
 
 | role | pin | identity |
 |---|---|---|
-| candidate server | `pins/d1a5ed1143d5-server-x86_64-unknown-linux-gnu-incr/krasnokamen` | head `d1a5ed1143` (fix + harness), clean |
-| control server | `pins/87aa84478058-server-x86_64-unknown-linux-gnu-incr/krasnokamen` | head `87aa84478` (parent, pre-fix), clean |
-| client | `pins/ff677dfca12f-client-x86_64-unknown-linux-gnu-incr/krasnokamen-client` | client main `ff677dfc` |
+| candidate server (scene runs) | `pins/d1a5ed1143d5-server-…/krasnokamen` | head `d1a5ed1143`, clean, sha256 `522e9088…` |
+| candidate server (final tip) | `pins/f3afceb19847-server-…/krasnokamen` | head `f3afceb198`, clean, **byte-identical** to the run pin (`522e9088…`) |
+| control server | `pins/87aa84478058-server-…/krasnokamen` | head `87aa84478` (parent, pre-fix), clean, sha256 `253d8955…` |
+| unit control tree | `wt/CapeHeadCtl` = tip with `plan_roster`'s `properties` line reversed | one-file diff |
+| client | `pins/ff677dfca12f-client-…/krasnokamen-client` | client main `ff677dfc`, sha256 `efde6b90…` |
+
+`tools/dev/pin-release` rebuilt the tip in 0.28 s from the same inputs and produced the same
+binary hash, so the early scene receipts hold for the final tree.
 
 ## Receipts — candidate (both green)
 
