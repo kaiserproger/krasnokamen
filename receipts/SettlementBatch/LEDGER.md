@@ -38,3 +38,30 @@ observed result.
   `right: Some(15)`; `row1-fixture-contrast-red.log`). Restoring the assignment
   is green (`tests-green-20261129.log`). This is the fixture contrast the row
   records, not a product-hunk negative control.
+
+## SETTLEMENT-HOUSE-LEVEL3-CERT-BOX-ONE-SHORT — not a defect (blueprint data is the enclosed hull)
+
+- **Reproduced-with (green):**
+  `cargo test -p mc-core --lib settlements::buildings::tests::the_house_certificate_boxes_match_the_footprints_they_inspect`
+  → 1 passed in 1.71 s (`tests-green-20261129.log`).
+- **Cause of the one-block difference:** `crates/mc-core/assets/blueprints/house.json`
+  authors level 3 as 11 wide / 7 z rows / 9 layers with `cert = [11, 5, 7]`, the
+  same box as level 2. `crates/mc-core/src/settlements/blueprints.rs:661-666`
+  derives the certification bounds from that authored `cert` (x/z span, floor to
+  `cert[1]-1`), and `:563-575` validates it against the level. The box is
+  therefore the enclosed hull by construction; `docs/settlements/construction.md:27`
+  states that certification bounds may be smaller than the placed footprint.
+- **Independent arithmetic** (`row2-cert-box-arithmetic.log`): levels 1 and 2
+  certificate boxes equal the block unions exactly (x 0..6 / z 0..6 and
+  x 0..10 / z 0..6). Level 3's union reaches z 7, but within the certificate's
+  own five layers (y 0..4) the eighth z row is the porch: `oak_trapdoor`
+  (open) shutters, bottom and top `oak_stairs`, `wall_torch` lights and the
+  `oak_log[axis=x]` eave beam — the enclosed wall stands at z 6. The storey
+  above the certificate's ceiling (y 5..8) does reach z 7, but it is outside the
+  certified box by design.
+- **Gate:** `house.L3_upgrade` and `house.L3_blockmatch` PASS on 2026-11-25
+  (`20261125T175716`, row record), so the porch is placed and the level certifies.
+- **No fix commit:** the row was reclassified NOT a defect by the Opus review of
+  `2f9d54521`, and the named test documents the difference as a blueprint-data
+  guard. Closing it is a Main/owner decision (the ledger has only `open`/`fixed`,
+  and a not-a-defect row has no reversible production hunk to promote).
