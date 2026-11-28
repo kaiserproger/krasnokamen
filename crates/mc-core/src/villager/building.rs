@@ -66,17 +66,9 @@ fn storage_target(
     state: &TickState,
     slot: EntitySlot,
     id: SettlementId,
-    handle: &str,
     item: u32,
-) -> Option<executor::Pickup> {
-    executor::pickup_point(
-        state,
-        id,
-        state.entities.row(slot).uuid,
-        handle,
-        item,
-        state.entities.pos(slot),
-    )
+) -> Option<BlockPos> {
+    executor::pickup_point(state, id, item, state.entities.pos(slot)).map(block_pos)
 }
 
 fn preparation_footing(
@@ -426,10 +418,9 @@ pub(crate) fn work(
     if let Some((item, count)) = executor::next_material(state, id, &project.structure).ok()?
         && !carried(v, item, count)
     {
-        let pickup = storage_target(state, slot, id, &project.structure, item)?;
         return Some(WorkTarget {
-            pos: block_pos(pickup.at),
-            exact: executor::needs_approach(state, id, slot, &pickup, item),
+            pos: storage_target(state, slot, id, item)?,
+            exact: false,
         });
     }
     // Already outside the footprint and in reach of the next cell: keep
@@ -718,12 +709,17 @@ pub(crate) fn tick(state: &mut TickState, id: SettlementId) {
             )
         {
             if step == 0
-                && let Some(pickup) = storage_target(state, slot, id, &project.structure, item)
-                && executor::pickup_reached(state, id, slot, &pickup, item)
+                && let Some(point) = storage_target(state, slot, id, item)
+                && super::mining::near(state, slot, point, 2.5)
             {
                 let uuid = state.entities.row(slot).uuid;
-                if let Err(reason) = executor::fetch(state, uuid, &project.structure, pickup, item)
-                {
+                if let Err(reason) = executor::fetch(
+                    state,
+                    uuid,
+                    &project.structure,
+                    [point.x, point.y, point.z],
+                    item,
+                ) {
                     construction::note_build_refusal(state, id, &project.structure, reason);
                 }
             }
