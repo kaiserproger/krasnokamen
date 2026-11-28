@@ -18,7 +18,8 @@ The cause is not yet known; parallel load was present but has not been shown to 
 - Tracked open as `SPAWN-AUDIT-S12-CHUNK-SET-FLAKE-UNDER-LOAD`; not hidden, not re-pinned green.
 
 The two slices merged into local HEAD (`c69b8a7fa` mc-blueprint, `6a2e1a7e3` parse-once) are not
-covered by those pre-slice full runs; their scoped proof on `61519953e` is the separate narrow-filter
-run recorded beside this note (`blueprint`, `species_tests`, `mc-blueprint --lib`,
-`mc-data --lib block_light`, `mc-world --lib light`, `mc-edge --lib startup_data`, each with its own
-exit code, `set -o pipefail`).
+covered by those pre-slice full runs. The five D163 filters finished before the F3 merge
+on `61519953e`: `blueprint` 60 passed, `species_tests` 5, `mc-blueprint --lib` 0 registered,
+`mc-data --lib block_light` 15 passed (1 ignored) and `mc-world --lib light` 38 passed (2 ignored).
+Each exited zero: **118 tests passed on the D163 tree**. The separate `mc-edge --lib startup_data`
+filter passed 18 tests, but spanned the F3 merge `565fd1368` and is not attributed to `61519953e`.

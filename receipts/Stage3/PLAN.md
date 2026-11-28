@@ -45,10 +45,12 @@ Second content slice after mc-blueprint: **the villager brain/building area**
 production area with a clear behavioural contract and no world-format
 ownership. Named here per D160.
 
-Dispatched 2026-11-29: `worker-kimi` is running `BlueprintCut` (the
-mc-blueprint extraction), `worker-kimi2` is running `PerfProfile` (profile one
-run, name the hotspot, then fix only if provable). Both accepted the brief, so
-the pool is visible and my earlier "not visible" line was wrong.
+Both D161 slices landed (code below; receipts in `61519953e`).
+
+| Slice / crates | Slot | Workload / measurement | Proof |
+|---|---|---|---|
+| `7857a53197`: extract `mc-blueprint`, migrate `mc-core` and `mc-edge` | `worker-kimi` | `native-v2-ledger-mob-attack` before/after, 7/7 each | 5,566 identical registered `mc-core` lib tests before/after; scoped blueprint/species checks pass. [Receipt](../BlueprintCut/RECEIPT.md) |
+| `e56ea5bf0e`: reuse the block report in `mc-data` block-light loading | `worker-kimi2` | Release `content verify`, diagnostic `-p`, A/B/A/B, 16 per binary; median CPU 367.633 → 316.255 ms (−13.98%), SD 14.179 / 7.087 ms | Parse count 2 → 1; parsed report unchanged; focused light/startup checks pass. This is not a live startup benchmark. [Receipt](../PerfProfile/FINDING-2.md) |
 
 ## D162 (2026-11-29): lanes run scoped tests only
 
