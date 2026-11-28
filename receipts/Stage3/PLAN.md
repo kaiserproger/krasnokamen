@@ -45,6 +45,7 @@ Second content slice after mc-blueprint: **the villager brain/building area**
 production area with a clear behavioural contract and no world-format
 ownership. Named here per D160.
 
-Known blocker: neither `worker-kimi` nor `worker-kimi2` is visible in Main's
-live agent list (the list is cached per session), so neither slice can be
-dispatched until the pool is visible. Briefs are ready below this entry.
+Dispatched 2026-11-29: `worker-kimi` is running `BlueprintCut` (the
+mc-blueprint extraction), `worker-kimi2` is running `PerfProfile` (profile one
+run, name the hotspot, then fix only if provable). Both accepted the brief, so
+the pool is visible and my earlier "not visible" line was wrong.
