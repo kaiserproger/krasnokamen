@@ -139,7 +139,10 @@ class ForwardingProxyTests(unittest.TestCase):
         self.assertEqual(packet_id, vf.LOGIN_PLUGIN_RESPONSE)
         self.assertEqual(message_id, 4)
         self.assertTrue(successful)
-        self.assertEqual(decoded["name"], "jeb_")
+        # The scene player keeps its own identity; only the published property is forwarded.
+        self.assertEqual(decoded["name"], "SceneShot")
+        self.assertEqual(decoded["uuid"], "00000000-0000-0000-0000-000000000000")
+        self.assertEqual(decoded["properties"], fixture("velocity_jeb.json")["properties"])
         self.assertIn(b"opaque-play", b"".join(received), "the post-login stream is relayed")
         self.assertEqual(proxy.forwarded, 1)
 

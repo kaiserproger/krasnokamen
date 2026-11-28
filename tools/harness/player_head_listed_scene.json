@@ -1,5 +1,6 @@
 {
   "seed": 100,
+  "username": "SkinOwner",
   "forwarder": {
     "secret": "cape-head-velocity-forwarding",
     "profile_file": "tools/harness/fixtures/velocity_deadmau5.json"
@@ -77,7 +78,7 @@
       "shot": "head-default"
     },
     {
-      "cmd": "setblock 1000 160 1004 minecraft:player_head[rotation=0]{profile:{name:\"deadmau5\"}}"
+      "cmd": "setblock 1000 160 1004 minecraft:player_head[rotation=0]{profile:{name:\"SkinOwner\"}}"
     },
     {
       "wait_ticks": 30

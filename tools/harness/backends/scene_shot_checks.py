@@ -1162,10 +1162,11 @@ def check_placed_head_listed(probe: ProbeSteps, artifact: Path) -> None:
     """MODEL-PLACED-HEAD-PROFILE: a listed, published profile skins the placed head.
 
     One placed head at one block, replaced in place: an unlisted owner keeps the default
-    skin, `deadmau5` is a listed PlayerInfo entry whose admitted login carried a
-    Mojang-signed `textures` property. Only that property can change the drawn pixels,
-    so the listed frame must differ from the default frame in the same ROI; with the
-    property dropped both frames draw the same Steve skin.
+    skin, then the scene player's own listed PlayerInfo entry (whose admitted login carried
+    deadmau5's Mojang-signed `textures` property through the forwarder) must skin it. Only
+    that property can change the drawn pixels, so the listed frame must differ from the
+    default frame in the same ROI; with the property dropped both frames draw the same
+    Steve skin.
     """
     shots = _qa._load_shots(
         probe, artifact, ("head-empty", "head-default", "head-listed", "head-listed-idle"))

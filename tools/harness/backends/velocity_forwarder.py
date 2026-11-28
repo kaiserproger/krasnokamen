@@ -71,7 +71,7 @@ def forwarding_payload(profile: dict[str, Any]) -> bytes:
     """
     out = bytearray(varint(FORWARDING_VERSION))
     out += string(profile["address"])
-    out += uuidlib.UUID(profile["uuid"]).bytes
+    out += uuid_bytes(profile["uuid"])
     out += string(profile["name"])
     properties = profile.get("properties") or []
     out += varint(len(properties))
@@ -83,6 +83,31 @@ def forwarding_payload(profile: dict[str, Any]) -> bytes:
         if signature is not None:
             out += string(signature)
     return bytes(out)
+
+
+def uuid_bytes(value: str | bytes) -> bytes:
+    return value if isinstance(value, bytes) else uuidlib.UUID(value).bytes
+
+
+def offline_uuid(name: str) -> bytes:
+    """Vanilla offline-mode UUID (`OfflinePlayer:<name>`, MD5 version 3)."""
+    import hashlib
+
+    digest = hashlib.md5(f"OfflinePlayer:{name}".encode(), usedforsecurity=False).digest()
+    return uuidlib.UUID(bytes=digest, version=3).bytes
+
+
+async def login_identity(frame: bytes) -> tuple[str, bytes]:
+    """Name and profile UUID the client asked for, from its `LoginStart` frame."""
+    _length, offset = read_varint(frame)
+    payload = frame[offset:]
+    packet_id, offset = read_varint(payload)
+    if packet_id != 0x00:
+        raise ValueError(f"expected LoginStart, got {packet_id}")
+    length, offset = read_varint(payload, offset)
+    name = payload[offset:offset + length].decode("utf-8")
+    offset += length
+    return name, payload[offset:offset + 16] if len(payload) - offset >= 16 else offline_uuid(name)
 
 
 def signed_response(secret: str, profile: dict[str, Any]) -> bytes:
@@ -202,6 +227,11 @@ class ForwardingProxy:
         try:
             handshake = await self._read_frame(reader)
             login_start = await self._read_frame(reader)
+            # The scene player keeps its own name and UUID (the operator fixture lists the
+            # offline UUID); only the published `textures` property is forwarded, exactly
+            # as an offline-mode skin-restoring proxy attaches a Mojang-signed property.
+            name, player_uuid = await login_identity(login_start)
+            self.profile = {**self.profile, "name": name, "uuid": player_uuid}
             upstream_reader, upstream_writer = await asyncio.open_connection("127.0.0.1", self.target_port)
             upstream_writer.write(handshake)
             upstream_writer.write(login_start)
