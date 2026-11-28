@@ -62,3 +62,10 @@ receipts/SpainF5/controls/ with the patch sha256 bound to its red receipt:
 Behaviour not ported: nothing behavioural; the style-only ece50bfc5 commit stays unported.
 Row stays open: repro = "client", so promotion needs a real-client run before fixed.
 """
+
+# Provenance recorded 2026-11-29 (wt/SpainCloseout): the behaviour is the chain 3ebf01d11
+# (carry module), 0e10fea7e (debit the selected custody source), c31777b9b (reland after
+# 7893475b7; `git blame` at settlement_builds_carry.rs:18-40) and 102ed9d6a (route plan from
+# the caller's load), so there is no single fix_commit. Promotion is patch-mode over the
+# union; 102ed9d6a alone reverses on HEAD, the others do not. `repro = "client"` with no
+# graphical ref refuses at rule 3 first.

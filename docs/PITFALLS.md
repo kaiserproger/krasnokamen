@@ -100,6 +100,15 @@ on the new HEAD. Keep the candidate frozen until promotion and continue other
 work in a separate tree. Check that the receipt's HEAD and working-state hash
 match the tree being promoted.
 
+**A receipt written during a probe invalidates the probe.** (2026-11-29)
+`ledger probe` fingerprints the candidate (HEAD plus uncommitted diff and untracked
+files, `docs/bugs` and `.analysis` aside) at start and end and marks every row
+`unrunnable(tree changed during probe)` when they differ. Writing
+`receipts/SpainCloseout/LEDGER.md` while the run was in flight cost a five-minute
+rerun for results the code had already produced. Write receipts only after the
+probe or promote returns; `docs/bugs/` edits are safe because they are excluded.
+Check: `tree_stable: true` in the probe's `probe.json` before quoting its rows.
+
 **A "already on main" claim was read from a dirty worktree.** (2026-11-28)
 A stopped lane reported that F4's builder-shun hunks already sat on `af9094c23`,
 citing line numbers; it had read the owner lane's worktree with uncommitted
