@@ -32,6 +32,9 @@ through its family table, which `da704d9b` wrote.
 
 HEAD equivalents: absent at published client tip `8a54bdaa` (same four absences).
 
+Pair patch id: `2190afc4d96b1024fa1de13b082b8195406e0011` — `git diff c410861d a8d34e7d -- assets | git patch-id` equals
+`a8d34e7d`'s own non-test patch id, which is what `ledger._check_client_control_delta` requires.
+
 ## Omissions
 
 * (a) test hunk — `src/entities/resources.rs`'s `baby_armor_only_embeds_reachable_family_shells` is

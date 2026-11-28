@@ -33,6 +33,10 @@ each proves its own claim with its own assertion). Restated for this row:
 
 HEAD equivalents: restore bytes, identical to published client tip `8a54bdaa`.
 
+Pair patch id: `523031123c1545a5a18098ca55538161e190ea34` — `git diff 7c3c72e9 a8d34e7d -- assets | git patch-id` (N7: `c410861d
+a8d34e7d`) equals the restore commit's own non-test patch id, which is what
+`ledger._check_client_control_delta` requires.
+
 ## Omissions
 
 * (a) test hunks — `src/entities/krasnokamen_models/tests.rs` (the fixture and the shell test) is

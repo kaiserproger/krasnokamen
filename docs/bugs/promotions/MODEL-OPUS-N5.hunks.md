@@ -45,6 +45,10 @@ leaves the shells exactly as published.
 | `armor_baby_zombified_piglin_head.json` | `@@ -1,83 +1,52 @@` | same file, 52 lines |
 | `armor_baby_zombified_piglin_legs.json` | `@@ -1,217 +1,59 @@` | same file, 59 lines |
 
+Pair patch id: `523031123c1545a5a18098ca55538161e190ea34` — `git diff 7c3c72e9 a8d34e7d -- assets | git patch-id` (N7: `c410861d
+a8d34e7d`) equals the restore commit's own non-test patch id, which is what
+`ledger._check_client_control_delta` requires.
+
 ## Omissions
 
 * (a) test hunks — `src/entities/krasnokamen_models/tests.rs` is the row's regression, not production
