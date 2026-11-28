@@ -11,7 +11,7 @@ Real fix: `client:55d8b2c6` ("drop the static effect planes from the holy chest 
 
 | original file | hunk | HEAD equivalent | carried |
 |---|---|---|---|
-| `assets/krasnokamen/models/entity/battle_holy_chest.json` | one file-level hunk: 12 effect-plane bones removed (32 cubes → 20, 1152 → 720 indices, height 1.72 → 0.69 blocks) | same path, unchanged between `55d8b2c6` and `92d47175` | yes, verbatim |
+| `assets/krasnokamen/models/entity/battle_holy_chest.json` | one file-level hunk: 12 effect-plane bones removed (32 cubes → 20; measured frame: 1152 → 720 indices, 1.937 → 0.995 blocks tall) | same path, unchanged between `55d8b2c6` and `92d47175` | yes, verbatim |
 | `src/entities/equipment.rs` | +24 lines, all inside `mod tests` (`holy_chest_omits_static_effect_planes_but_keeps_armor`) | unchanged | no — test hunk; test hunks stay out of a production patch by rule |
 | `BUGS.md` | +24 | unchanged | no — `docs/`, and the row lives in the ledger now |
 | `assets/battle_video/ATTRIBUTION.md` | +4/−1 | unchanged | no — `docs/`, an attribution note |
@@ -28,5 +28,5 @@ kept tests to compile.
 
 `harness:scene-shot:native-cminor-holy-chest` →
 `holy_chest_layer_is_the_armour_set` (the armour layer's own slice is 720 indices = 20 six-face
-cubes). The control also trips `holy_chest_has_no_effect_cloud` (its height is 1.72 blocks); the
+cubes). The control also trips `holy_chest_has_no_effect_cloud` (its height is 1.937 blocks); the
 registered proving assertion is the index count.

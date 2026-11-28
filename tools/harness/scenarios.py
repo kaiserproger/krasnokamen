@@ -1082,7 +1082,7 @@ SCENARIOS: dict[str, Scenario] = {
         scenario_id="native-cminor-holy-chest", requires=("xvfb",),
         sources=("tools/harness/cminor_models_scene.json", "tools/harness/backends/scene_shot_checks.py"),
         fixture="private native client, one `minecraft:armor_stand` at a fixed pad and camera with `equipment:{chest:{id:'minecraft:iron_chestplate',components:{'minecraft:equippable':{slot:'chest',asset_id:'krasnokamen_battle:holy'}}}}` (the equippable asset plus slot 4 selects `minecraft:battle_holy_chest#main`), HUD default; an armour stand is not a `crowd::KINDS` member, so its armour layer is reported",
-        proves="the armour layer's own slice is the authored 20-cube set: 720 indices and a 0.69-block height, against the pre-image's twelve effect planes (1152 indices, 1.72 blocks tall)",
+        proves="the armour layer's own slice is the authored 20-cube set: 720 indices and a 0.995-block height, against the pre-image's twelve effect planes (1152 indices, 1.937 blocks tall), both measured on the pair's own pinned clients",
         limits="one camera and one frame; the armour texels stay unit-covered (`holy_chest_omits_static_effect_planes_but_keeps_armor`), and the frame still needs a visual review",
     ),
     "native-entity-bogged": _entry(

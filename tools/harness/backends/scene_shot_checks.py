@@ -1878,9 +1878,11 @@ def _cminor_subject(probe: ProbeSteps, artifact: Path, shots, name: str, types: 
 # CLIENT-HOLY-CHEST-STATIC-EFFECT-PLANES: the authored battle chest is 20 six-face cubes
 # (`battle_holy_chest.json`, one cube per bone over body/right_arm/left_arm), i.e. 120 quads =
 # 720 indices; the pre-image adds twelve effect-plane bones (32 cubes = 1152 indices) whose
-# rings and crosses reach ~1.72 blocks tall around the wearer.
+# rings and crosses reach 1.937 blocks tall around the wearer. Measured on the pair's own
+# pinned clients (armour stand, fixed pad): restore 720 indices / 0.995 blocks, control 1152 /
+# 1.937, so the 1.4-block bound sits 0.4 clear of both.
 CMINOR_HOLY_CHEST_INDICES = 720
-CMINOR_HOLY_CHEST_MAX_HEIGHT = 1.0
+CMINOR_HOLY_CHEST_MAX_HEIGHT = 1.4
 
 
 def check_cminor_holy_chest(probe: ProbeSteps, artifact: Path) -> None:
@@ -1891,7 +1893,7 @@ def check_cminor_holy_chest(probe: ProbeSteps, artifact: Path) -> None:
     twenty armour bones. An armour stand wearing `krasnokamen_battle:holy` in its chest slot
     selects `minecraft:battle_holy_chest#main` (`equipment::battle_armor_rig`, asset
     `krasnokamen_battle:holy` + slot 4), and the armour layer's own slice reports both numbers:
-    the authored set is 720 indices 0.69 blocks tall, the pre-image 1152 indices 1.72 blocks.
+    the authored set is 720 indices 0.995 blocks tall, the pre-image 1152 indices 1.937 blocks.
     """
     shots = _cminor_frames(probe, artifact)
     ref, frame = shots["empty"][0], shots["holy-chest"][0]
@@ -1929,8 +1931,8 @@ def check_cminor_holy_chest(probe: ProbeSteps, artifact: Path) -> None:
     probe.report["cminor_holy_chest_indices"] = indices
     probe.report["cminor_holy_chest_spans"] = spans
     probe.report["cminor_holy_chest_min_y"] = round(float(layer["min"][1]), 4)
-    # The authored armour set is exactly 720 indices and 0.69 blocks tall; the pre-image's
-    # twelve effect planes are 1152 indices and 1.72 blocks, so both bounds separate the pair.
+    # The authored armour set is exactly 720 indices and 0.995 blocks tall; the pre-image's
+    # twelve effect planes are 1152 indices and 1.937 blocks, so both bounds separate the pair.
     probe.check("holy_chest_layer_is_the_armour_set", indices == CMINOR_HOLY_CHEST_INDICES)
     probe.check("holy_chest_has_no_effect_cloud", spans[1] <= CMINOR_HOLY_CHEST_MAX_HEIGHT)
     probe.report["visual_review_required"] = [
