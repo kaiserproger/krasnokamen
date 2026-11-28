@@ -406,12 +406,13 @@ fn cheapest_lot_beyond_the_first_cursor_batch_wins_the_completed_sweep() {
     );
 }
 
-/// Inside the territory the fill below the floor is levelled down to the edge
-/// of the builder's reach; the cut stays bounded by the authored top, and a roof
-/// block above it is refused.
+/// Inside the territory the fill below the floor is levelled as deep as a stand
+/// reaches, and a hillside above the authored roof is a cut (owner D7/D45); what
+/// the excavation path cannot credit still refuses.
 #[test]
-fn the_fill_below_the_floor_is_levelled_within_reach_and_the_roof_block_is_refused() {
+fn the_fill_below_the_floor_and_the_roof_block_are_levelled_within_reach() {
     let (mut state, id, _) = fixture();
+    state.settlements.get_mut(id).unwrap().radius = 200;
     let record = state.settlements.get(id).unwrap().clone();
     let origin = [5, FLOOR, 5];
     let size = [3, 5, 3];
@@ -426,29 +427,13 @@ fn the_fill_below_the_floor_is_levelled_within_reach_and_the_roof_block_is_refus
             None,
         )
     };
+    let (air, stone) = (state.registry.states.air, state.registry.states.stone);
     assert_eq!(column(&state).map(|cost| cost.total()), Ok(0));
-    // Four below the floor is the deepest foundation this slice pays for.
-    for y in FLOOR - 3..=FLOOR {
-        state.world.set_block(6, y, 6, state.registry.states.air);
-    }
-    state
-        .world
-        .set_block(6, FLOOR - 4, 6, state.registry.states.stone);
-    state.world.fold_overlay();
-    assert_eq!(
-        column(&state).map(|cost| cost.fill),
-        Ok(4),
-        "four fill cells below the floor"
-    );
-    // Inside the territory a fifth block and anything down to the edge of the
-    // eight-block band is filled with real material (owner 2026-11-17).
-    for (depth, filled) in [(5, 5), (8, 8)] {
-        for y in FLOOR - 14..=FLOOR {
-            state.world.set_block(6, y, 6, state.registry.states.air);
+    for (depth, filled) in [(4, 4), (5, 5), (8, 8), (12, 12), (30, 30)] {
+        for y in FLOOR - 40..=FLOOR {
+            state.world.set_block(6, y, 6, air);
         }
-        state
-            .world
-            .set_block(6, FLOOR - depth, 6, state.registry.states.stone);
+        state.world.set_block(6, FLOOR - depth, 6, stone);
         state.world.fold_overlay();
         assert_eq!(
             column(&state).map(|cost| cost.fill),
@@ -456,42 +441,41 @@ fn the_fill_below_the_floor_is_levelled_within_reach_and_the_roof_block_is_refus
             "a fill column {depth} blocks deep is levelled inside the territory"
         );
     }
-    // A support below the eight-block band is out of what a builder at the lot's
-    // perimeter reaches: a named refusal, not a shaft the executor stalls on.
-    for y in FLOOR - 14..=FLOOR {
-        state.world.set_block(6, y, 6, state.registry.states.air);
+    // Past the terrain reach no stand outside the lot works the lowest cell: a
+    // named refusal, never a shaft the builder stalls on.
+    for y in FLOOR - 80..=FLOOR {
+        state.world.set_block(6, y, 6, air);
     }
-    state
-        .world
-        .set_block(6, FLOOR - 12, 6, state.registry.states.stone);
+    state.world.set_block(6, FLOOR - 70, 6, stone);
     state.world.fold_overlay();
     assert_eq!(
         column(&state).err(),
-        Some(site_refusals::Reason::SurfaceUnavailable)
+        Some(site_refusals::Reason::TerrainBeyondReach)
     );
-    // Restore the flat lot, then bound the cut at the authored top.
-    for y in FLOOR - 14..=FLOOR {
-        state.world.set_block(6, y, 6, state.registry.states.air);
+    // Restore the flat lot; the cut inside the authored top, then above it.
+    for y in FLOOR - 80..=FLOOR {
+        state.world.set_block(6, y, 6, air);
     }
-    state
-        .world
-        .set_block(6, FLOOR, 6, state.registry.states.stone);
-    state
-        .world
-        .set_block(6, FLOOR + 4, 6, state.registry.states.stone);
+    state.world.set_block(6, FLOOR, 6, stone);
+    state.world.set_block(6, FLOOR + 4, 6, stone);
     state.world.fold_overlay();
     assert_eq!(column(&state).map(|cost| cost.cut), Ok(1));
+    state.world.set_block(6, FLOOR + 4, 6, air);
+    state.world.set_block(6, FLOOR + 5, 6, stone);
+    state.world.fold_overlay();
+    assert_eq!(
+        column(&state).map(|cost| cost.cut),
+        Ok(1),
+        "a roof block above the authored top is cut inside the territory"
+    );
     state
         .world
-        .set_block(6, FLOOR + 4, 6, state.registry.states.air);
-    state
-        .world
-        .set_block(6, FLOOR + 5, 6, state.registry.states.stone);
+        .set_block(6, FLOOR + 5, 6, block(&state, "minecraft:iron_ore", &[]));
     state.world.fold_overlay();
     assert_eq!(
         column(&state).err(),
         Some(site_refusals::Reason::CutBeyondEnvelope),
-        "a roof block above the authored top is refused, not silently buried"
+        "ore is not excavatable: refused, not silently destroyed"
     );
 }
 
@@ -664,13 +648,12 @@ fn a_full_store_and_carry_wait_without_editing_or_losing_the_excavated_block() {
     }
 }
 
-/// The deepest fill a builder at the lot's perimeter reaches (the band's eight
-/// blocks) is paid from real stock and executed to completion.
-#[test]
-fn a_fill_at_the_edge_of_reach_is_paid_from_storage_and_completed() {
+/// Owner D7/D45: a fill column far deeper than the old eight-block band is paid
+/// from real stock and executed to completion, each block exactly once.
+fn deep_fill_completes(depth: i32) {
     let (mut state, id, builder) = fixture();
     let site = only_lot(&mut state, id);
-    dig(&mut state, &site, 8);
+    dig(&mut state, &site, depth);
     let [x, z] = free_column(&state, &site, 3, 1);
     let floor = site.lot.origin[1];
     let dirt_item = item(&state, "dirt");
@@ -680,28 +663,130 @@ fn a_fill_at_the_edge_of_reach_is_paid_from_storage_and_completed() {
             .iter()
             .position(|stack| stack.is_empty())
             .expect("the bill leaves a free slot");
-        slots[free] = mc_data::ItemStack::new(dirt_item, 16);
+        slots[free] = mc_data::ItemStack::new(dirt_item, 64);
     }
     let dirt = stock(&state, dirt_item);
     request_started(&mut state, id, "storage");
     assert_eq!(
         state.settlements.get(id).unwrap().projects[0].origin,
-        site.lot.origin
+        site.lot.origin,
+        "the deep lot is sited"
     );
     complete(&mut state, id, builder);
     assert!(state.settlements.get(id).unwrap().projects.is_empty());
-    for y in floor - 7..=floor {
+    for y in floor - depth + 1..=floor {
         assert_ne!(
             name_of(&state, [x, y, z]),
             "air",
-            "the eight-deep shaft is filled at y={y}"
+            "the {depth}-deep shaft is filled at y={y}"
         );
     }
     assert_eq!(
         stock(&state, dirt_item) + carried(&state, builder, dirt_item),
-        dirt - 8,
-        "eight real dirt blocks, no more"
+        dirt - i64::from(depth),
+        "{depth} real dirt blocks, no more"
     );
+}
+
+#[test]
+fn a_fill_twelve_blocks_deep_is_paid_from_storage_and_completed() {
+    deep_fill_completes(12);
+}
+
+#[test]
+fn a_fill_thirty_blocks_deep_is_paid_from_storage_and_completed() {
+    deep_fill_completes(30);
+}
+
+/// A hillside well above the authored roof is cut into real storage and the
+/// building completes, every excavated block credited exactly once.
+#[test]
+fn a_hillside_far_above_the_roof_is_cut_into_storage_and_the_building_completes() {
+    let (mut state, id, builder) = fixture();
+    let site = only_lot(&mut state, id);
+    let roof = site.lot.origin[1] + i32::from(site.size[1]) - 1;
+    let [x, z] = free_column(&state, &site, i32::from(site.size[1]) - 1, 0);
+    // Dirt, not stone: the storage bill spends cobblestone, which would blur the
+    // credit count.
+    let soil = block(&state, "minecraft:dirt", &[]);
+    let cells: Vec<[i32; 3]> = (site.lot.origin[1] + 1..=roof + 14)
+        .map(|y| [x, y, z])
+        .collect();
+    for at in &cells {
+        state.world.set_block(at[0], at[1], at[2], soil);
+    }
+    state.world.fold_overlay();
+    let cobble = item(&state, "dirt");
+    let before = stock(&state, cobble);
+    request_started(&mut state, id, "storage");
+    assert_eq!(
+        state.settlements.get(id).unwrap().projects[0].origin,
+        site.lot.origin,
+        "the hillside lot is sited"
+    );
+    complete(&mut state, id, builder);
+    assert!(state.settlements.get(id).unwrap().projects.is_empty());
+    assert_eq!(
+        stock(&state, cobble) + carried(&state, builder, cobble),
+        before + cells.len() as i64,
+        "every excavated hillside block is credited exactly once"
+    );
+    for at in &cells {
+        assert_ne!(
+            name_of(&state, *at),
+            "stone",
+            "the hillside is gone at {at:?}"
+        );
+    }
+}
+
+/// Acceptance and executor are one rule: the builder is sent to a stand outside
+/// the footprint that reaches the deepest fill cell, and holds there.
+#[test]
+fn the_builder_walks_to_a_stand_that_reaches_a_deep_fill_cell() {
+    use crate::settlements::construction::preparation::reach;
+    let (mut state, id, builder) = fixture();
+    let site = only_lot(&mut state, id);
+    dig(&mut state, &site, 30);
+    request_started(&mut state, id, "storage");
+    let project = state.settlements.get(id).unwrap().projects[0].clone();
+    // The deep cell is the executor's own next cell once the clear stage is done.
+    let [x, z] = free_column(&state, &site, 3, 1);
+    let deep = [x, site.lot.origin[1] - 29, z];
+    assert!(reach::terrain_cell(site.lot.origin, site.size, deep));
+    let blueprint = blueprints::get(&state.registry, "storage").unwrap();
+    let stands = reach::stands(
+        &state,
+        id,
+        &project.structure,
+        site.lot.origin,
+        site.size,
+        layout::door_outside(blueprint, site.lot.origin, project.rotation),
+        reach::VILLAGER,
+    );
+    assert!(
+        !stands.is_empty(),
+        "the door step opens onto walkable ground"
+    );
+    let stand = *stands
+        .iter()
+        .find(|stand| reach::within_reach(**stand, deep))
+        .expect("acceptance found a stand for the deepest cell");
+    let [sx, _, sz] = stand;
+    let outside = !(site.lot.origin[0] - 1..=site.lot.origin[0] + i32::from(site.size[0]))
+        .contains(&sx)
+        || !(site.lot.origin[2] - 1..=site.lot.origin[2] + i32::from(site.size[2])).contains(&sz);
+    assert!(outside, "a stand is two columns clear of the footprint");
+    // A builder standing there is in reach of the deep cell and takes no step.
+    state.entities.set_pos(
+        builder,
+        [
+            f64::from(stand[0]) + 0.5,
+            f64::from(stand[1]),
+            f64::from(stand[2]) + 0.5,
+        ],
+    );
+    assert!(reach::distance_to(state.entities.pos(builder), deep) <= reach::TERRAIN_REACH);
 }
 
 /// A foundation shortfall belongs to the active bill: the project waits as

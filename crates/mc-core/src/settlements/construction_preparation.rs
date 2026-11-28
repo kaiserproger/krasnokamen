@@ -3,6 +3,8 @@ use super::*;
 
 #[path = "construction_liquid.rs"]
 pub(crate) mod liquid;
+#[path = "construction_reach.rs"]
+pub(crate) mod reach;
 
 /// A prepared plan: the executor's bounds and its ordered work cells.
 pub(super) type Plan = (ScriptWorldBounds, Vec<executor::PlannedCell>);
@@ -99,6 +101,8 @@ fn cell_plan(
     };
     let mut bottom = project.origin[1];
     let mut corridor = None;
+    // Each lot column's discovered ground: a hillside column rises above the roof.
+    let mut tops: Vec<([i32; 2], i32)> = Vec::new();
     if project.building.is_none() {
         let dirt = state.registry.states.dirt;
         let mut fill = Vec::new();
@@ -108,6 +112,7 @@ fn cell_plan(
                     liquid::ground_y_for_lot(state, project.origin[1], x, z, Some(lot), clearance)
                         .or_else(|| village.as_ref().and_then(|plan| plan.height(x, z)))
                         .ok_or_else(|| stage("ground_column"))?;
+                tops.push(([x, z], ground));
                 for y in ground + 1..=project.origin[1] {
                     // The authored floor already pays for its own cells.
                     if y == project.origin[1]
@@ -155,6 +160,31 @@ fn cell_plan(
                         quantity: 0,
                     });
                 }
+            }
+        }
+    }
+    // Owner D7/D45: inside the settlement a hillside above the authored roof is
+    // levelled too. Acceptance admitted exactly these cells (excavatable, inside
+    // the sphere, reachable from a stand), and they leave through the same
+    // excavation path as the cuts inside the authored volume.
+    for ([x, z], top) in tops {
+        for y in project.origin[1] + i32::from(size[1])..=top {
+            if !record.contains([x, y, z]) {
+                continue;
+            }
+            let block = state.world.physics_block_at(x, y, z).ok_or(Preparation)?;
+            if block != state.registry.states.air
+                && excavatable(state, block)
+                && !cells.iter().any(|cell| cell.at == [x, y, z])
+                && !cuts.iter().any(|cell| cell.at == [x, y, z])
+            {
+                cuts.push(executor::PlannedCell {
+                    portion: executor::PortionKind::Cut,
+                    at: [x, y, z],
+                    state: state.registry.states.air,
+                    resource: None,
+                    quantity: 0,
+                });
             }
         }
     }

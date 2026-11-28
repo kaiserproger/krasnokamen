@@ -334,18 +334,16 @@ fn terrain_shape_limits_hold_outside_the_territory_only() {
     let size = [1, 12, 1];
     let air = state.registry.states.air;
     let stone = state.registry.states.stone;
-    // Beyond eight blocks no support is found within what a builder at the
-    // perimeter reaches, inside or outside the territory.
+    // Inside the territory no depth is a refusal (owner D7/D45): the builder
+    // fills as deep as it reaches. Outside it (a founding site) the band and the
+    // four-block foundation limit hold.
     for (depth, inside, outside) in [
         (5, Ok(5), Reason::HeightVariance),
         (8, Ok(8), Reason::HeightVariance),
-        (
-            12,
-            Err(Reason::SurfaceUnavailable),
-            Reason::SurfaceUnavailable,
-        ),
+        (12, Ok(12), Reason::SurfaceUnavailable),
+        (30, Ok(30), Reason::SurfaceUnavailable),
     ] {
-        for y in 186..=200 {
+        for y in 160..=200 {
             state.world.set_block(6, y, 6, air);
         }
         state.world.set_block(6, 200 - depth, 6, stone);

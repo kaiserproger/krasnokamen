@@ -4,6 +4,7 @@ use super::{Activity, VillagerProfession, VillagerState};
 use crate::boundary::{BlockPos, ChangeSet};
 use crate::entities::EntitySlot;
 use crate::plugin_structures::settlement_builds as executor;
+use crate::settlements::construction::preparation::reach;
 use crate::settlements::{SettlementId, blueprints, construction, layout};
 use crate::tick::TickState;
 
@@ -247,6 +248,9 @@ fn site_target(
     {
         return Some(stand);
     }
+    if terrain_site(state, project, next).is_some() {
+        return terrain_stand(state, slot, project, next, committed);
+    }
     if project.blueprint == construction::furnace::NAME {
         let body = state.entities.body(slot);
         // The veto lives inside the side loop: refusing the first free side
@@ -411,6 +415,65 @@ fn settle_on_stand(state: &mut TickState, slot: EntitySlot, stand: BlockPos) {
     }
 }
 
+/// The lot's origin and footprint when `next` is terrain work the shared reach
+/// rule owns: a fill cell under the floor or a hillside cell above the roof of a
+/// new building's footprint (owner D7/D45). Acceptance uses the same predicate.
+fn terrain_site(
+    state: &TickState,
+    project: &construction::Project,
+    next: [i32; 3],
+) -> Option<([i32; 3], [u8; 3])> {
+    if project.building.is_some() {
+        return None;
+    }
+    let blueprint = blueprints::get(&state.registry, &project.blueprint)?;
+    let size = blueprint.footprint(blueprints::Rotation::from_quarter_turns(project.rotation));
+    reach::terrain_cell(project.origin, size, next).then_some((project.origin, size))
+}
+
+/// The stand a builder walks to for a terrain cell: one the acceptance of the
+/// lot found too, nearest to the builder, a committed one kept while it holds.
+fn terrain_stand(
+    state: &TickState,
+    slot: EntitySlot,
+    project: &construction::Project,
+    next: [i32; 3],
+    committed: Option<BlockPos>,
+) -> Option<BlockPos> {
+    let (origin, size) = terrain_site(state, project, next)?;
+    let blueprint = blueprints::get(&state.registry, &project.blueprint)?;
+    let body = state.entities.body(slot);
+    let stands = reach::stands(
+        state,
+        project.settlement,
+        &project.structure,
+        origin,
+        size,
+        layout::door_outside(blueprint, origin, project.rotation),
+        (body.half_width, body.height),
+    );
+    let usable = |at: &[i32; 3]| reach::within_reach(*at, next);
+    if let Some(at) = committed.map(|at| [at.x, at.y, at.z])
+        && stands.contains(&at)
+        && usable(&at)
+    {
+        return Some(block_pos(at));
+    }
+    let here = state.entities.pos(slot);
+    stands
+        .into_iter()
+        .filter(usable)
+        .min_by(|a, b| {
+            let d = |at: &[i32; 3]| {
+                (0..3)
+                    .map(|axis| (here[axis] - f64::from(at[axis])).powi(2))
+                    .sum::<f64>()
+            };
+            d(a).total_cmp(&d(b))
+        })
+        .map(block_pos)
+}
+
 /// Whole body outside every future cell and within placement reach of `next`.
 /// The 11×9×11 maximum footprint needs sqrt(7.5² + 8²) ≈ 11 blocks from the
 /// nearest perimeter point to its farthest roof cell, plus arrival tolerance.
@@ -441,6 +504,19 @@ fn in_reach(
         if preparation_stand(state, slot, project, next, base).is_some() {
             return false;
         }
+    }
+    if let Some((origin, size)) = terrain_site(state, project, next) {
+        // Terrain work: outside the footprint's columns and within the terrain
+        // reach, the rule acceptance applied (`reach::stands`).
+        let pos = state.entities.pos(slot);
+        let body = state.entities.body(slot);
+        let outside = [0, 2].into_iter().any(|axis| {
+            pos[axis] + body.half_width <= f64::from(origin[axis])
+                || pos[axis] - body.half_width >= f64::from(origin[axis] + i32::from(size[axis]))
+        });
+        return outside
+            && !in_other_body(state, project, pos, body.half_width, body.height)
+            && reach::distance_to(pos, next) <= reach::TERRAIN_REACH;
     }
     let pos = state.entities.pos(slot);
     let body = state.entities.body(slot);

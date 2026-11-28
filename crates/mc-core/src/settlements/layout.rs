@@ -695,6 +695,19 @@ fn facing(blueprint: &Blueprint, normal: [i32; 2]) -> Option<u8> {
     u8::try_from((outward + 4 - front(blueprint)?) % 4).ok()
 }
 
+/// The column just outside a placed blueprint's door: the verge column its door
+/// step opens on. A builder's terrain stands are walked from it (`reach`).
+pub(crate) fn door_outside(
+    blueprint: &Blueprint,
+    origin: [i32; 3],
+    rotation: u8,
+) -> Option<[i32; 2]> {
+    let turn = Rotation::from_quarter_turns(rotation);
+    let [ex, _, ez] = blueprint.level(1)?.rotated(turn).entrance.map(i32::from);
+    let [nx, nz] = COMPASS[(front(blueprint)? + usize::from(rotation)) % 4];
+    Some([origin[0] + ex + nx, origin[2] + ez + nz])
+}
+
 /// The geometry of the blueprint's lot facing a frontage across the verge,
 /// before any terrain is read.
 struct LotPlan {

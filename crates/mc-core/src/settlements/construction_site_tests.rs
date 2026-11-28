@@ -822,10 +822,19 @@ fn terrain_preparation_accepts_a_bounded_pillar_and_rejects_protected_cells() {
         origin,
         size
     ));
-    // One block higher than the roof is not: the window never cuts above it.
+    // A hillside block above the roof is a cut too inside the territory (owner
+    // D7/D45); a block the excavation path cannot credit still refuses.
     state
         .world
         .set_block(6, 205, 6, state.registry.states.stone);
+    assert!(site_free(
+        &state,
+        state.settlements.get(id).unwrap(),
+        origin,
+        size
+    ));
+    let planks = crate::settlements::allocator::tests::block(&state, "minecraft:oak_planks", &[]);
+    state.world.set_block(6, 205, 6, planks);
     assert!(!site_free(
         &state,
         state.settlements.get(id).unwrap(),
