@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import shutil
 from pathlib import Path
 from typing import Any
 
+from .. import runtime
 from .probe_steps import ProbeSteps
 from . import scene_shot as _qa
 from .scene_shot_client import WINDOW
@@ -1699,6 +1701,326 @@ def check_baby_armor(probe: ProbeSteps, artifact: Path) -> None:
     probe.report["visual_review_required"] = [
         "Inspect baby-armor.png: the ratio proves the shells' depth, not the shoulder texels."
     ]
+
+
+# --- MODEL-OPUS-N5/N6/N7: the baby armour shells as the 26.3 jar authors them --------------
+#
+# `javap` on the installed 26.3 client archive (`HumanoidModel.createBabyArmorMesh`,
+# `LayerDefinitions.<clinit>`): one mesh supplies every humanoid baby armour family, box per
+# joint, `BABY_OUTER_ARMOR_DEFORMATION` (-0.1, 0.5, 0.3) for head/chest/feet and
+# `BABY_INNER_ARMOR_DEFORMATION` (-0.2, 0.2, 0.2) for the waist/legs (the jar extends the inner
+# deformation by -0.1 on those two builders); the piglins pass a uniform 0.7 for outer parts and
+# 0.6 for the waist/legs, and shift both arm joints by `BABY_PIGLIN_ARMOR_ARM_OFFSET` (0.5, -0.5,
+# 0). `CubeDeformation` grows the drawn box, never the face's texture rectangle, so a vanilla
+# face's texel density is `rect / (size + 2 * grow)` - exactly 1:1 only where a grow component is
+# zero, i.e. never on these shells. The row asserts that density, not a 1:1 fiction.
+_BABY_ARMOR_SHELL_FAMILIES = ("zombie", "drowned", "zombie_villager", "piglin", "zombified_piglin")
+# (wearer, shell family, the jar's visible leggings band)
+_BABY_ARMOR_WEARERS = (
+    ("zombie", "zombie", 1.9),
+    ("husk", "zombie", 1.9),
+    ("drowned", "drowned", 1.9),
+    ("zombie_villager", "zombie_villager", 1.9),
+    ("piglin", "piglin", 1.5),
+    ("zombified_piglin", "zombified_piglin", 1.5),
+)
+# (bone path from the rig root, the bone's own joint relative to its parent, texOffs, box size,
+# mirror). The joint of `body`/`waist`/`head`/legs is family-independent; the arms are shifted by
+# the piglin offset below, and the feet hang at (0, 0, 0) under their leg.
+_BABY_ARMOR_JAR_PARTS = {
+    "head": (
+        (("head",), (0.0, 15.0, 0.0), (0.0, 0.0), (-4.5, -7.0, -4.5), (9.0, 8.0, 8.0), False),
+    ),
+    "chest": (
+        (("body",), (0.0, 18.0, 0.0), (0.0, 17.0), (-3.0, -3.0, -1.5), (6.0, 5.0, 3.0), False),
+        (("right_arm",), (-3.5, 15.5, 0.0), (30.0, 25.0), (-1.0, 0.0, -1.53),
+         (2.0, 5.0, 3.0), False),
+        (("left_arm",), (3.5, 15.5, 0.0), (30.0, 17.0), (-1.0, 0.0, -1.53),
+         (2.0, 5.0, 3.0), False),
+    ),
+    "legs": (
+        (("waist",), (0.0, 19.0, 0.0), (0.0, 36.0), (-3.0, -1.2, -1.49), (5.9, 2.0, 2.9), False),
+        (("right_leg",), (-1.5, 20.0, 0.5), (18.0, 17.0), (-1.0, -0.2, -2.0),
+         (3.0, 4.0, 3.0), False),
+        (("left_leg",), (1.5, 20.0, 0.5), (18.0, 24.0), (-2.0, -0.2, -2.0),
+         (3.0, 4.0, 3.0), False),
+    ),
+    "feet": (
+        (("right_leg", "left_foot"), (-1.5, 20.0, 0.5), (0.0, 29.0), (-1.0, 2.9, -2.0),
+         (3.0, 1.0, 3.0), True),
+        (("left_leg", "right_foot"), (1.5, 20.0, 0.5), (0.0, 25.0), (-2.0, 2.9, -2.0),
+         (3.0, 1.0, 3.0), False),
+    ),
+}
+_BABY_ARMOR_SLOTS = ("head", "chest", "legs", "feet")
+_BABY_ARMOR_GENERIC = tuple(f"armor_baby_{slot}" for slot in _BABY_ARMOR_SLOTS)
+
+
+def _baby_armor_deform(family: str, slot: str) -> tuple[float, float, float]:
+    """The jar's `CubeDeformation` for this shell slot ('outer' vs 'inner' part set)."""
+    if family in ("piglin", "zombified_piglin"):
+        return (0.7, 0.7, 0.7) if slot != "legs" else (0.6, 0.6, 0.6)
+    return (-0.1, 0.5, 0.3) if slot != "legs" else (-0.2, 0.2, 0.2)
+
+
+def _baby_armor_face_rects(uv: tuple[float, float], size: tuple[float, float, float]
+                           ) -> dict[str, list[float]]:
+    """The classic box unwrap the jar's `CubeListBuilder` gives an undeformed box."""
+    u, v = uv
+    w, h, d = size
+    return {
+        "up": [u + d, v, u + d + w, v + d],
+        "down": [u + d + w, v, u + d + 2 * w, v + d],
+        "right": [u, v + d, u + d, v + d + h],
+        "front": [u + d, v + d, u + d + w, v + d + h],
+        "left": [u + d + w, v + d, u + 2 * d + w, v + d + h],
+        "back": [u + 2 * d + w, v + d, u + 2 * d + 2 * w, v + d + h],
+    }
+
+
+def _baby_armor_face_dims(face: str, size) -> tuple[float, float]:
+    w, h, d = size
+    return {"up": (w, d), "down": (w, d), "front": (w, h), "back": (w, h),
+            "right": (d, h), "left": (d, h)}[face]
+
+
+def _baby_armor_bones(bones, prefix: tuple[str, ...] = ()):
+    """Every bone of a rig by path, with its joint (the client format defaults an omitted pivot
+    to 0, as the jar's own `PartPose.ZERO` foot parts) and its cubes."""
+    for bone in bones:
+        path = prefix + (bone["name"],)
+        yield path, bone
+        yield from _baby_armor_bones(bone.get("bones") or [], path)
+
+
+def _baby_armor_shell_files(root: Path) -> dict[str, Path]:
+    entity = root / "assets/krasnokamen/models/entity"
+    return {name: entity / f"{name}.json" for name in
+            [f"armor_baby_{family}_{slot}" for family in _BABY_ARMOR_SHELL_FAMILIES
+             for slot in _BABY_ARMOR_SLOTS] + list(_BABY_ARMOR_GENERIC)}
+
+
+def check_baby_armor_shells(probe: ProbeSteps, artifact: Path) -> None:
+    """MODEL-OPUS-N5/N6/N7: the baby armour shells are the jar's, at the jar's texel density.
+
+    One baby drowned wears all four armour slots, so the frame itself proves the family shells are
+    the ones the client submits (the `Armor*` slices carry exactly the 54 quads the four authored
+    shells hold). The authored numbers are then read from the pinned client root
+    (`KRASNOKAMEN_CLIENT_ROOT`, the same root `details.root` records), never from between-run
+    pixels:
+
+    * N5 - the visible leggings band (boot top minus chestplate bottom) is the jar's 1.9 px for
+      the humanoid families and 1.5 px for the piglins, not merely positive.
+    * N6 - every drawn box is the jar's box grown by the slot's `CubeDeformation`, at the jar's
+      texOffs, so each face's texture rectangle is the jar's own and its texel density is
+      `rect / (size + 2 * grow)`: the jar's, deformation included.
+    * N7 - the six baby wearers' four shell files exist and the generic `armor_baby_{slot}` files
+      do not.
+
+    The control client (the shells reverted to the hand-fitted pre-image; the generic rigs
+    resurrected) fails the authored checks while this frame still draws armour.
+    """
+    shots = _qa._load_shots(probe, artifact, ("empty", "shells"))
+    reference, frame = shots["empty"][0], shots["shells"][0]
+    probe.check("baby_armor_shells_camera_unchanged", all(
+        abs(a - b) < 0.01 for a, b in zip(reference["camera_position"], frame["camera_position"])
+    ) and abs(reference["yaw"] - frame["yaw"]) < 0.01
+      and abs(reference["pitch"] - frame["pitch"]) < 0.01)
+
+    def armour_slices(candidate):
+        return [layer for layer in candidate
+                if str(layer.get("material") or "").startswith("Armor")
+                and int(layer.get("indices") or 0) > 0]
+
+    empty_layers = (reference.get("entity_extraction") or {}).get("entity_layer_geometry") or []
+    extraction = frame.get("entity_extraction") or {}
+    layers = extraction.get("entity_layer_geometry") or []
+    probe.check("empty_frame_has_no_armour_shells", not armour_slices(empty_layers))
+    dump = artifact / "shells-entities.json"
+    dumped = json.loads(dump.read_text()).get("entities") or [] if dump.is_file() else []
+    probe.report["baby_armor_shells_dump_entities"] = [row.get("entity_type") for row in dumped]
+    probe.check("baby_armor_shells_reached_client",
+                int(extraction.get("eligible") or 0) >= 1
+                and any(row.get("entity_type") == "minecraft:drowned" for row in dumped))
+    probe.check("baby_armor_shells_cpu_path", int(extraction.get("crowd") or 0) == 0)
+    slices = armour_slices(layers)
+    probe.report["baby_armor_shells_layers"] = slices
+    probe.check("baby_armor_shells_layer_present", bool(slices))
+
+    root_env = os.environ.get("KRASNOKAMEN_CLIENT_ROOT")
+    root = Path(root_env).expanduser().resolve() if root_env else None
+    files = _baby_armor_shell_files(root) if root is not None else {}
+    probe.report["baby_armor_client_root"] = str(root) if root is not None else None
+    rigs: dict[str, dict] = {}
+    family_files = [name for name in files if name not in _BABY_ARMOR_GENERIC]
+    unreadable = [name for name in family_files if not files[name].is_file()]
+    for name in family_files:
+        if files[name].is_file():
+            try:
+                rigs[name] = json.loads(files[name].read_text())
+            except ValueError:
+                unreadable.append(name)
+    probe.check("baby_armor_client_root_pinned",
+                root is not None and (root / "assets/krasnokamen/models/entity").is_dir())
+
+    # N7: the twenty family shells are the shipped (and so embedded) ones; the generic four are
+    # not assets at all, because the resolver's family table reaches every baby armour wearer.
+    present_family = [name for name in family_files if name in rigs]
+    generic_present = [name for name in _BABY_ARMOR_GENERIC if files[name].is_file()]
+    probe.report["baby_armor_family_shell_files"] = sorted(present_family)
+    probe.report["baby_armor_generic_shell_files"] = sorted(generic_present)
+    rows: dict[str, bool] = {}
+    rows["baby_armor_family_shells_reachable"] = (
+        not unreadable and len(present_family) == 20 and not generic_present)
+    authored_quads = sum(len(bone.get("cubes") or []) * 6
+                         for slot in _BABY_ARMOR_SLOTS
+                         for _, bone in _baby_armor_bones(rigs.get(
+                             f"armor_baby_drowned_{slot}", {}).get("bones") or []))
+    probe.report["baby_armor_authored_quads"] = authored_quads
+    frame_indices = sum(int(layer.get("indices") or 0) for layer in slices)
+    probe.report["baby_armor_shells_indices"] = frame_indices
+    # A drowned wears exactly the four drowned shells in this scene, so the armour slices' index
+    # total is the authored quad count (a fallback or a missing shell changes it).
+    rows["baby_armor_shells_indices_match_the_authored_shells"] = (
+        authored_quads > 0 and frame_indices == authored_quads * 6)
+
+    # N5: the jar's visible leggings band per wearer.
+    bands: dict[str, float | None] = {}
+    band_ok = True
+    for wearer, family, jar_band in _BABY_ARMOR_WEARERS:
+        chest = rigs.get(f"armor_baby_{family}_chest")
+        feet = rigs.get(f"armor_baby_{family}_feet")
+        if chest is None or feet is None:
+            bands[wearer] = None
+            band_ok = False
+            continue
+        body = next((bone for path, bone in _baby_armor_bones(chest["bones"])
+                     if path == ("body",)), None)
+        if body is None or not body.get("cubes"):
+            bands[wearer] = None
+            band_ok = False
+            continue
+        body_cube = body["cubes"][0]
+        chest_bottom = ((body.get("pivot") or [0, 0, 0])[1] + body_cube["origin"][1]
+                        + body_cube["size"][1] + float(body_cube.get("inflate") or 0))
+        measured = []
+        for leg, foot in (("right_leg", "left_foot"), ("left_leg", "right_foot")):
+            leg_bone = next((bone for path, bone in _baby_armor_bones(feet["bones"])
+                             if path == (leg,)), None)
+            foot_bone = next((bone for path, bone in _baby_armor_bones(feet["bones"])
+                              if path == (leg, foot)), None)
+            if leg_bone is None:
+                measured = []
+                break
+            if foot_bone is not None and foot_bone.get("cubes"):
+                hang_y = (foot_bone.get("pivot") or [0, 0, 0])[1]
+                boot = foot_bone["cubes"][0]
+            elif leg_bone.get("cubes"):
+                # The hand-fitted pre-image hangs the boot cube on the leg joint itself.
+                hang_y = 0.0
+                boot = leg_bone["cubes"][0]
+            else:
+                measured = []
+                break
+            boot_top = (leg_bone.get("pivot") or [0, 0, 0])[1] + hang_y \
+                + boot["origin"][1] - float(boot.get("inflate") or 0)
+            measured.append(boot_top - chest_bottom)
+        bands[wearer] = round(measured[0], 4) if measured else None
+        if not measured or any(abs(value - jar_band) > 1e-3 for value in measured):
+            band_ok = False
+    probe.report["baby_leggings_bands"] = bands
+    rows["baby_leggings_band_is_the_jars"] = band_ok
+
+    # N6: the jar's boxes, joints, texOffs and face rectangles for every family and slot.
+    jar_ok = True
+    deviations: list[str] = []
+    faces = 0
+    densities: list[float] = []
+    for family in _BABY_ARMOR_SHELL_FAMILIES:
+        arm_shift = (0.5, -0.5) if family in ("piglin", "zombified_piglin") else (0.0, 0.0)
+        for slot in _BABY_ARMOR_SLOTS:
+            rig = rigs.get(f"armor_baby_{family}_{slot}")
+            if rig is None:
+                deviations.append(f"{family}/{slot}: no rig")
+                jar_ok = False
+                continue
+            bones = {path: bone for path, bone in _baby_armor_bones(rig.get("bones") or [])}
+            deform = _baby_armor_deform(family, slot)
+            for path, joint, uv, origin, size, mirror in _BABY_ARMOR_JAR_PARTS[slot]:
+                # `BABY_PIGLIN_ARMOR_ARM_OFFSET` (0.5, -0.5, 0): the jar subtracts its x from
+                # the right arm joint and adds it to the left, then adds its y to both.
+                shifted = slot == "chest" and path[0].endswith("_arm")
+                side = 1.0 if path[0] == "left_arm" else -1.0
+                joint = (joint[0] + (side * arm_shift[0] if shifted else 0.0),
+                         joint[1] + (arm_shift[1] if shifted else 0.0),
+                         joint[2])
+                jointed = bones.get((path[0],))
+                bone = bones.get(path)
+                if jointed is None or bone is None or not bone.get("cubes"):
+                    deviations.append(f"{family}/{slot}/{'/'.join(path)}: missing")
+                    jar_ok = False
+                    continue
+                pivot = jointed.get("pivot") or [0.0, 0.0, 0.0]
+                if any(abs(float(pivot[axis]) - joint[axis]) > 1e-4 for axis in range(3)):
+                    deviations.append(f"{family}/{slot}/{'/'.join(path)}: joint {pivot} != {joint}")
+                    jar_ok = False
+                for inner in path[1:-1]:
+                    inner_bone = bones.get((path[0], inner)) or {}
+                    inner_pivot = inner_bone.get("pivot") or [0.0, 0.0, 0.0]
+                    if any(abs(float(value)) > 1e-4 for value in inner_pivot):
+                        deviations.append(f"{family}/{slot}/{'/'.join(path)}: {inner} pivot")
+                        jar_ok = False
+                cube = bone["cubes"][0]
+                inflate = float(cube.get("inflate") or 0.0)
+                drawn_origin = [float(cube["origin"][axis]) - inflate for axis in range(3)]
+                drawn_size = [float(cube["size"][axis]) + 2 * inflate for axis in range(3)]
+                wanted_origin = [origin[axis] - deform[axis] for axis in range(3)]
+                wanted_size = [size[axis] + 2 * deform[axis] for axis in range(3)]
+                box_ok = (all(abs(drawn_origin[axis] - wanted_origin[axis]) <= 1e-4
+                              for axis in range(3))
+                          and all(abs(drawn_size[axis] - wanted_size[axis]) <= 1e-4
+                                  for axis in range(3)))
+                if not box_ok:
+                    deviations.append(f"{family}/{slot}/{'/'.join(path)}: box {drawn_origin} "
+                                      f"{drawn_size} != jar {wanted_origin} {wanted_size}")
+                    jar_ok = False
+                if ([float(value) for value in cube["uv"]] != [float(value) for value in uv]
+                        or bool(cube.get("mirror")) != mirror):
+                    deviations.append(f"{family}/{slot}/{'/'.join(path)}: texOffs/mirror")
+                    jar_ok = False
+                rects = _baby_armor_face_rects(uv, size)
+                for face, wanted in rects.items():
+                    drawn = (cube.get("faces") or {}).get(face) or rects[face]
+                    got = [abs(float(drawn[2]) - float(drawn[0])),
+                           abs(float(drawn[3]) - float(drawn[1]))]
+                    want = [abs(wanted[2] - wanted[0]), abs(wanted[3] - wanted[1])]
+                    if any(abs(a - b) > 1e-3 for a, b in zip(got, want)):
+                        deviations.append(f"{family}/{slot}/{'/'.join(path)}/{face}: "
+                                          f"rect {got} != {want}")
+                        jar_ok = False
+                    dims = _baby_armor_face_dims(face, drawn_size)
+                    faces += 1
+                    if dims[0] and dims[1]:
+                        densities.append(got[0] / dims[0])
+                        densities.append(got[1] / dims[1])
+    probe.report["baby_armor_shell_faces"] = faces
+    probe.report["baby_armor_shell_deviations"] = deviations[:24]
+    probe.report["baby_armor_texel_density_range"] = (
+        [round(min(densities), 4), round(max(densities), 4)] if densities else None)
+    rows["baby_armor_shell_faces_sample_the_jar_rects"] = jar_ok and faces == 270
+    # The three rows are independent claims on one fixture, so every verdict lands in the
+    # receipt before the run fails: the ledger reads one assertion per row, and stopping at the
+    # first red one would leave the other rows unevidenced on a control.
+    for name, ok in rows.items():
+        probe.report["assertions"][name] = bool(ok)
+    failed = [name for name, ok in rows.items() if not ok]
+    probe.report["visual_review_required"] = [
+        "Inspect shells.png: the authored checks prove the shipped numbers; the frame proves the "
+        "drowned's own four shells are what it draws, not that other families' texels are."
+    ]
+    if failed:
+        with runtime.phase("assertion"):
+            raise RuntimeError(f"{probe.report['id']} assertion failed: {failed[0]}")
 
 
 def _rig_body_layer(extraction: dict):
