@@ -1,0 +1,63 @@
+{
+  "id": "MODEL-OPUS-N7",
+  "verdict": "promoted",
+  "fix_commit": "client:a8d34e7d",
+  "fix_commit_full": "a8d34e7d490d19b0c5c6b4dab177f6603b84ba1f",
+  "promoted_at": "2026-11-28T17:04:18+00:00",
+  "tree_head": "1e09e245af4f0eaf93de39eefb7d4c74a11f53fe",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "client_fix": true,
+  "control_tree": "client",
+  "control": "client_receipt_pair",
+  "negative_control": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/ArmourBaby/.analysis/validation/20261128T165934-native-baby-armor-shells-1rho4jqo/result.json",
+    "client_head": "c410861df6e711787f9a86d505b2927bd45108a7",
+    "server_binary_sha256": "a892b2e8b774b0a91ec4c8acb607a09769b3e46cc53820c968cef505eeff3931",
+    "red": [
+      "harness:scene-shot:native-baby-armor-shells"
+    ],
+    "states": {
+      "harness:scene-shot:native-baby-armor-shells": "red"
+    }
+  },
+  "restored": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/ArmourBaby/.analysis/validation/20261128T165822-native-baby-armor-shells-m14trdbq/result.json",
+    "client_head": "a8d34e7d490d19b0c5c6b4dab177f6603b84ba1f",
+    "server_binary_sha256": "a892b2e8b774b0a91ec4c8acb607a09769b3e46cc53820c968cef505eeff3931",
+    "green": [
+      "harness:scene-shot:native-baby-armor-shells"
+    ],
+    "states": {
+      "harness:scene-shot:native-baby-armor-shells": "green"
+    },
+    "tree_head": "1e09e245af4f0eaf93de39eefb7d4c74a11f53fe",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/ArmourBaby/.analysis/validation/20261128T165822-native-baby-armor-shells-m14trdbq/result.json",
+    "client_head": "a8d34e7d490d19b0c5c6b4dab177f6603b84ba1f",
+    "server_binary_sha256": "a892b2e8b774b0a91ec4c8acb607a09769b3e46cc53820c968cef505eeff3931",
+    "green": [
+      "harness:scene-shot:native-baby-armor-shells"
+    ],
+    "states": {
+      "harness:scene-shot:native-baby-armor-shells": "green"
+    },
+    "tree_head": "1e09e245af4f0eaf93de39eefb7d4c74a11f53fe",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "client_control_delta": {
+    "fix_patch_id": "2190afc4d96b1024fa1de13b082b8195406e0011",
+    "paths": [
+      "assets/krasnokamen/models/entity/armor_baby_chest.json",
+      "assets/krasnokamen/models/entity/armor_baby_feet.json",
+      "assets/krasnokamen/models/entity/armor_baby_head.json",
+      "assets/krasnokamen/models/entity/armor_baby_legs.json"
+    ]
+  },
+  "candidate_refs": {},
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/ArmourBaby/.analysis/validation/20261128T170418-ledger-promote-mj14pz__"
+}
