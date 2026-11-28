@@ -15,7 +15,15 @@ regression = [
   "cargo:mc-core:settlements::construction::stall_tests::a_held_day_clock_does_not_stop_the_builder_stall_window",
   "cargo:mc-core:settlements::construction::stall_tests::a_released_builder_is_not_rebound_before_an_unshunned_builder",
 ]
-fix_commit = "23444357e"
+fix_commit = "patch:9f86e05ce0fd1f0de025f966a0abaea2ed19f1f0b224a3e88059bf16b1231d70"
+proving_refs = [
+  "cargo:mc-core:settlements::construction::stall_tests::a_builder_shun_lifts_on_its_game_tick_deadline",
+  "cargo:mc-core:settlements::construction::stall_tests::a_frozen_simulation_does_not_lift_a_builder_shun",
+  "cargo:mc-core:settlements::construction::stall_tests::an_unshunned_retrain_candidate_is_bound_before_a_shunned_native_builder",
+  "cargo:mc-core:settlements::construction::stall_tests::a_frozen_simulation_adds_no_builder_stall_window",
+  "cargo:mc-core:settlements::construction::stall_tests::a_released_builder_is_not_rebound_before_an_unshunned_builder",
+]
+repro_check = "Forward-ported control (CorePromote4, 2026-11-29, tree 42c2bb8fb): docs/bugs/fix-patches/SPAININTEG-F4-BUILDER-SHUN.patch reverses 23444357e's production hunks on HEAD (a/-side from git show 23444357e^, three-way for the doc-comment drift), keeping only the shun helper the kept tests call; the map is docs/bugs/promotions/SPAININTEG-F4-BUILDER-SHUN.hunks.md. On the reversed tree five proving refs are red at their own assertions (construction_stall_tests.rs:941/1050/1127/1162/1184) and two are green (a_sole_shunned_native_builder_is_still_assigned, a_held_day_clock_does_not_stop_the_builder_stall_window) so they are excluded as non-proving; HEAD keeps all seven green (receipts/SpainCloseout/probe-20261129.json). The row still needs a passed graphical real-client receipt (CivReceipts) before ledger promote can run."
 
 # Provenance recorded 2026-11-29 (wt/SpainCloseout): the behaviour landed on main as
 # 23444357e (the port commit the merge 2d1ecfe91 carries; `git blame` gives it the
