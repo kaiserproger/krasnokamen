@@ -1,0 +1,10 @@
+[[bug]]
+id = "AUTOCRAFT-QA-RESIDENT-PLANNER-RACES"
+title = "autocraft-qa passed only 1 of 22 runs on core 13eeb5a3e with client 95d3e340f"
+area = "harness"
+repro = "command"
+severity = "major"
+status = "open"
+source = "Observed by the PatchReceipts lane on 2026-11-28 while proving ISSUE-1-22: the candidate autocraft-qa run 20261128T163818-autocraft-qa-nalrikkt passed only after 22 attempts on core 13eeb5a3e, and the lane attributes the failures to resident/planner races. `ledger promote ISSUE-1-22` re-runs the same gate for its restore, so the promotion itself has to retry a flaky gate."
+repro_check = "Run `harness:autocraft-qa:all` repeatedly on one frozen tree and count passes; on 13eeb5a3e the lane reports roughly one pass in twenty runs. Not yet split into harness timing versus product race: the resident/planner attribution is the lane's observation, not a diagnosed mechanism. The row is closed by a diagnosed cause plus a control that fails at the race on the pre-fix tree and passes on the fixed tree, not by retrying until green."
+regression = ["harness:autocraft-qa:all"]

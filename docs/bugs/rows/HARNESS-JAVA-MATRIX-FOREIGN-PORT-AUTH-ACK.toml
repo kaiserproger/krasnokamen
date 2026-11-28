@@ -2,7 +2,7 @@
 id = "HARNESS-JAVA-MATRIX-FOREIGN-PORT-AUTH-ACK"
 title = "java-matrix hardcoded game port 26200 and wait_port accepted any listener, so on the shared host a colliding run's server died with 'Address already in use' while its clients joined the foreign server: the solaris-auth acknowledgement never arrived and the foreign server later kicked the client with 'logged in from another location'."
 area = "harness"
-repro = "client"
+repro = "source"
 severity = "major"
 status = "open"
 source = "java-matrix row tr.dupe.destroy_during_interaction:death_respawn.keep_inventory_false/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0@live; deterministic repro: a foreign solaris-v2 on 26200, then the row on the base code. Unit checks: tools.harness.test_harness ReadinessCleanupTests.test_wait_port_does_not_accept_a_foreign_listener (red with the fix reverted), test_wait_port_child_exit_wins_over_foreign_listener, tools.harness.test_java_matrix MatrixTest.test_server_instance_reserves_its_own_ports_instead_of_hardcoding."
