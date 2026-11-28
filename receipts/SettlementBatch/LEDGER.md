@@ -45,8 +45,8 @@ observed result.
   `cargo test -p mc-core --lib settlements::buildings::tests::the_house_certificate_boxes_match_the_footprints_they_inspect`
   → 1 passed in 1.71 s (`tests-green-20261129.log`).
 - **Cause of the one-block difference:** `crates/mc-core/assets/blueprints/house.json`
-  authors level 3 as 11 wide / 7 z rows / 9 layers with `cert = [11, 5, 7]`, the
-  same box as level 2. `crates/mc-core/src/settlements/blueprints.rs:661-666`
+  authors level 3 as 11 wide / 8 z rows / 9 layers with `cert = [11, 5, 7]` —
+  level 2's certificate box, which covers the first 7 z rows. `crates/mc-core/src/settlements/blueprints.rs:661-666`
   derives the certification bounds from that authored `cert` (x/z span, floor to
   `cert[1]-1`), and `:563-575` validates it against the level. The box is
   therefore the enclosed hull by construction; `docs/settlements/construction.md:27`
