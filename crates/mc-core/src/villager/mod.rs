@@ -42,7 +42,7 @@ mod shepherd_tests;
 mod sleep_return_tests;
 pub(crate) mod smelting;
 #[cfg(test)]
-mod smelting_tests;
+pub(crate) mod smelting_tests;
 pub(crate) mod soldier;
 pub(crate) use generated::generated_uuid;
 #[cfg(test)]

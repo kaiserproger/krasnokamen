@@ -188,6 +188,31 @@ pub(crate) struct Index {
     by_result: BTreeMap<u32, Vec<usize>>,
     ingredients: Vec<IngredientPlan>,
     has_model_outputs: bool,
+    /// Exact single-ingredient grid chains rooted in ordinary stone.
+    stone_recipes: Vec<StoneRecipe>,
+}
+
+struct FuelInputs<'a> {
+    stock: &'a mut BTreeMap<u32, u64>,
+    batches: BTreeMap<u32, u64>,
+    work: usize,
+}
+
+fn take_units(stock: &mut BTreeMap<u32, u64>, item: u32, need: u64) -> u64 {
+    let Some(available) = stock.get_mut(&item) else {
+        return 0;
+    };
+    let take = (*available).min(need);
+    *available -= take;
+    take
+}
+
+#[derive(Debug)]
+struct StoneRecipe {
+    output: u32,
+    parent: Option<usize>,
+    inputs: u32,
+    outputs: u32,
 }
 
 #[derive(Debug)]
@@ -207,6 +232,217 @@ struct IngredientPlan {
 }
 
 impl Index {
+    /// Subtract stocked derivatives before expanding whole grid batches.
+    /// Reverse order combines all demands on an intermediate before rounding.
+    pub(super) fn stone_demand(
+        &self,
+        stone: u32,
+        bill: &[(u32, u32)],
+        stock: impl FnOnce() -> BTreeMap<u32, u64>,
+    ) -> u32 {
+        let units = |item| {
+            bill.iter()
+                .find(|&&(id, _)| id == item)
+                .map_or(0, |&(_, n)| n)
+        };
+        let mut stone = units(stone);
+        if !self
+            .stone_recipes
+            .iter()
+            .any(|recipe| units(recipe.output) > 0)
+        {
+            return stone;
+        }
+        let stock = stock();
+        let mut demand: Vec<_> = self
+            .stone_recipes
+            .iter()
+            .map(|recipe| units(recipe.output))
+            .collect();
+        for (index, recipe) in self.stone_recipes.iter().enumerate().rev() {
+            let available = stock.get(&recipe.output).copied().unwrap_or(0);
+            let missing =
+                demand[index].saturating_sub(u32::try_from(available).unwrap_or(u32::MAX));
+            let input = missing
+                .div_ceil(recipe.outputs)
+                .saturating_mul(recipe.inputs);
+            let target = match recipe.parent {
+                Some(parent) => &mut demand[parent],
+                None => &mut stone,
+            };
+            *target = target.saturating_add(input);
+        }
+        stone
+    }
+
+    /// Compile the simple, exact chains masonry uses from the admitted grid
+    /// index. Every edge points back to stone or a previously resolved result.
+    fn stone_recipes(&self, stone: u32) -> Vec<StoneRecipe> {
+        let mut chain: Vec<StoneRecipe> = Vec::new();
+        for _ in 0..MAX_DEPTH {
+            let previous = chain.len();
+            for (&output, candidates) in &self.by_result {
+                if output == stone || chain.iter().any(|recipe| recipe.output == output) {
+                    continue;
+                }
+                let Some(recipe) = candidates.iter().find_map(|&candidate| {
+                    let plan = &self.recipes[candidate];
+                    let ingredients = plan.ingredients.as_ref()?;
+                    let &[input] = self.ingredients[*ingredients.first()?]
+                        .accepted_items
+                        .as_slice()
+                    else {
+                        return None;
+                    };
+                    if !ingredients
+                        .iter()
+                        .all(|&i| self.ingredients[i].accepted_items == [input])
+                    {
+                        return None;
+                    }
+                    let parent = if input == stone {
+                        None
+                    } else {
+                        Some(
+                            chain[..previous]
+                                .iter()
+                                .position(|recipe| recipe.output == input)?,
+                        )
+                    };
+                    Some(StoneRecipe {
+                        output,
+                        parent,
+                        inputs: ingredients.len() as u32,
+                        outputs: plan.count as u32,
+                    })
+                }) else {
+                    continue;
+                };
+                chain.push(recipe);
+            }
+            if chain.len() == previous {
+                break;
+            }
+        }
+        chain
+    }
+
+    /// Subtract the active bill's physical inputs, even when an unrelated
+    /// missing material prevents the whole bill from being funded today.
+    /// This is a reservation projection, not a funding proof or a craft.
+    pub(super) fn reserve_fuel_inputs(&self, bill: &[(u32, u32)], stock: &mut BTreeMap<u32, u64>) {
+        // Reserve every direct line before spending any ingredients.
+        let deficits: Vec<_> = bill
+            .iter()
+            .filter_map(|&(item, need)| {
+                let missing = u64::from(need) - take_units(stock, item, u64::from(need));
+                (missing > 0).then_some((item, missing))
+            })
+            .collect();
+        let mut projection = FuelInputs {
+            stock,
+            batches: BTreeMap::new(),
+            work: MAX_WORK,
+        };
+        for (item, missing) in deficits {
+            self.reserve_recipe_inputs(&mut projection, item, missing, 0);
+        }
+        if projection.work == 0 {
+            // An incomplete reservation never authorizes spending fuel.
+            projection.stock.clear();
+        }
+    }
+
+    fn reserve_recipe_inputs(
+        &self,
+        plan: &mut FuelInputs<'_>,
+        item: u32,
+        need: u64,
+        depth: u8,
+    ) -> bool {
+        let missing = need - take_units(&mut plan.batches, item, need);
+        if missing == 0 {
+            return true;
+        }
+        if depth >= MAX_DEPTH || plan.work == 0 {
+            return false;
+        }
+        let Some((recipe, ingredients)) = self
+            .for_item(item)
+            .iter()
+            .filter_map(|&index| {
+                let recipe = &self.recipes[index];
+                Some((recipe, recipe.ingredients.as_deref()?))
+            })
+            .min_by_key(|(recipe, ingredients)| {
+                let batches = missing.div_ceil(recipe.count as u64);
+                ingredients
+                    .iter()
+                    .enumerate()
+                    .fold(0_u64, |total, (at, &ingredient)| {
+                        let units = batches.saturating_mul(
+                            ingredients[..=at]
+                                .iter()
+                                .filter(|&&i| i == ingredient)
+                                .count() as u64,
+                        );
+                        let available = self.ingredients[ingredient].accepted_items.iter().fold(
+                            0_u64,
+                            |n, choice| {
+                                n.saturating_add(plan.stock.get(choice).copied().unwrap_or(0))
+                                    .saturating_add(plan.batches.get(choice).copied().unwrap_or(0))
+                            },
+                        );
+                        total.saturating_add(u64::from(available < units))
+                    })
+            })
+        else {
+            return false;
+        };
+        let batches = missing.div_ceil(recipe.count as u64);
+        plan.work = plan.work.saturating_sub(ingredients.len());
+        if plan.work == 0 {
+            return false;
+        }
+        // Repeated ingredient slots share a single quantity and batch.
+        let mut covered = true;
+        for (at, &ingredient) in ingredients.iter().enumerate() {
+            if ingredients[..at].contains(&ingredient) {
+                continue;
+            }
+            let units = batches.saturating_mul(
+                ingredients[at..]
+                    .iter()
+                    .filter(|&&i| i == ingredient)
+                    .count() as u64,
+            );
+            let choices = &self.ingredients[ingredient].accepted_items;
+            let mut left = units;
+            for &choice in choices {
+                left -= take_units(plan.stock, choice, left);
+                left -= take_units(&mut plan.batches, choice, left);
+                if left == 0 {
+                    break;
+                }
+            }
+            if left > 0 {
+                if let Some(&choice) = choices
+                    .iter()
+                    .find(|&&choice| !self.for_item(choice).is_empty())
+                {
+                    covered &= self.reserve_recipe_inputs(plan, choice, left, depth + 1);
+                } else {
+                    covered = false;
+                }
+            }
+        }
+        let remainder = missing % recipe.count as u64;
+        if covered && remainder != 0 {
+            *plan.batches.entry(item).or_default() += recipe.count as u64 - remainder;
+        }
+        covered
+    }
+
     pub(crate) fn build(
         items: &mc_data::items::ItemRegistry,
         facts: &mc_data::item_components::ItemFactsTable,
@@ -299,6 +535,11 @@ impl Index {
                         .then_some(position)
                 })
                 .collect();
+        }
+        if let Some(stone) =
+            items.id_of(&mc_data::Identifier::parse("stone").expect("valid item id"))
+        {
+            index.stone_recipes = index.stone_recipes(stone);
         }
         index
     }

@@ -3222,6 +3222,53 @@ fn gatherer_demand(
     })
 }
 
+/// Stone units for active work only, before subtracting banked stone and
+/// furnace/carry commitments. A builder's own carry is netted in its bill;
+/// stocked derivatives cover their own cells before grid inputs are counted.
+pub(crate) fn stone_demand(state: &TickState, id: SettlementId, stone: u32) -> Option<u32> {
+    let bill = joint_active_bill(state, id)?;
+    if bill.is_empty() {
+        return Some(0);
+    }
+    Some(
+        state
+            .registry
+            .construction_crafting
+            .stone_demand(stone, &bill, || free_build_stock(state, id)),
+    )
+}
+
+fn free_build_stock(state: &TickState, id: SettlementId) -> std::collections::BTreeMap<u32, u64> {
+    let mut stock = std::collections::BTreeMap::new();
+    for image in executor::source_images(state, id) {
+        if let Ok(free) = super::inventory::unreserved_stock(state, &image) {
+            for (item, count) in free {
+                *stock.entry(item).or_insert(0) += count;
+            }
+        }
+    }
+    stock
+}
+
+/// Stock beyond the active bill, with the acting tender's fetched fuel
+/// included so a project change can reclaim it before furnace insertion.
+pub(crate) fn furnace_fuel_surplus(
+    state: &TickState,
+    id: SettlementId,
+    carried_fuel: impl Iterator<Item = (u32, u32)>,
+) -> Option<std::collections::BTreeMap<u32, u64>> {
+    let bill = joint_active_bill(state, id)?;
+    let mut stock = free_build_stock(state, id);
+    for (item, count) in carried_fuel {
+        *stock.entry(item).or_default() += u64::from(count);
+    }
+    state
+        .registry
+        .construction_crafting
+        .reserve_fuel_inputs(&bill, &mut stock);
+    Some(stock)
+}
+
 /// Current bounded construction target, before subtracting the iron pipeline.
 /// A pending owner order takes priority. Otherwise the larger of the active
 /// project and the largest single autonomous candidate (not the sum of
@@ -3675,6 +3722,9 @@ pub(crate) mod tests;
 #[cfg(test)]
 #[path = "construction_carry_release_tests.rs"]
 pub(crate) mod carry_release_tests;
+#[cfg(test)]
+#[path = "construction_smelting_tests.rs"]
+pub(crate) mod smelting_tests;
 
 #[cfg(test)]
 #[path = "construction_culture_tests.rs"]

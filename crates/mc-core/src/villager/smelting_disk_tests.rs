@@ -243,6 +243,7 @@ fn furnace_phase_round_trips_nbt_and_changes_the_worker_journal() {
     resident.smelting = Some(smelting::Task {
         furnace: [FURNACE.0, FURNACE.1, FURNACE.2],
         phase: smelting::Phase::Deliver,
+        product: smelting::Product::Iron,
         carried: Default::default(),
     });
     assert!(!persistence::journal_eq(&resident, &before));
@@ -252,6 +253,221 @@ fn furnace_phase_round_trips_nbt_and_changes_the_worker_journal() {
         persistence::villager_from_fields(&state.registry.items, &fields, state.tick).unwrap();
     assert_eq!(loaded.smelting, resident.smelting);
     assert!(persistence::journal_eq(&loaded, &resident));
+}
+
+#[test]
+fn stone_smelting_wal_fetch_and_checkpoint_mid_cook_conserve_custody() {
+    use crate::boundary::TickOutput;
+    use crate::journal::{JournalEntry, JournalWriter};
+    use crate::settlements::construction::smelting_tests::start_bill;
+    use crate::villager::smelting::{Phase, Product};
+    use mc_inventory::furnace::{FUEL, INPUT, OUTPUT};
+
+    for mid_cook in [false, true] {
+        let directory = tempfile::tempdir().unwrap();
+        let config = CoreConfig::new(directory.path().to_path_buf(), 42);
+        let (mut state, worker, _) = disk_setup(&config);
+        let slot = state.entities.slot_of(worker).unwrap();
+        let town = state
+            .entities
+            .row(slot)
+            .villager
+            .as_ref()
+            .unwrap()
+            .settlement
+            .unwrap();
+        let cobble = mining::item_id(&state, "cobblestone").unwrap();
+        let stone = mining::item_id(&state, "stone").unwrap();
+        let coal = mining::item_id(&state, "coal").unwrap();
+        let diamond = mining::item_id(&state, "diamond").unwrap();
+        let bank = &mut state.block_entities.get_mut(&CHEST).unwrap().slots;
+        bank[0] = ItemStack::EMPTY;
+        bank[2] = ItemStack::new(cobble, 20);
+        let resident = state.entities.row_mut(slot).villager.as_mut().unwrap();
+        resident.inventory[0] = Some(ItemStack::new(diamond, 1));
+        start_bill(&mut state, town, &[("minecraft:stone", 12)]);
+        let original = counts(&state);
+        let base_tick = state.tick + 1;
+        if !mid_cook {
+            state.tick = base_tick;
+            checkpoint(&mut state, &config);
+        }
+        assert!(tend(&mut state, slot).is_none());
+        let v = state.entities.row(slot).villager.as_ref().unwrap();
+        assert_eq!(
+            v.smelting.map(|t| (t.product, t.phase)),
+            Some((Product::Stone, Phase::Load))
+        );
+        assert!(
+            v.inventory
+                .iter()
+                .flatten()
+                .any(|s| s.item_id == cobble && s.count == 12)
+        );
+        state.tick += 1;
+        if mid_cook {
+            assert!(tend(&mut state, slot).is_none());
+            arrive(&mut state, slot, [FURNACE.0, FURNACE.1, FURNACE.2]);
+            state.tick += 1;
+            assert!(tend(&mut state, slot).is_none());
+            let mut writes = Vec::new();
+            for _ in 0..201 {
+                crate::tick::tick_furnaces(&mut state, &mut writes, None);
+                for (at, block) in writes.drain(..) {
+                    state.world.set_block(at.x, at.y, at.z, block);
+                }
+                state.tick += 1;
+            }
+            let f = &state.block_entities[&FURNACE];
+            assert_eq!(f.slots[INPUT], ItemStack::new(cobble, 11));
+            assert_eq!(f.slots[FUEL], ItemStack::new(coal, 1));
+            assert_eq!(f.slots[OUTPUT], ItemStack::new(stone, 1));
+            assert_eq!(f.furnace.as_ref().unwrap().cook_progress, 1);
+        }
+        let before = counts(&state);
+        let before_furnace = state.block_entities[&FURNACE].clone();
+        let row = state.entities.row(slot);
+        let uuid = row.uuid;
+        let before_worker =
+            crate::villager::persistence::journal_image(row.villager.as_ref().unwrap());
+        let registry = std::sync::Arc::clone(&state.registry);
+        if mid_cook {
+            checkpoint(&mut state, &config);
+        } else {
+            // The isolated work driver advances native time by hand; align
+            // the live chunk clock with the WAL output boundary before capture.
+            state.refresh_active_chunks(state.tick);
+            let output = TickOutput {
+                tick: state.tick,
+                snapshot: Default::default(),
+                changes: Default::default(),
+                times: Default::default(),
+            };
+            let entries = crate::core::journal_entries_for_tick(&mut state, &output).unwrap();
+            assert!(entries.iter().any(|entry| matches!(
+                entry, JournalEntry::Entity { villager: Some(v), .. }
+                if v.smelting == before_worker.smelting
+            )));
+            assert!(entries.iter().any(|entry| matches!(
+                entry, JournalEntry::BlockEntity { pos, slots, .. }
+                if *pos == [CHEST.0, CHEST.1, CHEST.2] && *slots == state.block_entities[&CHEST].slots
+            )));
+            let mut writer =
+                JournalWriter::open_recovered_test(&config.world_dir, 1, base_tick, base_tick)
+                    .unwrap();
+            writer.append(output.tick, output.tick, &entries).unwrap();
+            writer.flush().unwrap();
+        }
+        drop(state);
+        let mut state =
+            crate::core::recover_dimension_state(&config, Dimension::Overworld).unwrap();
+        state.registry = registry;
+        activate(&mut state);
+        crate::tick::sync_chunk_block_entities(&mut state);
+        let slot = state.entities.slot_of_uuid(uuid).unwrap();
+        assert_eq!(counts(&state), before);
+        assert_eq!(state.block_entities[&FURNACE].slots, before_furnace.slots);
+        assert_eq!(
+            state.block_entities[&FURNACE].furnace,
+            before_furnace.furnace
+        );
+        let v = state.entities.row(slot).villager.as_ref().unwrap();
+        assert_eq!(v.inventory, before_worker.inventory);
+        assert_eq!(v.smelting, before_worker.smelting);
+
+        state.day_time = 3000;
+        let mut writes = Vec::new();
+        for _ in 0..3_000 {
+            if let Some(at) = tend(&mut state, slot) {
+                arrive(&mut state, slot, [at.x, at.y, at.z]);
+            }
+            crate::tick::tick_furnaces(&mut state, &mut writes, None);
+            for (at, block) in writes.drain(..) {
+                state.world.set_block(at.x, at.y, at.z, block);
+            }
+            state.tick += 1;
+        }
+        let mut expected = original;
+        *expected.get_mut(&cobble).unwrap() -= 12;
+        *expected.get_mut(&coal).unwrap() -= 2;
+        expected.insert(stone, 12);
+        assert_eq!(
+            counts(&state),
+            expected,
+            "restart must neither replay nor lose a transfer"
+        );
+        assert_eq!(
+            state.block_entities[&CHEST]
+                .slots
+                .iter()
+                .filter(|s| s.item_id == stone)
+                .map(|s| s.count)
+                .sum::<i32>(),
+            12
+        );
+    }
+}
+
+#[test]
+fn saved_smelting_task_converts_only_absent_product_and_preserves_receipts() {
+    use crate::villager::{
+        persistence,
+        smelting::{Product, Task},
+    };
+    use mc_nbt::Tag;
+    let (state, worker, _) = setup();
+    let slot = state.entities.slot_of(worker).unwrap();
+    let resident = state.entities.row(slot).villager.as_ref().unwrap();
+    let mut fields =
+        persistence::villager_to_fields(&state.registry.items, resident, state.tick).unwrap();
+    let raw = mining::item_id(&state, "raw_iron").unwrap();
+    let mut receipts = [0; 8];
+    receipts[4] = 2;
+    let carried = receipts
+        .map(|count| serde_json::json!({"item": if count == 0 { 0 } else { raw }, "count": count}));
+    let legacy = serde_json::json!({"furnace": [11, 201, 3], "phase": "Load", "carried": carried});
+    let runtime_index = fields
+        .iter()
+        .position(|(name, _)| name == "krasnokamen:VillagerRuntime")
+        .unwrap();
+    let mut decode = |task: &serde_json::Value| {
+        let Tag::Compound(runtime) = &mut fields[runtime_index].1 else {
+            unreachable!()
+        };
+        runtime.retain(|(name, _)| name != "KrasnokamenSmelting");
+        runtime.push(("KrasnokamenSmelting".into(), Tag::String(task.to_string())));
+        persistence::villager_from_fields(&state.registry.items, &fields, state.tick)
+            .map(|v| v.smelting)
+    };
+    let task = decode(&legacy).unwrap().unwrap();
+    assert_eq!(task.product, Product::Iron);
+    let mut explicit = legacy.clone();
+    explicit["product"] = "iron".into();
+    assert_eq!(
+        serde_json::to_value(task).unwrap(),
+        explicit,
+        "conversion preserves every receipt; writers emit identity"
+    );
+    assert!(
+        decode(&serde_json::Value::Null).is_err(),
+        "a present whole-task null must not erase the task"
+    );
+    for product in [
+        serde_json::Value::Null,
+        "copper".into(),
+        "collection".into(),
+    ] {
+        let mut invalid = legacy.clone();
+        invalid["product"] = product;
+        assert!(
+            decode(&invalid).is_err(),
+            "invalid persisted task {invalid}"
+        );
+        assert!(
+            serde_json::from_value::<Task>(invalid).is_err(),
+            "WAL task codec must also refuse"
+        );
+    }
 }
 
 #[path = "smelting_provisioning_disk_tests.rs"]

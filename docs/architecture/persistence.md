@@ -774,6 +774,27 @@ handles, so the paths are idempotent; with unpoisoned owner mutexes a plain
 `drop(core)` never detaches a running owner or frees a lease an owner may still
 write. Regression: `core_drop_join_tests::plain_drop_holds_the_world_lease_until_the_publication_commits`.
 
+### Settlement furnace tasks
+
+Villager checkpoint NBT (`KrasnokamenSmelting`) and WAL images encode the
+same task: furnace position, phase, product and per-slot carry receipts.
+An otherwise valid task with no product is converted to iron when decoded
+(the only product in the old format). New images always write the identity;
+unknown or null identities and a collection task in load phase refuse decoding.
+Receipts do not hold items. The real source slots, furnace contents and clocks,
+and villager carry still use their ordinary fenced post-images and checkpoint
+transaction. The planner's per-product promises are rebuilt, not restored.
+The manifest version is unchanged because its fields did not change. A binary
+from before the product field rejects a villager image containing it: the old
+task decoder denied unknown fields. That error aborts checkpoint entity
+hydration or WAL decoding during startup. A task that has since finished can
+still trigger the refusal if its image remains in the replayable WAL tail.
+Use a matching pre-upgrade backup to downgrade; clearing this specific
+incompatibility in place requires a checkpoint without the new task field
+and pruning the covered WAL. In checkpoint NBT, only absence of the
+`KrasnokamenSmelting` tag means no task; a JSON string containing `null`
+is invalid.
+
 ### Corpses
 
 A killed living mob keeps its body for 20 ticks (vanilla `deathTime`) so

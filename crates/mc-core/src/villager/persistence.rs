@@ -1164,7 +1164,14 @@ pub(crate) fn villager_from_fields(
     }
     state.mining_progress = progress_from_tag(runtime, "KrasnokamenMiningProgress")?;
     state.lumber_progress = progress_from_tag(runtime, "KrasnokamenLumberProgress")?;
-    state.smelting = progress_from_tag(runtime, "KrasnokamenSmelting")?;
+    const SMELTING: &str = "KrasnokamenSmelting";
+    state.smelting = match field(runtime, SMELTING)? {
+        None => None,
+        Some(Tag::String(json)) => {
+            Some(serde_json::from_str(json).map_err(|_| VillagerNbtError::Invalid(SMELTING))?)
+        }
+        Some(_) => return Err(VillagerNbtError::Invalid(SMELTING)),
+    };
     state.soldier = progress_from_tag(runtime, "KrasnokamenSoldier")?;
     if field(fields, "ConversionTime")?.is_some() {
         state.conversion_time = Some(integer(fields, "ConversionTime", -1)?);

@@ -436,6 +436,7 @@ fn caravan_admission_preserves_an_active_tenders_carry() {
     worker.smelting = Some(crate::villager::smelting::Task {
         furnace: [8, 201, 8],
         phase: crate::villager::smelting::Phase::Load,
+        product: crate::villager::smelting::Product::Iron,
         carried: Default::default(),
     });
     let before = worker.inventory.clone();
