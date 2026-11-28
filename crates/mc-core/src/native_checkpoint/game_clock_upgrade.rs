@@ -318,6 +318,7 @@ pub fn write_converted_checkpoint(
     image.globals.retain(|key, _| {
         !key.starts_with("settlement/")
             && !key.starts_with("transit/")
+            && !key.starts_with("founding/")
             && key != "settlement_sequence"
     });
     image

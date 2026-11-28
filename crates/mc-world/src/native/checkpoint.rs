@@ -339,6 +339,28 @@ fn validate_globals(
         .keys()
         .filter(|key| key.starts_with("settlement/"))
         .count();
+    // Outpost survey side rows: `founding/<canonical settlement id>`, one per
+    // surveyed settlement, never part of the civil record.
+    let mut founding_rows = 0;
+    for (key, record) in globals {
+        let Some(suffix) = key.strip_prefix("founding/") else {
+            continue;
+        };
+        if suffix.is_empty()
+            || suffix.len() > 20
+            || (suffix.len() > 1 && suffix.starts_with('0'))
+            || !suffix.bytes().all(|byte: u8| byte.is_ascii_digit())
+            || suffix.parse::<u64>().unwrap_or(0) == 0
+        {
+            return Err(failure("global", "non-canonical founding survey row key"));
+        }
+        validate_envelope(record)?;
+        if record.captured_tick != tick {
+            return Err(failure(key.as_str(), "capture tick mismatch"));
+        }
+        json(key.as_str(), record)?;
+        founding_rows += 1;
+    }
     if let Some(record) = globals.get("settlement_sequence") {
         validate_envelope(record)?;
         if record.captured_tick != tick {
@@ -461,6 +483,7 @@ fn validate_globals(
             + command_storage_rows
             + battle_rows
             + transit_rows
+            + founding_rows
     {
         return Err(NativeError::GlobalDomains);
     }

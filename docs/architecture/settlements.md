@@ -326,10 +326,33 @@ alongside the world and telemetry; the chronicle does not invent lost history.
 The owner-approved founding schema and its five committee amendments are
 recorded in [owner decisions](../settlements/OWNER_DECISIONS.md#daughter-founding--owner-approved-2026-11-15).
 Main requires independent persistence review before integration.
-A styled owned town with at least 24 residents considers one complete, fed
-household at a time. The initial outpost has three house beds, so admission
-requires two or three members, including at least two adults, with no military,
-conversion or economic reservation. No resident is spawned for expansion.
+A styled owned town with at least 24 residents first considers a complete, fed
+household of two or three members, including at least two adults, with no military,
+conversion or economic reservation. Otherwise D68 splits the largest household
+(equal sizes: lexicographically lowest key, so `"1-10"` precedes `"1-9"`) that
+can retain an adult: its two lowest-id available adults form a new `Split`
+household. Reserved adults, wandering villagers, Builders and outbound migration
+walkers cannot leave; transit members have no living body and cannot be selected.
+The selected adults must satisfy the same food admission as a whole household.
+A whole household must also be together in this world: the tick counts every
+dimension's living members and adults once, before the dimension coordinator
+takes the sibling worlds, so a family with an adult or child in another
+dimension is never taken for a whole family. A split still counts the adult who
+stays in another dimension when it decides that the family can spare two.
+Children stay. No resident is spawned and the outpost still has three house beds.
+
+Only after the entire site survey succeeds do existing `detach`/`form` operations
+allocate the new household key, change those two memberships and assign
+`founding.household`, synchronously in one native tick. The parent retains its
+household key, home, bed memories, remaining members and all physical stock;
+leavers keep their carried inventories, without copying or transferring stock.
+There are no new persisted fields or schema changes: the existing settlement
+post-image (household sequence, household records and founding) and villager
+post-images (household keys) share one native WAL batch. A crash between the
+in-memory split and admission has no published batch and recovers the old image.
+A published split stays a separate household if its expedition is later
+cancelled; there is no merge back. The next admission considers it as a whole
+household first, if it is ready.
 
 The parent persists only an optional `founding` object containing a ground-level
 `destination` and the existing `household` key. It reserves a loaded, buildable
@@ -338,6 +361,34 @@ claims. Four ordinary paid projects build three Spanish houses and a Spanish
 plaza. Construction progress (stages, completed work and the advance watermark)
 remains in the existing structure ledger. An outpost is not yet a civil
 settlement, and its beds are not available to the parent allocator.
+
+Admission surveys one loaded outpost candidate per planning pass. It starts at
+the four compass points `radius + 40` blocks from the parent, then alternates
+eight-block lateral offsets along each face of that ring. Each face walks its
+half-open side, so one sweep visits every ring column, and the four corners
+exactly once. Candidate faces use a dedicated survey position per settlement,
+independent of autonomous site search, journaled and checkpointed as its own
+`founding/<id>` side row: a restart continues the sweep instead of repeating
+it, and a refusal moves no civil record. A steep
+compass point does not permanently exclude neighbouring legal ground; the same
+territory, forest provenance, overlap, support and paid-preparation checks apply.
+Neither a completed church nor a fortress is a founding prerequisite.
+
+An outpost's preparation walks its own bounded claim from the future plaza's
+western storage apron to each authored entrance, not the parent's street lattice.
+The corridor is bounded by the reserved volume in all three axes: its floor and
+its cleared head must stay between the claim's floor and ceiling, so a walk that
+descends below the claim is not access.
+All seven supported west-side columns seed the graph; blocking one after
+admission leaves the other approach columns available. If the entire apron or every
+route is obstructed, unstarted sites wait for access rather than clear a
+protected obstruction or cancel the household's expedition.
+This loaded-ground graph is transient and grants no civil territory: it uses
+the parent's actual record for forest provenance, retained edits and planted
+tree protection. The ordinary preparation manifest contains its corridor and
+lot clearing, and the existing executor credits felled logs to physical parent
+storage. Every outpost lot needs a proven route, even when tree-free; no chunk
+load, radius change, free clearing or alternate loot path is part of the proof.
 
 After all four physical structures are committed and validate, one native
 tick prepares and publishes the parent, daughter, reissued daughter building

@@ -1049,6 +1049,42 @@ SCENARIOS: dict[str, Scenario] = {
         proves="the armour layer's own bbox (`entity_extraction.entity_layer_geometry`, CM-4, the largest `Armor*` slice) as the scale-free ratio depth/width (`armour_z_over_x_in_range` 1.00..1.15): measured on the pair's own pinned clients before the ledger pair, the jar's `createBabyArmorMeshSet` shells span 9.02 x 12.86 x 9.66 px, ratio 1.071, against the hand-fitted pre-image's 16.38 x 16.13 x 10.50, ratio 0.641; `baby_armor_cpu_path` holds the fixture on the CPU path and the yaw-0 summon keeps x and z apart",
         limits="the drowned family's shells' own bounding depths only; the shoulder texels (the see-through row), the legging band under the boots and the generic `armor_baby_*` reachability stay with MODEL-OPUS-N5/N7 and their own witnesses, and the pair is recorded in docs/bugs/promotions/MODEL-OPUS-N1.hunks.md",
     ),
+    "native-cminor-chick": _entry(
+        id="native-cminor-chick", summary="A baby chicken draws the child assembly, not the adult-style stack",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-cminor-chick", requires=("xvfb",),
+        sources=("tools/harness/cminor_models_scene.json", "tools/harness/backends/scene_shot_checks.py"),
+        fixture="private native client, one CPU-path baby chicken per shot at a fixed pad and camera, HUD default: a temperate chick (`IsBaby:1b`, NoAI) and a `variant:'minecraft:cold'` chick, `Rotation:[0f,0f]`",
+        proves="`entity_extraction.entities` names `chicken_baby` / `cold_chicken_baby` and the largest `EntityCutout` layer's world bounds give the child silhouette: height/width 0.80..1.50, where the pre-image's adult-style stack measures 1.83 (6 px wide, 11 tall against the child's 6x6), with the feet on the pad top",
+        limits="one camera and one frame per climate; the beak/toe texels stay unit-covered (krasnokamen_models::tests), and the frames still need a visual review",
+    ),
+    "native-cminor-cows": _entry(
+        id="native-cminor-cows", summary="The cold and warm cow and calf draw their climate rigs",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-cminor-cows", requires=("xvfb",),
+        sources=("tools/harness/cminor_models_scene.json", "tools/harness/backends/scene_shot_checks.py"),
+        fixture="private native client, one cow per shot at a fixed pad and camera, HUD default: the cold and warm adult and calf (`variant:'minecraft:cold'`/`'minecraft:warm'`, `IsBaby:1b` for the calves), each NoAI with `Rotation:[0f,0f]`",
+        proves="the frame's `entities` record names `cold_cow`, `cold_cow_baby`, `warm_cow` and `warm_cow_baby` - the rig `presentation::rig` selects from the variant's `model` only when the client ships it, so the temperate fallback (`cow`) is the pre-image's red - and the layer's bounds put each rig on the pad top",
+        limits="one camera and one frame per animal; the stub horn shape and the pink muzzle island stay unit-covered, and the frames still need a visual review",
+    ),
+    "native-cminor-nautilus": _entry(
+        id="native-cminor-nautilus", summary="The warm zombie nautilus draws its authored shell down to its feet",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-cminor-nautilus", requires=("xvfb",),
+        sources=("tools/harness/cminor_models_scene.json", "tools/harness/backends/scene_shot_checks.py"),
+        fixture="private native client, one `minecraft:zombie_nautilus` with `variant:'minecraft:warm'`, NoAI, at a fixed pad and camera, HUD default; the nautilus is not a `crowd::KINDS` member, so it reports its own layer",
+        proves="the frame's `entities` record names `warm_zombie_nautilus` (the pre-image ships no such rig, so the warm variant cannot resolve and no warm shell draws) and the layer's lowest geometry sits on the pad top, so the shell reaches the feet instead of floating",
+        limits="one camera and one frame; the face's heading and the fan/tentacle texels stay unit-covered, and the frame still needs a visual review",
+    ),
+    "native-cminor-holy-chest": _entry(
+        id="native-cminor-holy-chest", summary="The holy battle chest draws armour cubes, not static effect planes",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-cminor-holy-chest", requires=("xvfb",),
+        sources=("tools/harness/cminor_models_scene.json", "tools/harness/backends/scene_shot_checks.py"),
+        fixture="private native client, one `minecraft:armor_stand` at a fixed pad and camera with `equipment:{chest:{id:'minecraft:iron_chestplate',components:{'minecraft:equippable':{slot:'chest',asset_id:'krasnokamen_battle:holy'}}}}` (the equippable asset plus slot 4 selects `minecraft:battle_holy_chest#main`), HUD default; an armour stand is not a `crowd::KINDS` member, so its armour layer is reported",
+        proves="the armour layer's own slice is the authored 20-cube set: 720 indices and a 0.995-block height, against the pre-image's twelve effect planes (1152 indices, 1.937 blocks tall), both measured on the pair's own pinned clients",
+        limits="one camera and one frame; the armour texels stay unit-covered (`holy_chest_omits_static_effect_planes_but_keeps_armor`), and the frame still needs a visual review",
+    ),
     "native-entity-bogged": _entry(
         id="native-entity-bogged", summary="A bogged submits the 26.3 rig's own cube layer",
         owner="core:harness", evidence="graphical", profile="scene-shot",
@@ -1236,6 +1272,22 @@ SCENARIOS: dict[str, Scenario] = {
         sources=("tools/harness/gait_phase_scene.json", "tools/harness/backends/scene_shot.py"),
         proves="same-frame walk phase, visible dark spider body and no death-tinted zombie pixels in its camera ROI",
         limits="fixed native gait fixture, night vision and camera; not arbitrary entity occlusion",
+    ),
+    "native-entity-relative-trajectory": _entry(
+        id="native-entity-relative-trajectory",
+        summary="A closed +/-0.01 entity trajectory leaves the native client on the server's endpoint",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-entity-relative-trajectory", requires=("xvfb",),
+        sources=("tools/harness/entity_relative_trajectory_scene.json",
+                 "tools/harness/backends/scene_shot_checks.py"),
+        fixture="private native client on seed 100; one gravity-free armour stand on a stone pad, "
+                "driven 192 times up +0.01 and back to the same y by console tp, each endpoint held "
+                "four client ticks so it is its own relative move",
+        proves="the client's own received entity y after the closed trajectory is within 0.02 blocks "
+               "of the y the server last set; flooring the raw displacement instead loses 1/4096 per "
+               "cycle (0.047 blocks here, 0.25 at the cargo oracle's 1024)",
+        limits="one entity type, one axis, no rotation-only trajectory; the drift is read from the "
+               "client's entity list, not from its rendered frame",
     ),
     "java-gait-sidecar": _entry(
         id="java-gait-sidecar", summary="Java gait screenshots retain the rendered zombie and spider phases",
@@ -1709,7 +1761,7 @@ SCENARIOS: dict[str, Scenario] = {
         scenario_id="native-v2-input-sand", requires=("xvfb",),
         sources=("tools/harness/backends/native_v2.py", "tools/harness/backends/native_player_input.py"),
         fixture="sand 30 blocks above a private obsidian pad; stepped at one tick per second, then running world",
-        proves="frozen server holds the falling block between steps; falling entity predicts vanilla gravity between position updates, source clears, sand lands; retained airborne/descent/landing frames",
+        proves="frozen server holds the falling block between steps; falling entity predicts vanilla gravity and is presented at its current predicted tick between position updates, source clears, sand lands; retained airborne/descent/landing frames",
         limits="frames require visual review; not Windows/VNC transport",
     ),
     "native-v2-frozen-witness": _entry(
@@ -1719,7 +1771,7 @@ SCENARIOS: dict[str, Scenario] = {
         sources=("tools/harness/backends/native_v2.py", "tools/harness/backends/native_frozen_witness.py"),
         fixture="admin tick freeze; declared summoned item and falling-block witnesses with fixed UUIDs",
         proves="presented_position equals the received position after one stepped tick under freeze",
-        limits="needs a quiet host (load15 < 12); bounds each capture and records a slow frame",
+        limits="needs a quiet host (load15 < 12); a failed bounded capture makes the run inconclusive",
     ),
     "native-v2-map-markers": _entry(
         id="native-v2-map-markers", summary="The held map draws the frame marker the server decorated, in its own region",

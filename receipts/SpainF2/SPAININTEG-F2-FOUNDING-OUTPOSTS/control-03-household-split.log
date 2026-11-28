@@ -1,0 +1,36 @@
+# Control 3 — large-household daughter split (row SPAININTEG-F2-FOUNDING-OUTPOSTS)
+
+Commit under test: 8f9d2b3a8 (port 3), the production admission hunks in
+`construction_founding.rs`: whole-household priority, D68 split selection, the
+food/exhaustion pre-checks and the `detach`/`form` publication.
+
+Control: on the final branch tree the admission was reverted to the pre-D68
+production form — a cursor-chosen household, gated on `household_ready`, with
+`split = None` — while `split_members` and `observe_split` were kept so the
+regression tests still compile (the source's own "production-only admission
+revert"). No test was changed.
+
+Command:
+    mem-run.sh -m 12G cargo nextest run -p mc-core --lib founding::split_tests
+
+Result: 5 of 10 split tests RED; the five that test `split_members` selection in
+isolation still pass, as designed:
+
+    FAIL founding_split_counts_the_adult_staying_in_another_dimension
+    FAIL founding_split_admission_preserves_parent_children_beds_and_every_item
+    FAIL founding_split_sigkill_recovers_whole_admission_or_unsplit_parent
+    FAIL founding_split_whole_household_goes_first_despite_cursor_on_larger_family
+    FAIL founding_split_surveys_each_site_once_with_multiple_households
+    Summary [   7.169s] 10 tests run: 5 passed, 5 failed, 5505 skipped
+
+The row's own assertions, e.g.:
+
+    thread '...founding_split_admission_preserves_parent_children_beds_and_every_item' panicked at .../construction_founding_split_tests.rs:321:5
+    assertion `left == right` failed          (split admission)
+    thread '...founding_split_whole_household_goes_first_despite_cursor_on_larger_family' panicked at .../construction_founding_split_tests.rs:350:41:
+    called `Option::unwrap()` on a `None` value   (no admission at all)
+    thread '...founding_split_surveys_each_site_once_with_multiple_households' panicked at .../construction_founding_split_tests.rs:308:5:
+    assertion `left == right` failed: left None, right Some(FoundingExpedition { destination: [144, 200, 16], household: "1-5" })
+
+Restore: `cp` of the saved file; `git status` clean afterwards. Green on the
+branch (85/85 founding tests, job bg_11066).

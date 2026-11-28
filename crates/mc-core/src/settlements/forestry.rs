@@ -49,6 +49,10 @@ pub(crate) struct Clearance {
     /// inside the territory a registered planted tree on the route is felled
     /// whole like a tree on the lot, so it is not an obstacle to reach a lot.
     fells_planted: bool,
+    /// The outpost claim this plan belongs to, when it is a founding site. The
+    /// caller owns the value because admission plans a site before its civil
+    /// record exists; it also keeps `cells`' signature stable.
+    pub(super) founding: Option<super::construction::FoundingExpedition>,
 }
 
 impl Default for Clearance {
@@ -63,6 +67,7 @@ impl Default for Clearance {
             territory: None,
             history_only: false,
             fells_planted: false,
+            founding: None,
         }
     }
 }
@@ -1141,11 +1146,17 @@ pub(crate) fn cells(
             lot.push([x, y, z]);
         }
     }
-    let route =
-        super::layout::Network::for_construction(state, record).construction_access(project);
+    let route = if let Some(expedition) = clearance.founding.as_ref() {
+        super::construction::founding::outpost_access::route(state, record, expedition, project)
+    } else {
+        super::layout::Network::for_construction(state, record).construction_access(project)
+    };
     let mut columns = match route {
         Some(route) => route,
-        None if !lot_has_tree && !planted_crown_overlaps(state, bounds) => {
+        None if clearance.founding.is_none()
+            && !lot_has_tree
+            && !planted_crown_overlaps(state, bounds) =>
+        {
             return Some(Preparation {
                 cells: Vec::new(),
                 corridor: None,

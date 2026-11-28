@@ -1,0 +1,31 @@
+# Control 2a — dedicated runtime survey cursor (row SPAININTEG-F2-FOUNDING-OUTPOSTS)
+
+Commit under test: b952c7543 (port 2), hunk "Keep the outpost survey in
+per-settlement runtime scratch" in `construction_founding.rs`.
+
+Control: on the final branch tree, the survey position was read from the
+persisted record cursor again (the pre-fix source), while the advance still
+wrote runtime scratch:
+
+    let cursor = record.construction_cursor;
+
+No other change. The ordinary funded autonomous site search writes
+`record.construction_cursor`, which is exactly the overwrite the fix removes.
+
+Command:
+    mem-run.sh -m 12G cargo nextest run -p mc-core --lib \
+      survey_reaches_a_lateral_site_during_funded_autonomous_site_search
+
+Result: RED at the test's own admission assertion
+(construction_founding_access_tests.rs:88), after four funded passes that keep
+resetting the record cursor to the refused east compass point:
+
+    FAIL [   5.086s] (1/1) mc-core settlements::construction::founding::tests::access_tests::survey_reaches_a_lateral_site_during_funded_autonomous_site_search
+    thread '...' panicked at crates/mc-core/src/settlements/construction_founding_access_tests.rs:88:5:
+    assertion `left == right` failed
+      left: None
+     right: Some(FoundingExpedition { destination: [144, 200, 16], household: "1-1" })
+     Summary [   5.093s] 1 test run: 0 passed, 1 failed, 5514 skipped
+
+Restore: `cp` of the saved file; `git status` clean afterwards. Green on the
+branch (85/85 founding tests, job bg_11066).

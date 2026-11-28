@@ -10,3 +10,7 @@ regression = ["python:tools.harness.test_native_matrix:NativeMatrixTests.test_he
 repro_check = "Assertion-level control evidence exists (receipts/HarnessFix4/TEST-NATIVE-HEALTH.red.log/.green.log) but is not the row's acceptance: the row needs one passed full native-matrix wave whose health intervals cover the restart boundary. The boundary cannot be closed today: NativeMatrix.restart() records restart_boundaries[].unobserved_shutdown_gap = 'between final metrics read and server stop', and mc-edge aborts the load-metrics task on both shutdown paths (crates/mc-edge/src/server.rs load_metrics.abort()), so no final metrics document survives the stop. Producing the receipt therefore needs (a) the server to persist one final load-metrics snapshot at shutdown and (b) a full wave run (~hours, one gate slot); neither is in this pack."
 fix_commit = "ef67d139e"
 failing_first = "reported"
+# REVERSAL WITHDRAWN (Main, 2026-11-28): the rebuilt patch's minus side does not exist in
+# `git show ef67d139e^:tools/harness/backends/native_matrix.py` (checked line by line), so it was written for the control
+# rather than taken from the pre-image, which PITFALLS forbids; the patch is deleted and
+# fix_commit is back to the real commit.

@@ -26,4 +26,9 @@ source = "Owner host 2026-11-14 18:53-19:48: receipts/BvItemCache/g2x/chain-V2.s
 repro = "manual"
 regression = ["python:tools.dev.test_scene_slot:ExclusiveWindowSceneSlot.test_exclusive_window_refuses_new_slot", "python:tools.dev.test_scene_slot:ExclusiveWindowSceneSlot.test_nested_runner_preserves_window_marker", "python:tools.dev.test_scene_slot:ExclusiveWindowSceneSlot.test_exclusive_window_reuses_outer_slot", "python:tools.dev.test_scene_slot:SceneSlot.test_refuses_to_take_a_slot_inside_an_exclusive_window", "python:tools.dev.test_scene_slot:SceneSlot.test_window_inside_a_held_slot_reuses_it"]
 failing_first = "reported"
-fix_commit = "c7fc3ab52"
+fix_commit = "patch:2128a2f69e10b9a435c8b693c5a6e47323180c3fa639b939f92583e722690781"
+# REPRO KIND CORRECTED (Main, 2026-11-28): the reproduction is a command, not a manual client session — two gates started so the second waits for an exclusive window — and the proof is tools.dev.test_scene_slot. `manual` made the ledger demand a real-client receipt this row can never have.
+# REPRO REVERTED (Main, 2026-11-28): `command` is wrong here — regressions.py refuses a
+# fixed command row without a `cargo:` ref through the same command path, and this row's
+# proof is python unit tests of the shell scripts. Kept open; see
+# LEDGER-NO-PROOF-KIND-FOR-SCRIPT-TOOLING for the gap.
