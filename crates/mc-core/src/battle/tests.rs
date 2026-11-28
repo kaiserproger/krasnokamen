@@ -602,6 +602,74 @@ fn native_cache_fixture() -> (crate::tick::TickState, EntityId, EntityId) {
 }
 
 #[test]
+fn held_foot_soldier_does_not_undo_each_terrain_step() {
+    let mut state = fixture();
+    state.tickets.insert(
+        "battle-foot-steering".into(),
+        (crate::boundary::ChunkPos { x: 0, z: 0 }, 0),
+    );
+    // VISIBLE.md's held archer at the 45-degree boundary, translated onto flat
+    // ground. Its nominal slot straddles the column that refuses the probe.
+    let start = [8.0, 64.0, 7.5];
+    let blocked = [9.0, 64.0, 8.5];
+    let stone = state.registry.states.stone;
+    for y in 64..66 {
+        state.world.set_block(8, y, 8, stone);
+    }
+    state.world.fold_overlay();
+    let id = spawn(&mut state, 1, "minecraft:husk", start);
+    let slot = state.entities.slot_of(id).unwrap();
+    state.entities.row_mut(slot).persistent = true;
+    state
+        .hostile
+        .battle
+        .formation
+        .add_regiment(
+            formation::RegimentSpec {
+                id: 1,
+                faction: 1,
+                origin: blocked,
+                facing: [0.0, 1.0],
+                files: 1,
+                frontage: 1.0,
+                order: formation::Order::Hold,
+            },
+            &[id],
+        )
+        .unwrap();
+    state.hostile.battle.running = true;
+
+    let mut previous_pos = start;
+    let mut previous_step = [0.0; 2];
+    for tick in 0..40 {
+        crate::tick::run_tick(&mut state, &[]);
+        assert_eq!(state.hostile.battle.formation.heading_target(0), blocked);
+        let pos = state.entities.pos(slot);
+        let step = [pos[0] - previous_pos[0], pos[2] - previous_pos[2]];
+        let dot = step[0] * previous_step[0] + step[1] * previous_step[1];
+        assert!(
+            dot >= -1e-8,
+            "tick {tick}: opposite terrain steps {previous_step:?} and {step:?}"
+        );
+        previous_pos = pos;
+        previous_step = step;
+    }
+    assert_eq!(previous_pos, start, "a solid nominal slot should settle");
+
+    // A newly reachable goal must move the same body again, not latch a stop.
+    let open = [5.0, 64.0, 5.5];
+    state.hostile.battle.formation.regiments[0].spec.origin = open;
+    for _ in 0..60 {
+        crate::tick::run_tick(&mut state, &[]);
+    }
+    let pos = state.entities.pos(slot);
+    assert!(
+        mc_physics::mth::length2(pos[0] - open[0], pos[2] - open[2]) < 0.2,
+        "reachable goal {open:?} was not approached: {pos:?}"
+    );
+}
+
+#[test]
 fn native_cached_facts_invalidate_no_ai_between_ticks() {
     let (mut state, rider, _) = native_cache_fixture();
     let slot = state.entities.slot_of(rider).unwrap();
