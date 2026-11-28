@@ -178,7 +178,8 @@ fn closing_slot_is_released_only_after_lifecycle_cleanup() {
     let admin = crate::admin::Admin::open(dir.path()).unwrap();
     let registry = ConnectionRegistry::new();
     let id = registry.joining_id();
-    let lifecycle = ConnectionLifecycle::new(&registry, &admin, id);
+    let profiles = crate::profile_store::ProfileProperties::default();
+    let lifecycle = ConnectionLifecycle::new(&registry, &admin, &profiles, id);
     registry.remove(id);
     let next = registry.alloc_id();
     assert!(
@@ -319,8 +320,9 @@ async fn delivery_close_wakes_owner_and_aborts_pending_writer() {
     let (ready, waiting) = tokio::sync::oneshot::channel();
     let task_registry = Arc::clone(&registry);
     let task_admin = Arc::clone(&admin);
+    let profiles = crate::profile_store::ProfileProperties::default();
     let owner = tokio::spawn(async move {
-        let mut lifecycle = ConnectionLifecycle::new(&task_registry, &task_admin, id);
+        let mut lifecycle = ConnectionLifecycle::new(&task_registry, &task_admin, &profiles, id);
         lifecycle.writer = Some(writer);
         let cancelled = lifecycle.cancelled.take().unwrap();
         ready.send(()).unwrap();
@@ -360,8 +362,9 @@ async fn task_cancellation_releases_admission_admin_and_writer() {
     let (ready, waiting) = tokio::sync::oneshot::channel();
     let task_registry = Arc::clone(&registry);
     let task_admin = Arc::clone(&admin);
+    let profiles = crate::profile_store::ProfileProperties::default();
     let task = tokio::spawn(async move {
-        let mut lifecycle = ConnectionLifecycle::new(&task_registry, &task_admin, id);
+        let mut lifecycle = ConnectionLifecycle::new(&task_registry, &task_admin, &profiles, id);
         lifecycle.writer = Some(writer);
         ready.send(()).unwrap();
         std::future::pending::<()>().await;
@@ -390,7 +393,8 @@ fn an_ordinary_lifecycle_drop_records_no_close_cause() {
     let admin = crate::admin::Admin::open(dir.path()).unwrap();
     let registry = ConnectionRegistry::new();
     let id = registry.joining_id();
-    drop(ConnectionLifecycle::new(&registry, &admin, id));
+    let profiles = crate::profile_store::ProfileProperties::default();
+    drop(ConnectionLifecycle::new(&registry, &admin, &profiles, id));
     let causes = registry.close_causes();
     assert!(
         causes.is_empty(),

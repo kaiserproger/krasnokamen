@@ -155,7 +155,12 @@ pub(super) async fn handle_connection(
         .map(|a| a.to_string())
         .unwrap_or_else(|_| "<unknown>".to_owned());
     let id = server.connections.alloc_id();
-    let mut lifecycle = ConnectionLifecycle::new(&server.connections, &server.admin, id);
+    let mut lifecycle = ConnectionLifecycle::new(
+        &server.connections,
+        &server.admin,
+        &server.profile_properties,
+        id,
+    );
     let cancelled = lifecycle.cancelled.take().expect("one connection owner");
     let result = tokio::select! {
         biased;
@@ -282,6 +287,13 @@ async fn run_connection(
     else {
         return Ok(());
     };
+    // Vanilla `ServerPlayer.getGameProfile()` keeps the login's properties and the
+    // tab-list entry enumerates them; without this row no skin, cape or elytra a
+    // login published (online mode or a Velocity forwarder) ever reaches a client.
+    lifecycle.uuid = Some(outcome.uuid);
+    server
+        .profile_properties
+        .set(outcome.uuid, outcome.properties.clone());
 
     // Vanilla `verifyLoginAndFinishConnectionSetup` runs `canPlayerLogin` (server full) before
     // `disconnectAllPlayersWithProfile`: a full server refuses a same-profile login and the

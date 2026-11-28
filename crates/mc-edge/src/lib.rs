@@ -58,6 +58,7 @@ pub mod operator_cli;
 pub mod plan;
 pub mod play;
 mod plugin_loader;
+pub(crate) mod profile_store;
 pub mod proxy;
 pub mod recipes;
 pub mod recorder;

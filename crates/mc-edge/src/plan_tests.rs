@@ -100,6 +100,70 @@ fn authenticated_roster_replaces_a_provisional_player_object_once() {
     assert!(!is_undelivered(&viewer, entity));
 }
 
+/// MODEL-OPUS-CAPES / MODEL-PLACED-HEAD-PROFILE: the roster entry must carry the
+/// login's signed `textures` property. Vanilla enumerates
+/// `ServerPlayer.getGameProfile()`, and the client decodes its skin, cape, elytra
+/// and the listed-profile head skin from exactly this property; an empty list
+/// leaves every player on the default skin.
+#[test]
+fn roster_player_info_forwards_the_admitted_login_properties() {
+    use mc_protocol::packets::play::PlayerInfoUpdate;
+
+    let mut viewer = viewer_at(1, [8.0, 64.0, 8.0]);
+    let store = Arc::new(crate::profile_store::ProfileProperties::default());
+    let self_uuid = uuid::Uuid::from_u128(1);
+    let other_uuid = uuid::Uuid::from_u128(2);
+    let textures = mc_protocol::packets::login::GameProfileProperty {
+        name: "textures".into(),
+        value: "eyJ0ZXh0dXJlcyI6e30=".into(),
+        signature: Some("c2ln".into()),
+    };
+    store.set(self_uuid, vec![textures.clone()]);
+    viewer.profile_properties = Some(Arc::clone(&store));
+    let roster = PlayerChange::Roster {
+        players: vec![
+            mc_core::dimensions::RosterPlayer {
+                connection: ConnectionId(1),
+                entity: EntityId(1),
+                uuid: self_uuid,
+                name: "Self".into(),
+                game_mode: 0,
+            },
+            mc_core::dimensions::RosterPlayer {
+                connection: ConnectionId(2),
+                entity: EntityId(2),
+                uuid: other_uuid,
+                name: "Other".into(),
+                game_mode: 0,
+            },
+        ]
+        .into(),
+        removed: Arc::from([]),
+    };
+    let packets = plan_player_changes(&[roster], &mut viewer);
+    let update = packets
+        .iter()
+        .find(|packet| packet.id == PlayerInfoUpdate::ID)
+        .expect("roster update is planned");
+    let decoded = PlayerInfoUpdate::decode(&mut &body_of(update)[..]).unwrap();
+    let entry = |uuid: uuid::Uuid| {
+        decoded
+            .entries
+            .iter()
+            .find(|entry| entry.profile_id == uuid)
+            .expect("every roster player is listed")
+    };
+    assert_eq!(
+        entry(self_uuid).properties,
+        vec![textures],
+        "the admitted login property rides its own tab-list entry"
+    );
+    assert!(
+        entry(other_uuid).properties.is_empty(),
+        "a player without an admitted profile keeps the pre-forwarding shape"
+    );
+}
+
 #[test]
 fn player_air_supply_is_reliable_own_metadata_without_world_credit() {
     let mut viewer = viewer_at(1, [8.0, 64.0, 8.0]);

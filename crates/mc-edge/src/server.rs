@@ -261,6 +261,10 @@ pub struct EdgeServer {
     pub cfg: EdgeConfig,
     /// Live connection registry (for pump routing + dashboard roster).
     pub connections: Arc<ConnectionRegistry>,
+    /// Admitted login profile properties (the signed `textures` payload), keyed by
+    /// player UUID, forwarded into every roster `PlayerInfoUpdate` like vanilla
+    /// `ServerPlayer.getGameProfile()`.
+    pub(crate) profile_properties: Arc<crate::profile_store::ProfileProperties>,
     pre_play_addresses: crate::conn_limit::AddressLimiter,
     /// Server-wide cap on concurrent pre-play connections, independent of the
     /// per-address limits above.
@@ -493,6 +497,7 @@ impl EdgeServer {
             wire,
             cfg,
             connections,
+            profile_properties: Arc::new(crate::profile_store::ProfileProperties::default()),
             pre_play_addresses,
             pre_play,
             dashboard,
