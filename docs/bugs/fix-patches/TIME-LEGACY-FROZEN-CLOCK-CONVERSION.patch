@@ -1,0 +1,51 @@
+diff --git a/crates/mc-core/src/native_checkpoint.rs b/crates/mc-core/src/native_checkpoint.rs
+index 12dbfb015..96724a847 100644
+--- a/crates/mc-core/src/native_checkpoint.rs
++++ b/crates/mc-core/src/native_checkpoint.rs
+@@ -974,9 +974,20 @@ fn recover_with_clock(
+             Ok(())
+         })
+         .map_err(|e| CoreError::Storage(e.to_string()))?;
+-    let initial_clock = manifest.climate.map(|image| image.game_clock);
++    let initial_clock = manifest.climate.map(|image| match image.game_clock {
++        crate::weather::GameClockImage::Held {
++            game_ticks,
++            held_since: None,
++        } if legacy => crate::weather::GameClockImage::Held {
++            game_ticks,
++            held_since: Some(manifest.tick),
++        },
++        clock => clock,
++    });
+     let mut game_clock = crate::journal::ReplayGameClock::new(manifest.tick, initial_clock)?;
+-    game_clock.observe_debt_stamp(manifest.climate, manifest.tick)?;
++    if !legacy {
++        game_clock.observe_debt_stamp(manifest.climate, manifest.tick)?;
++    }
+     let recovered_tick = crate::journal::visit_complete_batches_after(
+         &config.world_dir.join("journal"),
+         manifest.tick,
+@@ -1052,7 +1063,11 @@ fn recover_with_clock(
+     )?;
+     let clock_tick = dimensions[&Dimension::Overworld].tick;
+     let held_ticks = clock_tick - game_clock.game_ticks(clock_tick);
+-    let anchored_since = game_clock.finish_debt_upgrade(clock_tick)?;
++    let anchored_since = if legacy {
++        0
++    } else {
++        game_clock.finish_debt_upgrade(clock_tick)?
++    };
+     for (&dimension, replay) in &mut dimensions {
+         crate::journal::advance_replay_clocks_with_clock(replay, &game_clock, held_ticks, legacy);
+         replay.plugins.validate()?;
+@@ -1085,7 +1100,9 @@ fn recover_with_clock(
+     let scoreboard = root.scoreboard.clone();
+     let bossbars = root.bossbars.clone();
+     let climate = root.climate.map(|mut image| {
+-        image.sim_debt_anchored_since = Some(anchored_since);
++        if !legacy {
++            image.sim_debt_anchored_since = Some(anchored_since);
++        }
+         image
+     });
+     let difficulty = root.difficulty;
