@@ -449,8 +449,6 @@ fn smelting_spends_surplus_coal_while_unplaced_torches_stay_funded() {
 
 #[test]
 fn smelting_larger_masonry_bill_stalls_at_the_unplaced_torch_reservation() {
-    use mc_inventory::furnace::{FUEL, INPUT};
-
     let (mut state, worker, _) = setup();
     let worker = state.entities.slot_of(worker).unwrap();
     let id = state
@@ -486,9 +484,15 @@ fn smelting_larger_masonry_bill_stalls_at_the_unplaced_torch_reservation() {
     assert_eq!(bank(&state, id, stone), 8);
     assert_eq!(bank(&state, id, coal), 2);
     let furnace = &state.block_entities[&FURNACE];
-    assert_eq!(furnace.slots[INPUT], ItemStack::new(cobble, 16));
-    assert!(furnace.slots[FUEL].is_empty());
-    assert!(!furnace.furnace.as_ref().unwrap().is_lit());
+    assert!(
+        furnace.slots.iter().all(ItemStack::is_empty),
+        "the stalled batch remainder returns to storage instead of locking the furnace"
+    );
+    assert_eq!(
+        bank(&state, id, cobble),
+        16,
+        "the uncooked remainder is back in the bank"
+    );
     let stock = executor::source_images(&state, id);
     assert!(super::super::construction_crafting::can_fund(
         &state,
@@ -519,6 +523,75 @@ fn smelting_larger_masonry_bill_stalls_at_the_unplaced_torch_reservation() {
     expected.remove(&cobble);
     expected.insert(stone, 24);
     assert_eq!(counts(&state), expected);
+}
+
+#[test]
+fn cancelling_the_bill_returns_the_batch_remainder() {
+    use mc_inventory::furnace::INPUT;
+
+    let (mut state, worker, _) = setup();
+    let worker = state.entities.slot_of(worker).unwrap();
+    let id = state
+        .entities
+        .row(worker)
+        .villager
+        .as_ref()
+        .unwrap()
+        .settlement
+        .unwrap();
+    let (cobble, coal) = (item(&state, "cobblestone"), item(&state, "coal"));
+    state.block_entities.get_mut(&CHEST).unwrap().slots[..3].clone_from_slice(&[
+        ItemStack::new(cobble, 8),
+        ItemStack::new(coal, 1),
+        ItemStack::EMPTY,
+    ]);
+    let handle = start_bill(&mut state, id, &[("minecraft:stone", 8)]);
+    let step = |state: &mut TickState| {
+        if let Some(at) = tend(state, worker) {
+            arrive(state, worker, [at.x, at.y, at.z]);
+        }
+    };
+    let chunks: rustc_hash::FxHashSet<_> = crate::villager::smelting::owned_furnaces(&state, id)
+        .map(|[x, _, z]| mc_world::ChunkPos {
+            x: x.div_euclid(16),
+            z: z.div_euclid(16),
+        })
+        .collect();
+    state.world.set_block_only_chunks(chunks.clone());
+    for _ in 0..8 {
+        step(&mut state);
+    }
+    assert_eq!(
+        state.block_entities[&FURNACE].slots[INPUT],
+        ItemStack::new(cobble, 8),
+        "the whole batch is placed before the bill is cancelled"
+    );
+    let mut writes = Vec::new();
+    for &chunk in &chunks {
+        crate::tick::tick_furnaces(&mut state, &mut writes, Some((chunk, 400)));
+    }
+    for (at, raw) in writes.drain(..) {
+        state.world.set_block_catch_up(at.x, at.y, at.z, raw);
+    }
+    state.world.fold_overlay();
+    let cooked = 8 - state.block_entities[&FURNACE].slots[INPUT].count;
+    assert!(
+        (1..8).contains(&cooked),
+        "part of the batch cooked before the cancel: {cooked}"
+    );
+    super::cancel_project(&mut state, id, &handle).unwrap();
+    for _ in 0..16 {
+        step(&mut state);
+    }
+    assert!(
+        state.block_entities[&FURNACE].slots[INPUT].is_empty(),
+        "the cancelled bill's uncooked remainder leaves the furnace"
+    );
+    assert_eq!(
+        bank(&state, id, cobble),
+        8 - cooked,
+        "the uncooked remainder is back in the bank"
+    );
 }
 
 #[test]

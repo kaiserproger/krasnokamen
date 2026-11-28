@@ -8,10 +8,24 @@ use std::collections::BTreeMap;
 pub(crate) struct Cache {
     tick: Option<u64>,
     towns: BTreeMap<SettlementId, Slice>,
+    /// Raw material a settlement's tender placed into an owned furnace and has
+    /// not recovered. Derived, never persisted: a restart cannot return what it
+    /// cannot prove the town placed, so no dupe path exists.
+    pub(crate) batches: BTreeMap<[i32; 3], Batch>,
     #[cfg(test)]
     pub(crate) snapshots: usize,
     #[cfg(test)]
     pub(crate) demand_scans: usize,
+}
+
+/// One settlement-placed furnace batch. `count` never exceeds what the furnace
+/// still holds; cooking consumes it first because the town placed it first.
+#[derive(Clone, Copy)]
+pub(crate) struct Batch {
+    pub(crate) settlement: SettlementId,
+    pub(crate) product: Product,
+    pub(crate) raw: u32,
+    pub(crate) count: u32,
 }
 
 #[derive(Default)]
