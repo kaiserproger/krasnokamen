@@ -1,0 +1,65 @@
+{
+  "id": "MODEL-PANE-ALPHA",
+  "verdict": "promoted",
+  "fix_commit": "client:a7d204d8f5ee0e9cfce53f483c75aef37a7a09a8",
+  "fix_commit_full": "a7d204d8f5ee0e9cfce53f483c75aef37a7a09a8",
+  "promoted_at": "2026-11-28T14:21:42+00:00",
+  "tree_head": "05c133178c1be9c671e6a3ce22d53d650e57a502",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "client_fix": true,
+  "control_tree": "client",
+  "control": "client_receipt_pair",
+  "negative_control": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/ClientNativeA/.analysis/validation/20261128T141746-native-pane-gui-dy2tzuck/result.json",
+    "client_head": "aeff2b4baeeea46a6db077e2c3bc751f554f7fef",
+    "server_binary_sha256": "255997ed61256dd284eace9c1327ac18cc6c129d012ee1058a4779aa481304bc",
+    "red": [
+      "harness:scene-shot:native-pane-gui"
+    ],
+    "states": {
+      "harness:scene-shot:native-pane-gui": "red"
+    }
+  },
+  "restored": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/ClientNativeA/.analysis/validation/20261128T141708-native-pane-gui-c_pej26d/result.json",
+    "client_head": "a7d204d8f5ee0e9cfce53f483c75aef37a7a09a8",
+    "server_binary_sha256": "255997ed61256dd284eace9c1327ac18cc6c129d012ee1058a4779aa481304bc",
+    "green": [
+      "harness:scene-shot:native-pane-gui"
+    ],
+    "states": {
+      "harness:scene-shot:native-pane-gui": "green"
+    },
+    "tree_head": "05c133178c1be9c671e6a3ce22d53d650e57a502",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/ClientNativeA/.analysis/validation/20261128T141708-native-pane-gui-c_pej26d/result.json",
+    "client_head": "a7d204d8f5ee0e9cfce53f483c75aef37a7a09a8",
+    "server_binary_sha256": "255997ed61256dd284eace9c1327ac18cc6c129d012ee1058a4779aa481304bc",
+    "green": [
+      "harness:scene-shot:native-pane-gui"
+    ],
+    "states": {
+      "harness:scene-shot:native-pane-gui": "green"
+    },
+    "tree_head": "05c133178c1be9c671e6a3ce22d53d650e57a502",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "client_control_delta": {
+    "fix_patch_id": "d555a113d479c50ef3c6d2e62823ef4dcbfc499f",
+    "paths": [
+      "src/ui/state.rs"
+    ]
+  },
+  "candidate_refs": {
+    "client:krasnokamen-client:ui::state::item_projection_tests::gui_blended_item_draws_only_the_facing_side_after_rotation": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/ClientNativeA/.analysis/validation/20261128T142140-ledger-promote-jml2821p"
+}
