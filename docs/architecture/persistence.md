@@ -274,7 +274,7 @@ belonged to this reserved volume: an older binary refuses a record taller than
 is no downgrade path.
 An older binary refuses a new world too: its ledger decoder needs the fields
 the meta key no longer has. See OPERATING
-[Structure ledger format](../OPERATING.md#structure-ledger-format).
+[Structure ledger format](../OPERATING.md#changing-the-binary).
 
 Each advance checks its next unprocessed cell, not already-worked cells. Mismatch
 re-derives live state; outside owner's per-cell 3D territory it retains forestry/
