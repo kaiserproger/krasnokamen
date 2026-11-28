@@ -4,10 +4,11 @@ title = "No receipt shows the damage fixture's regeneration gamerule being accep
 area = "harness"
 repro = "source"
 severity = "major"
-status = "open"
+status = "fixed"
 source = "Split from DAMAGE-GATE-REJECTED-REGENERATION-RULE (D123 review, 2026-11-27). The earlier promotion reversed only the acknowledgement wait, not the rejected rule name. b7020b427 sent `natural_regeneration`; 23f4e4b11 corrected it to `natural_health_regeneration`."
 regression = ["harness:entities:native-v2-p4-damage"]
 proving_assertions = { "harness:entities:native-v2-p4-damage" = "damage_regeneration_disabled_on_server" }
 fix_commit = "patch:9e14f19457b1dd9e147badb4ad086ebeb04701139c94d5e5ebfd624614fa8708"
 failing_first = "reported"
 repro_check = "Reverse only the historical gamerule spelling with the row patch and run `python3 -m tools.harness run scenario native-v2-p4-damage --client native --windowed`. The same ordered canonical read-back and acknowledgement assertion remain in the control arm; inspect `regeneration_fixture_feedback` and `damage_regeneration_disabled_on_server`. CANDIDATE DID NOT COMPLETE (Main, 2026-11-28 18:10): the candidate run on aea046a1b (pin aea046a1b88c, real client, 528 s) died in automation with 'minecraft_wait_ticks failed: input interrupted because the player died' after the gamerule checks had passed (result 20261128T110048-native-v2-p4-damage-msm5wgvl: both damage_regeneration_disabled_on_server and damage_regeneration_readback_ordered are true; the failure observation records a lava death). The reverted-tree control failed at damage_regeneration_disabled_on_server (20261128T105950-native-v2-p4-damage-_5vbj9de). The candidate still needs a passed receipt; no host-load cause has been established. The row stays open."
+promotion = "docs/bugs/promotions/DAMAGE-GATE-REJECTED-REGENERATION-RULE-REMAINDER.json"

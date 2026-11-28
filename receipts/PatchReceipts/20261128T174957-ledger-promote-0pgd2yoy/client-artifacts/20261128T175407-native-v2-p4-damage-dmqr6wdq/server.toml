@@ -1,0 +1,16 @@
+[server]
+name = "shared-entities-probe"
+motd = "Shared Python MCP gameplay probe"
+view_distance = 4
+simulation_distance = 4
+[network]
+bind_address = "127.0.0.1"
+port = 51525
+[auth]
+online_mode = false
+[plugins]
+directory = "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261128T175407-native-v2-p4-damage-dmqr6wdq/plugins"
+[data]
+world_dir = "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261128T175407-native-v2-p4-damage-dmqr6wdq/world"
+vanilla_data_dir = "/run/media/kaiserroman/games/solaris-work/wt/PatchReceipts/data/vanilla"
+seed = 81

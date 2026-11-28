@@ -1,0 +1,2 @@
+[harness] run profile=village-qa artifact=/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261128T181531-village-qa-uz156wwn
+[harness] PASS profile=village-qa status=passed artifact=/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261128T181531-village-qa-uz156wwn in 135.2s

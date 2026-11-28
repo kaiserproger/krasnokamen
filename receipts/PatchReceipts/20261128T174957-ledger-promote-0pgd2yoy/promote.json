@@ -1,0 +1,66 @@
+{
+  "id": "DAMAGE-GATE-REJECTED-REGENERATION-RULE-REMAINDER",
+  "verdict": "promoted",
+  "fix_commit": "patch:9e14f19457b1dd9e147badb4ad086ebeb04701139c94d5e5ebfd624614fa8708",
+  "fix_commit_full": "patch:9e14f19457b1dd9e147badb4ad086ebeb04701139c94d5e5ebfd624614fa8708",
+  "promoted_at": "2026-11-28T18:00:49+00:00",
+  "tree_head": "13eeb5a3e3e49489cc3461aafe1d3d9adc160bf5",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "c00798a5334fb23214f56724ead27c9a1619416973b035c9b55fb6a91c7974c5",
+  "control_tree_head": "13eeb5a3e3e49489cc3461aafe1d3d9adc160bf5",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "9e14f19457b1dd9e147badb4ad086ebeb04701139c94d5e5ebfd624614fa8708",
+  "reversed_files": [
+    "tools/harness/backends/native_p4.py"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "harness:entities:native-v2-p4-damage": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-v2-p4-damage --client native --windowed exited 1; see /run/media/kaiserroman/games/solaris-work/wt/PatchReceipts/.analysis/validation/20261128T174957-ledger-promote-0pgd2yoy/regressions-client-4.log",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/PatchReceipts/.analysis/validation/20261128T174957-ledger-promote-0pgd2yoy/client-artifacts/20261128T175342-native-v2-p4-damage-o0kon7fm/result.json",
+      "assertion": {
+        "name": "damage_regeneration_disabled_on_server"
+      }
+    }
+  },
+  "restored": {
+    "harness:entities:native-v2-p4-damage": {
+      "state": "green",
+      "detail": "",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/PatchReceipts/.analysis/validation/20261128T174957-ledger-promote-0pgd2yoy/client-artifacts/20261128T175407-native-v2-p4-damage-dmqr6wdq/result.json"
+    }
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/PatchReceipts/.analysis/validation/20261128T172155-native-v2-p4-damage-2k9urm2e/result.json",
+    "tree_head": "13eeb5a3e3e49489cc3461aafe1d3d9adc160bf5",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "31961cab3a4690d9da9e31147124bd7af5cb7e6bc112eac4494ced98e1327b25",
+    "covers": [
+      "harness:entities:native-v2-p4-damage"
+    ],
+    "profile": "entities"
+  },
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19618,
+      "after": 19618,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/PatchReceipts/.analysis/validation/20261128T174957-ledger-promote-0pgd2yoy"
+}

@@ -1,0 +1,33 @@
+test_acceleration gathering_yield=1 construction_speed=1 birth_chance=1 migration_rate=1
+2026-11-28T18:15:31.845455Z  INFO mc_core::registry: Loading game registries and loot stage="registries"
+2026-11-28T18:15:32.177847Z  INFO mc_core::registry: Loading item components stage="item_components"
+2026-11-28T18:15:32.213003Z  INFO mc_core::registry: Loading registries and tags stage="tags"
+2026-11-28T18:15:32.256328Z  INFO mc_core::registry: Loading block loot stage="loot"
+2026-11-28T18:15:32.284831Z  INFO mc_core::registry: Loading crafting recipes stage="recipes"
+2026-11-28T18:15:32.327343Z  INFO mc_core::registry: Game data ready stage="game_data_ready"
+2026-11-28T18:15:33.623855Z  WARN mc_worldgen::village::closure: missing jigsaw template; using vanilla empty-template semantics template=minecraft:ancient_city/walls/intact_horizontal_wall_stairs_5 referrer=minecraft:ancient_city/walls/no_corners
+2026-11-28T18:15:39.597409Z  INFO mc_edge::translation: client version enabled release="26.1.2" protocol=775
+2026-11-28T18:15:39.743570Z  INFO mc_edge::translation: client version enabled release="26.2" protocol=776
+2026-11-28T18:15:39.747291Z  INFO krasnokamen: Krasnokamen is listening (edge v2) addr=127.0.0.1:58329 name=krasnokamen-playable
+2026-11-28T18:15:39.751272Z  WARN mc_edge::server::connection: connection closed peer=127.0.0.1:50482 connection=1 stage="handshake" error=connection closed (EOF)
+2026-11-28T18:15:47.740865Z  INFO mc_edge::server::connection: login admitted peer=127.0.0.1:41850 connection=2 name=VillageQA protocol=777 release="26.3"
+2026-11-28T18:15:47.961254Z  INFO mc_edge::server::connection: screen service started for admitted loader session connection=2 platform=Some(Native)
+2026-11-28T18:15:48.722171Z  INFO mc_edge::plan::camera: Set Camera planned on world FIFO viewer=1 target=1
+2026-11-28T18:15:57.741747Z  WARN mc_edge::server::connection: connection closed peer=127.0.0.1:41860 connection=3 stage="status" error=read timed out in Status
+2026-11-28T18:16:26.538056Z  WARN mc_core::settlements::buildings: assess: perimeter cell is not solid cause="enclosure_cell" at=[204, 78, -447] block="wheat" kind=Workshop(Farmer)
+2026-11-28T18:16:26.538087Z  WARN mc_core::settlements::buildings: assess: perimeter cell is not solid cause="enclosure_cell" at=[204, 78, -446] block="wheat" kind=Workshop(Farmer)
+2026-11-28T18:16:26.538092Z  WARN mc_core::settlements::buildings: assess: perimeter cell is not solid cause="enclosure_cell" at=[204, 78, -445] block="wheat" kind=Workshop(Farmer)
+2026-11-28T18:16:33.435034Z  WARN mc_core::tick::entity_lifecycle: spawned body already overlaps a collision box tick=1147 slot=69 type_id=143 entity_type="minecraft:villager" position=[195.0, 78.0, -445.0] half_width=0.30000001192092896 height=1.9500000476837158 writer="TickState::spawn_mob"
+2026-11-28T18:16:35.486149Z  WARN mc_core::tick::entity_lifecycle: spawned body already overlaps a collision box tick=1188 slot=70 type_id=143 entity_type="minecraft:villager" position=[208.0, 78.0, -449.0] half_width=0.30000001192092896 height=1.9500000476837158 writer="TickState::spawn_mob"
+2026-11-28T18:16:36.316630Z  INFO mc_core::core::journal: checkpoint committed tick=1200 total_ms=194 chunk_ms=170 entity_ms=1 db_commit_ms=6 entities_visited=144 rewritten_entities=70 entity_payload_bytes=78713 rewritten_chunks=116 chunk_payload_bytes=184356 sections_encoded=101 section_records_written=101
+2026-11-28T18:16:37.834932Z  WARN mc_core::tick::entity_lifecycle: spawned body already overlaps a collision box tick=1235 slot=71 type_id=143 entity_type="minecraft:villager" position=[208.0, 78.0, -434.0] half_width=0.30000001192092896 height=1.9500000476837158 writer="TickState::spawn_mob"
+2026-11-28T18:17:36.232382Z  INFO mc_core::core::journal: checkpoint committed tick=2400 total_ms=111 chunk_ms=99 entity_ms=5 db_commit_ms=5 entities_visited=67 rewritten_entities=67 entity_payload_bytes=72504 rewritten_chunks=38 chunk_payload_bytes=62493 sections_encoded=7 section_records_written=7
+2026-11-28T18:17:45.423359Z  WARN mc_edge::server::connection: connection closed peer=127.0.0.1:41850 connection=2 stage="play-read" name=VillageQA error=Connection reset by peer (os error 104)
+2026-11-28T18:17:45.423438Z  WARN mc_edge::server::connection: connection closed peer=127.0.0.1:41850 connection=2 stage="play" exit="read-frame" name=VillageQA
+2026-11-28T18:17:45.556188Z  INFO krasnokamen: shutdown requested; stopping core cause="SIGINT"
+2026-11-28T18:17:45.637797Z  INFO mc_core::core::tick_loop: core tick owner stopping tick=2591 cause="shutdown requested"
+2026-11-28T18:17:45.637930Z  INFO mc_edge::server::pump: core tick broadcast closed after shutdown request connections=0
+2026-11-28T18:17:46.050345Z  INFO mc_core::core::journal: core journal owner stopped cause="shutdown requested"
+2026-11-28T18:17:46.174546Z  INFO mc_core::core::journal: checkpoint committed tick=2591 total_ms=129 chunk_ms=119 entity_ms=2 db_commit_ms=5 entities_visited=62 rewritten_entities=62 entity_payload_bytes=72394 rewritten_chunks=90 chunk_payload_bytes=118701 sections_encoded=0 section_records_written=0
+2026-11-28T18:17:46.194040Z  INFO mc_core::core::journal: native checkpoint writer stopped cause="shutdown requested"
+2026-11-28T18:17:46.215146Z  INFO krasnokamen: shutdown requested; core stopped cause="SIGINT"

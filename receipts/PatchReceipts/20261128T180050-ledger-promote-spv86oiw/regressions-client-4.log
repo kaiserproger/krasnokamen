@@ -1,0 +1,3 @@
+[harness] run profile=village-qa artifact=/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261128T180609-village-qa-wxqgl0iw
+[harness] FAIL profile=village-qa status=failed artifact=/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261128T180609-village-qa-wxqgl0iw in 561.2s
+[harness] error: village-qa-settlements assertion failed: all_behaviours_pass

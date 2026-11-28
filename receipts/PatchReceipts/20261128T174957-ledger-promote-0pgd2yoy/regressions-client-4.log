@@ -1,0 +1,3 @@
+[harness] run scenario=native-v2-p4-damage profile=entities evidence=graphical artifact=/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261128T175342-native-v2-p4-damage-o0kon7fm
+[harness] FAIL profile=entities status=failed artifact=/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261128T175342-native-v2-p4-damage-o0kon7fm in 24.0s
+[harness] error: native-v2-p4-damage assertion failed: damage_regeneration_disabled_on_server

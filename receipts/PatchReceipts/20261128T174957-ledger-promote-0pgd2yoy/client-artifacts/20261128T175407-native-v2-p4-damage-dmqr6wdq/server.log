@@ -1,0 +1,31 @@
+test_acceleration gathering_yield=1 construction_speed=1 birth_chance=1 migration_rate=1
+2026-11-28T17:54:08.181026Z  INFO mc_core::registry: Loading game registries and loot stage="registries"
+2026-11-28T17:54:08.507594Z  INFO mc_core::registry: Loading item components stage="item_components"
+2026-11-28T17:54:08.548600Z  INFO mc_core::registry: Loading registries and tags stage="tags"
+2026-11-28T17:54:08.601244Z  INFO mc_core::registry: Loading block loot stage="loot"
+2026-11-28T17:54:08.635021Z  INFO mc_core::registry: Loading crafting recipes stage="recipes"
+2026-11-28T17:54:08.686739Z  INFO mc_core::registry: Game data ready stage="game_data_ready"
+2026-11-28T17:54:09.867451Z  WARN mc_worldgen::village::closure: missing jigsaw template; using vanilla empty-template semantics template=minecraft:ancient_city/walls/intact_horizontal_wall_stairs_5 referrer=minecraft:ancient_city/walls/no_corners
+2026-11-28T17:54:15.963245Z  INFO mc_edge::translation: client version enabled release="26.1.2" protocol=775
+2026-11-28T17:54:16.008493Z  INFO mc_edge::translation: client version enabled release="26.2" protocol=776
+2026-11-28T17:54:16.010937Z  INFO krasnokamen: Krasnokamen is listening (edge v2) addr=127.0.0.1:51525 name=shared-entities-probe
+2026-11-28T17:54:16.015417Z  WARN mc_edge::server::connection: connection closed peer=127.0.0.1:59714 connection=1 stage="handshake" error=connection closed (EOF)
+2026-11-28T17:54:21.842428Z  INFO mc_edge::server::connection: login admitted peer=127.0.0.1:59724 connection=2 name=HarnessEntities protocol=777 release="26.3"
+2026-11-28T17:54:22.019309Z  INFO mc_edge::server::connection: screen service started for admitted loader session connection=2 platform=Some(Native)
+2026-11-28T17:54:31.840928Z  WARN mc_edge::server::connection: connection closed peer=127.0.0.1:59738 connection=3 stage="status" error=read timed out in Status
+2026-11-28T17:55:11.942515Z  INFO mc_core::core::journal: checkpoint committed tick=1200 total_ms=194 chunk_ms=180 entity_ms=1 db_commit_ms=9 entities_visited=241 rewritten_entities=95 entity_payload_bytes=108473 rewritten_chunks=140 chunk_payload_bytes=201547 sections_encoded=104 section_records_written=104
+2026-11-28T17:56:11.878620Z  INFO mc_core::core::journal: checkpoint committed tick=2400 total_ms=127 chunk_ms=114 entity_ms=3 db_commit_ms=7 entities_visited=90 rewritten_entities=90 entity_payload_bytes=101523 rewritten_chunks=73 chunk_payload_bytes=108974 sections_encoded=77 section_records_written=76
+2026-11-28T17:57:11.887002Z  INFO mc_core::core::journal: checkpoint committed tick=3600 total_ms=114 chunk_ms=96 entity_ms=3 db_commit_ms=13 entities_visited=92 rewritten_entities=89 entity_payload_bytes=100385 rewritten_chunks=52 chunk_payload_bytes=88250 sections_encoded=49 section_records_written=48
+2026-11-28T17:58:11.978642Z  INFO mc_core::core::journal: checkpoint committed tick=4800 total_ms=194 chunk_ms=180 entity_ms=3 db_commit_ms=7 entities_visited=111 rewritten_entities=107 entity_payload_bytes=122551 rewritten_chunks=54 chunk_payload_bytes=82906 sections_encoded=27 section_records_written=27
+2026-11-28T17:59:11.880639Z  INFO mc_core::core::journal: checkpoint committed tick=6000 total_ms=91 chunk_ms=66 entity_ms=5 db_commit_ms=16 entities_visited=107 rewritten_entities=107 entity_payload_bytes=120892 rewritten_chunks=34 chunk_payload_bytes=56799 sections_encoded=23 section_records_written=22
+2026-11-28T18:00:11.859651Z  INFO mc_core::core::journal: checkpoint committed tick=7200 total_ms=76 chunk_ms=58 entity_ms=5 db_commit_ms=4 entities_visited=106 rewritten_entities=106 entity_payload_bytes=24685 rewritten_chunks=17 chunk_payload_bytes=34342 sections_encoded=15 section_records_written=15
+2026-11-28T18:00:22.701638Z  INFO mc_edge::plan::camera: Set Camera planned on world FIFO viewer=1 target=1
+2026-11-28T18:00:43.338125Z  WARN mc_edge::server::connection: connection closed peer=127.0.0.1:59724 connection=2 stage="play-read" name=HarnessEntities error=connection closed (EOF)
+2026-11-28T18:00:43.338191Z  WARN mc_edge::server::connection: connection closed peer=127.0.0.1:59724 connection=2 stage="play" exit="read-frame" name=HarnessEntities
+2026-11-28T18:00:47.156144Z  INFO krasnokamen: shutdown requested; stopping core cause="SIGINT"
+2026-11-28T18:00:47.157813Z  INFO mc_core::core::tick_loop: core tick owner stopping tick=7907 cause="shutdown requested"
+2026-11-28T18:00:47.160339Z  INFO mc_edge::server::pump: core tick broadcast closed after shutdown request connections=0
+2026-11-28T18:00:47.171363Z  INFO mc_core::core::journal: core journal owner stopped cause="shutdown requested"
+2026-11-28T18:00:47.324325Z  INFO mc_core::core::journal: checkpoint committed tick=7907 total_ms=152 chunk_ms=147 entity_ms=0 db_commit_ms=2 entities_visited=27 rewritten_entities=23 entity_payload_bytes=23944 rewritten_chunks=104 chunk_payload_bytes=142760 sections_encoded=13 section_records_written=12
+2026-11-28T18:00:47.357078Z  INFO mc_core::core::journal: native checkpoint writer stopped cause="shutdown requested"
+2026-11-28T18:00:47.370350Z  INFO krasnokamen: shutdown requested; core stopped cause="SIGINT"

@@ -1,0 +1,524 @@
+{
+  "client": "native",
+  "client_binary": {
+    "dirty": false,
+    "head": "95d3e340fc4c9bef2f7892a859567cb107e10e04",
+    "manifest_path": "/run/media/kaiserroman/games/solaris-work/pins/95d3e340fc4c-client-x86_64-unknown-linux-gnu-incr/manifest.json",
+    "path": "/run/media/kaiserroman/games/solaris-work/pins/95d3e340fc4c-client-x86_64-unknown-linux-gnu-incr/krasnokamen-client",
+    "sha256": "24d8d978e50328ab2bb86fad5f39e810fbe2523c50510b4d2ff8885a8404c1bc"
+  },
+  "commands": [
+    [
+      "/run/media/kaiserroman/games/solaris-work/pins/95d3e340fc4c-client-x86_64-unknown-linux-gnu-incr/krasnokamen-client",
+      "play",
+      "--profile",
+      "offline-test",
+      "--server",
+      "127.0.0.1:41223",
+      "--username",
+      "VillageQA",
+      "--automation",
+      "--mcp-http",
+      "127.0.0.1:0",
+      "--windowed",
+      "--data-dir",
+      "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data",
+      "--runtime-dir",
+      "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-t53tp8nq/runtime",
+      "--artifact-dir",
+      "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-t53tp8nq/artifacts"
+    ]
+  ],
+  "details": {
+    "artifact_dir": "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-t53tp8nq/artifacts",
+    "binary_path": "/run/media/kaiserroman/games/solaris-work/pins/95d3e340fc4c-client-x86_64-unknown-linux-gnu-incr/krasnokamen-client",
+    "binary_sha256": "24d8d978e50328ab2bb86fad5f39e810fbe2523c50510b4d2ff8885a8404c1bc",
+    "binary_status": "ready",
+    "command_index": 0,
+    "descriptor": {
+      "endpoint": "http://127.0.0.1:41693/mcp",
+      "instance_id": "native-2162654-1795889178928774640",
+      "pid": 2162654,
+      "profile": "offline-test",
+      "protocol_versions": [
+        "2025-11-25"
+      ],
+      "started_unix_ms": "1795889181241",
+      "token_file": "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-t53tp8nq/runtime/native-2162654-1795889178928774640.token"
+    },
+    "descriptor_path": "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-t53tp8nq/runtime/native-2162654-1795889178928774640.json",
+    "failure": {
+      "client_binary": {
+        "path": "/run/media/kaiserroman/games/solaris-work/pins/95d3e340fc4c-client-x86_64-unknown-linux-gnu-incr/krasnokamen-client",
+        "sha256": "24d8d978e50328ab2bb86fad5f39e810fbe2523c50510b4d2ff8885a8404c1bc"
+      },
+      "exit_code": null,
+      "logs": [
+        "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261128T180609-village-qa-wxqgl0iw/server.log",
+        "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261128T180609-village-qa-wxqgl0iw/xvfb.log",
+        ".analysis/validation/20261128T180609-village-qa-wxqgl0iw/native-client.log"
+      ],
+      "phase": "assertion",
+      "server_binary": {
+        "path": "/run/media/kaiserroman/games/solaris-work/pins/13eeb5a3e3e4-5d7f3ae0-server-x86_64-unknown-linux-gnu-incr/krasnokamen",
+        "sha256": "fc1cc39da1c48de563ac2b488db3127bbcc62a784c1de32a5e1f52385e5ea7bd"
+      },
+      "signal": null
+    },
+    "headless": false,
+    "initialized": true,
+    "launch_status": "ready",
+    "log": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261128T180609-village-qa-wxqgl0iw/native-client.log",
+    "operator_fixture": [
+      {
+        "bypassesPlayerLimit": false,
+        "level": 4,
+        "name": "VillageQA",
+        "uuid": "bb52c5c3-83b2-3ffb-ae4d-e46c78f2e7c5"
+      }
+    ],
+    "operator_fixture_path": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261128T180609-village-qa-wxqgl0iw/ops.json",
+    "pid": 2162654,
+    "protocol_version": "2025-11-25",
+    "resource_paths": {
+      "KRASNOKAMEN_CLIENT_ASSET_INDEX": "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data/assets/asset-index.json",
+      "KRASNOKAMEN_CLIENT_ASSET_ROOT": "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data/assets",
+      "KRASNOKAMEN_CLIENT_DATA_DIR": "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data/data/vanilla",
+      "KRASNOKAMEN_CLIENT_RESOURCE_ROOT": "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data/resources"
+    },
+    "root": "/run/media/kaiserroman/games/solaris-work/solaris-client",
+    "runtime_dir": "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-t53tp8nq/runtime",
+    "scenario": {
+      "assertions": {
+        "all_behaviours_pass": false,
+        "building_list_server_echo": true,
+        "camp_certificate_accepted": true,
+        "camp_certified_server_echo": true,
+        "cave_hostile_summoned_server_echo": true,
+        "chest_menu_closed": true,
+        "chest_menu_received": true,
+        "day_end_deposits_server_echo": true,
+        "day_work_begins_server_echo": true,
+        "farmer_certificate_accepted": true,
+        "farmer_certified_server_echo": true,
+        "farmer_has_fresh_entity": true,
+        "farmer_summoned_server_echo": true,
+        "house_certified_server_echo": true,
+        "in_play": true,
+        "lumberjack_has_fresh_entity": true,
+        "lumberjack_summoned_server_echo": true,
+        "mine_certificate_accepted": true,
+        "mine_certified_server_echo": true,
+        "miner_has_fresh_entity": true,
+        "miner_summoned_server_echo": true,
+        "morning_returns_server_echo": true,
+        "night_falls_server_echo": true,
+        "player_present": true,
+        "player_teleported": true,
+        "settlement_created_server_echo": true,
+        "settlement_info_server_echo": true,
+        "storage_certificate_accepted": true,
+        "storage_certified_server_echo": true,
+        "three_villagers_bound": true,
+        "trees_planted_server_echo": true,
+        "villagers_bound_server_echo": true
+      },
+      "error": "RuntimeError: village-qa-settlements assertion failed: all_behaviours_pass",
+      "fixture_commands": [
+        "fill 158 69 -482 226 74 -414 minecraft:air",
+        "fill 158 75 -482 226 80 -414 minecraft:air",
+        "fill 158 81 -482 226 86 -414 minecraft:air",
+        "fill 158 87 -482 226 92 -414 minecraft:air",
+        "fill 158 93 -482 226 93 -414 minecraft:air",
+        "fill 158 75 -482 226 75 -414 minecraft:dirt",
+        "fill 158 76 -482 226 76 -414 minecraft:grass_block",
+        "fill 190 76 -450 194 76 -446 minecraft:stone",
+        "gamemode creative @s",
+        "effect give @s minecraft:regeneration infinite 255 true",
+        "gamerule advance_time false",
+        "gamerule spawn_mobs false",
+        "gamerule random_tick_speed 0",
+        "time set 18000",
+        "fill 192 77 -448 196 77 -444 minecraft:oak_planks",
+        "fill 192 81 -448 196 81 -444 minecraft:oak_planks",
+        "fill 192 78 -448 196 80 -448 minecraft:cobblestone",
+        "fill 192 78 -444 196 80 -444 minecraft:cobblestone",
+        "fill 192 78 -448 192 80 -444 minecraft:cobblestone",
+        "fill 196 78 -448 196 80 -444 minecraft:cobblestone",
+        "setblock 196 78 -446 minecraft:air",
+        "setblock 196 79 -446 minecraft:air",
+        "setblock 196 78 -446 minecraft:oak_door[facing=west,half=lower,hinge=left,open=false]",
+        "setblock 196 79 -446 minecraft:oak_door[facing=west,half=upper,hinge=left,open=false]",
+        "setblock 193 78 -447 minecraft:red_bed[facing=east,part=foot,occupied=false]",
+        "setblock 194 78 -447 minecraft:red_bed[facing=east,part=head,occupied=false]",
+        "setblock 193 78 -446 minecraft:red_bed[facing=east,part=foot,occupied=false]",
+        "setblock 194 78 -446 minecraft:red_bed[facing=east,part=head,occupied=false]",
+        "setblock 193 78 -445 minecraft:red_bed[facing=east,part=foot,occupied=false]",
+        "setblock 194 78 -445 minecraft:red_bed[facing=east,part=head,occupied=false]",
+        "setblock 195 78 -445 minecraft:air",
+        "fill 200 77 -448 204 77 -444 minecraft:oak_planks",
+        "fill 200 81 -448 204 81 -444 minecraft:oak_planks",
+        "fill 200 78 -448 204 80 -448 minecraft:cobblestone",
+        "fill 200 78 -444 204 80 -444 minecraft:cobblestone",
+        "fill 200 78 -448 200 80 -444 minecraft:cobblestone",
+        "fill 204 78 -448 204 80 -444 minecraft:cobblestone",
+        "setblock 200 78 -446 minecraft:air",
+        "setblock 200 79 -446 minecraft:air",
+        "setblock 200 78 -446 minecraft:oak_door[facing=west,half=lower,hinge=left,open=false]",
+        "setblock 200 79 -446 minecraft:oak_door[facing=west,half=upper,hinge=left,open=false]",
+        "setblock 201 78 -447 minecraft:composter",
+        "setblock 202 78 -446 minecraft:air",
+        "setblock 202 79 -446 minecraft:air",
+        "setblock 204 77 -447 minecraft:farmland[moisture=7]",
+        "setblock 204 78 -447 minecraft:wheat[age=7]",
+        "setblock 204 77 -446 minecraft:farmland[moisture=7]",
+        "setblock 204 78 -446 minecraft:wheat[age=7]",
+        "setblock 204 77 -445 minecraft:farmland[moisture=7]",
+        "setblock 204 78 -445 minecraft:wheat[age=7]",
+        "setblock 205 77 -446 minecraft:water",
+        "fill 200 77 -442 204 77 -438 minecraft:oak_planks",
+        "fill 200 81 -442 204 81 -438 minecraft:oak_planks",
+        "fill 200 78 -442 204 80 -442 minecraft:cobblestone",
+        "fill 200 78 -438 204 80 -438 minecraft:cobblestone",
+        "fill 200 78 -442 200 80 -438 minecraft:cobblestone",
+        "fill 204 78 -442 204 80 -438 minecraft:cobblestone",
+        "setblock 200 78 -440 minecraft:air",
+        "setblock 200 79 -440 minecraft:air",
+        "setblock 200 78 -440 minecraft:oak_door[facing=west,half=lower,hinge=left,open=false]",
+        "setblock 200 79 -440 minecraft:oak_door[facing=west,half=upper,hinge=left,open=false]",
+        "setblock 201 78 -441 minecraft:chest[facing=north,type=single,waterlogged=false]",
+        "setblock 202 78 -440 minecraft:air",
+        "setblock 202 79 -440 minecraft:air",
+        "fill 206 71 -450 216 77 -440 minecraft:stone",
+        "fill 206 78 -450 216 81 -440 minecraft:air",
+        "setblock 207 78 -449 minecraft:smithing_table",
+        "setblock 208 78 -449 minecraft:air",
+        "fill 203 70 -450 205 73 -448 minecraft:stone",
+        "fill 204 71 -449 204 72 -449 minecraft:air",
+        "summon minecraft:zombie 204.5 71.0 -448.5 {PersistenceRequired:1b}",
+        "fill 206 77 -436 210 77 -432 minecraft:oak_planks",
+        "fill 206 81 -436 210 81 -432 minecraft:oak_planks",
+        "fill 206 78 -436 210 80 -436 minecraft:cobblestone",
+        "fill 206 78 -432 210 80 -432 minecraft:cobblestone",
+        "fill 206 78 -436 206 80 -432 minecraft:cobblestone",
+        "fill 210 78 -436 210 80 -432 minecraft:cobblestone",
+        "setblock 206 78 -434 minecraft:air",
+        "setblock 206 79 -434 minecraft:air",
+        "setblock 206 78 -434 minecraft:oak_door[facing=west,half=lower,hinge=left,open=false]",
+        "setblock 206 79 -434 minecraft:oak_door[facing=west,half=upper,hinge=left,open=false]",
+        "setblock 207 78 -435 minecraft:fletching_table",
+        "setblock 208 78 -434 minecraft:air",
+        "setblock 208 79 -434 minecraft:air",
+        "setblock 207 77 -430 minecraft:dirt",
+        "fill 205 80 -432 209 82 -428 minecraft:oak_leaves[persistent=false,waterlogged=false]",
+        "fill 207 78 -430 207 81 -430 minecraft:oak_log",
+        "setblock 210 77 -425 minecraft:dirt",
+        "fill 208 80 -427 212 82 -423 minecraft:oak_leaves[persistent=false,waterlogged=false]",
+        "fill 210 78 -425 210 81 -425 minecraft:oak_log",
+        "setblock 197 77 -446 minecraft:oak_stairs[facing=west,half=bottom,shape=straight]",
+        "setblock 199 77 -446 minecraft:oak_stairs[facing=east,half=bottom,shape=straight]",
+        "setblock 199 77 -440 minecraft:oak_stairs[facing=east,half=bottom,shape=straight]",
+        "setblock 205 77 -434 minecraft:oak_stairs[facing=east,half=bottom,shape=straight]",
+        "settlement create qa 31",
+        "settlement building certify house 192 77 -448 196 81 -444",
+        "settlement building certify farmer 200 77 -448 204 81 -444",
+        "settlement building certify storage 200 77 -442 204 81 -438",
+        "settlement building certify mine 206 71 -450 216 78 -440",
+        "settlement building certify lumber_camp 206 77 -436 210 81 -432",
+        "tp @s 202.5 78.0 -439.5",
+        "summon minecraft:villager 195 78 -445",
+        "tp @s 195.0 79.0 -445.0",
+        "settlement bind qa 3888a90e-6fb0-4fc8-a65f-9c3b24a3cea2",
+        "summon minecraft:villager 208 78 -449",
+        "tp @s 207.5 79.0 -449.5",
+        "settlement bind qa 38af0535-3747-4111-8298-2e2371f196ad",
+        "summon minecraft:villager 208 78 -434",
+        "tp @s 207.5 79.0 -433.5",
+        "settlement bind qa ccf5f7bd-be48-449e-90cf-b42d97094f3e",
+        "tp @s 198.5 78.0 -440.5",
+        "time set 3000",
+        "time set 18000",
+        "gamerule advance_time true",
+        "time set 3000",
+        "time set 9000",
+        "tp @s 202.5 78.0 -439.5",
+        "tp @s 202.5 78.0 -439.5",
+        "tp @s 202.5 78.0 -439.5",
+        "tp @s 202.5 78.0 -439.5",
+        "tp @s 202.5 78.0 -439.5",
+        "tp @s 202.5 78.0 -439.5",
+        "tp @s 202.5 78.0 -439.5"
+      ],
+      "id": "village-qa-settlements",
+      "passed": false,
+      "settlement_acceptance": {
+        "bed_sleepers": {
+          "3888a90e": "\u0421\u0435\u0440\u0433\u0435\u0439 \u00b7 \u0444\u0435\u0440\u043c\u0435\u0440 \u00b7 \u0441\u043e\u043d",
+          "ccf5f7bd": "\u0424\u0451\u0434\u043e\u0440 \u00b7 \u0448\u0430\u0445\u0442\u0451\u0440 \u00b7 \u0441\u043e\u043d"
+        },
+        "behaviour": {
+          "door_walk": "PASS",
+          "farmer_harvest": "PASS",
+          "lumberjack": "FAIL",
+          "miner_deposit": "FAIL",
+          "night_door": "PASS",
+          "sleep_return": "FAIL"
+        },
+        "bind_chat": [
+          "Bound ccf5f7bd-be48-449e-90cf-b42d97094f3e to qa.",
+          "<VillageQA> village-qa villagers_bound 8d0bdd86",
+          "Teleported VillageQA to 207.5, 79, -433.5",
+          "<VillageQA> village-qa lumberjack_summoned b5e95c5b",
+          "Summoned new Villager",
+          "Bound 38af0535-3747-4111-8298-2e2371f196ad to qa.",
+          "Teleported VillageQA to 207.5, 79, -449.5",
+          "<VillageQA> village-qa miner_summoned e0dcbf9c",
+          "Summoned new Villager",
+          "Bound 3888a90e-6fb0-4fc8-a65f-9c3b24a3cea2 to qa.",
+          "Teleported VillageQA to 195, 79, -445",
+          "Summoned new Villager"
+        ],
+        "bind_ok_count": 3,
+        "building_list_chat": [
+          "<VillageQA> village-qa building_list de750b08",
+          "Buildings: #4294967297 house level 1 [192, 77, -448]-[196, 81, -444], #4294967298 farmer level 1 [200, 77, -448]-[204, 81, -444], #4294967299 storage level 1 [200, 77, -442]-[204, 81, -438], #4294967300 mine level 1 [206, 71, -450]-[216, 78, -440], #4294967301 lumber_camp level 1 [206, 77, -436]-[210, 81, -432].",
+          "<VillageQA> village-qa settlement_info 2883673e",
+          "\u00abqa\u00bb \u00b7 \u0433\u043b\u0430\u0432\u0430: VillageQA \u00b7 \u0436\u0438\u0442\u0435\u043b\u0435\u0439 3 \u00b7 \u0440\u0430\u0431\u043e\u0442\u0430\u044e\u0442 3 \u00b7 \u0431\u0435\u0437\u0440\u0430\u0431\u043e\u0442\u043d\u044b\u0445 0\nqa | owner=bb52c5c3-83b2-3ffb-ae4d-e46c78f2e7c5 anchor=[192, 69, -448] radius=31 members=3 revision=14\nMigration A=unknown (not evaluated since start)",
+          "Teleported VillageQA to 202.5, 78, -439.5",
+          "Teleported VillageQA to 202.5, 78, -439.5",
+          "Teleported VillageQA to 202.5, 78, -439.5",
+          "Teleported VillageQA to 202.5, 78, -439.5",
+          "Teleported VillageQA to 202.5, 78, -439.5",
+          "Teleported VillageQA to 202.5, 78, -439.5",
+          "Teleported VillageQA to 202.5, 78, -439.5",
+          "<VillageQA> village-qa day_end_deposits 9aec1d46"
+        ],
+        "cave_hostile": {
+          "end": [
+            204.3,
+            71.0,
+            -448.7
+          ],
+          "feet": [
+            204,
+            71,
+            -449
+          ],
+          "morning": [
+            204.3,
+            71.0,
+            -448.3
+          ],
+          "start": [
+            204.5,
+            71.0,
+            -448.5
+          ]
+        },
+        "chest_empty_baseline": {},
+        "chest_final_totals": {
+          "minecraft:wheat_seeds": 3
+        },
+        "day_jobs": {
+          "3888a90e": "farmer",
+          "38af0535": "lumberjack",
+          "ccf5f7bd": "miner"
+        },
+        "door_flips": {
+          "3888a90e": "in through [200, 78, -446]"
+        },
+        "evidence": {
+          "door_walk": "worker 3888a90e went in through door [200, 78, -446] and the door was received closed",
+          "farmer_harvest": "wheat at [204, 78, -447] changed age 7 -> 0 (harvested and replanted)",
+          "lumberjack": "cut=None replant=False chest={'minecraft:wheat_seeds': 3}",
+          "miner_deposit": "dug=None chest={'minecraft:wheat_seeds': 3} cave_hostile={'feet': [204, 71, -449], 'start': [204.5, 71.0, -448.5], 'morning': [204.3, 71.0, -448.3], 'end': [204.3, 71.0, -448.7]}",
+          "night_door": "2 workers asleep, house door [196, 78, -446] shut",
+          "sleep_return": "same_entities=True sleeper=ccf5f7bd-be48-449e-90cf-b42d97094f3e job=miner day_job=miner station=[207, 78, -449] closest=2.911865234375 back_to_work=None morning_ticks=2400 woke_nameplate='\u0424\u0451\u0434\u043e\u0440 \u00b7 \u0448\u0430\u0445\u0442\u0451\u0440 \u00b7 \u0440\u0430\u0431\u043e\u0442\u0430' bed_sleepers={'3888a90e': '\u0421\u0435\u0440\u0433\u0435\u0439 \u00b7 \u0444\u0435\u0440\u043c\u0435\u0440 \u00b7 \u0441\u043e\u043d', 'ccf5f7bd': '\u0424\u0451\u0434\u043e\u0440 \u00b7 \u0448\u0430\u0445\u0442\u0451\u0440 \u00b7 \u0441\u043e\u043d'} cave_hostile={'feet': [204, 71, -449], 'start': [204.5, 71.0, -448.5], 'morning': [204.3, 71.0, -448.3]}"
+        },
+        "mine_probe_cells": 18,
+        "night_door": {
+          "door": [
+            196,
+            78,
+            -446
+          ],
+          "open": "false",
+          "ticks": 42
+        },
+        "night_ticks": 109,
+        "origin_block": [
+          192,
+          77,
+          -448
+        ],
+        "player_inventory": [
+          {
+            "count": null,
+            "item_id": null,
+            "origin": "server_observed",
+            "selected": false,
+            "slot": 41,
+            "state": "unknown"
+          },
+          {
+            "count": null,
+            "item_id": null,
+            "origin": "server_observed",
+            "selected": false,
+            "slot": 42,
+            "state": "unknown"
+          }
+        ],
+        "recent_chat_tail": [
+          "<VillageQA> village-qa building_list de750b08",
+          "Buildings: #4294967297 house level 1 [192, 77, -448]-[196, 81, -444], #4294967298 farmer level 1 [200, 77, -448]-[204, 81, -444], #4294967299 storage level 1 [200, 77, -442]-[204, 81, -438], #4294967300 mine level 1 [206, 71, -450]-[216, 78, -440], #4294967301 lumber_camp level 1 [206, 77, -436]-[210, 81, -432].",
+          "<VillageQA> village-qa settlement_info 2883673e",
+          "\u00abqa\u00bb \u00b7 \u0433\u043b\u0430\u0432\u0430: VillageQA \u00b7 \u0436\u0438\u0442\u0435\u043b\u0435\u0439 3 \u00b7 \u0440\u0430\u0431\u043e\u0442\u0430\u044e\u0442 3 \u00b7 \u0431\u0435\u0437\u0440\u0430\u0431\u043e\u0442\u043d\u044b\u0445 0\nqa | owner=bb52c5c3-83b2-3ffb-ae4d-e46c78f2e7c5 anchor=[192, 69, -448] radius=31 members=3 revision=14\nMigration A=unknown (not evaluated since start)",
+          "Teleported VillageQA to 202.5, 78, -439.5",
+          "Teleported VillageQA to 202.5, 78, -439.5",
+          "Teleported VillageQA to 202.5, 78, -439.5",
+          "Teleported VillageQA to 202.5, 78, -439.5",
+          "Teleported VillageQA to 202.5, 78, -439.5",
+          "Teleported VillageQA to 202.5, 78, -439.5",
+          "Teleported VillageQA to 202.5, 78, -439.5",
+          "<VillageQA> village-qa day_end_deposits 9aec1d46",
+          "Set minecraft:overworld to 9000 tick(s)",
+          "<VillageQA> village-qa morning_returns 1cbd4abd",
+          "Set minecraft:overworld to 3000 tick(s)",
+          "<VillageQA> village-qa night_falls ad1c176e",
+          "Game rule advance_time is now set to true",
+          "Set minecraft:overworld to 18000 tick(s)",
+          "<VillageQA> village-qa day_work_begins 2a670943",
+          "Set minecraft:overworld to 3000 tick(s)"
+        ],
+        "repro": {
+          "lumberjack": "time set 9000 (frozen day-end); minecraft_read_block at (207, 77, -430) trunk; open chest (ChestMenu slots 0..26); server log: lumber cut/replant/deposit lines",
+          "miner_deposit": "time set 9000 (frozen day-end); open chest at [201, 78, -441] (minecraft_use_item_on face up -> ChestMenu slots 0..26); server log: mining dig/deposit lines",
+          "sleep_return": "time set 18000; minecraft_list_entities radius 64; time set 3000; re-observe the sleeper's nameplate/VillagerData job, its station distance and (miner) mine footprint or (lumberjack) the logs around where it stops"
+        },
+        "settlement_info_chat": [
+          "<VillageQA> village-qa settlement_info 2883673e",
+          "\u00abqa\u00bb \u00b7 \u0433\u043b\u0430\u0432\u0430: VillageQA \u00b7 \u0436\u0438\u0442\u0435\u043b\u0435\u0439 3 \u00b7 \u0440\u0430\u0431\u043e\u0442\u0430\u044e\u0442 3 \u00b7 \u0431\u0435\u0437\u0440\u0430\u0431\u043e\u0442\u043d\u044b\u0445 0\nqa | owner=bb52c5c3-83b2-3ffb-ae4d-e46c78f2e7c5 anchor=[192, 69, -448] radius=31 members=3 revision=14\nMigration A=unknown (not evaluated since start)",
+          "Teleported VillageQA to 202.5, 78, -439.5",
+          "Teleported VillageQA to 202.5, 78, -439.5",
+          "Teleported VillageQA to 202.5, 78, -439.5",
+          "Teleported VillageQA to 202.5, 78, -439.5"
+        ],
+        "settlement_radius": 31,
+        "sleeper": {
+          "back_to_work": null,
+          "closest": 2.911865234375,
+          "day_job": "miner",
+          "job": "miner",
+          "morning_ticks": 2400,
+          "station": [
+            207,
+            78,
+            -449
+          ],
+          "travelled": 15.0,
+          "uuid": "ccf5f7bd-be48-449e-90cf-b42d97094f3e",
+          "watched_logs": [],
+          "woke_nameplate": "\u0424\u0451\u0434\u043e\u0440 \u00b7 \u0448\u0430\u0445\u0442\u0451\u0440 \u00b7 \u0440\u0430\u0431\u043e\u0442\u0430"
+        },
+        "time_set_count": 5,
+        "villager_positions": [
+          {
+            "position": [
+              204.588134765625,
+              77.632568359375,
+              -448.5
+            ],
+            "uuid": "ccf5f7bd-be48-449e-90cf-b42d97094f3e"
+          },
+          {
+            "position": [
+              197.589111328125,
+              77.0,
+              -452.498046875
+            ],
+            "uuid": "3888a90e-6fb0-4fc8-a65f-9c3b24a3cea2"
+          },
+          {
+            "position": [
+              209.482666015625,
+              77.0,
+              -420.76953125
+            ],
+            "uuid": "38af0535-3747-4111-8298-2e2371f196ad"
+          }
+        ],
+        "villager_uuids": [
+          {
+            "role": "farmer",
+            "stage": [
+              195,
+              78,
+              -445
+            ],
+            "uuid": "3888a90e-6fb0-4fc8-a65f-9c3b24a3cea2"
+          },
+          {
+            "role": "miner",
+            "stage": [
+              208,
+              78,
+              -449
+            ],
+            "uuid": "38af0535-3747-4111-8298-2e2371f196ad"
+          },
+          {
+            "role": "lumberjack",
+            "stage": [
+              208,
+              78,
+              -434
+            ],
+            "uuid": "ccf5f7bd-be48-449e-90cf-b42d97094f3e"
+          }
+        ],
+        "villager_uuids_observed": [
+          "3888a90e-6fb0-4fc8-a65f-9c3b24a3cea2",
+          "38af0535-3747-4111-8298-2e2371f196ad",
+          "ccf5f7bd-be48-449e-90cf-b42d97094f3e"
+        ],
+        "villagers_visible": 3
+      }
+    },
+    "seed": 81,
+    "server_address": "127.0.0.1:41223",
+    "server_binary_path": "/run/media/kaiserroman/games/solaris-work/pins/13eeb5a3e3e4-5d7f3ae0-server-x86_64-unknown-linux-gnu-incr/krasnokamen",
+    "server_binary_sha256": "fc1cc39da1c48de563ac2b488db3127bbcc62a784c1de32a5e1f52385e5ea7bd",
+    "settings_path": "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-t53tp8nq/client-settings.json",
+    "settings_sha256": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
+    "validation_mode": "graphical",
+    "window_focus": {
+      "display": ":110",
+      "mechanism": "XRaiseWindow+XSetInputFocus",
+      "pid": 2162654,
+      "window_id": 2097154,
+      "x_server_focus_verified": true
+    },
+    "world_dir": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261128T180609-village-qa-wxqgl0iw/world"
+  },
+  "duration_seconds": 561.184,
+  "ended_at": "2026-11-28T18:15:30+00:00",
+  "error": "village-qa-settlements assertion failed: all_behaviours_pass",
+  "exits": [
+    null
+  ],
+  "logs": [
+    "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261128T180609-village-qa-wxqgl0iw/server.log",
+    "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261128T180609-village-qa-wxqgl0iw/xvfb.log",
+    ".analysis/validation/20261128T180609-village-qa-wxqgl0iw/native-client.log"
+  ],
+  "profile": "village-qa",
+  "scope": "real-client",
+  "started_at": "2026-11-28T18:06:09+00:00",
+  "status": "failed",
+  "tree": {
+    "dirty": true,
+    "head": "13eeb5a3e3e49489cc3461aafe1d3d9adc160bf5",
+    "sha256": "5d7f3ae02bf0fd6d314de1e09adbd522d4252de2dc57c3ca639c1509ca8e7514"
+  }
+}

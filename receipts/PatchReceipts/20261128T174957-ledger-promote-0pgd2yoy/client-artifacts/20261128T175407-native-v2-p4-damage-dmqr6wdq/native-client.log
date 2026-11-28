@@ -1,0 +1,10 @@
+libEGL warning: DRI3 error: Could not get DRI3 device
+libEGL warning: Ensure your X server supports DRI3 to get accelerated rendering
+automation descriptor: /run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-dke7ve48/runtime/native-2076487-1795888456179252630.json
+session startup: loading content
+session startup: loading entity metadata
+session startup: connecting network
+session startup: activating content and UI
+session startup: login
+session startup: configuration
+session startup: play
