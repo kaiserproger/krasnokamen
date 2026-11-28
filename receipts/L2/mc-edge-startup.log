@@ -1,0 +1,47 @@
+   Compiling mc-nbt v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/solaris/crates/mc-nbt)
+   Compiling mc-domain v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/solaris/crates/mc-domain)
+   Compiling mc-script v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/solaris/crates/mc-script)
+   Compiling mc-physics v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/solaris/crates/mc-physics)
+   Compiling workspace-features v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/solaris/crates/workspace-features)
+   Compiling mc-data v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/solaris/crates/mc-data)
+   Compiling mc-world v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/solaris/crates/mc-world)
+   Compiling mc-inventory v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/solaris/crates/mc-inventory)
+   Compiling mc-plugin-host v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/solaris/crates/mc-plugin-host)
+   Compiling mc-blueprint v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/solaris/crates/mc-blueprint)
+   Compiling mc-protocol v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/solaris/crates/mc-protocol)
+   Compiling mc-survival v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/solaris/crates/mc-survival)
+   Compiling mc-vanilla v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/solaris/crates/mc-vanilla)
+   Compiling mc-light v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/solaris/crates/mc-light)
+   Compiling mc-worldgen v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/solaris/crates/mc-worldgen)
+   Compiling mc-loader v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/solaris/crates/mc-loader)
+   Compiling mc-placement v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/solaris/crates/mc-placement)
+   Compiling mc-chunk-loader v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/solaris/crates/mc-chunk-loader)
+   Compiling mc-core v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/solaris/crates/mc-core)
+   Compiling mc-world-conversion v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/solaris/crates/mc-world-conversion)
+   Compiling mc-world-tools v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/solaris/crates/mc-world-tools)
+   Compiling mc-edge v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/solaris/crates/mc-edge)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 38s
+     Running unittests src/lib.rs (/run/media/kaiserroman/games/solaris-work/targets/slot-c/debug/deps/mc_edge-f840b460a328dc42)
+
+running 18 tests
+test startup_data::tests::effective_item_facts_load_sidecar_tool_rules ... ok
+test startup_data::tests::effective_block_mining_loads_matching_sidecar ... ok
+test startup_data::tests::effective_loot_rejects_sidecar_with_no_simple_loot ... ok
+test startup_data::tests::effective_item_facts_reject_missing_sidecar_report ... ok
+test startup_data::tests::effective_block_light_requires_sidecar_file_when_vanilla_dir_is_set ... ok
+test startup_data::tests::effective_block_mining_requires_sidecar_file_when_configured ... ok
+test startup_data::tests::effective_block_light_rejects_wrong_target_version ... ok
+test startup_data::tests::effective_block_light_rejects_sidecar_that_does_not_cover_blocks_report ... ok
+test startup_data::tests::effective_protocol_data_rejects_missing_sidecar_root ... ok
+test startup_data::tests::effective_protocol_data_rejects_mismatched_sidecar_version ... ok
+test startup_data::tests::effective_recipes_reject_configured_sidecar_without_supported_recipes ... ok
+test startup_data::tests::recipe_result_stack_validation_rejects_known_item_overflow ... ok
+test startup_data::tests::effective_tags_reject_required_tag_registries_without_protocol_ids ... ok
+test startup_data::tests::effective_tags_reject_missing_required_vanilla_tag_registry ... ok
+test startup_data::tests::effective_tags_reject_empty_vanilla_sidecar ... ok
+test startup_data::tests::effective_tags_reject_partial_fuel_membership_with_all_required_keys ... ok
+test startup_data::tests::effective_recipes_keep_embedded_display_ids_when_sidecar_is_present ... ok
+test startup_data::tests::effective_loot_uses_simple_vanilla_sidecar_when_present ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 1053 filtered out; finished in 0.35s
+

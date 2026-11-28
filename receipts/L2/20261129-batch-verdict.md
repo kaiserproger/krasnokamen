@@ -8,10 +8,12 @@ Two full `run correctness` runs on the pre-slice tree `bbfbc1584`:
   `mc-core natural_spawn::audit_s12_tests::whole_pass_matches_old_spawn_output_and_cadence`
   (2501/9615, 20.791 s, `assert_eq!(a.eligible, b.eligible)` differing by the chunk `(-5, 1)`).
 
-Verdict on that red: **pre-existing parallel-load flake, not a regression from tonight's slices.**
-- The same test already FAILED in the BattleTickPerf lane's full run on 2026-11-11 16:13
-  (`wt/BattleTickPerf/.analysis/codex-logs/battle-tick-perf/fix4-full-tests.log`, lane tree
-  `797a8e7ba`), eighteen days earlier.
+Verdict on that red: **pre-existing flake, not caused by either slice.** The exact failing
+pre-slice commit is `bbfbc15840a` (`20261128T175544-correctness-c5wj_mii/result.json`).
+The cause is not yet known; parallel load was present but has not been shown to cause it.
+- The same test also failed in an older BattleTickPerf full run; exact tree not recorded.
+  Its log is `wt/BattleTickPerf/.analysis/codex-logs/battle-tick-perf/fix4-full-tests.log`
+  (dated 2026-11-11).
 - Three standalone reruns on `61519953e` (the tree *with* both slices) passed: 6.49 / 6.07 / 6.01 s.
 - Tracked open as `SPAWN-AUDIT-S12-CHUNK-SET-FLAKE-UNDER-LOAD`; not hidden, not re-pinned green.
 

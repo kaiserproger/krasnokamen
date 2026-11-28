@@ -1,0 +1,113 @@
+   Compiling mc-core v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/solaris/crates/mc-core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 30s
+     Running unittests src/lib.rs (/run/media/kaiserroman/games/solaris-work/targets/slot-c/debug/deps/mc_core-37d29dd01cc9a649)
+
+running 60 tests
+test blueprint_tests::body_sizes_come_from_the_vanilla_entity_contract ... ok
+test blueprint_tests::out_of_range_and_unsupported_definitions_are_load_errors ... ok
+test blueprint_tests::slime_and_magma_cube_blueprints_hop_with_the_head_on_the_body ... ok
+test blueprint_tests::vanilla_capability_tables_name_registered_blueprints ... ok
+test blueprint_family_tests::slime_presentation_does_not_grant_size_or_split_behavior ... ok
+test blueprint_family_tests::custom_creeper_opts_into_pet_breeding_and_loadout_without_wolf_metadata ... ok
+test entity_motion_tests::hop_delay_period_matches_the_blueprint_scale ... ok
+test blueprint_family_tests::custom_definition_change_changes_world_identity ... ok
+test effects::tests::run_uses_blueprint_max_health_without_equipment_or_attributes ... ok
+test entity_motion_tests::zombie_and_animal_blueprints_walk_onto_one_block_rise ... ok
+test blueprint_tests::a_summoned_villager_keeps_the_contract_body_through_the_appearance_refresh ... ok
+test entity_motion_tests::native_tick_projects_blueprint_movement_and_rotation_in_each_habitat ... ok
+test blueprint_tests::sky_creeper_swells_with_its_own_fuse_and_non_griefing_blast ... ok
+test blueprint_tests::sky_creeper_flies_and_rain_hurts_it_but_not_a_creeper ... ok
+test plugin_startup::tests::spawning_requires_native_biome_and_spawnable_blueprint ... ok
+test natural_spawn_tests::creature_selection_and_group_range_use_biome_data_not_blueprint_weight ... ok
+test natural_spawn_tests::monster_selection_uses_biome_table_and_not_blueprint_weight ... ok
+test plugin_structures::tests::duplicate_cross_package_blueprint_identity_fails_startup ... ok
+test settlements::blueprints::function_tests::barracks_levels_take_two_soldiers_per_level ... ok
+    Blocking waiting for file lock on package cache
+test settlements::blueprints::function_tests::every_house_level_gives_each_resident_a_bed ... ok
+test blueprint_tests::strider_takes_water_and_exposed_rain_damage_but_not_dry_or_sheltered ... ok
+test settlements::blueprints::tests::blueprint_selection_is_unique_and_culture_specific ... ok
+test plugin_structures::settlement_builds::preparation_tests::the_inherited_chain_reads_the_blueprint_origin_not_the_site_minimum ... ok
+test settlements::blueprints::tests::catalog_has_every_blueprint_and_level_within_size_limits ... ok
+test settlements::blueprints::tests::default_materials_use_only_worker_producible_items ... ok
+test settlements::blueprints::function_tests::storage_levels_expose_their_containers_as_settlement_stock ... ok
+test settlements::blueprints::tests::every_blueprint_fits_the_street_lot_across_its_front ... ok
+test settlements::blueprints::tests::every_storage_container_is_reachable_from_the_entrance ... ok
+test settlements::blueprints::tests::gate_and_fortifications_reach_level_three ... ok
+test settlements::blueprints::tests::level_totals_equal_the_sum_of_per_block_costs ... ok
+test settlements::blueprints::tests::material_costs_follow_block_halves_and_variants ... ok
+test settlements::blueprints::tests::rotation_turns_facing_swaps_extent_and_keeps_levels_nested ... ok
+test settlements::blueprints::tests::the_first_farm_costs_no_dirt ... ok
+test settlements::blueprints::tests::upgrade_levels_are_diffs_that_clear_replaced_cells ... ok
+test settlements::blueprints::tests::production_and_workshops_reach_level_three ... ok
+test settlements::blueprints::tests::upgrade_levels_keep_previous_containers ... ok
+test settlements::commands::tests::build_order_parses_blueprint_and_upgrade_and_refuses_shapes ... ok
+test settlements::blueprints::tests::workshops_place_their_job_site_and_gain_a_slot_per_level ... ok
+test settlements::construction::liquid_tests::no_shipped_blueprint_footprint_reaches_the_liquid_bound ... ok
+    Blocking waiting for file lock on build directory
+test command_execution::tests::settlement_build_upgrade_owner_command_starts_a_real_blueprint_upgrade ... ok
+test natural_spawn_tests::breadth::every_production_biome_spawn_entry_has_a_selectable_native_blueprint ... ok
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.26
+   Compiling serde_core v1.0.229
+   Compiling foldhash v0.2.0
+   Compiling equivalent v1.0.2
+   Compiling anyhow v1.0.104
+   Compiling semver v1.0.28
+   Compiling zmij v1.0.23
+   Compiling bitflags v2.13.2
+   Compiling serde v1.0.229
+   Compiling serde_json v1.0.151
+   Compiling itoa v1.0.18
+   Compiling prettyplease v0.3.0
+   Compiling memchr v2.8.3
+test settlements::blueprints::tests::every_level_certifies_and_upgrades_in_every_rotation ... ok
+   Compiling log v0.4.34
+   Compiling id-arena v2.3.0
+   Compiling leb128fmt v0.1.0
+   Compiling wit-bindgen-rust v0.62.0
+   Compiling heck v0.5.0
+   Compiling hashbrown v0.17.1
+   Compiling wit-bindgen-rust-macro v0.62.0
+   Compiling winnow v0.7.15
+test settlements::construction::culture_tests::spanish_blueprints_finish_through_paid_resident_construction ... ok
+   Compiling toml_write v0.1.2
+   Compiling wit-bindgen v0.62.0
+test settlements::ui::tests::every_registered_blueprint_has_explicit_russian_and_english_names ... ok
+   Compiling indexmap v2.14.2
+   Compiling wasmparser v0.259.0
+test settlements::ui::tests::new_blueprint_review_does_not_include_another_pending_orders_bill ... ok
+   Compiling syn v3.0.6
+test settlements::construction::planner_tests::partial_delivery_funds_a_blueprint_proven_upgrade_without_mutating_stock ... ok
+test settlements::ui::tests::unknown_blueprint_names_never_expose_raw_identifiers ... ok
+test special_mobs::tests::blueprint_registration_keeps_all_special_families_native ... ok
+test settlements::construction::planner_tests::autonomous_upgrade_requires_blueprint_provenance_and_materials ... ok
+test species_tests::baseline_blueprints_use_exact_registry_dimensions_categories_and_existing_loot ... ok
+test tick::entity_phase::entity_prephase_tests::species_id_helpers_match_contract_and_blueprint_names ... ok
+test villager::building::body_safety_tests::in_reach_uses_the_body_not_the_feet_column_at_a_blueprint_site ... ok
+   Compiling wasm-encoder v0.259.0
+test settlements::ui::tests::building_card_offers_construction_upgrade_only_for_blueprint_built_buildings ... ok
+test special_mobs::tests::witch_finishing_drink_restores_native_movement_attribute_not_blueprint_default ... ok
+test settlements::blueprints::function_tests::staffed_buildings_hand_out_exactly_their_job_slots ... ok
+   Compiling macro-string v0.3.0
+   Compiling serde_derive v1.0.229
+test settlements::ui::tests::projects_screen_offers_every_blueprint_order_to_the_owner ... ok
+   Compiling wasm-metadata v0.259.0
+test villager::generated_tests::structure_monsters_use_native_blueprints_and_once_only_persistent_claims ... ok
+   Compiling wit-parser v0.259.0
+   Compiling toml_datetime v0.6.11
+   Compiling serde_spanned v0.6.9
+   Compiling wit-component v0.259.0
+   Compiling wit-bindgen-core v0.62.0
+   Compiling toml_edit v0.22.27
+   Compiling toml v0.8.23
+test settlements::ui::tests::cultural_project_status_names_active_and_pending_blueprints_in_both_locales ... ok
+   Compiling krasnokamen-plugin-sdk v0.9.0 (/run/media/kaiserroman/games/solaris-work/solaris/sdk/rust/krasnokamen-plugin-sdk)
+   Compiling krasnokamen-sky-creeper-plugin v0.9.0 (/run/media/kaiserroman/games/solaris-work/solaris/sdk/rust/examples/sky-creeper)
+    Finished `release` profile [optimized] target(s) in 28.56s
+    Finished `release` profile [optimized] target(s) in 28.37s
+test plugin_blueprint_tests::deploying_an_auth_capable_package_locks_new_sessions_without_the_flag ... ok
+test plugin_blueprint_tests::guest_sky_creeper_spawns_flies_and_survives_checkpoint_restart ... ok
+
+test result: ok. 60 passed; 0 failed; 0 ignored; 0 measured; 5505 filtered out; finished in 32.40s
+

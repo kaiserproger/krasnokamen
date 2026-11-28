@@ -1,0 +1,31 @@
+   Compiling libc v0.2.186
+   Compiling rustix v1.1.4
+   Compiling linux-raw-sys v0.12.1
+   Compiling zip v8.6.0
+   Compiling serde_json v1.0.149
+   Compiling getrandom v0.3.4
+   Compiling tempfile v3.27.0
+   Compiling mc-data v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/solaris/crates/mc-data)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 18.40s
+     Running unittests src/lib.rs (/run/media/kaiserroman/games/solaris-work/targets/slot-c/debug/deps/mc_data-b255ee8c7983d0e4)
+
+running 16 tests
+test block_light::tests::conservative_table_matches_glow_berry_vine_emission ... ok
+test block_light::tests::entry_shape_is_an_error ... ok
+test block_light::tests::length_mismatch_is_an_error ... ok
+test block_light::tests::from_arrays_pins_lookups ... ok
+test block_light::tests::invalid_propagates_sky_is_an_error ... ok
+test block_light::tests::missing_file_is_reported_clearly ... ok
+test block_light::tests::out_of_range_emission_is_an_error ... ok
+test block_light::tests::real_table_matches_known_blocks ... ignored, requires local 26.1.2 block light and blocks reports
+test block_light::tests::three_field_table_requires_regeneration ... ok
+test block_light::tests::conservative_ender_chest_emission_is_seven ... ok
+test block_light::tests::conservative_chest_opacity_follows_waterlogged_state ... ok
+test block_light::tests::conservative_table_matches_supported_crop_light_classes ... ok
+test block_light::tests::loads_synthetic_table_with_suffocation_fact ... ok
+test block_light::tests::loads_synthetic_table ... ok
+test block_light::tests::conservative_table_from_blocks_report_keeps_light_running_without_sidecar ... ok
+test block_light::tests::local_loader_matches_checkout_report ... ok
+
+test result: ok. 15 passed; 0 failed; 1 ignored; 0 measured; 488 filtered out; finished in 0.25s
+

@@ -1,0 +1,12 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.31s
+     Running unittests src/lib.rs (/run/media/kaiserroman/games/solaris-work/targets/slot-c/debug/deps/mc_core-37d29dd01cc9a649)
+
+running 5 tests
+test species_tests::baseline_blueprints_use_exact_registry_dimensions_categories_and_existing_loot ... ok
+test species_tests::loaded_food_tags_drive_breeding_but_not_horse_healing_food ... ok
+test species_tests::durable_uuid_lookup_tracks_swap_removal_and_rejects_dead_owners ... ok
+test species_tests::every_assigned_species_survives_checkpoint_and_core_restart ... ok
+test species_tests::every_assigned_species_spawns_locomotes_and_dies_through_native_merge ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 5560 filtered out; finished in 8.00s
+
