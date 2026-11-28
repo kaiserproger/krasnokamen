@@ -145,11 +145,6 @@ pub struct Registry {
     /// The site lots this tick's site work left for the replanting proofs;
     /// runtime only, never persisted (`construction::site_turn`).
     pub(super) site_budget: super::construction::site_turn::SiteBudget,
-    /// Whether a project's current stage was planned by the terrain rule, per
-    /// project with the stage's index and length it was read at: the builder
-    /// asks once per decision, so the stage is scanned once. Derived, bounded
-    /// and never persisted.
-    terrain_stage: std::sync::Mutex<TerrainStages>,
     /// Migration transit custody (ADR 0023), owned and encoded by the transit
     /// module: `transit/<uuid>` rows and Transit WAL images.
     pub(super) transit: super::transit::Ledger,
@@ -157,9 +152,6 @@ pub struct Registry {
     /// only, never persisted.
     pub(super) migration: super::migration::State,
 }
-
-/// A project's terrain-stage memo: `(stage index, stage length, planned by the terrain rule)`.
-type TerrainStages = BTreeMap<(SettlementId, String), (u32, usize, bool)>;
 
 impl SettlementRecord {
     /// Autonomous settlements must be claimed before even an operator may
@@ -392,32 +384,6 @@ pub fn validate_record(record: &SettlementRecord) -> Result<(), &'static str> {
 }
 
 impl Registry {
-    /// `scan` decides whether stage `stage` (of `len` cells) of project
-    /// `handle` was planned by the terrain rule; its answer is kept while the
-    /// stage keeps its index and length.
-    pub(crate) fn terrain_stage(
-        &self,
-        id: SettlementId,
-        handle: &str,
-        stage: u32,
-        len: usize,
-        scan: impl FnOnce() -> bool,
-    ) -> bool {
-        let mut memo = self.terrain_stage.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(&(known, cells, hit)) = memo.get(&(id, handle.to_owned()))
-            && known == stage
-            && cells == len
-        {
-            return hit;
-        }
-        let hit = scan();
-        if memo.len() >= 64 {
-            memo.clear();
-        }
-        memo.insert((id, handle.to_owned()), (stage, len, hit));
-        hit
-    }
-
     pub fn records(&self) -> impl Iterator<Item = &SettlementRecord> {
         self.records.values()
     }

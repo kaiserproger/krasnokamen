@@ -1374,10 +1374,11 @@ pub(crate) fn other_sites(
 
 /// Whether any cell of the project's current stage satisfies `matches`, the
 /// builder's question of which reach rule the stage's cells were planned under.
-/// The answer is kept per project while the stage keeps its index and length
-/// (`Registry::terrain_stage`), so the stage is scanned once, not per decision;
-/// `matches` must therefore be one fixed predicate per project.
-pub(crate) fn stage_holds(
+/// Read from the live record on every ask: recovery may substitute another
+/// same-size set at the same index, so a memo keyed by the stage's index and
+/// length would keep a rule the replaced cells never had (D7/D45 review). The
+/// scan is bounded by the stage length and stops at its first terrain cell.
+pub(crate) fn stage_has_terrain(
     state: &TickState,
     settlement: SettlementId,
     handle: &str,
@@ -1389,15 +1390,10 @@ pub(crate) fn stage_holds(
     let Ok(record) = structure(&ledger, &owner(settlement), handle) else {
         return false;
     };
-    let index = record.snapshot.current_stage_index;
-    let Some(cells) = record.cells.get(index as usize) else {
-        return false;
-    };
-    state
-        .settlements
-        .terrain_stage(settlement, handle, index, cells.len(), || {
-            cells.iter().any(|cell| matches(cell.at))
-        })
+    record
+        .cells
+        .get(record.snapshot.current_stage_index as usize)
+        .is_some_and(|cells| cells.iter().any(|cell| matches(cell.at)))
 }
 
 /// Whether a body standing with its feet at `pos` (half width, height) would

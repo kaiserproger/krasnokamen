@@ -419,10 +419,20 @@ fn settle_on_stand(state: &mut TickState, slot: EntitySlot, stand: BlockPos) {
 }
 
 /// The lot whose terrain plan governs `next`: a cell of a new building's
-/// footprint columns in a stage the terrain plan ordered (owner D7/D45). The
-/// stage says it was planned so by holding a cell deeper than the perimeter band
-/// or above the roof; every other stage keeps the perimeter rule unchanged.
-fn terrain_lot(
+/// footprint that is worked by the terrain reach rule (owner D7/D45). The
+/// classification is per cell, read from the live stage, so recovery's same-size
+/// substitution at the same index cannot keep a stale answer (review [P1], (e)):
+///
+/// * the floor row keeps the perimeter rule admission gave it. On ground at
+///   `floor - 1` the cell is the builder's own feet level, and no stand above
+///   the row has to exist (`serves` never counted one); the review's deep pocket
+///   plus open floor cells is exactly this case.
+/// * a deep fill or a hillside cut is terrain by its own content: the plan that
+///   admitted the lot holds it.
+/// * a fill inside the perimeter band is worked from above only in a stage the
+///   terrain plan ordered (its ramp reaches the pocket); a lot without terrain
+///   work keeps the perimeter rule for its band fills, as pre-F1.
+pub(crate) fn terrain_lot(
     state: &TickState,
     project: &construction::Project,
     next: [i32; 3],
@@ -435,10 +445,18 @@ fn terrain_lot(
         origin: project.origin,
         size: blueprint.footprint(blueprints::Rotation::from_quarter_turns(project.rotation)),
     };
-    (lot.column(next[0], next[2])
-        && executor::stage_holds(state, project.settlement, &project.structure, |at| {
-            lot.terrain_cell(at)
-        }))
+    if !lot.column(next[0], next[2]) || next[1] == lot.origin[1] {
+        return None;
+    }
+    if lot.terrain_cell(next) {
+        return Some(lot);
+    }
+    executor::stage_has_terrain(
+        state,
+        project.settlement,
+        &project.structure,
+        |at| lot.terrain_cell(at),
+    )
     .then_some(lot)
 }
 
