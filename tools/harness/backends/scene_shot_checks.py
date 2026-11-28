@@ -1703,6 +1703,7 @@ def _check_cpu_rig_extents(probe: ProbeSteps, artifact: Path, rows: tuple) -> No
     count and its per-axis spans. Both are the authored vanilla numbers above, so a rig that keeps
     the vanilla cube count but moves proportions (horse: 12 cubes on both sides) still fails.
     """
+    matched = []
     for species, shot, entity_type, cubes, spans in rows:
         shots = _qa._load_shots(probe, artifact, ("empty", shot))
         ref, frame = shots["empty"][0], shots[shot][0]
@@ -1741,14 +1742,16 @@ def _check_cpu_rig_extents(probe: ProbeSteps, artifact: Path, rows: tuple) -> No
         probe.check(f"{species}_rig_cube_count",
                     int(layer.get("indices") or 0) == cubes * 36
                     and int(layer.get("quads") or 0) == cubes * 6)
-        probe.check(f"{species}_rig_spans_are_vanilla",
-                    all(abs(measured[axis] - authored[axis]) <= RIG_SPAN_TOLERANCE
-                        for axis in range(3)))
+        spans_match = all(abs(measured[axis] - authored[axis]) <= RIG_SPAN_TOLERANCE
+                          for axis in range(3))
+        probe.check(f"{species}_rig_spans_are_vanilla", spans_match)
+        matched.append(spans_match and int(layer.get("indices") or 0) == cubes * 36)
+    return len(matched) == len(rows) and all(matched)
 
 
 def check_rig_fauna(probe: ProbeSteps, artifact: Path) -> None:
     """MODEL-OPUS-11-RABBIT-FOX-PANDA-VEX: the four rigs render at the vanilla dump's extents."""
-    _check_cpu_rig_extents(probe, artifact, FAUNA_ROW)
+    probe.check("fauna_rigs_match_vanilla", _check_cpu_rig_extents(probe, artifact, FAUNA_ROW))
     probe.report["visual_review_required"] = [
         "Inspect rabbit/fox/panda/vex frames: spans prove proportions, not which faces carry which texels."
     ]
@@ -1763,7 +1766,7 @@ def check_rig_horses(probe: ProbeSteps, artifact: Path) -> None:
     the extents the CPU pass reports are the extents the composite carries, but this scene does not
     draw through the instanced renderer itself.
     """
-    _check_cpu_rig_extents(probe, artifact, HORSES_ROW)
+    probe.check("horse_rigs_match_vanilla", _check_cpu_rig_extents(probe, artifact, HORSES_ROW))
     probe.report["visual_review_required"] = [
         "Inspect horse/donkey/mule/skeleton/zombie frames: spans prove proportions; the saddle and "
         "horse-armour overlay rigs are not equipped in this fixture."
