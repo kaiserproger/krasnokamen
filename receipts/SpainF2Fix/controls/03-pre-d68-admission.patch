@@ -1,0 +1,19 @@
+diff --git a/crates/mc-core/src/settlements/construction_founding.rs b/crates/mc-core/src/settlements/construction_founding.rs
+index 06af88b3c..5be7bb3d1 100644
+--- a/crates/mc-core/src/settlements/construction_founding.rs
++++ b/crates/mc-core/src/settlements/construction_founding.rs
+@@ -350,11 +350,9 @@ fn admit(state: &mut TickState, parent: SettlementId) {
+     let whole = record
+         .households
+         .keys()
+-        .find(|key| household_ready(state, parent, key, true));
+-    let split = whole
+-        .is_none()
+-        .then(|| split_members(state, parent))
+-        .flatten();
++        .nth(cursor as usize % record.households.len())
++        .filter(|key| household_ready(state, parent, key.as_str(), true));
++    let split: Option<[mc_domain::EntityId; 2]> = None;
+     let household = if let Some(whole) = whole {
+         whole.clone()
+     } else if let Some(members) = split {

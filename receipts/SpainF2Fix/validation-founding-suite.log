@@ -1,0 +1,9 @@
+# Founding suite on the fix tree (head 4e38acab99 + crash-boundary assertion)
+
+Command:
+    tools/dev/mem-run.sh -m 12G cargo nextest run -p mc-core --lib founding --no-fail-fast
+
+    Summary [  54.517s] 89 tests run: 89 passed, 5430 skipped
+
+Earlier runs of the same suite: 89/89 before the crash-boundary assertion change;
+the crash test alone PASS in 13.9s after it.

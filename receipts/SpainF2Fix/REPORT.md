@@ -93,6 +93,25 @@ Logs: `controls/<name>.log` (command, red output, restore). 02a reverts both
 the read (`founding_cursor` → `record.construction_cursor`) and the write back
 into `construction_cursor`, so the ordinary funded site search overwrites it.
 
+### Ledger reversal
+
+`git diff 3511c5e815..HEAD -- crates` split by
+`tools/harness/ledger._split_non_test` (test hunks kept, as promotion does):
+`git apply -R` on the fix tree succeeds; `cargo nextest run -p mc-core --lib
+founding` compiles and 21 tests fail at assertions
+(`reversal-founding-suite.log`, summary 68 passed / 21 failed). Every registered
+cargo ref is among the red ones except
+`one_blocked_apron_column_after_admission_keeps_other_sites_startable`, which
+stays green under the whole-port reversal (the parent lattice reaches that flat
+lot): the row names it outside `proving_refs` and says why. The crash test was
+re-measured on its own (`reversal/reversal-sigkill.log`): red inside the child at
+`founding_split_sigkill_recovers_whole_admission_or_unsplit_parent`
+(`construction_founding_split_tests.rs:490`) and at the parent's crash-boundary
+assertion (`:561`), green on the fix tree. The canonical fix
+patch is `docs/bugs/fix-patches/SPAININTEG-F2-FOUNDING-OUTPOSTS.patch`
+(`git diff 3511c5e815..HEAD -- crates`), whose non-test hunks hash to
+`patch:6aa595b8ee31cd9af2302acc9be1938c75bd376d5ecf3ccf40c994360852f447`.
+
 ## 4. Graphical check (repro=client)
 
 Row `regression` gains `harness:buildings-qa:house.settlement_founded` — a real

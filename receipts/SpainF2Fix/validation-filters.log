@@ -1,0 +1,11 @@
+# Touched filters on the fix tree (head ec342e30ae)
+
+Commands:
+    tools/dev/mem-run.sh -m 12G cargo nextest run -p mc-core --lib household --no-fail-fast
+    tools/dev/mem-run.sh -m 12G cargo nextest run -p mc-core --lib persistence --no-fail-fast
+
+    Summary [  27.269s] 29 tests run: 29 passed, 5490 skipped
+    Summary [ 340.289s] 178 tests run: 178 passed (1 slow), 5341 skipped
+
+An earlier identical pair of runs (before the crash-boundary assertion) also gave
+29 passed and 178 passed.

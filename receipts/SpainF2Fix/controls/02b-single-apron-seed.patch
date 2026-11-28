@@ -1,0 +1,20 @@
+diff --git a/crates/mc-core/src/settlements/construction_founding_access.rs b/crates/mc-core/src/settlements/construction_founding_access.rs
+index 1965f86fe..944a75c33 100644
+--- a/crates/mc-core/src/settlements/construction_founding_access.rs
++++ b/crates/mc-core/src/settlements/construction_founding_access.rs
+@@ -50,12 +50,13 @@ pub(in crate::settlements) fn route(
+     let (mut head, mut tail) = (0, 0);
+     // Any supported west-apron column can supply access. A single player
+     // obstruction must not strand every unstarted outpost building.
+-    for z in plaza[2]..plaza[2] + 7 {
++    {
+         let x = plaza[0] - 1;
++        let z = plaza[2] + 3;
+         let start = index(x, z)?;
+         let Column::Ground { y, .. } = layout::sample_founding(state, record, bounds, x, z, None)
+         else {
+-            continue;
++            return None;
+         };
+         nodes[start] = Some(Node {
+             parent: start as u16,
