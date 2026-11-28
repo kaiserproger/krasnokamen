@@ -4,6 +4,13 @@ Promotion receipt: Main writes `promotions/MODEL-OPUS-N4.json` at promotion time
 Client pair: reversal `client:8da9f54a` → re-land `client:910406e8` (the published tip
 `client:fc7868a4`, restored byte-for-byte).
 
+The pair re-scopes the row's `fix_commit` to the re-land commit `client:910406e8`, as
+MODEL-ITEM-BARS did: `ledger promote` diffs the two receipts' client heads and requires that
+patch to equal the fix commit's own non-test patch, and `ee258651` fixes three rows at once
+(vindicator, camel family, baby happy ghast), so its non-test patch is wider than this row. The
+re-land commit's non-test patch *is* the two camel rig files below.
+
+
 Verified on the pair: `git diff 910406e8 fc7868a4` is empty, and `git diff 8da9f54a 910406e8`
 equals `git diff ee258651^ ee258651` restricted to the two camel rig files (716 lines each,
 88 insertions / 1344 deletions).

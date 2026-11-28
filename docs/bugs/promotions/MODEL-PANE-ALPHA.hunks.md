@@ -4,6 +4,14 @@ Promotion receipt: Main writes `promotions/MODEL-PANE-ALPHA.json` at promotion t
 Client pair: reversal `client:aeff2b4b` → re-land `client:a7d204d8` (the published tip
 `client:fc7868a4`, restored byte-for-byte).
 
+The pair re-scopes the row's `fix_commit` to the re-land commit `client:a7d204d8`, exactly as
+MODEL-ITEM-BARS did (`fix_commit` became its re-land `10a9c5dee5`): `ledger promote` diffs the
+two receipts' client heads and requires that patch to equal the fix commit's own non-test patch,
+and `83994480` is a bulk 85-file integration commit whose non-test patch is far wider than this
+row. The re-land commit's non-test patch *is* this row's hunk set below, so promotion on it is
+the same proof scoped to this row.
+
+
 Verified on the pair: `git diff a7d204d8 fc7868a4` is empty, and `git diff aeff2b4b a7d204d8`
 is the forward-ported fix below (`src/ui/state.rs`, 11 insertions / 2 deletions).
 
