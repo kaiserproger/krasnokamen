@@ -4,7 +4,7 @@ title = "An autonomous project that no builder can ever take blocks the settleme
 area = "gameplay"
 repro = "cargo"
 severity = "major"
-status = "open"
+status = "fixed"
 source = "D123 review rounds 2-4 (`construction.rs`: `unbound_project(..).is_some()` in `plan_pass` and `storage::plan`). A one-worker village admitted an upgrade that `assign_builder` cannot staff without borrowing its only gatherer (`may_borrow = false` for upgrades, `construction_builders.rs`), so the project stayed unbound with `tried == 0`; the gate then refused every later admission, and nothing withdrew it: `withdraw_opened_site` fires only in the opening pass of a project that already has a builder. Cause (measured): An unbound project has no age bound: `unbound_project` reports it forever, and the only release is a later stall-release pass that assumes the project was assigned. Round 4's B1 fix (`builders::upgrade_staffable` before `preparation::upgrade_project`) closes the one-worker admission that created the state; the residual case is a project whose builder is lost after assignment (death, profession change) and whose site placed nothing."
 failing_first = "reported"
 
@@ -17,3 +17,4 @@ proving_assertions = { "cargo:mc-core:settlements::construction::stall_tests::a_
 fix_commit = "patch:c9706712ae8223514af95ff4ea74bfb6a8da5529bbab1329dbda3a21656f331b"
 repro_check = ["A level-two autonomous upgrade is left unbound after its builder changes profession and a fresh planner watch observes the post-image; the remaining gatherer cannot take upgrades. After a full game day of planner passes outside the work shift, the pre-fix plan remains Prepared. The restore cancels it without consuming materials, retains the original level-one camp and admits funded storage when a builder is available. The unstaffed owner order is kept on both sides. See receipts/D145Gameplay/SETTLEMENT-UNBOUND-PROJECT-BLOCKS-PLANNER/planner-only-control.log and restore-green.log.",
   "Regenerated control (CorePromote2, 2026-11-29): the recorded commit's hunks no longer apply because a later commit edited the BuilderWatch doc comment; docs/bugs/fix-patches/SETTLEMENT-UNBOUND-PROJECT-BLOCKS-PLANNER.patch reverses exactly the 28 lines 3d1242d29 added (const, field, initializer, reset and the withdrawal block), whose pre-image is taken from git show 3d1242d29^:crates/mc-core/src/settlements/construction.rs. The reversal keeps the planner test's own assertion and does not touch construction_stall_tests.rs."]
+promotion = "docs/bugs/promotions/SETTLEMENT-UNBOUND-PROJECT-BLOCKS-PLANNER.json"

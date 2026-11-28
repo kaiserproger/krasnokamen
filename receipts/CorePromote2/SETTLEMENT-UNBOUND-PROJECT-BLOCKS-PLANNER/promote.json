@@ -1,0 +1,67 @@
+{
+  "id": "SETTLEMENT-UNBOUND-PROJECT-BLOCKS-PLANNER",
+  "verdict": "promoted",
+  "fix_commit": "patch:c9706712ae8223514af95ff4ea74bfb6a8da5529bbab1329dbda3a21656f331b",
+  "fix_commit_full": "patch:c9706712ae8223514af95ff4ea74bfb6a8da5529bbab1329dbda3a21656f331b",
+  "promoted_at": "2026-11-28T17:55:33+00:00",
+  "tree_head": "6e2cf3b1e6a94fac00c95ded311544edbb71bc16",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "2f9ed9efd59614998683e728d12e0183c38b06fe1f2cb340c72ff56bf74a8ab9",
+  "control_tree_head": "6e2cf3b1e6a94fac00c95ded311544edbb71bc16",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "c9706712ae8223514af95ff4ea74bfb6a8da5529bbab1329dbda3a21656f331b",
+  "reversed_files": [
+    "crates/mc-core/src/settlements/construction.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:settlements::construction::stall_tests::a_lost_builder_does_not_leave_an_unpaid_autonomous_upgrade_holding_the_planner": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/construction_stall_tests.rs",
+        "line": 789,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "cargo:mc-core:settlements::construction::stall_tests::an_order_nobody_was_bound_to_keeps_its_site_through_stall_windows": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "restored": {
+    "cargo:mc-core:settlements::construction::stall_tests::a_lost_builder_does_not_leave_an_unpaid_autonomous_upgrade_holding_the_planner": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::stall_tests::an_order_nobody_was_bound_to_keeps_its_site_through_stall_windows": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11138,
+      "after": 11138,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/CorePromote2/.analysis/validation/20261128T174403-ledger-promote-ajxrpxqo"
+}
