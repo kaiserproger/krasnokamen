@@ -31,15 +31,32 @@ admitted a login's profile properties and then dropped them, so every roster
 
 | file | change |
 |---|---|
-| `src/profile_store.rs` (new) | `ProfileProperties`: uuid → admitted `GameProfileProperty` list |
+| `src/profile_store.rs` (new) | `ProfileProperties`: **ConnectionId** → admitted `GameProfileProperty` list |
 | `src/lib.rs` | `pub(crate) mod profile_store;` |
 | `src/server.rs` | `EdgeServer.profile_properties` field + construction |
-| `src/server/connection.rs` | store `outcome.properties` after login; `lifecycle.uuid` |
-| `src/server_lifecycle.rs` | drop the store row with the session |
+| `src/server/connection.rs` | `outcome.properties` passed into `admit_native_session`, which registers the row **after** the server-full/same-profile refusal, inside the operator fence |
+| `src/server_lifecycle.rs` | drop the row by its own connection id |
 | `src/plan/viewer.rs` | `ViewerState.profile_properties` (None keeps the test shape) |
 | `src/server/pump.rs` | `configured_viewer` attaches the server store |
 | `src/plan/player_changes.rs` | roster `PlayerInfoEntry.properties` from the store |
-| `src/plan_tests.rs` | `roster_player_info_forwards_the_admitted_login_properties` |
+| `src/plan_tests.rs` | `roster_player_info_forwards_the_admitted_login_properties` (incl. the duplicate-login isolation case) |
+
+## Review finding (advisor, 2026-11-28) and its fix
+
+The first version keyed the store by UUID and wrote it right after login, i.e. **before** the
+server-full/same-profile refusal in `connection.rs`, and `Drop` removed by that UUID. Two
+real faults: a refused duplicate login could clear the active player's properties, and a
+stale `Drop` from an earlier connection with the same UUID could erase a newer login's row.
+
+Fixed in `8df1d51e5`:
+
+- store keyed by `ConnectionId` (`RosterPlayer.connection` already exists);
+- registration moved into `admit_native_session` (after the refusal, under the operator
+  fence; a failed join removes the row);
+- `Drop` removes `self.id` only, `lifecycle.uuid` is gone;
+- the roster planner looks up `player.connection`;
+- `profile_store::tests::rows_are_per_connection_so_a_duplicate_or_stale_drop_cannot_cross_them`
+  and the duplicate half of the roster regression pin both directions.
 
 ## Evidence fixture
 
