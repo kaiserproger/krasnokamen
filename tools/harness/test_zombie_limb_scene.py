@@ -27,7 +27,7 @@ class ZombieLimbSceneTest(unittest.TestCase):
         with patch("tools.harness.backends.scene_shot._load_shots", return_value=shots):
             scene_shot.check_zombie_limb_uv(Probe(), Path("."))
             layer["uv_digest"] ^= 1
-            with self.assertRaisesRegex(AssertionError, "zombie_limb_authored_uv_digest"):
+            with self.assertRaisesRegex(AssertionError, "zombie_left_arm_leg_uv_digest"):
                 scene_shot.check_zombie_limb_uv(Probe(), Path("."))
             layer["uv_digest"] ^= 1
             extraction["crowd_fallback"] = {}

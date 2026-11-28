@@ -1660,7 +1660,7 @@ def check_zombie_limb_uv(probe: ProbeSteps, artifact: Path) -> None:
                 str((record or {}).get("texture") or "").endswith("entity/zombie/zombie.png"))
     # Captured from the 26.3 authored zombie rig after its limb UV fix; the index-ordered
     # 1/65535-quantized FNV digest covers all 36 cube faces, including both left limbs.
-    probe.check("zombie_limb_authored_uv_digest",
+    probe.check("zombie_left_arm_leg_uv_digest",
                 layer is not None and layer.get("indices") == 216
                 and layer.get("uv_digest") == 14977400266946880582)
 
