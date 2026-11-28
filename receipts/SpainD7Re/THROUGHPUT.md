@@ -1,5 +1,10 @@
 # SpainD7Re throughput
 
-| time (local) | row | fixable in window? | in flight | returned with |
-|---|---|---|---|---|
-| start | `SPAININTEG-F1-TERRAIN-REACH` | yes: main's tree is architecturally ~one generation behind the branch in the same modules (`construction_site_refusals`, `construction_preparation`, `settlement_builds`); the families' own files exist | behaviour 1 (`d5123e2e1`) ported on branch `wt/SpainD7Re` from `89fdcc7f5`; `cargo check -p mc-core --tests` green | — |
+D150 withdrew the 30-minute cadence; kept as the lane's timeline record.
+
+| time (local) | family | state | returned with |
+|---|---|---|---|
+| start | F1 terrain | behaviour 1 ported, `cargo check` green | — |
+| +1h | F1 terrain | behaviour 1 committed `ecdcb2269`, control 5/5 red | — |
+| +2h | F1 terrain | behaviour 2 committed `de28aabb1`, 36/36 module tests, controls recorded | — |
+| +3h | F1 terrain | behaviour 3 committed `a08c0b214`, 36/36 + 62/62 + 126/126 + mc-script, fmt/code-health green, controls 7/7 red | family ready for promote |

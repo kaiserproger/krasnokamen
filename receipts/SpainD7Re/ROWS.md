@@ -1,11 +1,12 @@
-# SpainD7Re rows (D149)
+# SpainD7Re rows
 
-I own exactly one row at a time.
+Superseded note: D149 split this lane into one row at a time with a 30-minute
+`THROUGHPUT.md`; D150 withdrew that. The lane is back to the SpainInteg families
+(F1 terrain, then the next family), reported at the nearest promotion batch.
 
-| order | row | state |
+| order | family | state |
 |---|---|---|
-| 1 | `SPAININTEG-F1-TERRAIN-REACH` (`docs/bugs/rows/SPAININTEG-F1-TERRAIN-REACH.toml`) | in flight: three behaviours from `wt/SpainInteg` `d5123e2e1`, `ccc408d56`, `83e97e4e8` |
-| 2 | `SPAININTEG-F3-CONSTRUCTION-SUPPLY` | not started (after F1) |
-| 3 | `SPAININTEG-F4-BUILDER-SHUN` | not started (after F3) |
+| 1 | F1 terrain (`d5123e2e1`, `ccc408d56`, `83e97e4e8`) | three behaviours committed on `wt/SpainD7Re`; controls recorded; ready for Main's promote |
+| 2 | next family (F3 construction supply per D150's order) | not started |
 
-No `status`, `promotion` or `regression` edit of any row is made by me; Main files row refs and promotes.
+Row id for F1: `SPAININTEG-F1-TERRAIN-REACH` (`docs/bugs/rows/SPAININTEG-F1-TERRAIN-REACH.toml`). No `status`, `promotion` or `regression` edit is made here; Main files row refs and promotes.
