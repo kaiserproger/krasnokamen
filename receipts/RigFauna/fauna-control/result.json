@@ -1,0 +1,433 @@
+{
+  "client": "native",
+  "client_binary": {
+    "dirty": false,
+    "head": "5265f31fb1de7a457c3e825fd058f913d927106d",
+    "manifest_path": "/run/media/kaiserroman/games/solaris-work/pins/5265f31fb1de-client-x86_64-unknown-linux-gnu-incr/manifest.json",
+    "path": "/run/media/kaiserroman/games/solaris-work/pins/5265f31fb1de-client-x86_64-unknown-linux-gnu-incr/krasnokamen-client",
+    "sha256": "0b8cf9e155a5ad9d5cb57984bc0cda27d71c449a7c4b200befc6ce5abd646a83"
+  },
+  "commands": [
+    [
+      "/run/media/kaiserroman/games/solaris-work/pins/dda628d51cd2-server-x86_64-unknown-linux-gnu-incr/krasnokamen",
+      "--config",
+      "/run/media/kaiserroman/games/solaris-work/wt/RigFauna/.analysis/validation/20261128T162024-native-rig-fauna-ca2fd8_w/scene-shot.toml",
+      "--no-console"
+    ],
+    [
+      "/run/media/kaiserroman/games/solaris-work/pins/5265f31fb1de-client-x86_64-unknown-linux-gnu-incr/krasnokamen-client",
+      "play",
+      "--profile",
+      "offline-test",
+      "--server",
+      "127.0.0.1:47489",
+      "--username",
+      "SceneShot",
+      "--automation",
+      "--mcp-http",
+      "127.0.0.1:0",
+      "--windowed",
+      "--data-dir",
+      "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data",
+      "--runtime-dir",
+      "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-do3_ty7s/runtime",
+      "--artifact-dir",
+      "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-do3_ty7s/artifacts"
+    ]
+  ],
+  "details": {
+    "artifact_dir": "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-do3_ty7s/artifacts",
+    "binary_path": "/run/media/kaiserroman/games/solaris-work/pins/5265f31fb1de-client-x86_64-unknown-linux-gnu-incr/krasnokamen-client",
+    "binary_sha256": "0b8cf9e155a5ad9d5cb57984bc0cda27d71c449a7c4b200befc6ce5abd646a83",
+    "binary_status": "ready",
+    "command_index": 1,
+    "descriptor": {
+      "endpoint": "http://127.0.0.1:39129/mcp",
+      "instance_id": "native-1453959-1795882831932711058",
+      "pid": 1453959,
+      "profile": "offline-test",
+      "protocol_versions": [
+        "2025-11-25"
+      ],
+      "started_unix_ms": "1795882833334",
+      "token_file": "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-do3_ty7s/runtime/native-1453959-1795882831932711058.token"
+    },
+    "descriptor_path": "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-do3_ty7s/runtime/native-1453959-1795882831932711058.json",
+    "failure": {
+      "client_binary": {
+        "path": "/run/media/kaiserroman/games/solaris-work/pins/5265f31fb1de-client-x86_64-unknown-linux-gnu-incr/krasnokamen-client",
+        "sha256": "0b8cf9e155a5ad9d5cb57984bc0cda27d71c449a7c4b200befc6ce5abd646a83"
+      },
+      "exit_code": null,
+      "logs": [
+        "/run/media/kaiserroman/games/solaris-work/wt/RigFauna/.analysis/validation/20261128T162024-native-rig-fauna-ca2fd8_w/server.log",
+        "/run/media/kaiserroman/games/solaris-work/wt/RigFauna/.analysis/validation/20261128T162024-native-rig-fauna-ca2fd8_w/xvfb.log",
+        ".analysis/validation/20261128T162024-native-rig-fauna-ca2fd8_w/native-client.log"
+      ],
+      "phase": "assertion",
+      "server_binary": {
+        "path": "/run/media/kaiserroman/games/solaris-work/pins/dda628d51cd2-server-x86_64-unknown-linux-gnu-incr/krasnokamen",
+        "sha256": "f4ca032535679b1e6117d739ea58dc3e55bc5b6a314cb88d79bff650a171bef1"
+      },
+      "signal": null
+    },
+    "headless": false,
+    "initialized": true,
+    "launch_status": "ready",
+    "log": "/run/media/kaiserroman/games/solaris-work/wt/RigFauna/.analysis/validation/20261128T162024-native-rig-fauna-ca2fd8_w/native-client.log",
+    "named_scenario": {
+      "commands_cwd": [
+        "/run/media/kaiserroman/games/solaris-work/wt/RigFauna",
+        "/run/media/kaiserroman/games/solaris-work/solaris-client"
+      ],
+      "does_not_prove": "one species per shot, the layer's cube count and bounding spans only; which face carries which texels, and the parts' pivots under each species' own animation, stay with the client's model regression tests",
+      "evidence": "graphical",
+      "expected_tests": [],
+      "fixture": "private native client, one stationary NoAI mob per shot at a fixed pad and camera (rabbit, fox, panda, vex), HUD default",
+      "id": "native-rig-fauna",
+      "manifest": null,
+      "prerequisites": [
+        "xvfb"
+      ],
+      "profile": "scene-shot",
+      "proves": "each framed rig's own `EntityCutout` slice (CM-4, cloud-free) is the vanilla layer: the cube count is the dump's (rabbit 9, fox 10, panda 9, vex 7 cubes; six faces each, so 324/360/324/252 indices) and every per-axis span in blocks equals the authored dump extents (`<species>_rig_cube_count`, `<species>_rig_spans_are_vanilla`, tolerance 0.06 = the client's own idle pose, up to 0.041 block between runs of one binary, plus rounding), which a count alone cannot do for the vex: its pre-image bakes the wings spread (14.3 px against 5.8 px across) at the same 42 quads",
+      "repo_revisions": {
+        "krasnokamen": "dda628d51cd2e9343265c9c137d4a5a279d539b9",
+        "krasnokamen-default-plugins": "635a05dc93552df3e0e69c96970cf3402c94caf7",
+        "krasnokamen-loader": "d508697926173402fb8b52ca4a2d90492127c675"
+      },
+      "scenario_id": "native-rig-fauna",
+      "seed": null,
+      "selector": [],
+      "sources": [
+        "tools/harness/rig_fauna_scene.json",
+        "tools/harness/backends/scene_shot_checks.py"
+      ]
+    },
+    "operator_fixture": [
+      {
+        "bypassesPlayerLimit": false,
+        "level": 4,
+        "name": "SceneShot",
+        "uuid": "313555a5-c3e0-3d79-b235-d5e2250f2842"
+      }
+    ],
+    "operator_fixture_path": "/run/media/kaiserroman/games/solaris-work/wt/RigFauna/.analysis/validation/20261128T162024-native-rig-fauna-ca2fd8_w/ops.json",
+    "pid": 1453959,
+    "protocol_version": "2025-11-25",
+    "resource_paths": {
+      "KRASNOKAMEN_CLIENT_ASSET_INDEX": "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data/assets/asset-index.json",
+      "KRASNOKAMEN_CLIENT_ASSET_ROOT": "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data/assets",
+      "KRASNOKAMEN_CLIENT_DATA_DIR": "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data/data/vanilla",
+      "KRASNOKAMEN_CLIENT_RESOURCE_ROOT": "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data/resources"
+    },
+    "root": "/run/media/kaiserroman/games/solaris-work/solaris-client",
+    "runtime_dir": "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-do3_ty7s/runtime",
+    "scenario": {
+      "error": "scene-shot assertion failed: fauna_rigs_match_vanilla",
+      "scenario": {
+        "assertions": {
+          "empty_gpu_complete": true,
+          "empty_image_size": true,
+          "fauna_rigs_match_vanilla": false,
+          "fox_cpu_path": true,
+          "fox_empty_frame_has_no_rig_layer": true,
+          "fox_gpu_complete": true,
+          "fox_image_size": true,
+          "fox_reached_client": true,
+          "fox_rig_camera_unchanged": true,
+          "fox_rig_rendered": true,
+          "fox_single_entity": true,
+          "in_play": true,
+          "panda_cpu_path": true,
+          "panda_empty_frame_has_no_rig_layer": true,
+          "panda_gpu_complete": true,
+          "panda_image_size": true,
+          "panda_reached_client": true,
+          "panda_rig_camera_unchanged": true,
+          "panda_rig_rendered": true,
+          "panda_single_entity": true,
+          "rabbit_cpu_path": true,
+          "rabbit_empty_frame_has_no_rig_layer": true,
+          "rabbit_gpu_complete": true,
+          "rabbit_image_size": true,
+          "rabbit_reached_client": true,
+          "rabbit_rig_camera_unchanged": true,
+          "rabbit_rig_rendered": true,
+          "rabbit_single_entity": true,
+          "teleport_arrived": true,
+          "vex_cpu_path": true,
+          "vex_empty_frame_has_no_rig_layer": true,
+          "vex_gpu_complete": true,
+          "vex_image_size": true,
+          "vex_reached_client": true,
+          "vex_rig_camera_unchanged": true,
+          "vex_rig_rendered": true,
+          "vex_single_entity": true
+        },
+        "error": "RuntimeError: scene-shot assertion failed: fauna_rigs_match_vanilla",
+        "fixture_commands": [],
+        "fox_dump_entities": [
+          "minecraft:fox"
+        ],
+        "fox_rig_authored_cubes": 10,
+        "fox_rig_authored_spans": [
+          0.5,
+          0.7188,
+          1.8248
+        ],
+        "fox_rig_indices": 540,
+        "fox_rig_layers": [
+          {
+            "indices": 540,
+            "layer": 6,
+            "material": "EntityCutout",
+            "max": [
+              232.687,
+              160.703,
+              236.365
+            ],
+            "min": [
+              232.313,
+              160.001,
+              234.857
+            ],
+            "quads": 90,
+            "uv_digest": 16748328201730383697
+          },
+          {
+            "indices": 24,
+            "layer": 5,
+            "material": "EntityShadow",
+            "max": [
+              233.0,
+              160.0,
+              236.0
+            ],
+            "min": [
+              232.0,
+              160.0,
+              235.0
+            ],
+            "quads": 4,
+            "uv_digest": 15153721035898034717
+          }
+        ],
+        "fox_rig_quads": 90,
+        "fox_rig_spans": [
+          0.374,
+          0.702,
+          1.508
+        ],
+        "id": "scene-shot",
+        "panda_dump_entities": [
+          "minecraft:panda"
+        ],
+        "panda_rig_authored_cubes": 9,
+        "panda_rig_authored_spans": [
+          1.1875,
+          1.2812,
+          2.25
+        ],
+        "panda_rig_indices": 396,
+        "panda_rig_layers": [
+          {
+            "indices": 396,
+            "layer": 5,
+            "material": "EntityCutout",
+            "max": [
+              233.038,
+              161.237,
+              236.722
+            ],
+            "min": [
+              231.962,
+              160.001,
+              234.285
+            ],
+            "quads": 66,
+            "uv_digest": 6351172705263384420
+          },
+          {
+            "indices": 54,
+            "layer": 5,
+            "material": "EntityShadow",
+            "max": [
+              233.385,
+              160.0,
+              236.385
+            ],
+            "min": [
+              231.615,
+              160.0,
+              234.615
+            ],
+            "quads": 9,
+            "uv_digest": 8202628188544889
+          }
+        ],
+        "panda_rig_quads": 66,
+        "panda_rig_spans": [
+          1.076,
+          1.236,
+          2.437
+        ],
+        "passed": false,
+        "rabbit_dump_entities": [
+          "minecraft:rabbit"
+        ],
+        "rabbit_rig_authored_cubes": 9,
+        "rabbit_rig_authored_spans": [
+          0.7297,
+          1.0704,
+          0.9569
+        ],
+        "rabbit_rig_indices": 396,
+        "rabbit_rig_layers": [
+          {
+            "indices": 396,
+            "layer": 5,
+            "material": "EntityCutout",
+            "max": [
+              232.639,
+              160.505,
+              235.691
+            ],
+            "min": [
+              232.361,
+              160.001,
+              235.283
+            ],
+            "quads": 66,
+            "uv_digest": 6272819706264655372
+          },
+          {
+            "indices": 6,
+            "layer": 5,
+            "material": "EntityShadow",
+            "max": [
+              232.94,
+              160.0,
+              235.94
+            ],
+            "min": [
+              232.061,
+              160.0,
+              235.061
+            ],
+            "quads": 1,
+            "uv_digest": 18368135812959049913
+          }
+        ],
+        "rabbit_rig_quads": 66,
+        "rabbit_rig_spans": [
+          0.278,
+          0.504,
+          0.408
+        ],
+        "vex_dump_entities": [
+          "minecraft:vex"
+        ],
+        "vex_rig_authored_cubes": 7,
+        "vex_rig_authored_spans": [
+          0.3625,
+          0.6875,
+          0.7188
+        ],
+        "vex_rig_indices": 252,
+        "vex_rig_layers": [
+          {
+            "indices": 252,
+            "layer": 6,
+            "material": "EntityCutout",
+            "max": [
+              232.964,
+              160.696,
+              236.039
+            ],
+            "min": [
+              232.036,
+              160.001,
+              235.281
+            ],
+            "quads": 42,
+            "uv_digest": 17127840128418240331
+          },
+          {
+            "indices": 6,
+            "layer": 5,
+            "material": "EntityShadow",
+            "max": [
+              232.89,
+              160.0,
+              235.89
+            ],
+            "min": [
+              232.11,
+              160.0,
+              235.11
+            ],
+            "quads": 1,
+            "uv_digest": 18368135812959049913
+          },
+          {
+            "indices": 396,
+            "layer": 7,
+            "material": "ItemCutout",
+            "max": [
+              232.752,
+              160.538,
+              235.515
+            ],
+            "min": [
+              232.622,
+              159.963,
+              234.929
+            ],
+            "quads": 66,
+            "uv_digest": 11623179835772848385
+          }
+        ],
+        "vex_rig_quads": 42,
+        "vex_rig_spans": [
+          0.928,
+          0.695,
+          0.758
+        ]
+      }
+    },
+    "server_binary_path": "/run/media/kaiserroman/games/solaris-work/pins/dda628d51cd2-server-x86_64-unknown-linux-gnu-incr/krasnokamen",
+    "server_binary_sha256": "f4ca032535679b1e6117d739ea58dc3e55bc5b6a314cb88d79bff650a171bef1",
+    "settings_path": "/run/media/kaiserroman/games/solaris-work/wt/RigFauna/.analysis/validation/20261128T162024-native-rig-fauna-ca2fd8_w/xdg/krasnokamen-client/client-settings.json",
+    "settings_sha256": "4a5237e504963c6a0c67f2176644453a11348da2d79ba93d0739df87cebb5a37",
+    "validation_mode": "graphical",
+    "window_focus": {
+      "display": ":113",
+      "mechanism": "XRaiseWindow+XSetInputFocus",
+      "pid": 1453959,
+      "window_id": 2097154,
+      "x_server_focus_verified": true
+    }
+  },
+  "duration_seconds": 36.898,
+  "ended_at": "2026-11-28T16:21:01+00:00",
+  "error": "scene-shot assertion failed: fauna_rigs_match_vanilla",
+  "exits": [
+    0,
+    -15
+  ],
+  "logs": [
+    "/run/media/kaiserroman/games/solaris-work/wt/RigFauna/.analysis/validation/20261128T162024-native-rig-fauna-ca2fd8_w/server.log",
+    "/run/media/kaiserroman/games/solaris-work/wt/RigFauna/.analysis/validation/20261128T162024-native-rig-fauna-ca2fd8_w/xvfb.log",
+    ".analysis/validation/20261128T162024-native-rig-fauna-ca2fd8_w/native-client.log"
+  ],
+  "profile": "scene-shot",
+  "scope": "real-client",
+  "started_at": "2026-11-28T16:20:24+00:00",
+  "status": "failed",
+  "tree": {
+    "dirty": true,
+    "head": "dda628d51cd2e9343265c9c137d4a5a279d539b9",
+    "sha256": "9c35c5ac27ae37f17b124808cfd70e0e6b8be057fe15a20381f2f1070e2f2b5f"
+  }
+}

@@ -1,0 +1,75 @@
+{
+  "id": "MODEL-OPUS-11-HORSES",
+  "verdict": "promoted",
+  "fix_commit": "client:ec325b2942",
+  "fix_commit_full": "ec325b294267816e684f658bdde00c5936ed827a",
+  "promoted_at": "2026-11-28T16:31:09+00:00",
+  "tree_head": "e4794cec8c7a0fa4ad684a5295ca14966b2ecf01",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "client_fix": true,
+  "control_tree": "client",
+  "control": "client_receipt_pair",
+  "negative_control": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/RigFauna/.analysis/validation/20261128T162847-native-rig-horses-dbdxyqom/result.json",
+    "client_head": "195b0b93f81a5d9ccf560bda67b2af7dca316f26",
+    "server_binary_sha256": "f4ca032535679b1e6117d739ea58dc3e55bc5b6a314cb88d79bff650a171bef1",
+    "red": [
+      "harness:scene-shot:native-rig-horses"
+    ],
+    "states": {
+      "harness:scene-shot:native-rig-horses": "red"
+    }
+  },
+  "restored": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/RigFauna/.analysis/validation/20261128T162752-native-rig-horses-df6ywag4/result.json",
+    "client_head": "ec325b294267816e684f658bdde00c5936ed827a",
+    "server_binary_sha256": "f4ca032535679b1e6117d739ea58dc3e55bc5b6a314cb88d79bff650a171bef1",
+    "green": [
+      "harness:scene-shot:native-rig-horses"
+    ],
+    "states": {
+      "harness:scene-shot:native-rig-horses": "green"
+    },
+    "tree_head": "e4794cec8c7a0fa4ad684a5295ca14966b2ecf01",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/RigFauna/.analysis/validation/20261128T162752-native-rig-horses-df6ywag4/result.json",
+    "client_head": "ec325b294267816e684f658bdde00c5936ed827a",
+    "server_binary_sha256": "f4ca032535679b1e6117d739ea58dc3e55bc5b6a314cb88d79bff650a171bef1",
+    "green": [
+      "harness:scene-shot:native-rig-horses"
+    ],
+    "states": {
+      "harness:scene-shot:native-rig-horses": "green"
+    },
+    "tree_head": "e4794cec8c7a0fa4ad684a5295ca14966b2ecf01",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "client_control_delta": {
+    "fix_patch_id": "2c69b515a8ee36077aa4ca3e294b2e74d4aee19f",
+    "paths": [
+      "assets/krasnokamen/models/entity/donkey_saddle_equipment.json",
+      "assets/krasnokamen/models/entity/horse.json",
+      "assets/krasnokamen/models/entity/horse_body_equipment.json",
+      "assets/krasnokamen/models/entity/horse_saddle_equipment.json",
+      "assets/krasnokamen/models/entity/mule_saddle_equipment.json",
+      "assets/krasnokamen/models/entity/skeleton_horse_saddle_equipment.json",
+      "assets/krasnokamen/models/entity/zombie_horse_saddle_equipment.json"
+    ]
+  },
+  "candidate_refs": {
+    "client:krasnokamen-client:entities::asset_model_regression_tests::adult_horse_rig_has_vanilla_equine_proportions": {
+      "state": "green",
+      "detail": ""
+    },
+    "client:krasnokamen-client:entities::equipment::tests::horse_overlay_joints_follow_authored_horse_pose": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/RigFauna/.analysis/validation/20261128T163108-ledger-promote-u9dh0na8"
+}
