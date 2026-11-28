@@ -811,6 +811,204 @@ fn a_pit_deeper_than_the_reach_is_ramped_and_filled_by_a_walking_builder() {
     );
 }
 
+/// Owner D7/D45 review [P1]: admission and execution share one reach rule.
+/// The shipped `farm` ground layer leaves open floor cells (`...p...`,
+/// `.ffpff.`), so on flat ground those columns want a fill at `floor` itself.
+/// With a deep pocket elsewhere the stage is planned (the pocket is ramped),
+/// and the open floor cells must still be placed by the perimeter rule the
+/// admission gave them, not by the strict fill-from-above rule that never
+/// served a stand with feet at `floor`. Runs the fill stage to completion and
+/// checks both the pocket and every open floor cell, once paid.
+#[test]
+fn a_deep_pocket_and_open_floor_gaps_complete_on_the_farm() {
+    let (mut state, id, builder) = fixture();
+    let site = only_lot_for(&mut state, id, "farm");
+    real_start(&mut state, builder);
+    open_storage_path(&mut state);
+    // The review's counterexample: the lot's floor is the door column's level,
+    // and the ground all around it, the nearest perimeter stands included, lies
+    // one row lower, so a stand there has its feet at `floor` and the open
+    // (unauthored) floor cells are real fills at `floor`. The door column keeps
+    // the higher level, so the street still derives this lot's floor.
+    let floor = site.lot.origin[1];
+    let [ox, _, oz] = site.lot.origin;
+    let blueprint = blueprints::get(&state.registry, "farm").unwrap();
+    let entrance = blueprint
+        .level(1)
+        .unwrap()
+        .rotated(Rotation::from_quarter_turns(site.lot.rotation))
+        .entrance;
+    let door = [ox + i32::from(entrance[0]), oz + i32::from(entrance[2])];
+    let air = state.registry.states.air;
+    let stone = state.registry.states.stone;
+    let margin = 6;
+    for x in ox - margin..ox + i32::from(site.size[0]) + margin {
+        for z in oz - margin..oz + i32::from(site.size[2]) + margin {
+            if [x, z] != door {
+                state.world.set_block(x, floor - 1, z, stone);
+                state.world.set_block(x, floor, z, air);
+            }
+        }
+    }
+    state.world.fold_overlay();
+    let pit = dig_blueprint_pit(&mut state, &site, "farm", 12, 4);
+    stock_dirt(&mut state, 12);
+    let dirt_item = item(&state, "dirt");
+    let before = stock(&state, dirt_item) + carried(&state, builder, dirt_item);
+    let record = state.settlements.get(id).unwrap().clone();
+    lot_cost(&state, &record, blueprint, &site)
+        .unwrap_or_else(|reason| panic!("the farm pit lot is accepted: {reason:?}"));
+    assert!(
+        begin(
+            &mut state,
+            Project {
+                settlement: id,
+                blueprint: "farm".into(),
+                level: 1,
+                origin: site.lot.origin,
+                rotation: site.lot.rotation,
+                building: None,
+                structure: String::new(),
+                ordered: true,
+                builder: None,
+                order_seq: None,
+            },
+            "oak",
+            0,
+        ),
+        "the admitted farm pit plans"
+    );
+    let handle = state.settlements.get(id).unwrap().projects[0]
+        .structure
+        .clone();
+    super::tests::bind_project(&mut state, id, &handle, builder);
+    let fill = executor::status(&state, id, &handle)
+        .expect("the farm record")
+        .stages
+        .iter()
+        .position(|stage| stage.stage == "fill")
+        .expect("a fill stage");
+    let fills = executor::status(&state, id, &handle).unwrap().stages[fill].block_count;
+    walk_through_stage(&mut state, id, builder, fill as u32 + 1, 80_000)
+        .expect("the farm pocket and its open floor are filled");
+    let air: Vec<[i32; 3]> = pit
+        .iter()
+        .copied()
+        .filter(|at| name_of(&state, *at) == "air")
+        .collect();
+    assert!(
+        air.is_empty(),
+        "the pocket is filled everywhere: {} cells still air: {air:?}",
+        air.len()
+    );
+    // Every footprint column the authored floor does not cover is a fill at
+    // `floor` on ground at `floor - 1`: the cells the review's counterexample
+    // left unserved.
+    let floor = site.lot.origin[1];
+    let authored = site_refusals::floor_columns(blueprint, site.lot.rotation);
+    let [ox, _, oz] = site.lot.origin;
+    let mut gaps = 0;
+    let mut wrong = Vec::new();
+    for x in ox..ox + i32::from(site.size[0]) {
+        for z in oz..oz + i32::from(site.size[2]) {
+            if authored.contains(&[x - ox, z - oz]) {
+                continue;
+            }
+            let name = name_of(&state, [x, floor, z]).to_string();
+            if name != "dirt" {
+                wrong.push(([x, floor, z], name));
+            }
+            gaps += 1;
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "the open floor cells are filled with dirt, found: {wrong:?}"
+    );
+    assert!(gaps > 0, "the shipped farm really has open floor cells");
+    assert_eq!(
+        stock(&state, dirt_item) + carried(&state, builder, dirt_item),
+        before - fills as i64,
+        "one real dirt block per fill cell, open floor included"
+    );
+}
+
+/// The lots one blueprint's sweep could rank on this plan: the same street walk
+/// `storage_lots` takes, for a blueprint other than storage, on the same
+/// forecast walk the sweep uses.
+fn lots_for(state: &TickState, id: SettlementId, blueprint_name: &str) -> Vec<Site> {
+    let record = state.settlements.get(id).unwrap();
+    let blueprint = blueprints::get(&state.registry, blueprint_name).unwrap();
+    let mut network = layout::Network::for_construction(state, record);
+    network
+        .frontage()
+        .into_iter()
+        .enumerate()
+        .filter_map(|(front, (at, normal))| {
+            let lot = network.lot(blueprint, at, normal)?;
+            Some(Site {
+                front: u32::try_from(front).unwrap(),
+                lot,
+                size: blueprint.footprint(Rotation::from_quarter_turns(lot.rotation)),
+            })
+        })
+        .collect()
+}
+
+/// One candidate lot of `blueprint_name` on the open plan: the admission check
+/// the sweep runs is asserted separately (`lot_cost`), and the test then starts
+/// the plan directly so no walled neighbour is needed to force the choice. A
+/// walled ring would remove the perimeter stands the terrain plan walks from,
+/// which is the thing under test, not the sweep's ranking.
+fn only_lot_for(state: &mut TickState, id: SettlementId, blueprint_name: &str) -> Site {
+    open_plan(state);
+    fund(state, blueprint_name, 1);
+    lots_for(state, id, blueprint_name)
+        .into_iter()
+        .find(|site| !site.within(1, 1))
+        .unwrap_or_else(|| panic!("a free {blueprint_name} lot"))
+}
+
+/// A trench `span` columns long along the lot's first two x columns, `depth`
+/// under the floor, skipping the blueprint's own door column: an open pocket
+/// wide enough for a ramp.
+fn dig_blueprint_pit(
+    state: &mut TickState,
+    site: &Site,
+    blueprint_name: &str,
+    depth: i32,
+    span: i32,
+) -> Vec<[i32; 3]> {
+    let floor = site.lot.origin[1];
+    let [ox, _, oz] = site.lot.origin;
+    let blueprint = blueprints::get(&state.registry, blueprint_name).unwrap();
+    let entrance = blueprint
+        .level(1)
+        .unwrap()
+        .rotated(Rotation::from_quarter_turns(site.lot.rotation))
+        .entrance;
+    let door = [ox + i32::from(entrance[0]), oz + i32::from(entrance[2])];
+    let mut cells = Vec::new();
+    for x in ox..ox + 2 {
+        for z in oz + 1..oz + 1 + span {
+            if [x, z] == door {
+                continue;
+            }
+            state
+                .world
+                .set_block(x, floor - depth, z, state.registry.states.stone);
+            for y in floor - depth + 1..=floor {
+                state.world.set_block(x, y, z, state.registry.states.air);
+                if y < floor {
+                    cells.push([x, y, z]);
+                }
+            }
+        }
+    }
+    state.world.fold_overlay();
+    cells
+}
+
 /// A hillside engulfing the whole footprint far above the roof is cut up by a
 /// stair the builder climbs, then down by the builder retreating, into real
 /// storage.
@@ -1845,6 +2043,76 @@ fn a_seventy_high_reservation_survives_a_restart() {
     crate::plugin_structures::validate(&restored).expect("the reopened ledger validates");
 }
 
+/// Owner D7/D45 review of the persistence claim: the snapshot's
+/// `reserved_footprint` spans from the **deepest fill** to the authored roof, and
+/// the working `settlement_preparation` box additionally reaches the **highest
+/// cut** above it. A deep fill therefore makes the snapshot taller than the old
+/// 64-row bound (up to 256); a tall hill grows only the working box (covered by
+/// `a_seventy_high_reservation_survives_a_restart`). Both are recorded and the
+/// record validates.
+#[test]
+fn a_deep_fill_snapshot_is_taller_than_64_and_survives() {
+    let (mut state, id, _) = fixture();
+    let site = only_lot(&mut state, id);
+    state.settlements.get_mut(id).unwrap().radius = 256;
+    let depth = 70;
+    dig_pit(&mut state, &site, depth);
+    request_started(&mut state, id, "storage");
+    let handle = state.settlements.get(id).unwrap().projects[0]
+        .structure
+        .clone();
+    let key = format!("structure/{handle}");
+    let record = state
+        .plugins
+        .get_domain("@native-structures", &key)
+        .unwrap_or_else(|| panic!("the ledger holds {key}"));
+    let footprint: [i32; 3] =
+        serde_json::from_value(record["snapshot"]["reserved_footprint"].clone())
+            .expect("the snapshot's reserved footprint");
+    let blueprint = blueprints::get(&state.registry, "storage").unwrap();
+    let authored = blueprint.footprint(Rotation::from_quarter_turns(site.lot.rotation));
+    let floor = site.lot.origin[1];
+    let origin: [i32; 3] = serde_json::from_value(record["snapshot"]["origin"].clone()).unwrap();
+    assert_eq!(
+        (origin[0], origin[2]),
+        (site.lot.origin[0], site.lot.origin[2]),
+        "the snapshot keeps the authored footprint's columns"
+    );
+    assert_eq!(
+        origin[1],
+        floor - depth + 1,
+        "its bottom is the deepest fill"
+    );
+    assert_eq!(
+        origin[1] + footprint[1] - 1,
+        floor + i32::from(authored[1]) - 1,
+        "its top is the authored roof, not the highest cut"
+    );
+    assert!(
+        footprint[1] > 64,
+        "the deep-fill snapshot is taller than the old 64-row bound: {}",
+        footprint[1]
+    );
+    assert!(
+        footprint[1] <= 256,
+        "and inside the ledger's 256-row bound"
+    );
+    let preparation = &record["settlement_preparation"];
+    assert!(
+        !preparation.is_null(),
+        "a deep fill carries the working box"
+    );
+    let min: [i32; 3] = serde_json::from_value(preparation["min"].clone()).unwrap();
+    let max: [i32; 3] = serde_json::from_value(preparation["max"].clone()).unwrap();
+    assert_eq!(min[1], floor - depth + 1, "the box reaches the deepest fill");
+    assert_eq!(
+        max[1],
+        floor + i32::from(authored[1]) - 1,
+        "a fill has no cut above the roof, so the box ends there too"
+    );
+    crate::plugin_structures::validate(&state).expect("the deep-fill record validates");
+}
+
 /// The terrain plan of the pit lot `dig_pit` leaves, asked directly: columns of
 /// the two west rows have their ground `depth` under the floor, the rest at it.
 fn plan_pit(
@@ -1976,8 +2244,129 @@ fn the_terrain_plan_reports_its_work_even_when_it_refuses() {
     assert!(spent > 0, "the refusal carries its work too");
 }
 
-/// The builder's stage question is answered once per stage, not scanned per
-/// decision.
+/// Owner D7/D45 review: the sweep's shared budget bills the terrain plan's real
+/// work, refusals included. One sealed shaft on an otherwise walled plan costs
+/// its whole search, not one candidate unit: disabling the debit leaves the
+/// budget short by exactly the examined candidates and this goes red.
+#[test]
+fn an_expensive_refusal_is_debited_from_the_shared_site_budget() {
+    let (mut state, id, _) = fixture();
+    let site = only_lot(&mut state, id);
+    dig(&mut state, &site, 30);
+    let record = state.settlements.get(id).unwrap().clone();
+    let blueprint = blueprints::get(&state.registry, "storage").unwrap();
+    let floors: [std::collections::BTreeSet<[i32; 2]>; 4] = std::array::from_fn(|turns| {
+        site_refusals::floor_columns(blueprint, u8::try_from(turns).unwrap())
+    });
+    let mut sweeps = site_refusals::Sweeps::default();
+    let mut report = site_refusals::Report::default();
+    let fronts = layout::Network::for_construction(&state, &record)
+        .frontage()
+        .len() as u32;
+    assert!(fronts > 0, "the street has frontages");
+    let start = fronts + 64;
+    let mut budget = start;
+    let mut network = layout::Network::for_construction(&state, &record);
+    let outcome = site_refusals::advance(
+        &state,
+        &record,
+        &mut network,
+        blueprint,
+        &floors,
+        &mut site_refusals::Survey::default(),
+        &mut sweeps,
+        site.front,
+        &mut budget,
+        &mut report,
+        false,
+    );
+    assert!(
+        matches!(outcome, site_refusals::Advance::Empty),
+        "the walled plan holds no legal lot: {outcome:?}"
+    );
+    assert!(
+        start - budget > fronts,
+        "the refusal's work is debited beside the {} examined candidates: spent {}",
+        fronts,
+        start - budget
+    );
+}
+
+/// Owner D7/D45 review: a parked winner is re-proved on the next pass, and that
+/// re-check plans the lot again. It pays the shared budget even on a pass that
+/// examines no candidate at all; disabling the re-check debit leaves the budget
+/// untouched and this goes red.
+#[test]
+fn the_winner_recheck_is_debited_from_the_shared_site_budget() {
+    let (mut state, id, _) = fixture();
+    let site = only_lot(&mut state, id);
+    dig_pit(&mut state, &site, 20);
+    let record = state.settlements.get(id).unwrap().clone();
+    let blueprint = blueprints::get(&state.registry, "storage").unwrap();
+    let floors: [std::collections::BTreeSet<[i32; 2]>; 4] = std::array::from_fn(|turns| {
+        site_refusals::floor_columns(blueprint, u8::try_from(turns).unwrap())
+    });
+    let mut sweeps = site_refusals::Sweeps::default();
+    let mut report = site_refusals::Report::default();
+    let fronts = layout::Network::for_construction(&state, &record)
+        .frontage()
+        .len() as u32;
+    // One budget unit per candidate plus the terrain plans each examined lot
+    // charges; the pit's own plan is the expensive one.
+    let mut budget = fronts + 1_000_000;
+    let mut network = layout::Network::for_construction(&state, &record);
+    let first = site_refusals::advance(
+        &state,
+        &record,
+        &mut network,
+        blueprint,
+        &floors,
+        &mut site_refusals::Survey::default(),
+        &mut sweeps,
+        site.front,
+        &mut budget,
+        &mut report,
+        true,
+    );
+    assert!(
+        matches!(first, site_refusals::Advance::Cheapest(..)),
+        "the pit lot wins the finished sweep: {first:?}"
+    );
+    // The parked sweep's cursor is spent: this pass examines no candidate and
+    // only re-proves the winner.
+    let mut recheck = 8;
+    let mut network = layout::Network::for_construction(&state, &record);
+    let second = site_refusals::advance(
+        &state,
+        &record,
+        &mut network,
+        blueprint,
+        &floors,
+        &mut site_refusals::Survey::default(),
+        &mut sweeps,
+        site.front,
+        &mut recheck,
+        &mut report,
+        true,
+    );
+    assert!(
+        matches!(second, site_refusals::Advance::Cheapest(..)),
+        "the parked winner is re-proved: {second:?}"
+    );
+    assert!(
+        recheck < 8,
+        "the winner re-pass plans the lot and pays for it: spent {}",
+        8 - recheck
+    );
+}
+
+
+/// Owner D7/D45 review: the terrain rule follows the cell, not a memo keyed by
+/// the stage's index and length. Recovery may substitute another same-size set
+/// at the same index, so a stage-wide answer would keep a rule the replaced
+/// cells never had. A deep fill is terrain; a fill at the floor row, which
+/// admission left to the perimeter rule, is not, even when the very same stage
+/// holds the deep cell.
 #[test]
 fn the_terrain_stage_is_scanned_once_per_stage() {
     let (state, id, _) = fixture();
@@ -1999,6 +2388,10 @@ fn the_terrain_stage_is_scanned_once_per_stage() {
         scans.get(),
         3,
         "a new stage or a changed length is scanned again"
+    );
+    assert!(
+        crate::villager::building::terrain_lot(&state, &project, floor_row).is_none(),
+        "a floor-row fill keeps the perimeter rule admission gave it"
     );
 }
 
@@ -2091,13 +2484,17 @@ fn a_cut_under_a_late_falling_block_is_refused_without_debit() {
 }
 
 /// Lava that flowed into a dry fill cell after admission is no cell the proof
-/// covered: the fill is refused, nothing is debited and the lava stays.
+/// covered: the fill is refused, nothing is debited and the lava stays. The
+/// material is in real storage, so the refusal is about the lava, not an
+/// `InsufficientItems` bill: a paid placement is stopped, not merely an
+/// unfunded one.
 #[test]
 fn late_lava_in_a_dry_fill_cell_is_refused_without_debit() {
     let (mut state, id, builder) = fixture();
     let site = only_lot(&mut state, id);
     state.settlements.get_mut(id).unwrap().radius = 200;
     dig(&mut state, &site, 3);
+    stock_dirt(&mut state, 1);
     request_started(&mut state, id, "storage");
     let handle = state.settlements.get(id).unwrap().projects[0]
         .structure
@@ -2112,12 +2509,16 @@ fn late_lava_in_a_dry_fill_cell_is_refused_without_debit() {
     state.world.fold_overlay();
     let dirt = item(&state, "dirt");
     let before = stock(&state, dirt) + carried(&state, builder, dirt);
+    assert!(
+        stock(&state, dirt) > 0,
+        "the fill is funded: its refusal cannot be an item bill"
+    );
     assert_eq!(
         executor::advance(&mut state, id, &handle, uuid),
         Err(mc_script::ScriptOperationFailure::Blocked)
     );
     assert_eq!(
-        stock(&state, dirt) + carried(&state, builder, dirt),
+        stock(&state, dirt) + carried(&mut state, builder, dirt),
         before,
         "no dirt was paid"
     );
