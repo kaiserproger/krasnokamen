@@ -1274,6 +1274,15 @@ SCENARIOS: dict[str, Scenario] = {
         proves="the trident's use pose raises the arm overhead out of the torso silhouette (`trident_use_pose_raised`), and the drawn-bow and using-spyglass frames differ (`use_poses_differ_by_item`), so per-item use poses replace the single generic raise",
         limits="one avatar, one camera and three items; the remaining actions (crossbow charge/hold, spear, horn, brush) and the rideable variants stay unit-covered by the animation tests",
     ),
+    "native-crossbow-pose": _entry(
+        id="native-crossbow-pose", summary="A held crossbow rises and swings forward while charging",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-crossbow-pose", requires=("xvfb",),
+        sources=("tools/harness/crossbow_pose_scene.json", "tools/harness/backends/scene_shot_checks.py"),
+        fixture="private native client, own avatar in third person on a stone pad at noon holding a crossbow in the main hand: one idle shot, then the use action held for twelve ticks",
+        proves="the charge pose is applied: the drawn crossbow's own world AABB rises (`crossbow_charge_arm_rises`, floor 0.145 blocks against the hand's authored 0.290) and advances (`crossbow_charge_arm_advances`, floor 0.19 against the authored 0.388), where a tree without the charge arms reads 0.000 and 0.001. The exact authored angle is the model-space assertion in `animation_tests::animation_crossbow_charge_hold_release_and_identity_reset`, not this frame number",
+        limits="one avatar, one camera and one item; the charged crossbow hold, the illagers' SPELLCASTING pose and the piglin's charge stay unit-covered by the animation tests, which assert the evaluated arm matrices against the source radians",
+    ),
     "native-structure-box": _entry(
         id="native-structure-box", summary="A spectator's structure block draws its received wire box",
         owner="core:harness", evidence="graphical", profile="scene-shot",
