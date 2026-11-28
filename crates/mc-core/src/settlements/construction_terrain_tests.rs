@@ -2073,15 +2073,20 @@ fn a_deep_fill_snapshot_is_taller_than_64_and_survives() {
     let authored = blueprint.footprint(Rotation::from_quarter_turns(site.lot.rotation));
     let floor = site.lot.origin[1];
     let origin: [i32; 3] = serde_json::from_value(record["snapshot"]["origin"].clone()).unwrap();
-    assert_eq!(
         (origin[0], origin[2]),
         (site.lot.origin[0], site.lot.origin[2]),
         "the snapshot keeps the authored footprint's columns"
-    );
     assert_eq!(
         origin[1],
         floor - depth + 1,
         "its bottom is the deepest fill"
+    assert_eq!(
+        origin[1],
+        floor - depth + 1,
+        "its bottom is the deepest fill"
+        (origin[0], origin[2]),
+        (site.lot.origin[0], site.lot.origin[2]),
+        "the snapshot keeps the authored footprint's columns"
     );
     assert_eq!(
         origin[1],
@@ -2294,6 +2299,8 @@ fn an_expensive_refusal_is_debited_from_the_shared_site_budget() {
         "the refusal's work is debited beside the {} examined candidates: spent {}",
         fronts,
         start - budget
+        crate::villager::building::terrain_lot(&state, &project, floor_row).is_none(),
+        "a floor-row fill keeps the perimeter rule admission gave it"
     );
 }
 
