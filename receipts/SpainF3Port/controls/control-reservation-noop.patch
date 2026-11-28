@@ -1,0 +1,12 @@
+--- a/crates/mc-core/src/settlements/construction_supply.rs
++++ b/crates/mc-core/src/settlements/construction_supply.rs
+@@ -48,9 +48,5 @@
+     for (item, count) in carried_fuel {
+         *stock.entry(item).or_default() += u64::from(count);
+     }
+-    state
+-        .registry
+-        .construction_crafting
+-        .reserve_fuel_inputs(&bill, &mut stock);
+     Some(stock)
+ }

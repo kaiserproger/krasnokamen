@@ -1,0 +1,12 @@
+--- a/crates/mc-core/src/villager/smelting.rs
++++ b/crates/mc-core/src/villager/smelting.rs
+@@ -922,9 +922,6 @@
+     if !tender {
+         return None;
+     }
+-    if let Some(recovered) = recover_batches(state, slot, v, id) {
+-        return Some(recovered);
+-    }
+     Product::TENDED.into_iter().find_map(|product| {
+         let recipe = product.recipe(&state.registry)?;
+         supply(state, slot, v, id, product, recipe)

@@ -1,0 +1,3377 @@
+diff --git a/crates/mc-core/src/core/persistence_capture_tests.rs b/crates/mc-core/src/core/persistence_capture_tests.rs
+index d913f8782..a4cbeae7b 100644
+--- a/crates/mc-core/src/core/persistence_capture_tests.rs
++++ b/crates/mc-core/src/core/persistence_capture_tests.rs
+@@ -136,6 +136,7 @@ fn cursors(state: &mut TickState, slot: crate::entities::EntitySlot, town: Settl
+     v.smelting = Some(crate::villager::smelting::Task {
+         furnace: [4, 201, 4],
+         phase: crate::villager::smelting::Phase::Deliver,
++        product: crate::registry::Product::Iron,
+         carried: Default::default(),
+     });
+     v.soldier = Some(crate::settlements::army::Soldier {
+diff --git a/crates/mc-core/src/datapacks.rs b/crates/mc-core/src/datapacks.rs
+index b70e1b614..c74096054 100644
+--- a/crates/mc-core/src/datapacks.rs
++++ b/crates/mc-core/src/datapacks.rs
+@@ -2178,16 +2178,17 @@ mod command_tests;
+ mod management;
+ 
+ #[cfg(test)]
+-mod iron_smelting_tests {
++mod settlement_smelting_tests {
+     use super::PackSet;
+     use crate::registry::CoreRegistry;
++    use crate::registry::Product;
+ 
+     #[test]
+-    fn recipe_install_refreshes_iron_smelting_fact() {
++    fn recipe_install_refreshes_settlement_smelting_facts() {
+         let mut registry = CoreRegistry::load(None).unwrap();
+         registry.recipes.clear();
+         registry.refresh_recipe_indexes();
+-        assert!(registry.iron_smelting.is_none());
++        assert!(registry.smelting.iter().all(Option::is_none));
+ 
+         let mut packs = PackSet::default();
+         packs.resources.insert(
+@@ -2195,14 +2196,55 @@ mod iron_smelting_tests {
+             r#"{"type":"minecraft:smelting","ingredient":"minecraft:raw_iron","result":{"id":"minecraft:iron_ingot"},"cookingtime":37}"#.into(),
+         );
+         packs.install_content(&mut registry).unwrap();
+-        assert_eq!(registry.iron_smelting.unwrap().cook_ticks, 37);
++        assert_eq!(
++            registry.smelting[Product::Iron as usize]
++                .unwrap()
++                .cook_ticks,
++            37
++        );
++        assert!(registry.smelting[Product::Stone as usize].is_none());
+ 
++        packs.resources.insert(
++            "test/recipe/stone.json".into(),
++            r#"{"type":"minecraft:smelting","ingredient":"minecraft:cobblestone","result":{"id":"minecraft:stone"},"cookingtime":53}"#.into(),
++        );
++        packs.install_content(&mut registry).unwrap();
++        assert_eq!(
++            registry.smelting[Product::Iron as usize]
++                .unwrap()
++                .cook_ticks,
++            37
++        );
++        assert_eq!(
++            registry.smelting[Product::Stone as usize]
++                .unwrap()
++                .cook_ticks,
++            53
++        );
+         packs.resources.insert(
+             "test/recipe/iron.json".into(),
+             r#"{"type":"minecraft:smelting","ingredient":"minecraft:raw_iron","result":{"id":"minecraft:iron_ingot"},"cookingtime":53}"#.into(),
+         );
+         packs.install_content(&mut registry).unwrap();
+-        assert_eq!(registry.iron_smelting.unwrap().cook_ticks, 53);
++        assert_eq!(
++            registry.smelting[Product::Iron as usize]
++                .unwrap()
++                .cook_ticks,
++            53,
++            "replacing an already-installed recipe is re-resolved"
++        );
++        packs.resources.insert(
++            "test/recipe/stone.json".into(),
++            r#"{"type":"minecraft:smelting","ingredient":"minecraft:cobblestone","result":{"id":"minecraft:stone","count":2},"cookingtime":53}"#.into(),
++        );
++        packs.install_content(&mut registry).unwrap();
++        assert!(registry.smelting[Product::Stone as usize].is_none());
++        assert_eq!(
++            registry.smelting[Product::Iron as usize]
++                .unwrap()
++                .cook_ticks,
++            53
++        );
+     }
+ }
+ 
+diff --git a/crates/mc-core/src/registry.rs b/crates/mc-core/src/registry.rs
+index 58176892f..b1edbc27b 100644
+--- a/crates/mc-core/src/registry.rs
++++ b/crates/mc-core/src/registry.rs
+@@ -27,33 +27,66 @@ type LoadedVanillaData = (
+     Arc<mc_worldgen::vanilla_features::CacheTags>,
+ );
+ 
+-fn resolve_iron_smelting(
++/// One cooking product a settlement tends. It lives beside the recipe table
++/// it indexes (D65: the domain `villager` module gains no inbound paths for a
++/// table the registry owns).
++#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
++#[serde(rename_all = "snake_case")]
++pub(crate) enum Product {
++    Iron,
++    Stone,
++    Collection,
++}
++
++impl Product {
++    pub(crate) const TENDED: [Self; 2] = [Self::Iron, Self::Stone];
++
++    pub(crate) fn recipe(self, registry: &CoreRegistry) -> Option<SmeltingRecipe> {
++        registry.smelting.get(self as usize).copied().flatten()
++    }
++}
++
++/// Immutable native recipe facts, resolved when the registry is admitted.
++#[derive(Debug, Clone, Copy)]
++pub(crate) struct SmeltingRecipe {
++    pub raw: u32,
++    pub output: u32,
++    pub cook_ticks: u32,
++}
++
++fn resolve_smelting(
+     items: &mc_data::items::ItemRegistry,
+     item_facts: &mc_data::item_components::ItemFactsTable,
+     tags: &mc_data::tags::TagsData,
+     recipes: &[mc_data::recipes::Recipe],
+-) -> Option<crate::villager::smelting::IronSmelting> {
+-    let raw = items.id_of(&Identifier::parse("minecraft:raw_iron").expect("valid item id"))?;
+-    let iron = items.id_of(&Identifier::parse("minecraft:iron_ingot").expect("valid item id"))?;
+-    let stack = mc_data::ItemStack::new(raw, 1);
+-    let cook_ticks = recipes.iter().find_map(|recipe| {
+-        let mc_data::recipes::RecipeKind::Smelting(cooking) = &recipe.kind else {
+-            return None;
++) -> [Option<SmeltingRecipe>; Product::TENDED.len()] {
++    use mc_inventory::furnace::{cook_time, cooking_recipe};
++    let rules = mc_inventory::ItemRules {
++        items,
++        facts: item_facts,
++        tags,
++        recipes,
++    };
++    Product::TENDED.map(|product| {
++        let (raw, output) = match product {
++            Product::Iron => ("raw_iron", "iron_ingot"),
++            Product::Stone => ("cobblestone", "stone"),
++            Product::Collection => unreachable!("collection has no cooking recipe"),
+         };
+-        (recipe.result.item.as_str() == "minecraft:iron_ingot"
+-            && mc_data::recipes::ingredient_accepts_stack(
+-                items,
+-                item_facts,
+-                tags,
+-                &stack,
+-                &cooking.ingredient,
+-            ))
+-        .then_some(cooking.cooking_time.max(1))
+-    })?;
+-    Some(crate::villager::smelting::IronSmelting {
+-        raw,
+-        iron,
+-        cook_ticks,
++        let raw = items.id_of(&Identifier::parse(raw).expect("valid item id"))?;
++        let output = Identifier::parse(output).expect("valid item id");
++        let recipe = cooking_recipe(
++            &rules,
++            mc_data::recipes::CookingKind::Furnace,
++            &mc_data::ItemStack::new(raw, 1),
++        )?;
++        // The native furnace chooses the first match, not the first desired
++        // result. Only one-to-one recipes fit the worker's physical promises.
++        (recipe.result.item == output && recipe.result.count == 1).then_some(SmeltingRecipe {
++            raw,
++            output: items.id_of(&output)?,
++            cook_ticks: cook_time(recipe) as u32,
++        })
+     })
+ }
+ 
+@@ -75,8 +108,8 @@ pub struct CoreRegistry {
+     stable: Arc<RegistryTables>,
+     /// Crafting/furnace recipes, index = recipe display id (contract).
+     pub recipes: Vec<mc_data::recipes::Recipe>,
+-    /// First native iron-smelting recipe, resolved when registry content changes.
+-    pub(crate) iron_smelting: Option<crate::villager::smelting::IronSmelting>,
++    /// The admitted native furnace recipes used by settlement tenders.
++    pub(crate) smelting: [Option<SmeltingRecipe>; Product::TENDED.len()],
+     /// Ordered recipe-dependent construction candidates.
+     pub(crate) construction_crafting: Arc<crate::settlements::construction_crafting::Index>,
+     /// Reloadable datapack selector predicates.
+@@ -97,6 +130,7 @@ pub struct RegistryTables {
+     pub blocks: Arc<BlockRegistry>,
+     /// Item name <-> protocol id table.
+     pub items: std::sync::Arc<mc_data::items::ItemRegistry>,
++    pub(crate) preferred_furnace_fuel: [Option<u32>; 2],
+     /// Entity name <-> protocol id table.
+     pub entity_types: mc_data::entity_types::EntityTypeRegistry,
+     /// Physics collision classification over global state ids.
+@@ -218,7 +252,7 @@ impl Clone for CoreRegistry {
+         Self {
+             stable: Arc::new((*self.stable).clone()),
+             recipes: self.recipes.clone(),
+-            iron_smelting: self.iron_smelting,
++            smelting: self.smelting,
+             loot: self.loot.clone(),
+             chest_loot: Arc::clone(&self.chest_loot),
+             construction_crafting: Arc::clone(&self.construction_crafting),
+@@ -248,7 +282,7 @@ impl CoreRegistry {
+         Self {
+             stable: Arc::clone(&self.stable),
+             recipes: self.recipes.clone(),
+-            iron_smelting: self.iron_smelting,
++            smelting: self.smelting,
+             construction_crafting: Arc::clone(&self.construction_crafting),
+             predicates: self.predicates.clone(),
+             datapack_structures: Arc::clone(&self.datapack_structures),
+@@ -259,8 +293,7 @@ impl CoreRegistry {
+     }
+ 
+     pub(crate) fn refresh_recipe_indexes(&mut self) {
+-        self.iron_smelting =
+-            resolve_iron_smelting(&self.items, &self.item_facts, &self.tags, &self.recipes);
++        self.smelting = resolve_smelting(&self.items, &self.item_facts, &self.tags, &self.recipes);
+         self.construction_crafting =
+             Arc::new(crate::settlements::construction_crafting::Index::build(
+                 &self.items,
+@@ -412,7 +445,7 @@ impl CoreRegistry {
+                 None,
+             ),
+         };
+-        let iron_smelting = resolve_iron_smelting(&items, &item_facts, &tags, &recipes);
++        let smelting = resolve_smelting(&items, &item_facts, &tags, &recipes);
+         let construction_crafting =
+             Arc::new(crate::settlements::construction_crafting::Index::build(
+                 &items,
+@@ -636,10 +669,12 @@ impl CoreRegistry {
+         let advancement_blocks = (0..blocks.len())
+             .map(|_| std::sync::OnceLock::new())
+             .collect();
++        let preferred_furnace_fuel = ["coal", "charcoal"]
++            .map(|name| items.id_of(&Identifier::parse(name).expect("valid item id")));
+         Ok(Self {
+             recipes,
+             construction_crafting,
+-            iron_smelting,
++            smelting,
+             loot,
+             chest_loot,
+             predicates: std::collections::BTreeMap::new(),
+@@ -650,6 +685,7 @@ impl CoreRegistry {
+                 shears_item,
+                 battle_ids,
+                 items: Arc::new(items),
++                preferred_furnace_fuel,
+                 entity_loot,
+                 entity_loot_lookups,
+                 fishing_loot,
+@@ -941,7 +977,7 @@ mod inventory_tests;
+ 
+ #[cfg(test)]
+ mod tests {
+-    use super::CoreRegistry;
++    use super::{CoreRegistry, Product};
+     use std::sync::Arc;
+ 
+     #[test]
+@@ -1000,8 +1036,11 @@ mod tests {
+             ),
+         ])));
+         registry.refresh_recipe_indexes();
+-        let fact = registry.iron_smelting.expect("tagged recipe matches");
+-        assert_eq!((fact.raw, fact.iron, fact.cook_ticks), (raw, iron, 1));
++        assert!(registry.smelting[Product::Iron as usize].is_none());
++        registry.recipes.remove(0);
++        registry.refresh_recipe_indexes();
++        let fact = registry.smelting[Product::Iron as usize].expect("tagged recipe matches");
++        assert_eq!((fact.raw, fact.output, fact.cook_ticks), (raw, iron, 1));
+ 
+         Arc::make_mut(&mut registry.tags)
+             .registries
+@@ -1011,10 +1050,15 @@ mod tests {
+             .unwrap()
+             .clear();
+         registry.refresh_recipe_indexes();
+-        assert_eq!(registry.iron_smelting.unwrap().cook_ticks, 37);
++        assert_eq!(
++            registry.smelting[Product::Iron as usize]
++                .unwrap()
++                .cook_ticks,
++            37
++        );
+         registry.recipes.clear();
+         registry.refresh_recipe_indexes();
+-        assert!(registry.iron_smelting.is_none());
++        assert!(registry.smelting.iter().all(Option::is_none));
+     }
+ 
+     #[test]
+diff --git a/crates/mc-core/src/settlements/caravan_tests.rs b/crates/mc-core/src/settlements/caravan_tests.rs
+index b66ec1194..83476b435 100644
+--- a/crates/mc-core/src/settlements/caravan_tests.rs
++++ b/crates/mc-core/src/settlements/caravan_tests.rs
+@@ -436,6 +436,7 @@ fn caravan_admission_preserves_an_active_tenders_carry() {
+     worker.smelting = Some(crate::villager::smelting::Task {
+         furnace: [8, 201, 8],
+         phase: crate::villager::smelting::Phase::Load,
++        product: crate::villager::smelting::Product::Iron,
+         carried: Default::default(),
+     });
+     let before = worker.inventory.clone();
+diff --git a/crates/mc-core/src/settlements/construction.rs b/crates/mc-core/src/settlements/construction.rs
+index bfb864559..0a522c7ea 100644
+--- a/crates/mc-core/src/settlements/construction.rs
++++ b/crates/mc-core/src/settlements/construction.rs
+@@ -27,6 +27,10 @@ pub(crate) use access::{
+ #[path = "construction_furnace.rs"]
+ pub(crate) mod furnace;
+ 
++#[path = "construction_supply.rs"]
++mod supply;
++pub(crate) use supply::{furnace_fuel_surplus, stone_demand};
++
+ #[path = "construction_founding.rs"]
+ pub(super) mod founding;
+ 
+@@ -3675,6 +3679,9 @@ pub(crate) mod tests;
+ #[cfg(test)]
+ #[path = "construction_carry_release_tests.rs"]
+ pub(crate) mod carry_release_tests;
++#[cfg(test)]
++#[path = "construction_smelting_tests.rs"]
++pub(crate) mod smelting_tests;
+ 
+ #[cfg(test)]
+ #[path = "construction_culture_tests.rs"]
+diff --git a/crates/mc-core/src/settlements/construction_crafting.rs b/crates/mc-core/src/settlements/construction_crafting.rs
+index 2085fa8c8..52b4927e5 100644
+--- a/crates/mc-core/src/settlements/construction_crafting.rs
++++ b/crates/mc-core/src/settlements/construction_crafting.rs
+@@ -188,6 +188,31 @@ pub(crate) struct Index {
+     by_result: BTreeMap<u32, Vec<usize>>,
+     ingredients: Vec<IngredientPlan>,
+     has_model_outputs: bool,
++    /// Exact single-ingredient grid chains rooted in ordinary stone.
++    stone_recipes: Vec<StoneRecipe>,
++}
++
++struct FuelInputs<'a> {
++    stock: &'a mut BTreeMap<u32, u64>,
++    batches: BTreeMap<u32, u64>,
++    work: usize,
++}
++
++fn take_units(stock: &mut BTreeMap<u32, u64>, item: u32, need: u64) -> u64 {
++    let Some(available) = stock.get_mut(&item) else {
++        return 0;
++    };
++    let take = (*available).min(need);
++    *available -= take;
++    take
++}
++
++#[derive(Debug)]
++struct StoneRecipe {
++    output: u32,
++    parent: Option<usize>,
++    inputs: u32,
++    outputs: u32,
+ }
+ 
+ #[derive(Debug)]
+@@ -207,6 +232,217 @@ struct IngredientPlan {
+ }
+ 
+ impl Index {
++    /// Subtract stocked derivatives before expanding whole grid batches.
++    /// Reverse order combines all demands on an intermediate before rounding.
++    pub(super) fn stone_demand(
++        &self,
++        stone: u32,
++        bill: &[(u32, u32)],
++        stock: impl FnOnce() -> BTreeMap<u32, u64>,
++    ) -> u32 {
++        let units = |item| {
++            bill.iter()
++                .find(|&&(id, _)| id == item)
++                .map_or(0, |&(_, n)| n)
++        };
++        let mut stone = units(stone);
++        if !self
++            .stone_recipes
++            .iter()
++            .any(|recipe| units(recipe.output) > 0)
++        {
++            return stone;
++        }
++        let stock = stock();
++        let mut demand: Vec<_> = self
++            .stone_recipes
++            .iter()
++            .map(|recipe| units(recipe.output))
++            .collect();
++        for (index, recipe) in self.stone_recipes.iter().enumerate().rev() {
++            let available = stock.get(&recipe.output).copied().unwrap_or(0);
++            let missing =
++                demand[index].saturating_sub(u32::try_from(available).unwrap_or(u32::MAX));
++            let input = missing
++                .div_ceil(recipe.outputs)
++                .saturating_mul(recipe.inputs);
++            let target = match recipe.parent {
++                Some(parent) => &mut demand[parent],
++                None => &mut stone,
++            };
++            *target = target.saturating_add(input);
++        }
++        stone
++    }
++
++    /// Compile the simple, exact chains masonry uses from the admitted grid
++    /// index. Every edge points back to stone or a previously resolved result.
++    fn stone_recipes(&self, stone: u32) -> Vec<StoneRecipe> {
++        let mut chain: Vec<StoneRecipe> = Vec::new();
++        for _ in 0..MAX_DEPTH {
++            let previous = chain.len();
++            for (&output, candidates) in &self.by_result {
++                if output == stone || chain.iter().any(|recipe| recipe.output == output) {
++                    continue;
++                }
++                let Some(recipe) = candidates.iter().find_map(|&candidate| {
++                    let plan = &self.recipes[candidate];
++                    let ingredients = plan.ingredients.as_ref()?;
++                    let &[input] = self.ingredients[*ingredients.first()?]
++                        .accepted_items
++                        .as_slice()
++                    else {
++                        return None;
++                    };
++                    if !ingredients
++                        .iter()
++                        .all(|&i| self.ingredients[i].accepted_items == [input])
++                    {
++                        return None;
++                    }
++                    let parent = if input == stone {
++                        None
++                    } else {
++                        Some(
++                            chain[..previous]
++                                .iter()
++                                .position(|recipe| recipe.output == input)?,
++                        )
++                    };
++                    Some(StoneRecipe {
++                        output,
++                        parent,
++                        inputs: ingredients.len() as u32,
++                        outputs: plan.count as u32,
++                    })
++                }) else {
++                    continue;
++                };
++                chain.push(recipe);
++            }
++            if chain.len() == previous {
++                break;
++            }
++        }
++        chain
++    }
++
++    /// Subtract the active bill's physical inputs, even when an unrelated
++    /// missing material prevents the whole bill from being funded today.
++    /// This is a reservation projection, not a funding proof or a craft.
++    pub(super) fn reserve_fuel_inputs(&self, bill: &[(u32, u32)], stock: &mut BTreeMap<u32, u64>) {
++        // Reserve every direct line before spending any ingredients.
++        let deficits: Vec<_> = bill
++            .iter()
++            .filter_map(|&(item, need)| {
++                let missing = u64::from(need) - take_units(stock, item, u64::from(need));
++                (missing > 0).then_some((item, missing))
++            })
++            .collect();
++        let mut projection = FuelInputs {
++            stock,
++            batches: BTreeMap::new(),
++            work: MAX_WORK,
++        };
++        for (item, missing) in deficits {
++            self.reserve_recipe_inputs(&mut projection, item, missing, 0);
++        }
++        if projection.work == 0 {
++            // An incomplete reservation never authorizes spending fuel.
++            projection.stock.clear();
++        }
++    }
++
++    fn reserve_recipe_inputs(
++        &self,
++        plan: &mut FuelInputs<'_>,
++        item: u32,
++        need: u64,
++        depth: u8,
++    ) -> bool {
++        let missing = need - take_units(&mut plan.batches, item, need);
++        if missing == 0 {
++            return true;
++        }
++        if depth >= MAX_DEPTH || plan.work == 0 {
++            return false;
++        }
++        let Some((recipe, ingredients)) = self
++            .for_item(item)
++            .iter()
++            .filter_map(|&index| {
++                let recipe = &self.recipes[index];
++                Some((recipe, recipe.ingredients.as_deref()?))
++            })
++            .min_by_key(|(recipe, ingredients)| {
++                let batches = missing.div_ceil(recipe.count as u64);
++                ingredients
++                    .iter()
++                    .enumerate()
++                    .fold(0_u64, |total, (at, &ingredient)| {
++                        let units = batches.saturating_mul(
++                            ingredients[..=at]
++                                .iter()
++                                .filter(|&&i| i == ingredient)
++                                .count() as u64,
++                        );
++                        let available = self.ingredients[ingredient].accepted_items.iter().fold(
++                            0_u64,
++                            |n, choice| {
++                                n.saturating_add(plan.stock.get(choice).copied().unwrap_or(0))
++                                    .saturating_add(plan.batches.get(choice).copied().unwrap_or(0))
++                            },
++                        );
++                        total.saturating_add(u64::from(available < units))
++                    })
++            })
++        else {
++            return false;
++        };
++        let batches = missing.div_ceil(recipe.count as u64);
++        plan.work = plan.work.saturating_sub(ingredients.len());
++        if plan.work == 0 {
++            return false;
++        }
++        // Repeated ingredient slots share a single quantity and batch.
++        let mut covered = true;
++        for (at, &ingredient) in ingredients.iter().enumerate() {
++            if ingredients[..at].contains(&ingredient) {
++                continue;
++            }
++            let units = batches.saturating_mul(
++                ingredients[at..]
++                    .iter()
++                    .filter(|&&i| i == ingredient)
++                    .count() as u64,
++            );
++            let choices = &self.ingredients[ingredient].accepted_items;
++            let mut left = units;
++            for &choice in choices {
++                left -= take_units(plan.stock, choice, left);
++                left -= take_units(&mut plan.batches, choice, left);
++                if left == 0 {
++                    break;
++                }
++            }
++            if left > 0 {
++                if let Some(&choice) = choices
++                    .iter()
++                    .find(|&&choice| !self.for_item(choice).is_empty())
++                {
++                    covered &= self.reserve_recipe_inputs(plan, choice, left, depth + 1);
++                } else {
++                    covered = false;
++                }
++            }
++        }
++        let remainder = missing % recipe.count as u64;
++        if covered && remainder != 0 {
++            *plan.batches.entry(item).or_default() += recipe.count as u64 - remainder;
++        }
++        covered
++    }
++
+     pub(crate) fn build(
+         items: &mc_data::items::ItemRegistry,
+         facts: &mc_data::item_components::ItemFactsTable,
+@@ -300,6 +536,11 @@ impl Index {
+                 })
+                 .collect();
+         }
++        if let Some(stone) =
++            items.id_of(&mc_data::Identifier::parse("stone").expect("valid item id"))
++        {
++            index.stone_recipes = index.stone_recipes(stone);
++        }
+         index
+     }
+ 
+diff --git a/crates/mc-core/src/settlements/construction_crafting_tests.rs b/crates/mc-core/src/settlements/construction_crafting_tests.rs
+index 3342b771d..e28e6617e 100644
+--- a/crates/mc-core/src/settlements/construction_crafting_tests.rs
++++ b/crates/mc-core/src/settlements/construction_crafting_tests.rs
+@@ -845,6 +845,7 @@ fn dependency_admission_is_conservative_for_cycles_depth_and_model_outputs() {
+             ingredient(vec![4]),
+         ],
+         has_model_outputs: false,
++        stone_recipes: Vec::new(),
+     };
+     let images = vec![image(vec![stock(4, 1)])];
+     assert!(!super::unreachable_requirement(
+diff --git a/crates/mc-core/src/settlements/construction_smelting_tests.rs b/crates/mc-core/src/settlements/construction_smelting_tests.rs
+new file mode 100644
+index 000000000..7a022a73f
+--- /dev/null
++++ b/crates/mc-core/src/settlements/construction_smelting_tests.rs
+@@ -0,0 +1,1085 @@
++use super::*;
++use crate::entities::EntitySlot;
++use crate::villager::smelting_tests::{CHEST, FURNACE, arrive, counts, setup, tend};
++use crate::villager::{Activity, VillagerProfession};
++use mc_data::ItemStack;
++use std::collections::BTreeMap;
++use std::sync::Arc;
++
++fn item(state: &TickState, name: &str) -> u32 {
++    state
++        .registry
++        .items
++        .id_of(&mc_data::Identifier::parse(name).unwrap())
++        .unwrap()
++}
++
++pub(crate) fn start_bill(state: &mut TickState, id: SettlementId, lines: &[(&str, u32)]) -> String {
++    let origin = [6, 201, 8];
++    let cells = lines
++        .iter()
++        .enumerate()
++        .map(|(offset, &(name, quantity))| executor::PlannedCell {
++            at: [origin[0] + offset as i32, origin[1], origin[2]],
++            state: crate::settlements::allocator::tests::block(state, name, &[]),
++            resource: Some(name.into()),
++            quantity,
++            portion: executor::PortionKind::Build,
++        })
++        .collect();
++    assert!(begin_cells(
++        state,
++        Project {
++            settlement: id,
++            blueprint: "stone-supply-fixture".into(),
++            level: 1,
++            origin,
++            rotation: 0,
++            building: None,
++            structure: String::new(),
++            ordered: false,
++            builder: None,
++            order_seq: None,
++        },
++        ScriptWorldBounds::new(
++            origin,
++            [origin[0] + lines.len() as i32 - 1, origin[1], origin[2]]
++        )
++        .unwrap(),
++        cells,
++    ));
++    access::projects_of(&state.settlements, id)
++        .last()
++        .unwrap()
++        .structure
++        .clone()
++}
++
++fn bank(state: &TickState, id: SettlementId, item: u32) -> i32 {
++    executor::source_images(state, id)
++        .iter()
++        .flat_map(|image| &image.slots)
++        .filter(|stack| stack.item_id == item && !stack.is_empty())
++        .map(|stack| stack.count)
++        .sum()
++}
++
++fn resident(state: &mut TickState, id: SettlementId, profession: VillagerProfession) -> EntitySlot {
++    let slot = crate::settlements::allocator::tests::villager(state, [3.5, 201.0, 4.5]);
++    crate::settlements::bind(state, id, state.entities.body(slot).id).unwrap();
++    let worker = state.entities.row_mut(slot).villager.as_mut().unwrap();
++    worker.data.profession = profession;
++    worker.activity = Activity::Work;
++    slot
++}
++
++fn produce_stone(state: &mut TickState, id: SettlementId, tenders: &[EntitySlot], needed: i32) {
++    let stone = item(state, "stone");
++    let chunks: rustc_hash::FxHashSet<_> = crate::villager::smelting::owned_furnaces(state, id)
++        .map(|[x, _, z]| mc_world::ChunkPos {
++            x: x.div_euclid(16),
++            z: z.div_euclid(16),
++        })
++        .collect();
++    state.world.set_block_only_chunks(chunks.clone());
++    let mut writes = Vec::new();
++    for _ in 0..400 {
++        for &worker in tenders {
++            if let Some(at) = tend(state, worker) {
++                arrive(state, worker, [at.x, at.y, at.z]);
++            }
++        }
++        for &chunk in &chunks {
++            // Isolate the production block owner from unrelated world simulation.
++            // This is the same physical furnace transition as a live tick.
++            crate::tick::tick_furnaces(state, &mut writes, Some((chunk, 20)));
++        }
++        for (at, raw) in writes.drain(..) {
++            state.world.set_block_catch_up(at.x, at.y, at.z, raw);
++        }
++        state.world.fold_overlay();
++        state.tick += 20;
++        if bank(state, id, stone) >= needed {
++            break;
++        }
++    }
++}
++
++fn fetch_bricks(
++    state: &mut TickState,
++    id: SettlementId,
++    handle: &str,
++    builder: EntitySlot,
++    bricks: u32,
++) {
++    let source = executor::source_images(state, id)
++        .into_iter()
++        .find_map(|image| match image.endpoint {
++            super::super::inventory::Endpoint::Container { position, .. } => Some(position),
++            _ => None,
++        })
++        .unwrap();
++    arrive(state, builder, source);
++    let uuid = state.entities.row(builder).uuid;
++    executor::fetch(state, uuid, handle, executor::Pickup::bank(source), bricks).unwrap();
++}
++
++#[test]
++fn smelting_bricks_unblocks_strict_joint_house_funding() {
++    let (mut state, worker, _) = setup();
++    let worker = state.entities.slot_of(worker).unwrap();
++    let id = state
++        .entities
++        .row(worker)
++        .villager
++        .as_ref()
++        .unwrap()
++        .settlement
++        .unwrap();
++    state
++        .block_entities
++        .get_mut(&CHEST)
++        .unwrap()
++        .slots
++        .fill(ItemStack::EMPTY);
++    tests::fund_at(&mut state, CHEST, "house", 1);
++    let coal = item(&state, "coal");
++    let cobble = item(&state, "cobblestone");
++    let bricks = item(&state, "stone_bricks");
++    let stone = item(&state, "stone");
++    let slots = &mut state.block_entities.get_mut(&CHEST).unwrap().slots;
++    slots[25] = ItemStack::new(cobble, 60);
++    slots[26] = ItemStack::new(coal, 3);
++    assert_eq!(buildable(&state, id, "house"), Ok(()));
++    let handle = start_bill(&mut state, id, &[("minecraft:stone_bricks", 5)]);
++    let builder = resident(&mut state, id, VillagerProfession::Builder);
++    tests::bind_project(&mut state, id, &handle, builder);
++    assert_eq!(
++        buildable(&state, id, "house"),
++        Err("not enough: promised to another project".into())
++    );
++    let original = counts(&state);
++    assert!(
++        super::super::construction_crafting::craft(
++            &state,
++            stone,
++            &executor::source_images(&state, id)
++        )
++        .is_none()
++    );
++    produce_stone(&mut state, id, &[worker], 8);
++    if bank(&state, id, stone) >= 8 {
++        fetch_bricks(&mut state, id, &handle, builder, bricks);
++    }
++    assert_eq!(
++        buildable(&state, id, "house"),
++        Ok(()),
++        "stone output must unblock joint house funding without abandoning the project"
++    );
++    assert!(access::projects_of(&state.settlements, id).any(|project| project.structure == handle));
++    let mut expected = original;
++    *expected.get_mut(&cobble).unwrap() -= 8;
++    *expected.get_mut(&coal).unwrap() -= 1;
++    expected.insert(bricks, 8);
++    assert_eq!(
++        counts(&state),
++        expected,
++        "whole batches consume eight cobblestone and one fuel"
++    );
++    assert_eq!(
++        bank(&state, id, bricks),
++        3,
++        "builder keeps five and returns the grid surplus to stock"
++    );
++}
++
++#[test]
++fn smelting_needs_active_demand_and_shares_the_exact_gap_across_tenders() {
++    let (mut state, worker, _) = setup();
++    let worker = state.entities.slot_of(worker).unwrap();
++    let id = state
++        .entities
++        .row(worker)
++        .villager
++        .as_ref()
++        .unwrap()
++        .settlement
++        .unwrap();
++    let other = resident(&mut state, id, VillagerProfession::None);
++    let cobble = item(&state, "cobblestone");
++    let stone = item(&state, "stone");
++    let bricks = item(&state, "stone_bricks");
++    state.block_entities.get_mut(&CHEST).unwrap().slots[0] = ItemStack::EMPTY;
++    let original = counts(&state);
++    for slot in [worker, other] {
++        assert!(tend(&mut state, slot).is_none(), "no active stone project");
++    }
++    assert_eq!(counts(&state), original);
++    assert!(
++        state.block_entities[&FURNACE]
++            .slots
++            .iter()
++            .all(ItemStack::is_empty)
++    );
++    start_bill(
++        &mut state,
++        id,
++        &[("minecraft:stone", 2), ("minecraft:stone_bricks", 4)],
++    );
++    let stock = &mut state.block_entities.get_mut(&CHEST).unwrap().slots;
++    stock[3] = ItemStack::new(stone, 1);
++    stock[4] = ItemStack::new(bricks, 4);
++    let before = bank(&state, id, cobble);
++    state.tick += 1;
++    for slot in [worker, other] {
++        arrive(&mut state, slot, [CHEST.0, CHEST.1, CHEST.2]);
++        assert!(tend(&mut state, slot).is_none());
++    }
++    assert_eq!(
++        bank(&state, id, cobble),
++        before - 1,
++        "same-tick workers share a single uncovered stone unit"
++    );
++    produce_stone(&mut state, id, &[worker, other], 2);
++    assert_eq!(bank(&state, id, stone), 2);
++    assert_eq!(
++        counts(&state)[&stone],
++        2,
++        "stock and every in-flight slot sum to exactly the bill"
++    );
++    assert_eq!(counts(&state)[&cobble], before - 1);
++}
++
++#[test]
++fn smelting_uses_stocked_stairs_walls_and_bricks_before_expanding_batches() {
++    let (mut state, worker, _) = setup();
++    let worker = state.entities.slot_of(worker).unwrap();
++    let id = state
++        .entities
++        .row(worker)
++        .villager
++        .as_ref()
++        .unwrap()
++        .settlement
++        .unwrap();
++    let (stone, cobble, bricks, stairs, wall, coal) = (
++        item(&state, "stone"),
++        item(&state, "cobblestone"),
++        item(&state, "stone_bricks"),
++        item(&state, "stone_brick_stairs"),
++        item(&state, "stone_brick_wall"),
++        item(&state, "coal"),
++    );
++    state.block_entities.get_mut(&CHEST).unwrap().slots[..7].clone_from_slice(&[
++        ItemStack::EMPTY,
++        ItemStack::new(coal, 3),
++        ItemStack::new(cobble, 64),
++        ItemStack::new(stone, 2),
++        ItemStack::new(bricks, 5),
++        ItemStack::new(stairs, 1),
++        ItemStack::new(wall, 1),
++    ]);
++    start_bill(
++        &mut state,
++        id,
++        &[
++            ("minecraft:stone_brick_stairs", 5),
++            ("minecraft:stone_brick_wall", 7),
++        ],
++    );
++    // Four stairs and six walls each need six bricks. Five bricks already
++    // exist: two 4→4 batches leave surplus, not a third per-line batch.
++    let bill = joint_active_bill(&state, id).unwrap();
++    let funded = |state: &TickState| {
++        super::super::construction_crafting::can_fund(
++            state,
++            &bill,
++            &executor::source_images(state, id),
++        )
++    };
++    assert!(!funded(&state));
++    let mut expected = counts(&state);
++    produce_stone(&mut state, id, &[worker], 8);
++    assert!(
++        funded(&state),
++        "stairs and walls alone must request stone for their common brick input"
++    );
++    *expected.get_mut(&cobble).unwrap() -= 6;
++    *expected.get_mut(&coal).unwrap() -= 1;
++    *expected.get_mut(&stone).unwrap() += 6;
++    assert_eq!(counts(&state), expected, "pay for exactly six more stone");
++}
++
++#[test]
++fn smelting_prefers_charcoal_in_another_bank_and_refuses_bill_fuel() {
++    let (mut state, worker, _) = setup();
++    let worker = state.entities.slot_of(worker).unwrap();
++    let id = state
++        .entities
++        .row(worker)
++        .villager
++        .as_ref()
++        .unwrap()
++        .settlement
++        .unwrap();
++    let (door, planks, spare, charcoal, stone, cobble) = (
++        item(&state, "oak_door"),
++        item(&state, "oak_planks"),
++        item(&state, "blaze_rod"),
++        item(&state, "charcoal"),
++        item(&state, "stone"),
++        item(&state, "cobblestone"),
++    );
++    state.block_entities.get_mut(&CHEST).unwrap().slots[..4].clone_from_slice(&[
++        ItemStack::new(door, 1),
++        ItemStack::new(planks, 4),
++        ItemStack::new(cobble, 8),
++        ItemStack::EMPTY,
++    ]);
++    start_bill(
++        &mut state,
++        id,
++        &[
++            ("minecraft:stone", 1),
++            ("minecraft:oak_door", 1),
++            ("minecraft:oak_fence", 3),
++        ],
++    );
++    let before = counts(&state);
++    assert!(tend(&mut state, worker).is_none());
++    assert_eq!(counts(&state), before);
++    assert!(
++        state
++            .entities
++            .row(worker)
++            .villager
++            .as_ref()
++            .unwrap()
++            .smelting
++            .is_none(),
++        "with only billed door and planks (a missing fence ingredient), do not even fetch cobblestone"
++    );
++
++    state.block_entities.get_mut(&CHEST).unwrap().slots[3] = ItemStack::new(spare, 1);
++    let second = [8, 201, 5];
++    let chest = crate::settlements::allocator::tests::block(&state, "minecraft:chest", &[]);
++    state
++        .world
++        .set_block(second[0], second[1], second[2], chest);
++    let mut slots = vec![ItemStack::EMPTY; 27];
++    slots[0] = ItemStack::new(charcoal, 1);
++    state.block_entities.insert(
++        (second[0], second[1], second[2]),
++        crate::tick::BlockEntityState {
++            slots,
++            furnace: None,
++        },
++    );
++    state
++        .settlements
++        .get_mut(id)
++        .unwrap()
++        .buildings
++        .values_mut()
++        .next()
++        .unwrap()
++        .work_points
++        .push(second);
++    let mut expected = counts(&state);
++    produce_stone(&mut state, id, &[worker], 1);
++    expected.remove(&charcoal);
++    *expected.get_mut(&cobble).unwrap() -= 1;
++    expected.insert(stone, 1);
++    assert_eq!(
++        counts(&state),
++        expected,
++        "reachable charcoal wins over nearer spare fuel and every bill input is retained"
++    );
++}
++
++#[test]
++fn smelting_spends_surplus_coal_while_unplaced_torches_stay_funded() {
++    let (mut state, worker, _) = setup();
++    let worker = state.entities.slot_of(worker).unwrap();
++    let id = state
++        .entities
++        .row(worker)
++        .villager
++        .as_ref()
++        .unwrap()
++        .settlement
++        .unwrap();
++    let stone = item(&state, "stone");
++    let bricks = item(&state, "stone_bricks");
++    let coal = item(&state, "coal");
++    let cobble = item(&state, "cobblestone");
++    let torch = item(&state, "torch");
++    let planks = item(&state, "oak_planks");
++    state.block_entities.get_mut(&CHEST).unwrap().slots[..4].clone_from_slice(&[
++        ItemStack::new(planks, 4),
++        ItemStack::new(coal, 3),
++        ItemStack::new(cobble, 8),
++        ItemStack::EMPTY,
++    ]);
++    start_bill(
++        &mut state,
++        id,
++        &[("minecraft:torch", 5), ("minecraft:stone_bricks", 8)],
++    );
++    let bill = joint_active_bill(&state, id).unwrap();
++    let mut expected = counts(&state);
++    assert_eq!(bank(&state, id, torch), 0);
++    produce_stone(&mut state, id, &[worker], 8);
++    let stock = executor::source_images(&state, id);
++    assert!(
++        super::super::construction_crafting::can_fund(&state, &bill, &stock),
++        "surplus coal must smelt eight stone without spending the two coal needed by five unplaced torches"
++    );
++    assert_eq!(bank(&state, id, coal), 2);
++    expected.remove(&cobble);
++    *expected.get_mut(&coal).unwrap() -= 1;
++    expected.insert(stone, 8);
++    assert_eq!(counts(&state), expected);
++    assert!(super::super::construction_crafting::can_fund(
++        &state,
++        &[(bricks, 8), (torch, 5)],
++        &stock
++    ));
++}
++
++#[test]
++fn smelting_larger_masonry_bill_stalls_at_the_unplaced_torch_reservation() {
++    let (mut state, worker, _) = setup();
++    let worker = state.entities.slot_of(worker).unwrap();
++    let id = state
++        .entities
++        .row(worker)
++        .villager
++        .as_ref()
++        .unwrap()
++        .settlement
++        .unwrap();
++    let (stone, coal, cobble, torch, planks) = (
++        item(&state, "stone"),
++        item(&state, "coal"),
++        item(&state, "cobblestone"),
++        item(&state, "torch"),
++        item(&state, "oak_planks"),
++    );
++    // Two planks pay for the sticks; neither they nor the two coal for
++    // unplaced torches are surplus. The third coal can cook only eight stone.
++    state.block_entities.get_mut(&CHEST).unwrap().slots[..3].clone_from_slice(&[
++        ItemStack::new(planks, 2),
++        ItemStack::new(coal, 3),
++        ItemStack::new(cobble, 24),
++    ]);
++    start_bill(
++        &mut state,
++        id,
++        &[("minecraft:stone_bricks", 24), ("minecraft:torch", 5)],
++    );
++    let bill = joint_active_bill(&state, id).unwrap();
++    let mut expected = counts(&state);
++    produce_stone(&mut state, id, &[worker], 24);
++    assert_eq!(bank(&state, id, stone), 8);
++    assert_eq!(bank(&state, id, coal), 2);
++    let furnace = &state.block_entities[&FURNACE];
++    assert!(
++        furnace.slots.iter().all(ItemStack::is_empty),
++        "the stalled batch remainder returns to storage instead of locking the furnace"
++    );
++    assert_eq!(
++        bank(&state, id, cobble),
++        16,
++        "the uncooked remainder is back in the bank"
++    );
++    let stock = executor::source_images(&state, id);
++    assert!(super::super::construction_crafting::can_fund(
++        &state,
++        &[(torch, 5)],
++        &stock
++    ));
++    assert!(!super::super::construction_crafting::can_fund(
++        &state, &bill, &stock
++    ));
++    assert_eq!(
++        needed_gatherer(&state, id),
++        None,
++        "the material planner does not yet request fuel"
++    );
++    *expected.get_mut(&coal).unwrap() -= 1;
++    *expected.get_mut(&cobble).unwrap() -= 8;
++    expected.insert(stone, 8);
++    assert_eq!(counts(&state), expected);
++
++    // Supply only the missing fuel externally to isolate the cause of the stall.
++    state.block_entities.get_mut(&CHEST).unwrap().slots[1] = ItemStack::new(coal, 4);
++    produce_stone(&mut state, id, &[worker], 24);
++    assert!(super::super::construction_crafting::can_fund(
++        &state,
++        &bill,
++        &executor::source_images(&state, id)
++    ));
++    expected.remove(&cobble);
++    expected.insert(stone, 24);
++    assert_eq!(counts(&state), expected);
++}
++
++#[test]
++fn cancelling_the_bill_returns_the_batch_remainder() {
++    use mc_inventory::furnace::INPUT;
++
++    let (mut state, worker, _) = setup();
++    let worker = state.entities.slot_of(worker).unwrap();
++    let id = state
++        .entities
++        .row(worker)
++        .villager
++        .as_ref()
++        .unwrap()
++        .settlement
++        .unwrap();
++    let (cobble, coal) = (item(&state, "cobblestone"), item(&state, "coal"));
++    state.block_entities.get_mut(&CHEST).unwrap().slots[..3].clone_from_slice(&[
++        ItemStack::new(cobble, 8),
++        ItemStack::new(coal, 1),
++        ItemStack::EMPTY,
++    ]);
++    let handle = start_bill(&mut state, id, &[("minecraft:stone", 8)]);
++    let step = |state: &mut TickState| {
++        if let Some(at) = tend(state, worker) {
++            arrive(state, worker, [at.x, at.y, at.z]);
++        }
++    };
++    let chunks: rustc_hash::FxHashSet<_> = crate::villager::smelting::owned_furnaces(&state, id)
++        .map(|[x, _, z]| mc_world::ChunkPos {
++            x: x.div_euclid(16),
++            z: z.div_euclid(16),
++        })
++        .collect();
++    state.world.set_block_only_chunks(chunks.clone());
++    for _ in 0..8 {
++        step(&mut state);
++    }
++    assert_eq!(
++        state.block_entities[&FURNACE].slots[INPUT],
++        ItemStack::new(cobble, 8),
++        "the whole batch is placed before the bill is cancelled"
++    );
++    let mut writes = Vec::new();
++    for &chunk in &chunks {
++        crate::tick::tick_furnaces(&mut state, &mut writes, Some((chunk, 400)));
++    }
++    for (at, raw) in writes.drain(..) {
++        state.world.set_block_catch_up(at.x, at.y, at.z, raw);
++    }
++    state.world.fold_overlay();
++    let cooked = 8 - state.block_entities[&FURNACE].slots[INPUT].count;
++    assert!(
++        (1..8).contains(&cooked),
++        "part of the batch cooked before the cancel: {cooked}"
++    );
++    super::cancel_project(&mut state, id, &handle).unwrap();
++    for _ in 0..16 {
++        step(&mut state);
++    }
++    assert!(
++        state.block_entities[&FURNACE].slots[INPUT].is_empty(),
++        "the cancelled bill's uncooked remainder leaves the furnace"
++    );
++    assert_eq!(
++        bank(&state, id, cobble),
++        8 - cooked,
++        "the uncooked remainder is back in the bank"
++    );
++}
++
++#[test]
++fn smelting_reserves_bill_fuel_by_plain_identity_not_modelled_stacks() {
++    let (mut state, worker, _) = setup();
++    let worker = state.entities.slot_of(worker).unwrap();
++    let id = state
++        .entities
++        .row(worker)
++        .villager
++        .as_ref()
++        .unwrap()
++        .settlement
++        .unwrap();
++    let (sticks, coal, cobble, stone, torch) = (
++        item(&state, "stick"),
++        item(&state, "coal"),
++        item(&state, "cobblestone"),
++        item(&state, "stone"),
++        item(&state, "torch"),
++    );
++    let plain = |state: &TickState, item: u32| -> i32 {
++        executor::source_images(state, id)
++            .iter()
++            .flat_map(|image| &image.slots)
++            .filter(|stack| stack.item_id == item && stack.item_model.is_none())
++            .map(|stack| stack.count)
++            .sum()
++    };
++    let mut modelled = ItemStack::new(sticks, 2);
++    modelled.item_model = Some(
++        mc_data::Identifier::parse("test:custom_stick")
++            .unwrap()
++            .into(),
++    );
++    state.block_entities.get_mut(&CHEST).unwrap().slots[..4].clone_from_slice(&[
++        ItemStack::new(sticks, 2),
++        modelled,
++        ItemStack::new(coal, 2),
++        ItemStack::new(cobble, 8),
++    ]);
++    start_bill(
++        &mut state,
++        id,
++        &[("minecraft:stone", 8), ("minecraft:torch", 5)],
++    );
++    assert_eq!(
++        stone_demand(&state, id, stone),
++        Some(8),
++        "the active bill still needs eight smelted stone"
++    );
++    assert!(super::super::construction_crafting::can_fund(
++        &state,
++        &[(torch, 5)],
++        &executor::source_images(&state, id),
++    ));
++    let before = counts(&state);
++    for _ in 0..16 {
++        assert!(tend(&mut state, worker).is_none());
++        state.tick += 1;
++    }
++    assert_eq!(
++        plain(&state, sticks),
++        2,
++        "the modelled twin is not surplus: both plain sticks belong to the torch bill"
++    );
++    assert_eq!(
++        bank(&state, id, stone),
++        0,
++        "no surplus fuel exists, so no stone is smelted"
++    );
++    assert_eq!(counts(&state), before, "nothing moves without surplus fuel");
++
++    // One extra coal is real surplus: it smelts the stone while the bill's
++    // own coal and every plain stick stay reserved.
++    state.block_entities.get_mut(&CHEST).unwrap().slots[4] = ItemStack::new(coal, 1);
++    let mut expected = counts(&state);
++    produce_stone(&mut state, id, &[worker], 8);
++    expected.remove(&cobble);
++    *expected.get_mut(&coal).unwrap() -= 1;
++    expected.insert(stone, 8);
++    assert_eq!(counts(&state), expected);
++    assert_eq!(plain(&state, sticks), 2);
++}
++
++#[test]
++fn smelting_returns_stone_supplies_and_waits_when_the_active_bill_is_unreadable() {
++    use crate::villager::smelting::{Phase, Product};
++
++    let (mut state, worker, _) = setup();
++    let worker = state.entities.slot_of(worker).unwrap();
++    let id = state
++        .entities
++        .row(worker)
++        .villager
++        .as_ref()
++        .unwrap()
++        .settlement
++        .unwrap();
++    state.block_entities.get_mut(&CHEST).unwrap().slots[0] = ItemStack::EMPTY;
++    start_bill(&mut state, id, &[("minecraft:stone", 2)]);
++    let cobble = item(&state, "cobblestone");
++    let coal = item(&state, "coal");
++    let original = counts(&state);
++    let task = |state: &TickState| {
++        state
++            .entities
++            .row(worker)
++            .villager
++            .as_ref()
++            .unwrap()
++            .smelting
++    };
++    assert!(tend(&mut state, worker).is_none());
++    let load = task(&state).unwrap();
++    assert_eq!((load.product, load.phase), (Product::Stone, Phase::Load));
++    assert_eq!(bank(&state, id, cobble), original[&cobble] - 2);
++    state.tick += 1;
++    assert!(tend(&mut state, worker).is_none());
++    assert_eq!(bank(&state, id, coal), original[&coal] - 1);
++
++    let plugins = std::mem::take(&mut state.plugins);
++    assert!(joint_active_bill(&state, id).is_none());
++    // Demand is warm this tick: the live fuel guard must reject the load
++    // before the next demand refresh notices the unreadable bill.
++    assert!(tend(&mut state, worker).is_none());
++    assert_eq!(bank(&state, id, coal), original[&coal]);
++    assert_eq!(bank(&state, id, cobble), original[&cobble]);
++    state.tick += 1;
++    assert!(tend(&mut state, worker).is_none());
++    assert!(task(&state).is_none());
++    assert!(
++        state.block_entities[&FURNACE]
++            .slots
++            .iter()
++            .all(ItemStack::is_empty)
++    );
++    assert_eq!(counts(&state), original);
++
++    state.plugins = plugins;
++    state.tick += 1;
++    produce_stone(&mut state, id, &[worker], 2);
++    let mut expected = original;
++    *expected.get_mut(&coal).unwrap() -= 1;
++    *expected.get_mut(&cobble).unwrap() -= 2;
++    expected.insert(item(&state, "stone"), 2);
++    assert_eq!(counts(&state), expected);
++}
++
++#[test]
++fn smelting_rounds_explicit_bricks_and_derived_bricks_together() {
++    let (mut state, worker, _) = setup();
++    let worker = state.entities.slot_of(worker).unwrap();
++    let id = state
++        .entities
++        .row(worker)
++        .villager
++        .as_ref()
++        .unwrap()
++        .settlement
++        .unwrap();
++    let (stone, bricks, cobble, coal) = (
++        item(&state, "stone"),
++        item(&state, "stone_bricks"),
++        item(&state, "cobblestone"),
++        item(&state, "coal"),
++    );
++    let slots = &mut state.block_entities.get_mut(&CHEST).unwrap().slots;
++    slots[0] = ItemStack::new(bricks, 1);
++    slots[2] = ItemStack::new(cobble, 16);
++    start_bill(
++        &mut state,
++        id,
++        &[
++            ("minecraft:stone_bricks", 2),
++            ("minecraft:stone_brick_stairs", 1),
++        ],
++    );
++    // Two direct bricks + six stairs inputs - one stocked brick = seven:
++    // two grid batches, not separately rounded direct and derived batches.
++    let mut expected = counts(&state);
++    produce_stone(&mut state, id, &[worker], 8);
++    assert_eq!(bank(&state, id, stone), 8);
++    *expected.get_mut(&cobble).unwrap() -= 8;
++    *expected.get_mut(&coal).unwrap() -= 1;
++    expected.insert(stone, 8);
++    assert_eq!(counts(&state), expected);
++    assert!(super::super::construction_crafting::can_fund(
++        &state,
++        &joint_active_bill(&state, id).unwrap(),
++        &executor::source_images(&state, id),
++    ));
++}
++
++#[test]
++fn smelting_keeps_iron_running_when_an_active_bill_is_unreadable() {
++    use crate::villager::smelting::Product;
++    let (mut state, worker, _) = setup();
++    let worker = state.entities.slot_of(worker).unwrap();
++    let id = state
++        .entities
++        .row(worker)
++        .villager
++        .as_ref()
++        .unwrap()
++        .settlement
++        .unwrap();
++    start_bill(&mut state, id, &[("minecraft:stone", 2)]);
++    state.plugins = Default::default();
++    assert!(joint_active_bill(&state, id).is_none());
++    let coal = item(&state, "coal");
++    let banked = bank(&state, id, coal);
++    assert!(tend(&mut state, worker).is_none());
++    assert_eq!(
++        state
++            .entities
++            .row(worker)
++            .villager
++            .as_ref()
++            .unwrap()
++            .smelting
++            .unwrap()
++            .product,
++        Product::Iron
++    );
++    state.tick += 1;
++    assert!(tend(&mut state, worker).is_none());
++    assert_eq!(
++        bank(&state, id, coal),
++        banked - 1,
++        "the ordinary fenced iron supply still loads paid fuel"
++    );
++}
++
++#[test]
++fn smelting_iron_and_stone_race_for_one_furnace_without_losing_custody() {
++    use crate::villager::smelting::{Phase, Product};
++    use mc_inventory::furnace::{FUEL, INPUT, OUTPUT};
++    for stone_wins in [false, true] {
++        let (mut state, iron_worker, _) = setup();
++        let iron_worker = state.entities.slot_of(iron_worker).unwrap();
++        let id = state
++            .entities
++            .row(iron_worker)
++            .villager
++            .as_ref()
++            .unwrap()
++            .settlement
++            .unwrap();
++        let stone_worker = resident(&mut state, id, VillagerProfession::None);
++        start_bill(&mut state, id, &[("minecraft:stone", 3)]);
++        let raw = item(&state, "raw_iron");
++        let cobble = item(&state, "cobblestone");
++        let coal = item(&state, "coal");
++        let task =
++            |state: &TickState, slot| state.entities.row(slot).villager.as_ref().unwrap().smelting;
++        let original = counts(&state);
++        for (slot, product) in [(iron_worker, Product::Iron), (stone_worker, Product::Stone)] {
++            assert!(tend(&mut state, slot).is_none());
++            let load = task(&state, slot).unwrap();
++            assert_eq!(
++                (load.product, load.phase, load.furnace),
++                (product, Phase::Load, [FURNACE.0, FURNACE.1, FURNACE.2])
++            );
++        }
++        assert_eq!(bank(&state, id, raw), 7, "iron claims two units");
++        assert_eq!(
++            bank(&state, id, cobble),
++            5,
++            "stone independently claims three units that tick"
++        );
++        state.tick += 1;
++        for slot in [iron_worker, stone_worker] {
++            assert!(tend(&mut state, slot).is_none());
++            arrive(&mut state, slot, [FURNACE.0, FURNACE.1, FURNACE.2]);
++        }
++        assert_eq!(bank(&state, id, coal), 1, "both tenders fetched real fuel");
++        let (winner, loser, input, units, output) = if stone_wins {
++            (stone_worker, iron_worker, cobble, 3, item(&state, "stone"))
++        } else {
++            (
++                iron_worker,
++                stone_worker,
++                raw,
++                2,
++                item(&state, "iron_ingot"),
++            )
++        };
++        state.tick += 1;
++        assert!(tend(&mut state, winner).is_none());
++        let inserted = state.block_entities[&FURNACE].slots.clone();
++        assert_eq!(inserted[INPUT], ItemStack::new(input, units));
++        assert_eq!(inserted[FUEL], ItemStack::new(coal, 1));
++        let route = tend(&mut state, loser).expect("the losing tender must return its supplies");
++        assert_eq!([route.x, route.y, route.z], [CHEST.0, CHEST.1, CHEST.2]);
++        assert_eq!(task(&state, loser).unwrap().phase, Phase::Deliver);
++        assert_eq!(
++            state.block_entities[&FURNACE].slots, inserted,
++            "the loser cannot mix batches or insert extra fuel"
++        );
++        arrive(&mut state, loser, [route.x, route.y, route.z]);
++        assert!(tend(&mut state, loser).is_none());
++        assert!(task(&state, loser).is_none());
++        assert_eq!(bank(&state, id, coal), 2);
++        assert_eq!(
++            counts(&state),
++            original,
++            "all named stacks survive the same-tick race"
++        );
++
++        let chunk = mc_world::ChunkPos { x: 0, z: 0 };
++        state
++            .world
++            .set_block_only_chunks([chunk].into_iter().collect());
++        crate::tick::tick_furnaces(&mut state, &mut Vec::new(), Some((chunk, 600)));
++        assert_eq!(
++            state.block_entities[&FURNACE].slots[OUTPUT],
++            ItemStack::new(output, units)
++        );
++        let mut expected = original;
++        *expected.get_mut(&input).unwrap() -= units;
++        *expected.get_mut(&coal).unwrap() -= 1;
++        expected.insert(output, units);
++        assert_eq!(counts(&state), expected);
++    }
++}
++
++/// Run only on a disposable copy of run 2 (not a CI fixture). The driver
++/// supplies arrivals and a work shift; transfers, cooking, the Builder's
++/// actual haul, and the planner admission are the native production paths.
++#[test]
++#[ignore = "requires the retained run-2 world at checkpoint 309939"]
++fn run2_actual_house_admission_after_stone_smelting() {
++    let path = |name| std::path::PathBuf::from(std::env::var_os(name).expect(name));
++    let mut config = crate::CoreConfig::new(path("SPAIN_COPY_WORLD"), 100);
++    config.vanilla_data_dir =
++        Some(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla"));
++    config.plugin_directory = Some(path("SPAIN_RUN_PLUGINS"));
++    let store = Arc::new(
++        mc_world::native::NativeStore::open_checked(
++            &config.world_dir,
++            crate::native_checkpoint::native_identity(&config),
++        )
++        .unwrap(),
++    );
++    let mut registry =
++        crate::registry::CoreRegistry::load(config.vanilla_data_dir.as_deref()).unwrap();
++    crate::plugin_startup::apply(
++        &mut registry,
++        &mc_plugin_host::DeploymentContribution::default(),
++        None,
++        &[],
++    )
++    .unwrap();
++    let registry = Arc::new(registry);
++    let mut recovered = crate::native_checkpoint::recover_with_reader(
++        &config,
++        Arc::clone(&registry),
++        store.checkpoint_reader().unwrap(),
++    )
++    .unwrap();
++    assert_eq!(recovered.manifest.tick, 309939);
++    let dimension = crate::dimensions::Dimension::Overworld;
++    let replay = recovered.dimensions.remove(&dimension).unwrap();
++    let mut state = crate::core::load_dimension_state(
++        &config,
++        registry,
++        dimension,
++        &recovered.manifest,
++        replay,
++        store,
++        &recovered.checkpoint.globals,
++        None,
++    )
++    .unwrap();
++    state.native_globals = recovered.checkpoint.globals;
++    crate::settlements::persistence::finish_recovery(&mut state).unwrap();
++    let id = SettlementId(1);
++    let record = state.settlements.get(id).unwrap();
++    let mut wants = rustc_hash::FxHashMap::default();
++    let mut want = |x: i32, z: i32| {
++        wants.insert(mc_world::ChunkPos { x, z }, 0);
++    };
++    for building in record.buildings.values() {
++        for x in building.bounds.min[0].div_euclid(16)..=building.bounds.max[0].div_euclid(16) {
++            for z in building.bounds.min[2].div_euclid(16)..=building.bounds.max[2].div_euclid(16) {
++                want(x, z);
++            }
++        }
++    }
++    if let Some([x, _, z]) = record.bootstrap_storage {
++        want(x.div_euclid(16), z.div_euclid(16));
++    }
++    for slot in residents(&state, id) {
++        let p = state.entities.pos(slot);
++        want(
++            (p[0].floor() as i32).div_euclid(16),
++            (p[2].floor() as i32).div_euclid(16),
++        );
++    }
++    state.world.ensure_blocking(&wants);
++    crate::tick::sync_chunk_block_entities(&mut state);
++    assert_eq!(state.tick, 309939);
++    assert_eq!(state.settlements.member_count(id), 16);
++    let project = access::projects_of(&state.settlements, id)
++        .next()
++        .unwrap()
++        .clone();
++    assert_eq!(project.blueprint, "spanish_fortress");
++    let builder = state
++        .entities
++        .slot_of_uuid(project.builder.unwrap().0)
++        .unwrap();
++    let bricks = item(&state, "stone_bricks");
++    let stone = item(&state, "stone");
++    let cobble = item(&state, "cobblestone");
++    assert_eq!(bank(&state, id, stone), 0);
++    assert_eq!(bank(&state, id, bricks), 0);
++    assert_eq!(bank(&state, id, cobble), 2605);
++    assert_eq!(
++        crate::villager::smelting::owned_furnaces(&state, id).count(),
++        9
++    );
++    let before = buildable(&state, id, "spanish_house");
++    assert_eq!(
++        before,
++        Err("not enough: promised to another project".into())
++    );
++    let worker = residents(&state, id)
++        .find(|&slot| {
++            let row = state.entities.row(slot);
++            state.entities.body(slot).alive
++                && row.villager.as_ref().is_some_and(|worker| {
++                    worker.age >= 0
++                        && worker.conversion_time.is_none()
++                        && worker.smelting.is_none()
++                        && matches!(
++                            worker.data.profession,
++                            VillagerProfession::None
++                                | VillagerProfession::Shepherd
++                                | VillagerProfession::Miner
++                        )
++                        && !crate::settlements::economy::worker_reserved(&state, Some(id), row.uuid)
++                })
++        })
++        .expect("an existing eligible tender");
++    let resident = state.entities.row_mut(worker).villager.as_mut().unwrap();
++    resident.activity = Activity::Work;
++    resident.sleeping = false;
++    state.day_time = 3000;
++    let original = counts(&state);
++    produce_stone(&mut state, id, &[worker], 24);
++    let banked_stone = bank(&state, id, stone);
++    if banked_stone >= 24 {
++        fetch_bricks(&mut state, id, &project.structure, builder, bricks);
++    }
++    let after = buildable(&state, id, "spanish_house");
++    let final_counts = counts(&state);
++    let changes: BTreeMap<_, _> = original
++        .keys()
++        .chain(final_counts.keys())
++        .filter_map(|id| {
++            let delta =
++                final_counts.get(id).copied().unwrap_or(0) - original.get(id).copied().unwrap_or(0);
++            (delta != 0).then(|| (state.registry.items.name_of(*id).unwrap().as_str(), delta))
++        })
++        .collect();
++    println!(
++        "run2 checkpoint=309939 population=16 tender={} banked_stone={banked_stone} custody_delta={changes:?} admission_before={before:?} admission_after={after:?}",
++        state.entities.row(worker).uuid
++    );
++    assert_eq!(
++        after,
++        Ok(()),
++        "run-2 joint house funding must be admitted with the paid fortress still active"
++    );
++    assert_eq!(banked_stone, 24);
++    assert_eq!(
++        changes,
++        BTreeMap::from([
++            ("minecraft:cobblestone", -24),
++            ("minecraft:coal", -3),
++            ("minecraft:stone_bricks", 24),
++        ]),
++        "the same paid process must preserve all wooden construction stock"
++    );
++    assert!(
++        access::projects_of(&state.settlements, id)
++            .any(|active| active.structure == project.structure)
++    );
++}
+diff --git a/crates/mc-core/src/settlements/construction_supply.rs b/crates/mc-core/src/settlements/construction_supply.rs
+new file mode 100644
+index 000000000..3a2d77cbf
+--- /dev/null
++++ b/crates/mc-core/src/settlements/construction_supply.rs
+@@ -0,0 +1,56 @@
++//! Settlement furnace supply: the stone units an active construction bill
++//! still needs and the fuel its reservation leaves. The smelting worker reads
++//! these through the construction module's re-exports; the bodies live here so
++//! `construction.rs` keeps its code-health size ceiling.
++use crate::plugin_structures::settlement_builds as executor;
++use crate::settlements::SettlementId;
++use crate::settlements::inventory;
++use crate::tick::TickState;
++
++/// Stone units for active work only, before subtracting banked stone and
++/// furnace/carry commitments. A builder's own carry is netted in its bill;
++/// stocked derivatives cover their own cells before grid inputs are counted.
++pub(crate) fn stone_demand(state: &TickState, id: SettlementId, stone: u32) -> Option<u32> {
++    let bill = super::joint_active_bill(state, id)?;
++    if bill.is_empty() {
++        return Some(0);
++    }
++    Some(
++        state
++            .registry
++            .construction_crafting
++            .stone_demand(stone, &bill, || free_build_stock(state, id)),
++    )
++}
++
++fn free_build_stock(state: &TickState, id: SettlementId) -> std::collections::BTreeMap<u32, u64> {
++    let mut stock = std::collections::BTreeMap::new();
++    for image in executor::source_images(state, id) {
++        // The smelter only moves plain stacks, so the pool it may not spend
++        // past the bill must count the same identity; merging modelled stacks
++        // by base item id invents surplus fuel that crafting would keep.
++        for (item, count) in inventory::unreserved_plain_stock(state, &image) {
++            *stock.entry(item).or_insert(0) += count;
++        }
++    }
++    stock
++}
++
++/// Stock beyond the active bill, with the acting tender's fetched fuel
++/// included so a project change can reclaim it before furnace insertion.
++pub(crate) fn furnace_fuel_surplus(
++    state: &TickState,
++    id: SettlementId,
++    carried_fuel: impl Iterator<Item = (u32, u32)>,
++) -> Option<std::collections::BTreeMap<u32, u64>> {
++    let bill = super::joint_active_bill(state, id)?;
++    let mut stock = free_build_stock(state, id);
++    for (item, count) in carried_fuel {
++        *stock.entry(item).or_default() += u64::from(count);
++    }
++    state
++        .registry
++        .construction_crafting
++        .reserve_fuel_inputs(&bill, &mut stock);
++    Some(stock)
++}
+diff --git a/crates/mc-core/src/settlements/inventory.rs b/crates/mc-core/src/settlements/inventory.rs
+index 8ce94f2d3..645ca2f64 100644
+--- a/crates/mc-core/src/settlements/inventory.rs
++++ b/crates/mc-core/src/settlements/inventory.rs
+@@ -251,6 +251,42 @@ pub(crate) fn unreserved_stock(
+     Ok(stock)
+ }
+ 
++/// Free quantities of plain stacks only: a modelled stack is a different
++/// identity to a physical consumer that only moves plain items (the furnace
++/// tender), so it counts toward neither the fuel surplus nor the bill inputs
++/// that surplus may not spend. The reservation floor is subtracted from the
++/// plain total; a floor the plain stacks cannot cover leaves zero, never an
++/// error, because this pool is a planning bound and not a debit.
++pub(crate) fn unreserved_plain_stock(state: &TickState, image: &Image) -> BTreeMap<u32, u64> {
++    let mut stock = BTreeMap::new();
++    for stack in &image.slots {
++        if !stack.is_empty() && stack.item_model.is_none() {
++            *stock.entry(stack.item_id).or_insert(0_u64) += stack.count.max(0) as u64;
++        }
++    }
++    let Ok(canonical) = canonical(state, &image.endpoint) else {
++        return stock;
++    };
++    let Some(canonical) = canonical else {
++        return stock;
++    };
++    let Ok(floors) = super::floor(state, &canonical, None) else {
++        return BTreeMap::new();
++    };
++    for (name, held) in floors {
++        let Ok(name) = mc_data::Identifier::parse(name) else {
++            continue;
++        };
++        let Some(item) = state.registry.items.id_of(&name) else {
++            continue;
++        };
++        if let Some(available) = stock.get_mut(&item) {
++            *available = available.saturating_sub(held);
++        }
++    }
++    stock
++}
++
+ fn check_stack(
+     state: &TickState,
+     endpoint: &Endpoint,
+diff --git a/crates/mc-core/src/settlements/production_ownership_tests.rs b/crates/mc-core/src/settlements/production_ownership_tests.rs
+index 7c0b8c2fa..d965f82e0 100644
+--- a/crates/mc-core/src/settlements/production_ownership_tests.rs
++++ b/crates/mc-core/src/settlements/production_ownership_tests.rs
+@@ -42,6 +42,7 @@ fn exclusive_worker_roles_and_furnace_carry_refuse_native_production_start() {
+                 .smelting = Some(crate::villager::smelting::Task {
+                 furnace: [8, 201, 8],
+                 phase: crate::villager::smelting::Phase::Load,
++                product: crate::villager::smelting::Product::Iron,
+                 carried: Default::default(),
+             });
+         }
+diff --git a/crates/mc-core/src/villager/mod.rs b/crates/mc-core/src/villager/mod.rs
+index 94cd10892..a97211e7e 100644
+--- a/crates/mc-core/src/villager/mod.rs
++++ b/crates/mc-core/src/villager/mod.rs
+@@ -42,7 +42,7 @@ mod shepherd_tests;
+ mod sleep_return_tests;
+ pub(crate) mod smelting;
+ #[cfg(test)]
+-mod smelting_tests;
++pub(crate) mod smelting_tests;
+ pub(crate) mod soldier;
+ pub(crate) use generated::generated_uuid;
+ #[cfg(test)]
+diff --git a/crates/mc-core/src/villager/persistence.rs b/crates/mc-core/src/villager/persistence.rs
+index 1df13f914..6d532abff 100644
+--- a/crates/mc-core/src/villager/persistence.rs
++++ b/crates/mc-core/src/villager/persistence.rs
+@@ -1164,7 +1164,14 @@ pub(crate) fn villager_from_fields(
+     }
+     state.mining_progress = progress_from_tag(runtime, "KrasnokamenMiningProgress")?;
+     state.lumber_progress = progress_from_tag(runtime, "KrasnokamenLumberProgress")?;
+-    state.smelting = progress_from_tag(runtime, "KrasnokamenSmelting")?;
++    const SMELTING: &str = "KrasnokamenSmelting";
++    state.smelting = match field(runtime, SMELTING)? {
++        None => None,
++        Some(Tag::String(json)) => {
++            Some(serde_json::from_str(json).map_err(|_| VillagerNbtError::Invalid(SMELTING))?)
++        }
++        Some(_) => return Err(VillagerNbtError::Invalid(SMELTING)),
++    };
+     state.soldier = progress_from_tag(runtime, "KrasnokamenSoldier")?;
+     if field(fields, "ConversionTime")?.is_some() {
+         state.conversion_time = Some(integer(fields, "ConversionTime", -1)?);
+diff --git a/crates/mc-core/src/villager/smelting.rs b/crates/mc-core/src/villager/smelting.rs
+index 19961971e..7026c1c55 100644
+--- a/crates/mc-core/src/villager/smelting.rs
++++ b/crates/mc-core/src/villager/smelting.rs
+@@ -1,4 +1,4 @@
+-//! Demand-bounded iron smelting through owned, physically tended furnaces.
++//! Demand-bounded smelting through owned, physically tended furnaces.
+ //! The native furnace tick alone cooks; this worker only moves real stacks.
+ use super::{Activity, VillagerProfession, VillagerState, mining};
+ use crate::boundary::BlockPos;
+@@ -12,19 +12,57 @@ use serde::{Deserialize, Serialize};
+ 
+ #[path = "smelting_cache.rs"]
+ mod cache;
++pub(crate) use crate::registry::{Product, SmeltingRecipe};
++use cache::Batch;
+ pub(crate) use cache::Cache;
+ 
+ #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+-#[serde(deny_unknown_fields)]
++#[serde(try_from = "SavedTask")]
+ pub(crate) struct Task {
+     pub furnace: [i32; 3],
+     pub phase: Phase,
++    pub product: Product,
+     /// Quantities actually fetched for this task, tied to their carry slots.
+     /// This is a receipt, not another physical inventory.
+-    #[serde(default)]
+     pub carried: [Taken; 8],
+ }
+ 
++#[derive(Deserialize)]
++#[serde(deny_unknown_fields)]
++struct SavedTask {
++    furnace: [i32; 3],
++    phase: Phase,
++    // Absence alone selects the old iron-only shape; explicit null must fail.
++    #[serde(default, deserialize_with = "present_product")]
++    product: Option<Product>,
++    #[serde(default)]
++    carried: [Taken; 8],
++}
++
++fn present_product<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Product>, D::Error> {
++    Product::deserialize(d).map(Some)
++}
++
++impl TryFrom<SavedTask> for Task {
++    type Error = &'static str;
++
++    fn try_from(saved: SavedTask) -> Result<Self, Self::Error> {
++        let product = match saved.product {
++            Some(product) => product,
++            None => Product::Iron,
++        };
++        if product == Product::Collection && saved.phase == Phase::Load {
++            return Err("furnace collection cannot load supplies");
++        }
++        Ok(Self {
++            furnace: saved.furnace,
++            phase: saved.phase,
++            product,
++            carried: saved.carried,
++        })
++    }
++}
++
+ #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+ #[serde(deny_unknown_fields)]
+ pub(crate) struct Taken {
+@@ -33,10 +71,11 @@ pub(crate) struct Taken {
+ }
+ 
+ impl Task {
+-    fn new(furnace: [i32; 3], phase: Phase) -> Self {
++    fn new(furnace: [i32; 3], phase: Phase, product: Product) -> Self {
+         Self {
+             furnace,
+             phase,
++            product,
+             carried: [Taken { item: 0, count: 0 }; 8],
+         }
+     }
+@@ -84,7 +123,10 @@ fn owned_amount(v: &VillagerState, index: usize, protected: u32) -> u32 {
+         .min((stack.count.max(0) as u32).saturating_sub(protected))
+ }
+ 
+-fn owned_raw(v: &VillagerState, raw: u32) -> u32 {
++fn owned_raw(v: &VillagerState, product: Product, raw: u32) -> u32 {
++    if v.smelting.is_none_or(|task| task.product != product) {
++        return 0;
++    }
+     v.inventory
+         .iter()
+         .enumerate()
+@@ -93,9 +135,16 @@ fn owned_raw(v: &VillagerState, raw: u32) -> u32 {
+         .sum()
+ }
+ 
+-fn debit_limit(state: &mut TickState, v: &VillagerState, raw: u32) -> Option<u32> {
+-    let (demand, committed) = cache::for_debit(state, v);
+-    (demand > 0).then(|| demand.saturating_sub(committed.saturating_sub(owned_raw(v, raw))))
++fn debit_limit(state: &mut TickState, v: &VillagerState, recipe: SmeltingRecipe) -> Option<u32> {
++    let product = v.smelting.expect("active load").product;
++    let (demand, committed) = cache::for_debit(state, v, product, recipe.output);
++    let other = committed.saturating_sub(owned_raw(v, product, recipe.raw));
++    // Do not fund an oversized pre-existing stone batch with town fuel, nor
++    // add fuel after stock arrives and already-loaded input exceeds the gap.
++    if product == Product::Stone && other > demand {
++        return None;
++    }
++    (demand > 0).then(|| demand.saturating_sub(other))
+ }
+ 
+ #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+@@ -104,14 +153,6 @@ pub(crate) enum Phase {
+     Deliver,
+ }
+ 
+-/// Immutable native recipe facts, resolved when the registry is admitted.
+-#[derive(Debug, Clone, Copy)]
+-pub(crate) struct IronSmelting {
+-    pub raw: u32,
+-    pub iron: u32,
+-    pub cook_ticks: u32,
+-}
+-
+ fn pos([x, y, z]: [i32; 3]) -> BlockPos {
+     BlockPos { x, y, z }
+ }
+@@ -253,14 +294,30 @@ fn fuel_ticks(state: &TickState, stack: &ItemStack) -> u32 {
+         .map_or(0, |ticks| ticks.max(0) as u32)
+ }
+ 
+-/// All iron already promised to the bill, including this detached brain's carry.
+-fn committed(state: &TickState, v: &VillagerState, raw: u32, iron: u32) -> u32 {
++/// Stock and pipeline promises for one product, including the detached brain.
++fn committed(
++    state: &TickState,
++    v: &VillagerState,
++    product: Product,
++    recipe: SmeltingRecipe,
++) -> u32 {
+     let id = v.settlement.expect("bound worker");
+-    let mut total = count(v, iron) + owned_raw(v, raw);
++    let SmeltingRecipe { raw, output, .. } = recipe;
++    let carried = |v: &VillagerState| {
++        // Stone demand already subtracts the bound Builder's own applicable carry.
++        let output =
++            if product == Product::Stone && v.data.profession == VillagerProfession::Builder {
++                0
++            } else {
++                count(v, output)
++            };
++        output + owned_raw(v, product, raw)
++    };
++    let mut total = carried(v);
+     for (_, image) in inventory::town_storage(state, id) {
+         if let Ok(free) = inventory::unreserved_stock(state, &image) {
+             total = total.saturating_add(
+-                free.get(&iron)
++                free.get(&output)
+                     .copied()
+                     .unwrap_or(0)
+                     .min(u64::from(u32::MAX)) as u32,
+@@ -277,16 +334,16 @@ fn committed(state: &TickState, v: &VillagerState, raw: u32, iron: u32) -> u32 {
+                 state.entities.row(slot).uuid,
+             )
+         {
+-            total += count(other, iron) + owned_raw(other, raw);
++            total = total.saturating_add(carried(other));
+         }
+     }
+     for at in owned_furnaces(state, id) {
+-        total += state.block_entities[&(at[0], at[1], at[2])]
+-            .slots
+-            .iter()
+-            .filter(|s| s.item_id == raw || s.item_id == iron)
+-            .map(|s| s.count.max(0) as u32)
+-            .sum::<u32>();
++        let slots = &state.block_entities[&(at[0], at[1], at[2])].slots;
++        for (stack, item) in [(&slots[INPUT], raw), (&slots[OUTPUT], output)] {
++            if stack.item_id == item {
++                total = total.saturating_add(stack.count.max(0) as u32);
++            }
++        }
+     }
+     total
+ }
+@@ -308,6 +365,91 @@ fn source(
+     })
+ }
+ 
++enum FuelBudget {
++    Surplus(std::collections::BTreeMap<u32, u64>),
++    Unrestricted,
++}
++
++impl FuelBudget {
++    fn units(&self, item: u32) -> u32 {
++        match self {
++            Self::Unrestricted => u32::MAX,
++            Self::Surplus(stock) => {
++                u32::try_from(stock.get(&item).copied().unwrap_or(0)).unwrap_or(u32::MAX)
++            }
++        }
++    }
++}
++
++fn fuel_budget(
++    state: &mut TickState,
++    id: SettlementId,
++    product: Product,
++    carry: impl Iterator<Item = (u32, u32)>,
++) -> Option<FuelBudget> {
++    if let Some(stock) = construction::furnace_fuel_surplus(state, id, carry) {
++        return Some(FuelBudget::Surplus(stock));
++    }
++    cache::warn_unreadable_fuel_bill(state, id);
++    (product == Product::Iron).then_some(FuelBudget::Unrestricted)
++}
++
++/// Keep the storage route preference within each fuel class, but prefer coal
++/// or charcoal across the whole bank before considering another fuel.
++fn fuel_source(
++    state: &TickState,
++    stock: &[([i32; 3], inventory::Image)],
++    budget: &FuelBudget,
++    compatible: Option<&ItemStack>,
++    held: u32,
++) -> Option<(usize, usize, u32)> {
++    let mut fallback = None;
++    for (image, (_, before)) in stock.iter().enumerate() {
++        let Ok(free) = inventory::unreserved_stock(state, before) else {
++            continue;
++        };
++        for (index, stack) in before.slots.iter().enumerate() {
++            if stack.item_model.is_some()
++                || fuel_ticks(state, stack) == 0
++                || compatible.is_some_and(|other| {
++                    !mc_data::inventory_semantics_26_1_2::can_stack(other, stack)
++                })
++            {
++                continue;
++            }
++            let room = budget.units(stack.item_id).saturating_sub(held);
++            let amount = free
++                .get(&stack.item_id)
++                .copied()
++                .unwrap_or(0)
++                .min(u64::from(room));
++            if amount == 0 {
++                continue;
++            }
++            let source = (image, index, u32::try_from(amount).unwrap_or(u32::MAX));
++            if state
++                .registry
++                .preferred_furnace_fuel
++                .contains(&Some(stack.item_id))
++            {
++                return Some(source);
++            }
++            fallback.get_or_insert(source);
++        }
++    }
++    fallback
++}
++
++fn may_fuel(
++    state: &mut TickState,
++    id: SettlementId,
++    product: Product,
++    stock: &[([i32; 3], inventory::Image)],
++) -> bool {
++    fuel_budget(state, id, product, std::iter::empty())
++        .is_some_and(|budget| fuel_source(state, stock, &budget, None, 0).is_some())
++}
++
+ fn failed(v: &VillagerState, at: [i32; 3]) -> bool {
+     v.navigation_search_failed && v.navigation_target == Some(pos(at))
+ }
+@@ -366,9 +508,10 @@ fn take(
+ }
+ 
+ fn deliver(state: &mut TickState, slot: EntitySlot, v: &mut VillagerState) -> Option<BlockPos> {
++    let product = v.smelting.expect("active delivery").product;
+     let shears = mining::item_id(state, "shears");
+-    let raw = state.registry.iron_smelting.map(|recipe| recipe.raw);
+-    let promised = raw.map_or(0, |raw| owned_raw(v, raw));
++    let raw = product.recipe(&state.registry).map(|recipe| recipe.raw);
++    let promised = raw.map_or(0, |raw| owned_raw(v, product, raw));
+     let mut protected = crate::settlements::economy::protected_carry(state, slot, v);
+     for (index, stack) in v.inventory.iter().enumerate() {
+         if let Some(stack) = stack
+@@ -379,7 +522,12 @@ fn deliver(state: &mut TickState, slot: EntitySlot, v: &mut VillagerState) -> Op
+     }
+     let target = mining::deposit_with_protected(state, slot, v, protected);
+     if let (Some(id), Some(raw)) = (v.settlement, raw) {
+-        cache::returned_raw(state, id, promised.saturating_sub(owned_raw(v, raw)));
++        cache::returned_raw(
++            state,
++            id,
++            product,
++            promised.saturating_sub(owned_raw(v, product, raw)),
++        );
+     }
+     if !v
+         .inventory
+@@ -399,6 +547,8 @@ fn insert(
+     at: [i32; 3],
+     raw: u32,
+     mut remaining: u32,
++    fuel: Option<&ItemStack>,
++    mut fuel_remaining: u32,
+ ) -> Option<BlockPos> {
+     if !mining::near(state, slot, pos(at), 2.5) {
+         return Some(pos(at));
+@@ -412,6 +562,7 @@ fn insert(
+     let mut task = v.smelting.expect("active load");
+     let rules = state.registry.item_rules();
+     let mut moved = false;
++    let mut inserted_raw = 0_u32;
+     for (carry_index, stack) in carry.iter_mut().enumerate() {
+         let Some(moving) = stack else {
+             continue;
+@@ -422,7 +573,9 @@ fn insert(
+         }
+         let index = if moving.item_id == raw {
+             INPUT
+-        } else if fuel_ticks(state, moving) > 0 {
++        } else if fuel
++            .is_some_and(|fuel| mc_data::inventory_semantics_26_1_2::can_stack(fuel, moving))
++        {
+             FUEL
+         } else {
+             continue;
+@@ -438,7 +591,7 @@ fn insert(
+             .min(if index == INPUT {
+                 remaining.min(i32::MAX as u32) as i32
+             } else {
+-                i32::MAX
++                fuel_remaining.min(i32::MAX as u32) as i32
+             });
+         if amount <= 0 {
+             continue;
+@@ -453,6 +606,9 @@ fn insert(
+         moved = true;
+         if index == INPUT {
+             remaining -= amount as u32;
++            inserted_raw += amount as u32;
++        } else {
++            fuel_remaining -= amount as u32;
+         }
+         if moving.count == 0 {
+             *stack = None;
+@@ -461,6 +617,28 @@ fn insert(
+     if moved && inventory::commit(state, vec![inventory::Change { before, after }]).is_ok() {
+         v.inventory = carry;
+         task.phase = Phase::Deliver;
++        if inserted_raw > 0 {
++            let settlement = v.settlement.expect("bound worker");
++            let record = state.smelting_cache.batches.entry(at).or_insert(Batch {
++                settlement,
++                product: task.product,
++                raw,
++                count: 0,
++            });
++            if record.settlement == settlement
++                && record.product == task.product
++                && record.raw == raw
++            {
++                record.count = record.count.saturating_add(inserted_raw);
++            } else {
++                *record = Batch {
++                    settlement,
++                    product: task.product,
++                    raw,
++                    count: inserted_raw,
++                };
++            }
++        }
+         v.smelting = Some(task);
+     }
+     None
+@@ -471,11 +649,15 @@ fn load(
+     slot: EntitySlot,
+     v: &mut VillagerState,
+     at: [i32; 3],
+-    raw: u32,
+-    cook: u32,
++    recipe: SmeltingRecipe,
+     mut maximum: u32,
+ ) -> Option<BlockPos> {
+     let task = v.smelting.expect("active load");
++    let SmeltingRecipe {
++        raw,
++        output,
++        cook_ticks: cook,
++    } = recipe;
+     // A pre-receipt persisted task may own no carried material. Return legacy
+     // raw/fuel carry instead of adopting unrelated stacks as furnace supplies.
+     if task.carried.iter().all(|receipt| receipt.count == 0)
+@@ -488,11 +670,11 @@ fn load(
+         return deliver(state, slot, v);
+     }
+     if mining::near(state, slot, pos(at), 2.5) {
+-        let Some(limit) = debit_limit(state, v, raw) else {
++        let Some(limit) = debit_limit(state, v, recipe) else {
+             v.smelting.as_mut().expect("active load").phase = Phase::Deliver;
+             return deliver(state, slot, v);
+         };
+-        if limit == 0 && owned_raw(v, raw) > 0 {
++        if limit == 0 && owned_raw(v, task.product, raw) > 0 {
+             v.smelting.as_mut().expect("active load").phase = Phase::Deliver;
+             return deliver(state, slot, v);
+         }
+@@ -500,11 +682,33 @@ fn load(
+     }
+     let furnace = &state.block_entities[&(at[0], at[1], at[2])];
+     let input = &furnace.slots[INPUT];
+-    if !input.is_empty() && input.item_id != raw {
++    if (!input.is_empty() && input.item_id != raw)
++        || (!furnace.slots[OUTPUT].is_empty() && furnace.slots[OUTPUT].item_id != output)
++    {
+         v.smelting.as_mut().expect("active load").phase = Phase::Deliver;
+         return deliver(state, slot, v);
+     }
+     let protected = crate::settlements::economy::protected_carry(state, slot, v);
++    let id = v.settlement.expect("bound worker");
++    let fuel_carry = |index: usize, stack: &ItemStack| {
++        if stack.item_id != raw && stack.item_model.is_none() && fuel_ticks(state, stack) > 0 {
++            owned_amount(v, index, protected[index])
++        } else {
++            0
++        }
++    };
++    // Compute these before the mutable budget/logging access.
++    let held_fuel: [Option<(u32, u32)>; 8] = std::array::from_fn(|index| {
++        let stack = v.inventory[index].as_ref()?;
++        let count = fuel_carry(index, stack);
++        (count > 0).then_some((stack.item_id, count))
++    });
++    let Some(budget) = fuel_budget(state, id, task.product, held_fuel.iter().flatten().copied())
++    else {
++        return return_supplies(state, slot, v);
++    };
++    let furnace = &state.block_entities[&(at[0], at[1], at[2])];
++    let input = &furnace.slots[INPUT];
+     let carried_raw: u32 = v
+         .inventory
+         .iter()
+@@ -513,6 +717,16 @@ fn load(
+         .map(|(index, _)| owned_amount(v, index, protected[index]))
+         .sum();
+     let progress = furnace.furnace.as_ref().expect("owned furnace");
++    let fuel = &furnace.slots[FUEL];
++    let compatible = (!fuel.is_empty()).then_some(fuel).or_else(|| {
++        held_fuel
++            .iter()
++            .zip(&v.inventory)
++            .find_map(|(held, stack)| {
++                let (item, _) = (*held)?;
++                (budget.units(item) > 0).then_some(stack.as_ref().expect("held fuel"))
++            })
++    });
+     let ore = carried_raw.min(maximum)
+         + if input.item_id == raw {
+             input.count.max(0) as u32
+@@ -522,65 +736,79 @@ fn load(
+     let needed = ore
+         .saturating_mul(cook)
+         .saturating_sub(progress.cook_progress.max(0) as u32);
++    let held = compatible.map_or(0, |fuel| {
++        held_fuel
++            .iter()
++            .zip(&v.inventory)
++            .filter_map(|(held, stack)| {
++                let (_, count) = (*held)?;
++                mc_data::inventory_semantics_26_1_2::can_stack(fuel, stack.as_ref()?)
++                    .then_some(count)
++            })
++            .sum::<u32>()
++    });
++    let carry_fuel = compatible.map_or(0, |fuel| held.min(budget.units(fuel.item_id)));
+     let supplied = progress.lit_remaining.max(0) as u32
+         + fuel_ticks(state, &furnace.slots[FUEL])
+             .saturating_mul(furnace.slots[FUEL].count.max(0) as u32)
+-        + v.inventory
+-            .iter()
+-            .enumerate()
+-            .filter_map(|(index, stack)| {
+-                let stack = stack.as_ref()?;
+-                Some(fuel_ticks(state, stack).saturating_mul(owned_amount(
+-                    v,
+-                    index,
+-                    protected[index],
+-                )))
+-            })
+-            .sum::<u32>();
++        + compatible.map_or(0, |fuel| fuel_ticks(state, fuel).saturating_mul(carry_fuel));
+     if supplied < needed {
+-        for (source_at, before) in storage(state, slot, v) {
+-            if let Some((index, free)) = source(state, &before, |_, s| fuel_ticks(state, s) > 0) {
+-                let stack = &before.slots[index];
+-                if mining::room(state, v, stack) == 0 {
++        let mut stock = storage(state, slot, v);
++        if let Some((image, index, free)) = fuel_source(state, &stock, &budget, compatible, held) {
++            let (source_at, before) = stock.swap_remove(image);
++            let stack = &before.slots[index];
++            if mining::room(state, v, stack) == 0 {
++                v.smelting.as_mut().expect("active load").phase = Phase::Deliver;
++                return deliver(state, slot, v);
++            }
++            if mining::near(state, slot, pos(source_at), 2.5) {
++                let Some(limit) = debit_limit(state, v, recipe) else {
++                    v.smelting.as_mut().expect("active load").phase = Phase::Deliver;
++                    return deliver(state, slot, v);
++                };
++                if limit == 0 && owned_raw(v, task.product, raw) > 0 {
+                     v.smelting.as_mut().expect("active load").phase = Phase::Deliver;
+                     return deliver(state, slot, v);
+                 }
+-                if mining::near(state, slot, pos(source_at), 2.5) {
+-                    let Some(limit) = debit_limit(state, v, raw) else {
+-                        v.smelting.as_mut().expect("active load").phase = Phase::Deliver;
+-                        return deliver(state, slot, v);
+-                    };
+-                    if limit == 0 && owned_raw(v, raw) > 0 {
+-                        v.smelting.as_mut().expect("active load").phase = Phase::Deliver;
+-                        return deliver(state, slot, v);
+-                    }
+-                    if limit != maximum {
+-                        // Demand is refreshed at most once this tick: recomputing
+-                        // the fuel budget cannot recurse a second time.
+-                        return load(state, slot, v, at, raw, cook, limit);
+-                    }
+-                }
+-                let amount = (needed - supplied)
+-                    .div_ceil(fuel_ticks(state, stack))
+-                    .min(free);
+-                let prior = carry_counts(v);
+-                let target = take(state, slot, v, before, index, amount);
+-                if prior != carry_counts(v) {
+-                    v.smelting
+-                        .as_mut()
+-                        .expect("active load")
+-                        .record_taken(prior, &v.inventory);
+-                    return target;
+-                }
+-                if target.is_some() {
+-                    return target;
++                if limit != maximum {
++                    // Demand is refreshed at most once this tick: recomputing
++                    // the fuel budget cannot recurse a second time.
++                    return load(state, slot, v, at, recipe, limit);
+                 }
+-                v.smelting.as_mut().expect("active load").phase = Phase::Deliver;
+-                return deliver(state, slot, v);
+             }
++            let amount = (needed - supplied)
++                .div_ceil(fuel_ticks(state, stack))
++                .min(free);
++            let prior = carry_counts(v);
++            let target = take(state, slot, v, before, index, amount);
++            if prior != carry_counts(v) {
++                v.smelting
++                    .as_mut()
++                    .expect("active load")
++                    .record_taken(prior, &v.inventory);
++                return target;
++            }
++            if target.is_some() {
++                return target;
++            }
++            v.smelting.as_mut().expect("active load").phase = Phase::Deliver;
++            return deliver(state, slot, v);
++        }
++        if supplied == 0 {
++            return return_supplies(state, slot, v);
+         }
+     }
+-    let target = insert(state, slot, v, at, raw, maximum);
++    let fuel_template = compatible.cloned();
++    let target = insert(
++        state,
++        slot,
++        v,
++        at,
++        raw,
++        maximum,
++        fuel_template.as_ref(),
++        carry_fuel,
++    );
+     if target.is_none() && v.smelting.is_some_and(|task| task.phase == Phase::Load) {
+         // No insertion and no route means this load cannot make progress.
+         // Release the durable task rather than monopolizing every work turn.
+@@ -633,56 +861,32 @@ pub(super) fn work(
+     {
+         return None;
+     }
+-    let recipe = state.registry.iron_smelting?;
+     state.settlements.get(id)?;
+-    cache::prepare(state, v, recipe);
+-    if owned_furnaces(state, id).next().is_none() {
+-        if let Some(task) = v.smelting {
+-            v.smelting = Some(Task {
+-                phase: Phase::Deliver,
+-                ..task
+-            });
+-            return Some(deliver(state, slot, v));
+-        }
+-        return None;
+-    }
+-    let raw = recipe.raw;
+-    let cook = recipe.cook_ticks;
+-    let slice = cache::current(state, id).expect("prepared town slice");
+-    let (demand, committed) = (slice.demand, slice.committed);
++    cache::prepare(state, id);
+     if let Some(mut task) = v.smelting {
++        let Some(recipe) = task.product.recipe(&state.registry) else {
++            return Some(return_supplies(state, slot, v));
++        };
++        let (demand, committed) = cache::budget(state, v, task.product, recipe);
+         if demand == 0 || !owned_furnaces(state, id).any(|at| at == task.furnace) {
+-            v.smelting = Some(Task {
+-                phase: Phase::Deliver,
+-                ..task
+-            });
+-            return Some(deliver(state, slot, v));
++            return Some(return_supplies(state, slot, v));
+         }
+-        let maximum = demand.saturating_sub(committed.saturating_sub(owned_raw(v, raw)));
+-        if maximum == 0 && owned_raw(v, raw) > 0 {
+-            v.smelting = Some(Task {
+-                phase: Phase::Deliver,
+-                ..task
+-            });
+-            return Some(deliver(state, slot, v));
++        let raw_owned = owned_raw(v, task.product, recipe.raw);
++        let maximum = demand.saturating_sub(committed.saturating_sub(raw_owned));
++        if maximum == 0 && raw_owned > 0 {
++            return Some(return_supplies(state, slot, v));
+         }
+         if failed(v, task.furnace) {
+-            let alternate = owned_furnaces(state, id).find(|at| {
+-                *at != task.furnace
+-                    && state.block_entities[&(at[0], at[1], at[2])].slots[INPUT].is_empty()
+-            });
++            let alternate = owned_furnaces(state, id)
++                .find(|at| *at != task.furnace && accepts_batch(state, *at, recipe));
+             if let Some(at) = alternate {
+                 task.furnace = at;
+                 v.smelting = Some(task);
+             } else {
+-                v.smelting = Some(Task {
+-                    phase: Phase::Deliver,
+-                    ..task
+-                });
+-                return Some(deliver(state, slot, v));
++                return Some(return_supplies(state, slot, v));
+             }
+         }
+-        return Some(load(state, slot, v, task.furnace, raw, cook, maximum));
++        return Some(load(state, slot, v, task.furnace, recipe, maximum));
+     }
+     let output = owned_furnaces(state, id)
+         .filter(|at| !failed(v, *at))
+@@ -711,14 +915,130 @@ pub(super) fn work(
+         let prior: i32 = v.inventory.iter().flatten().map(|s| s.count).sum();
+         let target = take(state, slot, v, before, index, free);
+         if v.inventory.iter().flatten().map(|s| s.count).sum::<i32>() > prior {
+-            v.smelting = Some(Task::new(at, Phase::Deliver));
++            v.smelting = Some(Task::new(at, Phase::Deliver, Product::Collection));
+         }
+         return Some(target);
+     }
+-    if demand == 0 || !tender {
++    if !tender {
+         return None;
+     }
+-    // Finish fuel for an already committed batch before loading any new ore.
++    if let Some(recovered) = recover_batches(state, slot, v, id) {
++        return Some(recovered);
++    }
++    Product::TENDED.into_iter().find_map(|product| {
++        let recipe = product.recipe(&state.registry)?;
++        supply(state, slot, v, id, product, recipe)
++    })
++}
++
++fn return_supplies(
++    state: &mut TickState,
++    slot: EntitySlot,
++    v: &mut VillagerState,
++) -> Option<BlockPos> {
++    v.smelting.as_mut().expect("active task").phase = Phase::Deliver;
++    deliver(state, slot, v)
++}
++
++/// Return a settlement-placed raw remainder that can no longer be cooked: the
++/// bill that needed it is gone or already over-committed, or the furnace has
++/// neither fuel nor a fundable surplus to finish it. Ownership is the town's
++/// own insertion record, so a player's furnace contents are never touched.
++fn recover_batches(
++    state: &mut TickState,
++    slot: EntitySlot,
++    v: &mut VillagerState,
++    id: SettlementId,
++) -> Option<Option<BlockPos>> {
++    let furnaces: Vec<[i32; 3]> = owned_furnaces(state, id)
++        .filter(|at| state.smelting_cache.batches.contains_key(at))
++        .collect();
++    for at in furnaces {
++        let batch = *state.smelting_cache.batches.get(&at)?;
++        if batch.settlement != id {
++            continue;
++        }
++        let (present, lit, fueled) = {
++            let entity = &state.block_entities[&(at[0], at[1], at[2])];
++            let input = &entity.slots[INPUT];
++            (
++                if input.item_id == batch.raw {
++                    input.count.max(0) as u32
++                } else {
++                    0
++                },
++                entity.furnace.as_ref().is_some_and(|f| f.is_lit()),
++                !entity.slots[FUEL].is_empty(),
++            )
++        };
++        if present == 0 {
++            state.smelting_cache.batches.remove(&at);
++            continue;
++        }
++        // Cooking consumes the material this town placed first; never claim
++        // more than the furnace still holds of it.
++        let owned = batch.count.min(present);
++        state
++            .smelting_cache
++            .batches
++            .get_mut(&at)
++            .expect("tracked batch")
++            .count = owned;
++        let Some(recipe) = batch.product.recipe(&state.registry) else {
++            state.smelting_cache.batches.remove(&at);
++            continue;
++        };
++        let (demand, committed) = cache::budget(state, v, batch.product, recipe);
++        let abandoned = demand == 0 || (batch.product == Product::Stone && committed > demand);
++        let stalled = !lit && !fueled && {
++            let stock = storage(state, slot, v);
++            !may_fuel(state, id, batch.product, &stock)
++        };
++        if !abandoned && !stalled {
++            continue;
++        }
++        let before = inventory::load(state, &endpoint(state, at)).ok()?;
++        let prior = count(v, batch.raw);
++        let target = take(state, slot, v, before, INPUT, owned);
++        let moved = count(v, batch.raw).saturating_sub(prior);
++        if moved > 0 {
++            let record = state
++                .smelting_cache
++                .batches
++                .get_mut(&at)
++                .expect("tracked batch");
++            record.count = record.count.saturating_sub(moved);
++            if record.count == 0 {
++                state.smelting_cache.batches.remove(&at);
++            }
++            v.smelting = Some(Task::new(at, Phase::Deliver, batch.product));
++        }
++        return Some(target);
++    }
++    None
++}
++
++fn accepts_batch(state: &TickState, at: [i32; 3], recipe: SmeltingRecipe) -> bool {
++    let slots = &state.block_entities[&(at[0], at[1], at[2])].slots;
++    slots[INPUT].is_empty()
++        && (slots[OUTPUT].is_empty() || slots[OUTPUT].item_id == recipe.output)
++        && (slots[FUEL].is_empty() || fuel_ticks(state, &slots[FUEL]) > 0)
++}
++
++fn supply(
++    state: &mut TickState,
++    slot: EntitySlot,
++    v: &mut VillagerState,
++    id: SettlementId,
++    product: Product,
++    recipe: SmeltingRecipe,
++) -> Option<Option<BlockPos>> {
++    let (demand, committed) = cache::budget(state, v, product, recipe);
++    if demand == 0 || (product == Product::Stone && committed > demand) {
++        return None;
++    }
++    let raw = recipe.raw;
++    // Finish fuel for an already committed batch before loading any new input.
+     let unfueled = owned_furnaces(state, id)
+         .filter(|at| !failed(v, *at))
+         .find(|at| {
+@@ -734,16 +1054,15 @@ pub(super) fn work(
+             .flatten()
+             .any(|stack| stack.item_id == raw || fuel_ticks(state, stack) > 0)
+         {
+-            v.smelting = Some(Task::new(at, Phase::Deliver));
++            v.smelting = Some(Task::new(at, Phase::Deliver, product));
+             return Some(deliver(state, slot, v));
+         }
+-        if !storage(state, slot, v).iter().any(|(_, image)| {
+-            source(state, image, |_, stack| fuel_ticks(state, stack) > 0).is_some()
+-        }) {
++        let stock = storage(state, slot, v);
++        if !may_fuel(state, id, product, &stock) {
+             return None;
+         }
+-        v.smelting = Some(Task::new(at, Phase::Load));
+-        return Some(load(state, slot, v, at, raw, cook, 0));
++        v.smelting = Some(Task::new(at, Phase::Load, product));
++        return Some(load(state, slot, v, at, recipe, 0));
+     }
+     let missing = demand.saturating_sub(committed);
+     if missing == 0 {
+@@ -754,36 +1073,36 @@ pub(super) fn work(
+         .flatten()
+         .any(|s| s.item_id == raw || fuel_ticks(state, s) > 0)
+     {
+-        v.smelting = Some(Task::new(owned_furnaces(state, id).next()?, Phase::Deliver));
++        v.smelting = Some(Task::new(
++            owned_furnaces(state, id).next()?,
++            Phase::Deliver,
++            product,
++        ));
+         return Some(deliver(state, slot, v));
+     }
+     let at = owned_furnaces(state, id)
+         .filter(|at| !failed(v, *at))
+-        .find(|at| {
+-            let entity = &state.block_entities[&(at[0], at[1], at[2])];
+-            entity.slots[INPUT].is_empty()
+-                && (entity.slots[FUEL].is_empty() || fuel_ticks(state, &entity.slots[FUEL]) > 0)
+-        })?;
++        .find(|at| accepts_batch(state, *at, recipe))?;
+     let stock = storage(state, slot, v);
+-    if !stock
+-        .iter()
+-        .any(|(_, image)| source(state, image, |_, s| fuel_ticks(state, s) > 0).is_some())
+-        && !state.block_entities[&(at[0], at[1], at[2])]
+-            .furnace
+-            .as_ref()
+-            .expect("furnace")
+-            .is_lit()
++    if !state.block_entities[&(at[0], at[1], at[2])]
++        .furnace
++        .as_ref()
++        .expect("furnace")
++        .is_lit()
+         && state.block_entities[&(at[0], at[1], at[2])].slots[FUEL].is_empty()
++        && !may_fuel(state, id, product, &stock)
+     {
+         return None;
+     }
+     for (source_at, before) in stock {
+-        if let Some((index, free)) = source(state, &before, |_, s| s.item_id == raw) {
++        if let Some((index, free)) = source(state, &before, |_, s| {
++            s.item_id == raw && s.item_model.is_none()
++        }) {
+             let prior = count(v, raw);
+             let prior_slots = carry_counts(v);
+             let mut amount = missing.min(free);
+             if mining::near(state, slot, pos(source_at), 2.5) {
+-                let (demand, committed) = cache::for_debit(state, v);
++                let (demand, committed) = cache::for_debit(state, v, product, recipe.output);
+                 amount = amount.min(demand.saturating_sub(committed));
+                 if amount == 0 {
+                     return None;
+@@ -791,10 +1110,10 @@ pub(super) fn work(
+             }
+             let target = take(state, slot, v, before, index, amount);
+             if count(v, raw) > prior {
+-                let mut task = Task::new(at, Phase::Load);
++                let mut task = Task::new(at, Phase::Load, product);
+                 task.record_taken(prior_slots, &v.inventory);
+                 v.smelting = Some(task);
+-                cache::taken_raw(state, id, count(v, raw) - prior);
++                cache::taken_raw(state, id, product, count(v, raw) - prior);
+             }
+             return Some(target);
+         }
+diff --git a/crates/mc-core/src/villager/smelting_cache.rs b/crates/mc-core/src/villager/smelting_cache.rs
+index 66cfe32c3..bfc5d0345 100644
+--- a/crates/mc-core/src/villager/smelting_cache.rs
++++ b/crates/mc-core/src/villager/smelting_cache.rs
+@@ -1,5 +1,5 @@
+ //! Planning follows construction cadence; physical promises refresh each tick.
+-use super::{IronSmelting, VillagerState, committed, discover_owned_furnaces};
++use super::{Product, SmeltingRecipe, VillagerState, committed, discover_owned_furnaces};
+ use crate::settlements::{SettlementId, construction};
+ use crate::tick::TickState;
+ use std::collections::BTreeMap;
+@@ -8,23 +8,45 @@ use std::collections::BTreeMap;
+ pub(crate) struct Cache {
+     tick: Option<u64>,
+     towns: BTreeMap<SettlementId, Slice>,
++    /// Raw material a settlement's tender placed into an owned furnace and has
++    /// not recovered. Derived, never persisted: a restart cannot return what it
++    /// cannot prove the town placed, so no dupe path exists.
++    pub(crate) batches: BTreeMap<[i32; 3], Batch>,
+     #[cfg(test)]
+     pub(crate) snapshots: usize,
+     #[cfg(test)]
+     pub(crate) demand_scans: usize,
+ }
+ 
++/// One settlement-placed furnace batch. `count` never exceeds what the furnace
++/// still holds; cooking consumes it first because the town placed it first.
++#[derive(Clone, Copy)]
++pub(crate) struct Batch {
++    pub(crate) settlement: SettlementId,
++    pub(crate) product: Product,
++    pub(crate) raw: u32,
++    pub(crate) count: u32,
++}
++
+ #[derive(Default)]
+ pub(super) struct Slice {
+     tick: Option<u64>,
+     planned_at: Option<u64>,
+-    demand_tick: Option<u64>,
+     pub(super) furnaces: Vec<[i32; 3]>,
+     revision: u64,
+     building_count: usize,
+     container_count: usize,
+-    pub(super) demand: u32,
+-    pub(super) committed: u32,
++    recipe_index: Option<std::sync::Arc<crate::settlements::construction_crafting::Index>>,
++    products: [Budget; Product::TENDED.len()],
++    unreadable_fuel_bill_at: Option<u64>,
++}
++
++#[derive(Clone, Copy, Default)]
++struct Budget {
++    tick: Option<u64>,
++    demand_tick: Option<u64>,
++    demand: u32,
++    committed: u32,
+ }
+ 
+ pub(super) fn current(state: &TickState, id: SettlementId) -> Option<&Slice> {
+@@ -37,11 +59,13 @@ pub(super) fn current(state: &TickState, id: SettlementId) -> Option<&Slice> {
+         }) && state.settlements.get(id).is_some_and(|record| {
+             record.revision == slice.revision && record.buildings.len() == slice.building_count
+         }) && state.block_entities.len() == slice.container_count
++            && slice.recipe_index.as_ref().is_some_and(|index| {
++                std::sync::Arc::ptr_eq(index, &state.registry.construction_crafting)
++            })
+     })
+ }
+ 
+-pub(super) fn prepare(state: &mut TickState, v: &VillagerState, recipe: IronSmelting) {
+-    let id = v.settlement.expect("bound worker");
++pub(super) fn prepare(state: &mut TickState, id: SettlementId) {
+     if current(state, id).is_some_and(|slice| slice.tick == Some(state.tick)) {
+         return;
+     }
+@@ -63,8 +87,8 @@ pub(super) fn prepare(state: &mut TickState, v: &VillagerState, recipe: IronSmel
+         let slice = state.smelting_cache.towns.get_mut(&id).expect("town slice");
+         slice.furnaces = furnaces;
+         slice.planned_at = Some(state.tick);
+-        slice.demand_tick = None;
+-        slice.demand = 0;
++        slice.products = Default::default();
++        slice.recipe_index = Some(std::sync::Arc::clone(&state.registry.construction_crafting));
+         slice.revision = state.settlements.get(id).expect("bound town").revision;
+         // Structural changes invalidate discovery; stack transfers do not.
+         slice.building_count = state
+@@ -77,68 +101,127 @@ pub(super) fn prepare(state: &mut TickState, v: &VillagerState, recipe: IronSmel
+     }
+     let slice = state.smelting_cache.towns.get_mut(&id).expect("town slice");
+     slice.tick = Some(state.tick);
+-    slice.committed = 0;
+     #[cfg(test)]
+     {
+         state.smelting_cache.snapshots += 1;
+     }
+-    if current(state, id).expect("town slice").furnaces.is_empty() {
+-        return;
++}
++
++pub(super) fn warn_unreadable_fuel_bill(state: &mut TickState, id: SettlementId) {
++    let tick = state.tick;
++    let slice = state
++        .smelting_cache
++        .towns
++        .get_mut(&id)
++        .expect("prepared town slice");
++    if slice
++        .unreadable_fuel_bill_at
++        .is_none_or(|last| tick.saturating_sub(last) >= 1200)
++    {
++        slice.unreadable_fuel_bill_at = Some(tick);
++        tracing::warn!(
++            settlement = id.0,
++            "furnace fuel reservation: active bill unreadable; iron uses ordinary storage reservations, stone waits"
++        );
++    }
++}
++
++pub(super) fn budget(
++    state: &mut TickState,
++    v: &VillagerState,
++    product: Product,
++    recipe: SmeltingRecipe,
++) -> (u32, u32) {
++    let id = v.settlement.expect("bound worker");
++    let slice = current(state, id).expect("prepared town slice");
++    if slice.furnaces.is_empty() {
++        return (0, 0);
++    }
++    let budget = slice.products[product as usize];
++    if budget.tick == Some(state.tick) {
++        return (budget.demand, budget.committed);
+     }
+     // Publish ownership before planning so availability reuses the same list.
+-    if refresh_plan {
+-        refresh_demand(state, v);
++    if budget.demand_tick.is_none() {
++        refresh_demand(state, v, product, recipe.output);
+     }
+-    let demand = current(state, id).expect("town slice").demand;
+-    let committed = if demand == 0 {
++    let demand = state.smelting_cache.towns[&id].products[product as usize].demand;
++    let promised = if demand == 0 {
+         0
+     } else {
+-        committed(state, v, recipe.raw, recipe.iron)
++        committed(state, v, product, recipe)
+     };
+-    let slice = state.smelting_cache.towns.get_mut(&id).expect("town slice");
+-    slice.committed = committed;
++    let tick = state.tick;
++    let budget = budget_mut(state, id, product).expect("prepared product budget");
++    budget.tick = Some(tick);
++    budget.committed = promised;
++    (demand, promised)
++}
++
++fn budget_mut(state: &mut TickState, id: SettlementId, product: Product) -> Option<&mut Budget> {
++    state
++        .smelting_cache
++        .towns
++        .get_mut(&id)?
++        .products
++        .get_mut(product as usize)
+ }
+ 
+-fn refresh_demand(state: &mut TickState, v: &VillagerState) {
++fn refresh_demand(state: &mut TickState, v: &VillagerState, product: Product, output: u32) {
+     let id = v.settlement.expect("bound worker");
+-    if current(state, id).is_some_and(|slice| slice.demand_tick == Some(state.tick)) {
++    if state.smelting_cache.towns[&id].products[product as usize].demand_tick == Some(state.tick) {
+         return;
+     }
+-    let demand = construction::iron_demand(state, id, Some(v));
+-    let slice = state.smelting_cache.towns.get_mut(&id).expect("town slice");
+-    slice.demand = demand;
+-    slice.demand_tick = Some(state.tick);
++    let demand = match product {
++        Product::Iron => construction::iron_demand(state, id, Some(v)),
++        Product::Stone => construction::stone_demand(state, id, output).unwrap_or_else(|| {
++            warn_unreadable_fuel_bill(state, id);
++            0
++        }),
++        Product::Collection => unreachable!("collection has no production budget"),
++    };
++    let tick = state.tick;
++    let budget = budget_mut(state, id, product).expect("prepared product budget");
++    budget.demand = demand;
++    budget.demand_tick = Some(tick);
+     #[cfg(test)]
+-    {
++    if product == Product::Iron {
+         state.smelting_cache.demand_scans += 1;
+     }
+ }
+ 
+ /// Revalidate the target before a real debit, not during every idle/navigation
+-/// decision. A new wool/shears supply or consumed construction bill must not
+-/// cause ore/fuel to be committed against a stale planning-cadence target.
+-pub(super) fn for_debit(state: &mut TickState, v: &VillagerState) -> (u32, u32) {
+-    refresh_demand(state, v);
+-    let slice = current(state, v.settlement.expect("bound worker")).expect("town slice");
+-    (slice.demand, slice.committed)
++/// decision. Withdrawals must not use a stale planning-cadence target.
++pub(super) fn for_debit(
++    state: &mut TickState,
++    v: &VillagerState,
++    product: Product,
++    output: u32,
++) -> (u32, u32) {
++    refresh_demand(state, v, product, output);
++    let budget = &state.smelting_cache.towns[&v.settlement.expect("bound worker")].products
++        [product as usize];
++    (budget.demand, budget.committed)
+ }
+ 
+-/// Raw iron in storage is not yet promised to a bill. A successful withdrawal
+-/// commits it immediately, so a later worker in this same tick cannot overbook.
+-pub(super) fn taken_raw(state: &mut TickState, id: SettlementId, amount: u32) {
+-    if let Some(slice) = state.smelting_cache.towns.get_mut(&id)
+-        && slice.tick == Some(state.tick)
++/// A successful input withdrawal commits it immediately, so a later worker
++/// in this same tick cannot overbook the product's budget.
++pub(super) fn taken_raw(state: &mut TickState, id: SettlementId, product: Product, amount: u32) {
++    let tick = state.tick;
++    if let Some(budget) = budget_mut(state, id, product)
++        && budget.tick == Some(tick)
+     {
+-        slice.committed = slice.committed.saturating_add(amount);
++        budget.committed = budget.committed.saturating_add(amount);
+     }
+ }
+ 
+-/// Returning task ore to storage releases its promise, including after a failed
+-/// route or a missing furnace. Ingot transfers do not change the committed sum.
+-pub(super) fn returned_raw(state: &mut TickState, id: SettlementId, amount: u32) {
+-    if let Some(slice) = state.smelting_cache.towns.get_mut(&id)
+-        && slice.tick == Some(state.tick)
++/// Returning input to storage releases its promise. Output transfers between
++/// counted endpoints do not change the committed sum.
++pub(super) fn returned_raw(state: &mut TickState, id: SettlementId, product: Product, amount: u32) {
++    let tick = state.tick;
++    if let Some(budget) = budget_mut(state, id, product)
++        && budget.tick == Some(tick)
+     {
+-        slice.committed = slice.committed.saturating_sub(amount);
++        budget.committed = budget.committed.saturating_sub(amount);
+     }
+ }
+diff --git a/crates/mc-core/src/villager/smelting_disk_tests.rs b/crates/mc-core/src/villager/smelting_disk_tests.rs
+index fef9ba62e..e71240a83 100644
+--- a/crates/mc-core/src/villager/smelting_disk_tests.rs
++++ b/crates/mc-core/src/villager/smelting_disk_tests.rs
+@@ -243,6 +243,7 @@ fn furnace_phase_round_trips_nbt_and_changes_the_worker_journal() {
+     resident.smelting = Some(smelting::Task {
+         furnace: [FURNACE.0, FURNACE.1, FURNACE.2],
+         phase: smelting::Phase::Deliver,
++        product: smelting::Product::Iron,
+         carried: Default::default(),
+     });
+     assert!(!persistence::journal_eq(&resident, &before));
+@@ -254,5 +255,220 @@ fn furnace_phase_round_trips_nbt_and_changes_the_worker_journal() {
+     assert!(persistence::journal_eq(&loaded, &resident));
+ }
+ 
++#[test]
++fn stone_smelting_wal_fetch_and_checkpoint_mid_cook_conserve_custody() {
++    use crate::boundary::TickOutput;
++    use crate::journal::{JournalEntry, JournalWriter};
++    use crate::settlements::construction::smelting_tests::start_bill;
++    use crate::villager::smelting::{Phase, Product};
++    use mc_inventory::furnace::{FUEL, INPUT, OUTPUT};
++
++    for mid_cook in [false, true] {
++        let directory = tempfile::tempdir().unwrap();
++        let config = CoreConfig::new(directory.path().to_path_buf(), 42);
++        let (mut state, worker, _) = disk_setup(&config);
++        let slot = state.entities.slot_of(worker).unwrap();
++        let town = state
++            .entities
++            .row(slot)
++            .villager
++            .as_ref()
++            .unwrap()
++            .settlement
++            .unwrap();
++        let cobble = mining::item_id(&state, "cobblestone").unwrap();
++        let stone = mining::item_id(&state, "stone").unwrap();
++        let coal = mining::item_id(&state, "coal").unwrap();
++        let diamond = mining::item_id(&state, "diamond").unwrap();
++        let bank = &mut state.block_entities.get_mut(&CHEST).unwrap().slots;
++        bank[0] = ItemStack::EMPTY;
++        bank[2] = ItemStack::new(cobble, 20);
++        let resident = state.entities.row_mut(slot).villager.as_mut().unwrap();
++        resident.inventory[0] = Some(ItemStack::new(diamond, 1));
++        start_bill(&mut state, town, &[("minecraft:stone", 12)]);
++        let original = counts(&state);
++        let base_tick = state.tick + 1;
++        if !mid_cook {
++            state.tick = base_tick;
++            checkpoint(&mut state, &config);
++        }
++        assert!(tend(&mut state, slot).is_none());
++        let v = state.entities.row(slot).villager.as_ref().unwrap();
++        assert_eq!(
++            v.smelting.map(|t| (t.product, t.phase)),
++            Some((Product::Stone, Phase::Load))
++        );
++        assert!(
++            v.inventory
++                .iter()
++                .flatten()
++                .any(|s| s.item_id == cobble && s.count == 12)
++        );
++        state.tick += 1;
++        if mid_cook {
++            assert!(tend(&mut state, slot).is_none());
++            arrive(&mut state, slot, [FURNACE.0, FURNACE.1, FURNACE.2]);
++            state.tick += 1;
++            assert!(tend(&mut state, slot).is_none());
++            let mut writes = Vec::new();
++            for _ in 0..201 {
++                crate::tick::tick_furnaces(&mut state, &mut writes, None);
++                for (at, block) in writes.drain(..) {
++                    state.world.set_block(at.x, at.y, at.z, block);
++                }
++                state.tick += 1;
++            }
++            let f = &state.block_entities[&FURNACE];
++            assert_eq!(f.slots[INPUT], ItemStack::new(cobble, 11));
++            assert_eq!(f.slots[FUEL], ItemStack::new(coal, 1));
++            assert_eq!(f.slots[OUTPUT], ItemStack::new(stone, 1));
++            assert_eq!(f.furnace.as_ref().unwrap().cook_progress, 1);
++        }
++        let before = counts(&state);
++        let before_furnace = state.block_entities[&FURNACE].clone();
++        let row = state.entities.row(slot);
++        let uuid = row.uuid;
++        let before_worker =
++            crate::villager::persistence::journal_image(row.villager.as_ref().unwrap());
++        let registry = std::sync::Arc::clone(&state.registry);
++        if mid_cook {
++            checkpoint(&mut state, &config);
++        } else {
++            // The isolated work driver advances native time by hand; align
++            // the live chunk clock with the WAL output boundary before capture.
++            state.refresh_active_chunks(state.tick);
++            let output = TickOutput {
++                tick: state.tick,
++                snapshot: Default::default(),
++                changes: Default::default(),
++                times: Default::default(),
++            };
++            let entries = crate::core::journal_entries_for_tick(&mut state, &output).unwrap();
++            assert!(entries.iter().any(|entry| matches!(
++                entry, JournalEntry::Entity { villager: Some(v), .. }
++                if v.smelting == before_worker.smelting
++            )));
++            assert!(entries.iter().any(|entry| matches!(
++                entry, JournalEntry::BlockEntity { pos, slots, .. }
++                if *pos == [CHEST.0, CHEST.1, CHEST.2] && *slots == state.block_entities[&CHEST].slots
++            )));
++            let mut writer =
++                JournalWriter::open_recovered_test(&config.world_dir, 1, base_tick, base_tick)
++                    .unwrap();
++            writer.append(output.tick, output.tick, &entries).unwrap();
++            writer.flush().unwrap();
++        }
++        drop(state);
++        let mut state =
++            crate::core::recover_dimension_state(&config, Dimension::Overworld).unwrap();
++        state.registry = registry;
++        activate(&mut state);
++        crate::tick::sync_chunk_block_entities(&mut state);
++        let slot = state.entities.slot_of_uuid(uuid).unwrap();
++        assert_eq!(counts(&state), before);
++        assert_eq!(state.block_entities[&FURNACE].slots, before_furnace.slots);
++        assert_eq!(
++            state.block_entities[&FURNACE].furnace,
++            before_furnace.furnace
++        );
++        let v = state.entities.row(slot).villager.as_ref().unwrap();
++        assert_eq!(v.inventory, before_worker.inventory);
++        assert_eq!(v.smelting, before_worker.smelting);
++
++        state.day_time = 3000;
++        let mut writes = Vec::new();
++        for _ in 0..3_000 {
++            if let Some(at) = tend(&mut state, slot) {
++                arrive(&mut state, slot, [at.x, at.y, at.z]);
++            }
++            crate::tick::tick_furnaces(&mut state, &mut writes, None);
++            for (at, block) in writes.drain(..) {
++                state.world.set_block(at.x, at.y, at.z, block);
++            }
++            state.tick += 1;
++        }
++        let mut expected = original;
++        *expected.get_mut(&cobble).unwrap() -= 12;
++        *expected.get_mut(&coal).unwrap() -= 2;
++        expected.insert(stone, 12);
++        assert_eq!(
++            counts(&state),
++            expected,
++            "restart must neither replay nor lose a transfer"
++        );
++        assert_eq!(
++            state.block_entities[&CHEST]
++                .slots
++                .iter()
++                .filter(|s| s.item_id == stone)
++                .map(|s| s.count)
++                .sum::<i32>(),
++            12
++        );
++    }
++}
++
++#[test]
++fn saved_smelting_task_converts_only_absent_product_and_preserves_receipts() {
++    use crate::villager::{
++        persistence,
++        smelting::{Product, Task},
++    };
++    use mc_nbt::Tag;
++    let (state, worker, _) = setup();
++    let slot = state.entities.slot_of(worker).unwrap();
++    let resident = state.entities.row(slot).villager.as_ref().unwrap();
++    let mut fields =
++        persistence::villager_to_fields(&state.registry.items, resident, state.tick).unwrap();
++    let raw = mining::item_id(&state, "raw_iron").unwrap();
++    let mut receipts = [0; 8];
++    receipts[4] = 2;
++    let carried = receipts
++        .map(|count| serde_json::json!({"item": if count == 0 { 0 } else { raw }, "count": count}));
++    let legacy = serde_json::json!({"furnace": [11, 201, 3], "phase": "Load", "carried": carried});
++    let runtime_index = fields
++        .iter()
++        .position(|(name, _)| name == "krasnokamen:VillagerRuntime")
++        .unwrap();
++    let mut decode = |task: &serde_json::Value| {
++        let Tag::Compound(runtime) = &mut fields[runtime_index].1 else {
++            unreachable!()
++        };
++        runtime.retain(|(name, _)| name != "KrasnokamenSmelting");
++        runtime.push(("KrasnokamenSmelting".into(), Tag::String(task.to_string())));
++        persistence::villager_from_fields(&state.registry.items, &fields, state.tick)
++            .map(|v| v.smelting)
++    };
++    let task = decode(&legacy).unwrap().unwrap();
++    assert_eq!(task.product, Product::Iron);
++    let mut explicit = legacy.clone();
++    explicit["product"] = "iron".into();
++    assert_eq!(
++        serde_json::to_value(task).unwrap(),
++        explicit,
++        "conversion preserves every receipt; writers emit identity"
++    );
++    assert!(
++        decode(&serde_json::Value::Null).is_err(),
++        "a present whole-task null must not erase the task"
++    );
++    for product in [
++        serde_json::Value::Null,
++        "copper".into(),
++        "collection".into(),
++    ] {
++        let mut invalid = legacy.clone();
++        invalid["product"] = product;
++        assert!(
++            decode(&invalid).is_err(),
++            "invalid persisted task {invalid}"
++        );
++        assert!(
++            serde_json::from_value::<Task>(invalid).is_err(),
++            "WAL task codec must also refuse"
++        );
++    }
++}
++
+ #[path = "smelting_provisioning_disk_tests.rs"]
+ mod provisioning;
+diff --git a/crates/mc-core/src/villager/smelting_tests.rs b/crates/mc-core/src/villager/smelting_tests.rs
+index b93939e3d..61184ff38 100644
+--- a/crates/mc-core/src/villager/smelting_tests.rs
++++ b/crates/mc-core/src/villager/smelting_tests.rs
+@@ -6,10 +6,10 @@ use mc_data::ItemStack;
+ use mc_domain::EntityId;
+ use std::collections::BTreeMap;
+ 
+-const CHEST: (i32, i32, i32) = (4, 201, 3);
+-const FURNACE: (i32, i32, i32) = (11, 201, 3);
++pub(crate) const CHEST: (i32, i32, i32) = (4, 201, 3);
++pub(crate) const FURNACE: (i32, i32, i32) = (11, 201, 3);
+ 
+-fn setup() -> (TickState, EntityId, EntityId) {
++pub(crate) fn setup() -> (TickState, EntityId, EntityId) {
+     let (mut state, slot, mut worker) = mining_tests::fixture(BuildingKind::Mine);
+     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla");
+     state.registry = std::sync::Arc::new(crate::registry::CoreRegistry::load(Some(&root)).unwrap());
+@@ -73,7 +73,7 @@ fn setup() -> (TickState, EntityId, EntityId) {
+ }
+ 
+ /// Every physical location, including all residents and loose world drops.
+-fn counts(state: &TickState) -> BTreeMap<u32, i32> {
++pub(crate) fn counts(state: &TickState) -> BTreeMap<u32, i32> {
+     let mut counts = BTreeMap::new();
+     let mut add = |item: u32, count: i32| {
+         if count > 0 {
+@@ -496,6 +496,28 @@ fn pending_wool_bill_bootstraps_furnace_and_delivers_entire_sheared_lot() {
+     );
+ }
+ 
++/// Drive the native work admission, leaving route traversal to the caller.
++pub(crate) fn tend(
++    state: &mut TickState,
++    slot: crate::entities::EntitySlot,
++) -> Option<crate::boundary::BlockPos> {
++    let mut resident = state.entities.row_mut(slot).villager.take().unwrap();
++    let target = super::smelting::work(state, slot, &mut resident).flatten();
++    state.entities.row_mut(slot).villager = Some(resident);
++    target
++}
++
++/// Supply the arrival pose for a test without claiming navigation coverage.
++pub(crate) fn arrive(
++    state: &mut TickState,
++    slot: crate::entities::EntitySlot,
++    [x, y, z]: [i32; 3],
++) {
++    state
++        .entities
++        .set_pos(slot, [f64::from(x) - 0.5, f64::from(y), f64::from(z) + 0.5]);
++}
++
+ #[path = "smelting_disk_tests.rs"]
+ mod disk;
+ 
+diff --git a/crates/mc-inventory/src/furnace.rs b/crates/mc-inventory/src/furnace.rs
+index 4bd301301..a9adc36f6 100644
+--- a/crates/mc-inventory/src/furnace.rs
++++ b/crates/mc-inventory/src/furnace.rs
+@@ -184,7 +184,7 @@ impl FurnaceState {
+ 
+ /// The cooking recipe of `kind` whose ingredient accepts the actual input
+ /// stack (a plugin item never cooks as its carrier).
+-fn cooking_recipe<'a>(
++pub fn cooking_recipe<'a>(
+     rules: &ItemRules<'a>,
+     kind: CookingKind,
+     input: &ItemStack,
+@@ -206,7 +206,7 @@ fn cooking_recipe<'a>(
+     })
+ }
+ 
+-fn cook_time(recipe: &Recipe) -> i32 {
++pub fn cook_time(recipe: &Recipe) -> i32 {
+     match &recipe.kind {
+         RecipeKind::Smelting(cooking)
+         | RecipeKind::Smoking(cooking)
+diff --git a/docs/architecture/persistence.md b/docs/architecture/persistence.md
+index 76b7926bf..4b757fd19 100644
+--- a/docs/architecture/persistence.md
++++ b/docs/architecture/persistence.md
+@@ -774,6 +774,27 @@ handles, so the paths are idempotent; with unpoisoned owner mutexes a plain
+ `drop(core)` never detaches a running owner or frees a lease an owner may still
+ write. Regression: `core_drop_join_tests::plain_drop_holds_the_world_lease_until_the_publication_commits`.
+ 
++### Settlement furnace tasks
++
++Villager checkpoint NBT (`KrasnokamenSmelting`) and WAL images encode the
++same task: furnace position, phase, product and per-slot carry receipts.
++An otherwise valid task with no product is converted to iron when decoded
++(the only product in the old format). New images always write the identity;
++unknown or null identities and a collection task in load phase refuse decoding.
++Receipts do not hold items. The real source slots, furnace contents and clocks,
++and villager carry still use their ordinary fenced post-images and checkpoint
++transaction. The planner's per-product promises are rebuilt, not restored.
++The manifest version is unchanged because its fields did not change. A binary
++from before the product field rejects a villager image containing it: the old
++task decoder denied unknown fields. That error aborts checkpoint entity
++hydration or WAL decoding during startup. A task that has since finished can
++still trigger the refusal if its image remains in the replayable WAL tail.
++Use a matching pre-upgrade backup to downgrade; clearing this specific
++incompatibility in place requires a checkpoint without the new task field
++and pruning the covered WAL. In checkpoint NBT, only absence of the
++`KrasnokamenSmelting` tag means no task; a JSON string containing `null`
++is invalid.
++
+ ### Corpses
+ 
+ A killed living mob keeps its body for 20 ticks (vanilla `deathTime`) so
+diff --git a/docs/settlements/construction.md b/docs/settlements/construction.md
+index 909d6438f..a9d436751 100644
+--- a/docs/settlements/construction.md
++++ b/docs/settlements/construction.md
+@@ -234,6 +234,23 @@ A partial lumber load triggers an early delivery only when it closes a funding g
+ 
+ The planner tries wood species by available stock and chooses one that can fund the complete bill, including oak as a candidate. The chosen species and bed color are fixed in the admitted project's cells. A bed needs three wool of the same color; local eligible workers can shear an adult sheep using real shears, including shears crafted from two iron ingots. Construction iron demand can be supplied by workers carrying real ore and fuel to an owned ordinary furnace and returning ingots to storage. Unemployed residents, shepherds and miners load the furnace; other employed residents only carry its output to storage. The demand is the larger of the active project's remaining bill and the largest skipped autonomous candidate, so a funded later building does not stop the shears for an unfunded house bed. When needed and fundable, a Builder can place a furnace near storage using a stored furnace or one crafted from eight cobblestone. These supplies are not free. The site is the store's own yard: a column whose surface is more than two blocks from the storage chest's level is not a site, because the surface search takes the highest standable block in its band and another structure overhead - an adopted generated village's well roof reached five blocks above the plaza in seed 24 - would otherwise certify a furnace no tender can walk to.
+ 
++Those same tenders supply stone only while active projects need it. The budget
++combines direct stone cells and whole grid batches for uncovered masonry,
++including stairs and walls that first need stone bricks. Already-stocked
++derivatives, builder carry and the furnace pipeline count toward the bill.
++Tenders move real cobblestone and fuel; they prefer coal or charcoal across
++town storage and spend only the quantity left after reserving the active
++bill's direct items and projected grid inputs. Pending and speculative bills
++do not reserve fuel. The reservation counts plain stacks only, the identity
++the tender can physically move, so a modelled twin never sells a plain item
++as surplus. A batch whose bill is cancelled or cannot be fuelled returns its
++uncooked remainder to storage instead of locking the furnace.
++If the active bill cannot be read, stone waits and
++iron keeps its ordinary fenced storage access, with a rate-limited warning.
++Ordinary furnaces cook the stone and the
++existing builder craft makes the masonry. Neither pending orders nor
++autonomous candidates request stone, and the joint funding proof is unchanged.
++
+ Builders can use bounded recursive vanilla shaped and shapeless crafting chains, such as logs to planks to doors or planks and wool to beds. Fetch and crafting commit against real storage and carry; insufficient inputs or carry space do not partially debit the batch. This crafting path does not itself smelt or stonecut. Farmland is free (the soil already in place is hoed, as paving is shoveled; the Farm bills no dirt), wheat costs seeds, door upper halves and bed heads are free counterpart cells, and double slabs cost two slabs. Water is not created for fields.
+ 
+ The whole-bill proof and the Builder's hauling account for wood needed by the remaining species-specific cells. Generic recipes use stock left after that reservation, so a mixed-species stock can fund generic items without exhausting the project's chosen wood. Crafting yields whole batches, and surplus from a batch remains available for later cells.

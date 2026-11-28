@@ -241,7 +241,11 @@ derivatives, builder carry and the furnace pipeline count toward the bill.
 Tenders move real cobblestone and fuel; they prefer coal or charcoal across
 town storage and spend only the quantity left after reserving the active
 bill's direct items and projected grid inputs. Pending and speculative bills
-do not reserve fuel. If the active bill cannot be read, stone waits and
+do not reserve fuel. The reservation counts plain stacks only, the identity
+the tender can physically move, so a modelled twin never sells a plain item
+as surplus. A batch whose bill is cancelled or cannot be fuelled returns its
+uncooked remainder to storage instead of locking the furnace.
+If the active bill cannot be read, stone waits and
 iron keeps its ordinary fenced storage access, with a rate-limited warning.
 Ordinary furnaces cook the stone and the
 existing builder craft makes the masonry. Neither pending orders nor
