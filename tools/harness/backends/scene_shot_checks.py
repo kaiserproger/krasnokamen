@@ -1678,6 +1678,33 @@ def check_zombie_limb_uv(probe: ProbeSteps, artifact: Path) -> None:
                 and layer.get("uv_digest") == 1456096035503584901)
 
 
+def check_giant_limb_uv(probe: ProbeSteps, artifact: Path) -> None:
+    """MODEL-OPUS-1: the giant's own limb UVs in its own subject-only frame.
+
+    The giant shares the zombie texture atlas layer, so a frame that also carried
+    the zombie or the husk could not tell whose UVs moved. Here it is the only
+    submitted entity, and the frame's one `EntityCutout` layer is its rig.
+    """
+    shots = _qa._load_shots(probe, artifact, ("empty", "giant"))
+    empty, frame = shots["empty"][0], shots["giant"][0]
+    extraction = frame.get("entity_extraction") or {}
+    records = extraction.get("entities") or []
+    giant = next((entry for entry in records if entry.get("entity_type") == "minecraft:giant"), None)
+    layers = extraction.get("entity_layer_geometry") or []
+    layer = next((entry for entry in layers if entry.get("material") == "EntityCutout"
+                  and entry.get("layer") == (giant or {}).get("texture_layer")), None)
+    probe.report["giant_limb_records"] = records
+    probe.report["giant_limb_layer"] = layer
+    probe.check("giant_empty_frame", not ((empty.get("entity_extraction") or {}).get("entities") or []))
+    probe.check("giant_single_subject",
+                len(records) == 1 and giant is not None
+                and giant.get("rig") == "giant"
+                and str(giant.get("texture") or "").endswith("entity/zombie/zombie.png"))
+    probe.check("giant_left_arm_leg_uv_digest",
+                layer is not None and layer.get("indices") == 216
+                and layer.get("uv_digest") == 0)
+
+
 def check_pufferfish_uv(probe: ProbeSteps, artifact: Path) -> None:
     """MODEL-OPUS-9: the pufferfish layer samples the vanilla UV window.
 

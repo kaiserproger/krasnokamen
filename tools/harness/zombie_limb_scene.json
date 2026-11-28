@@ -105,6 +105,42 @@
     },
     {
       "shot": "husk"
+    },
+    {
+      "cmd": "kill @e[type=minecraft:husk,distance=..16]"
+    },
+    {
+      "cmd": "summon minecraft:giant 1000.5 160 1003.5 {NoAI:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f]}"
+    },
+    {
+      "cmd": "effect give @e[type=minecraft:giant,distance=..32] minecraft:glowing 600 0 true"
+    },
+    {
+      "tp": [
+        1000.5,
+        166,
+        989.5,
+        0,
+        0
+      ]
+    },
+    {
+      "wait_ticks": 40
+    },
+    {
+      "shot": "giant"
+    },
+    {
+      "require_entities": {
+        "name": "giant-entities",
+        "types": [
+          "minecraft:giant"
+        ],
+        "args": {
+          "radius": 32,
+          "limit": 64
+        }
+      }
     }
   ]
 }

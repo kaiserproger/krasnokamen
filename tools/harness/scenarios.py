@@ -1058,6 +1058,15 @@ SCENARIOS: dict[str, Scenario] = {
         proves="the shared 432-index body layer has the authored UV digest including the zombie left arm and left leg, and the husk-only frame retains its independent digest",
         limits="two subjects share one texture atlas layer, so the first digest covers both rigs rather than isolating each bone; giant asset texels remain unit-covered",
     ),
+    "native-giant-limb-uv": _entry(
+        id="native-giant-limb-uv", summary="A giant submits its authored limb UVs in its own frame",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-giant-limb-uv", requires=("xvfb",),
+        sources=("tools/harness/zombie_limb_scene.json", "tools/harness/backends/scene_shot_checks.py"),
+        fixture="private native client, the same pad and run as the zombie scene: after the zombie and husk captures both are removed and one stationary glowing giant is summoned at the same feet and face, then the camera pulls back to hold its 12-block body",
+        proves="the giant is the frame's only submitted entity, so the 216-index body layer's authored UV digest names the giant rig alone (its left arm and left leg), independent of the zombie and husk digests",
+        limits="the giant's own rig only; it shares the zombie texture atlas layer, so this frame is what separates its UVs from the other two rigs",
+    ),
     "native-cminor-chick": _entry(
         id="native-cminor-chick", summary="A baby chicken draws the child assembly, not the adult-style stack",
         owner="core:harness", evidence="graphical", profile="scene-shot",

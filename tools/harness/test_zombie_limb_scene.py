@@ -46,5 +46,24 @@ class ZombieLimbSceneTest(unittest.TestCase):
                 scene_shot.check_zombie_limb_uv(Probe(), Path("."))
 
 
+class GiantLimbSceneTest(unittest.TestCase):
+    def test_rejects_wrong_uv_or_missing_single_subject(self):
+        record = {"entity_type": "minecraft:giant", "rig": "giant", "texture_layer": 7,
+                  "texture": "minecraft:textures/entity/zombie/zombie.png"}
+        layer = {"material": "EntityCutout", "layer": 7, "indices": 216, "uv_digest": 0}
+        extraction = {"entities": [record], "entity_layer_geometry": [layer]}
+        shots = {"empty": ({"entity_extraction": {"entities": []}}, None),
+                 "giant": ({"entity_extraction": extraction}, None)}
+        with patch("tools.harness.backends.scene_shot._load_shots", return_value=shots):
+            scene_shot.check_giant_limb_uv(Probe(), Path("."))
+            layer["uv_digest"] ^= 1
+            with self.assertRaisesRegex(AssertionError, "giant_left_arm_leg_uv_digest"):
+                scene_shot.check_giant_limb_uv(Probe(), Path("."))
+            layer["uv_digest"] ^= 1
+            record["rig"] = "zombie"
+            with self.assertRaisesRegex(AssertionError, "giant_single_subject"):
+                scene_shot.check_giant_limb_uv(Probe(), Path("."))
+
+
 if __name__ == "__main__":
     unittest.main()
