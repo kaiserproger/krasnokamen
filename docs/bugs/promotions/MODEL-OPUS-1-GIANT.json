@@ -1,0 +1,61 @@
+{
+  "id": "MODEL-OPUS-1-GIANT",
+  "verdict": "promoted",
+  "fix_commit": "client:b820caaa78c6",
+  "fix_commit_full": "b820caaa78c6e453b348603227918705d61d698b",
+  "promoted_at": "2026-11-28T14:55:11+00:00",
+  "tree_head": "9f45fe10e8e3448c96ce0850cae5aed039fb1346",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "client_fix": true,
+  "control_tree": "client",
+  "control": "client_receipt_pair",
+  "negative_control": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/ClientModels1/.analysis/validation/20261128T140728-native-giant-limb-uv-tt0pc401/result.json",
+    "client_head": "d85417013f8aad9140889469421f0c377b4e550b",
+    "server_binary_sha256": "c37ea7b9713b2f70083aae96a3132d5b49ffcdfa2f2f19d54b25cbc04fbde94b",
+    "red": [
+      "harness:scene-shot:native-giant-limb-uv"
+    ],
+    "states": {
+      "harness:scene-shot:native-giant-limb-uv": "red"
+    }
+  },
+  "restored": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/ClientModels1/.analysis/validation/20261128T140535-native-giant-limb-uv-n3erjobl/result.json",
+    "client_head": "b820caaa78c6e453b348603227918705d61d698b",
+    "server_binary_sha256": "c37ea7b9713b2f70083aae96a3132d5b49ffcdfa2f2f19d54b25cbc04fbde94b",
+    "green": [
+      "harness:scene-shot:native-giant-limb-uv"
+    ],
+    "states": {
+      "harness:scene-shot:native-giant-limb-uv": "green"
+    },
+    "tree_head": "9f45fe10e8e3448c96ce0850cae5aed039fb1346",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/ClientModels1/.analysis/validation/20261128T140535-native-giant-limb-uv-n3erjobl/result.json",
+    "client_head": "b820caaa78c6e453b348603227918705d61d698b",
+    "server_binary_sha256": "c37ea7b9713b2f70083aae96a3132d5b49ffcdfa2f2f19d54b25cbc04fbde94b",
+    "green": [
+      "harness:scene-shot:native-giant-limb-uv"
+    ],
+    "states": {
+      "harness:scene-shot:native-giant-limb-uv": "green"
+    },
+    "tree_head": "9f45fe10e8e3448c96ce0850cae5aed039fb1346",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "client_control_delta": {
+    "fix_patch_id": "3daf10b4a958c32dd29569c53a64896bc785cc23",
+    "paths": [
+      "assets/krasnokamen/models/entity/giant.json",
+      "assets/krasnokamen/models/entity/zombie.json"
+    ]
+  },
+  "candidate_refs": {},
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/ClientModels1/.analysis/validation/20261128T145510-ledger-promote-3d15_b0t"
+}

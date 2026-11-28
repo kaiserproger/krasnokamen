@@ -1,0 +1,14 @@
+[[bug]]
+id = "MODEL-OPUS-1-HUSK"
+title = "The husk's left arm and left leg are invisible: its rig carries the pre-rename UV fix and no frame had measured it."
+area = "client"
+repro = "source"
+severity = "major"
+status = "fixed"
+fix_commit = "client:cc64c8977e8c"
+source = "Split 2026-11-28 from MODEL-OPUS-1, whose title covers zombie, husk and giant: the three share one texture atlas layer, so each rig gets its own pair and its own row."
+regression = ["harness:scene-shot:native-zombie-limb-uv"]
+proving_refs = ["harness:scene-shot:native-zombie-limb-uv"]
+proving_assertions = { "harness:scene-shot:native-zombie-limb-uv" = "husk_reference_uv_digest" }
+repro_check = "The fix `client:43362918` sets the husk's left arm to `uv [40,16] mirror` and left leg to `uv [0,16] mirror`; published client main `6e0d248f` carries both. Control `client:6fc731b2` reverses exactly those two lines on current main (one file, two lines, byte-identical elsewhere) and its pin `6fc731b2e8eb` was run against server `9f45fe10e8e3` in `.analysis/validation/20261128T145157-native-zombie-limb-uv-itjlk726`: the scene failed at `husk_reference_uv_digest`, which is the husk rig's own digest in a frame where the zombie is the subject. The restore arm is the same scenario on the published client `b820caaa78c6` pin (`.analysis/validation/20261128T140449-native-zombie-limb-uv-413rk_n3`), which passed with husk digest 1040946790008290406."
+promotion = "docs/bugs/promotions/MODEL-OPUS-1-HUSK.json"
