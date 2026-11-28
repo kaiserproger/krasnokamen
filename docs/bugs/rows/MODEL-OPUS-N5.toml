@@ -6,4 +6,7 @@ repro = "source"
 severity = "major"
 status = "open"
 source = "/run/media/kaiserroman/games/solaris-work/scenarios/terra-armada-20261101/model-audit/model-review-opus-finish-20261102.md:124"
-regression = []
+repro_check = "The production fix is published (client:da704d9b authors the jar's shells); this witness adds the exact band. Scene native-baby-armor-shells reads the pinned client's authored chest+feet shells and asserts boot top minus chest bottom = the jar's 1.9 px (1.5 px piglins): control client:7c3c72e9 bands 1.0/1.0/1.0/1.5/1.0/1.0 red (receipts/ArmourBaby/N5N6-control), restore client:a8d34e7d 1.9/1.9/1.9/1.9/1.5/1.5 green. The old client assertion was 'band >= 1 px', which the -pre-image passes, so it could not witness the row; it now asserts the jar's number (client:89a56056). Client-side half: client:89a56056 -> 7c3c72e9 -> 6fc12acb (fix_commit for promotion; its non-test patch is the 20 shells and equals the pair delta)."
+regression = ["harness:scene-shot:native-baby-armor-shells"]
+proving_refs = ["harness:scene-shot:native-baby-armor-shells"]
+proving_assertions = { "harness:scene-shot:native-baby-armor-shells" = "baby_leggings_band_is_the_jars" }

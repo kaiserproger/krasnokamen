@@ -6,5 +6,7 @@ repro = "source"
 severity = "major"
 status = "open"
 source = "/run/media/kaiserroman/games/solaris-work/scenarios/terra-armada-20261101/model-audit/model-review-opus-finish-20261102.md:129"
-repro_check = "BLOCKER 2026-11-25: a texel-density oracle needs a rasterized 26.3 armour shell; the harness has the vanilla layer dump (models/vanilla_layers_26_3.json) but no rasterizer, so the missing artifact is a jar-derived raster of the shells (owner policy CL-4) - no in-tree oracle can separate 1:1 from resampled texels."
-regression = []
+repro_check = "RESOLVED BLOCKER 2026-11-28: no rasterizer is needed - the oracle is the jar mesh itself. HumanoidModel.createBabyArmorMesh/LayerDefinitions (javap on the installed 26.3 client.jar, sha256 4508d006...) give the boxes, texOffs and BABY_*_ARMOR_DEFORMATION, and CubeDeformation grows the drawn box (+2*grow) without growing the face rectangle, so vanilla density is rect/(size+2*grow) = 0.42..1.15 here, never 1:1. Scene native-baby-armor-shells asserts all 20 shells (45 cubes, 270 faces) against that: control client:7c3c72e9 has 30/45 cubes (no waist, boots on the leg joints) and 180 faces red, restore client:a8d34e7d 270/270 green. The published fix is client:da704d9b; the promotion pair is 7c3c72e9 -> 6fc12acb (same 20 shell bytes, patch-id equal to its own non-test diff)."
+regression = ["harness:scene-shot:native-baby-armor-shells"]
+proving_refs = ["harness:scene-shot:native-baby-armor-shells"]
+proving_assertions = { "harness:scene-shot:native-baby-armor-shells" = "baby_armor_shell_faces_sample_the_jar_rects" }

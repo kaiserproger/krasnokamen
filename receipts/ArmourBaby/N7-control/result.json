@@ -1,0 +1,258 @@
+{
+  "client": "native",
+  "client_binary": {
+    "dirty": false,
+    "head": "c410861df6e711787f9a86d505b2927bd45108a7",
+    "manifest_path": "/run/media/kaiserroman/games/solaris-work/pins/c410861df6e7-client-x86_64-unknown-linux-gnu-incr/manifest.json",
+    "path": "/run/media/kaiserroman/games/solaris-work/pins/c410861df6e7-client-x86_64-unknown-linux-gnu-incr/krasnokamen-client",
+    "sha256": "5cf7672ff0fcc9ab8d79691c128305afa38ea654dfef1f8f10a27f3f661820ee"
+  },
+  "commands": [
+    [
+      "/run/media/kaiserroman/games/solaris-work/pins/964d7f628927-server-x86_64-unknown-linux-gnu-incr/krasnokamen",
+      "--config",
+      "/run/media/kaiserroman/games/solaris-work/wt/ArmourBaby/.analysis/validation/20261128T164506-native-baby-armor-shells-toilq9k8/scene-shot.toml",
+      "--no-console"
+    ],
+    [
+      "/run/media/kaiserroman/games/solaris-work/pins/c410861df6e7-client-x86_64-unknown-linux-gnu-incr/krasnokamen-client",
+      "play",
+      "--profile",
+      "offline-test",
+      "--server",
+      "127.0.0.1:39213",
+      "--username",
+      "SceneShot",
+      "--automation",
+      "--mcp-http",
+      "127.0.0.1:0",
+      "--windowed",
+      "--data-dir",
+      "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data",
+      "--runtime-dir",
+      "/run/media/kaiserroman/games/solaris-work/wt/ArmourBabyClient/.analysis/harness-runs/native-62udc2ky/runtime",
+      "--artifact-dir",
+      "/run/media/kaiserroman/games/solaris-work/wt/ArmourBabyClient/.analysis/harness-runs/native-62udc2ky/artifacts"
+    ]
+  ],
+  "details": {
+    "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/ArmourBabyClient/.analysis/harness-runs/native-62udc2ky/artifacts",
+    "binary_path": "/run/media/kaiserroman/games/solaris-work/pins/c410861df6e7-client-x86_64-unknown-linux-gnu-incr/krasnokamen-client",
+    "binary_sha256": "5cf7672ff0fcc9ab8d79691c128305afa38ea654dfef1f8f10a27f3f661820ee",
+    "binary_status": "ready",
+    "command_index": 1,
+    "descriptor": {
+      "endpoint": "http://127.0.0.1:42327/mcp",
+      "instance_id": "native-1531407-1795884314889658565",
+      "pid": 1531407,
+      "profile": "offline-test",
+      "protocol_versions": [
+        "2025-11-25"
+      ],
+      "started_unix_ms": "1795884317178",
+      "token_file": "/run/media/kaiserroman/games/solaris-work/wt/ArmourBabyClient/.analysis/harness-runs/native-62udc2ky/runtime/native-1531407-1795884314889658565.token"
+    },
+    "descriptor_path": "/run/media/kaiserroman/games/solaris-work/wt/ArmourBabyClient/.analysis/harness-runs/native-62udc2ky/runtime/native-1531407-1795884314889658565.json",
+    "failure": {
+      "client_binary": {
+        "path": "/run/media/kaiserroman/games/solaris-work/pins/c410861df6e7-client-x86_64-unknown-linux-gnu-incr/krasnokamen-client",
+        "sha256": "5cf7672ff0fcc9ab8d79691c128305afa38ea654dfef1f8f10a27f3f661820ee"
+      },
+      "exit_code": null,
+      "logs": [
+        "/run/media/kaiserroman/games/solaris-work/wt/ArmourBaby/.analysis/validation/20261128T164506-native-baby-armor-shells-toilq9k8/server.log",
+        "/run/media/kaiserroman/games/solaris-work/wt/ArmourBaby/.analysis/validation/20261128T164506-native-baby-armor-shells-toilq9k8/xvfb.log",
+        ".analysis/validation/20261128T164506-native-baby-armor-shells-toilq9k8/native-client.log"
+      ],
+      "phase": "assertion",
+      "server_binary": {
+        "path": "/run/media/kaiserroman/games/solaris-work/pins/964d7f628927-server-x86_64-unknown-linux-gnu-incr/krasnokamen",
+        "sha256": "253d895543da855816d5b1cf9ae4f6784abedb2a79120461ab55405682196dac"
+      },
+      "signal": null
+    },
+    "headless": false,
+    "initialized": true,
+    "launch_status": "ready",
+    "log": "/run/media/kaiserroman/games/solaris-work/wt/ArmourBaby/.analysis/validation/20261128T164506-native-baby-armor-shells-toilq9k8/native-client.log",
+    "named_scenario": {
+      "commands_cwd": [
+        "/run/media/kaiserroman/games/solaris-work/wt/ArmourBaby",
+        "/run/media/kaiserroman/games/solaris-work/wt/ArmourBabyClient"
+      ],
+      "does_not_prove": "the drowned family on the frame; the other five wearers' numbers are authored-file checks, not frames. The shoulder texels stay MODEL-OPUS-N1's `native-baby-armor`, and the shapes of the baby bodies stay unit-covered. The authored files are read from `KRASNOKAMEN_CLIENT_ROOT`, so a run without that pin fails `baby_armor_client_root_pinned` instead of reading another tree.",
+      "evidence": "graphical",
+      "expected_tests": [],
+      "fixture": "private native client, one baby drowned (`IsBaby:1b`, NoAI, `Rotation:[0f,0f]`) wearing a diamond helmet and chestplate, golden leggings and iron boots at a fixed pad and camera, HUD default; the run names the pinned client tree in `KRASNOKAMEN_CLIENT_ROOT`, whose root the receipt records as `details.root`",
+      "id": "native-baby-armor-shells",
+      "manifest": null,
+      "prerequisites": [
+        "xvfb"
+      ],
+      "profile": "scene-shot",
+      "proves": "three rows on one summoned wearer, from the pinned client's own authored rigs plus the frame: MODEL-OPUS-N6 `baby_armor_shell_faces_sample_the_jar_rects` - every one of the 20 shells' 270 faces has `HumanoidModel.createBabyArmorMesh`'s box grown by the slot's `BABY_*_ARMOR_DEFORMATION` (the piglins' 0.7/0.6) at the jar's texOffs, so its texture rectangle is the jar's and its texel density is `rect / (size + 2 * grow)`, vanilla's own (0.42..1.15 here, tightest on the piglins' 1-px boot band, never 1:1); MODEL-OPUS-N5 `baby_leggings_band_is_the_jars` - the visible band (boot top minus chestplate bottom) is 1.9 px for zombie/husk/drowned/zombie villager and 1.5 px for the piglins, the jar's numbers, against the hand-fitted pre-image's 1.0/1.5/1.0; MODEL-OPUS-N7 `baby_armor_family_shells_reachable` - the 20 family shell files exist, `armor_baby_{head,chest,legs,feet}` do not, and the frame's `Armor*` slices carry exactly the four drowned shells' 54 quads (324 indices), so the resolver's family shells are what the client submits",
+      "repo_revisions": {
+        "krasnokamen": "964d7f62892720288bade23ac9bdc5c028d146a1",
+        "krasnokamen-default-plugins": "635a05dc93552df3e0e69c96970cf3402c94caf7",
+        "krasnokamen-loader": "d508697926173402fb8b52ca4a2d90492127c675"
+      },
+      "scenario_id": "native-baby-armor-shells",
+      "seed": null,
+      "selector": [],
+      "sources": [
+        "tools/harness/baby_armor_shells_scene.json",
+        "tools/harness/backends/scene_shot_checks.py"
+      ]
+    },
+    "operator_fixture": [
+      {
+        "bypassesPlayerLimit": false,
+        "level": 4,
+        "name": "SceneShot",
+        "uuid": "313555a5-c3e0-3d79-b235-d5e2250f2842"
+      }
+    ],
+    "operator_fixture_path": "/run/media/kaiserroman/games/solaris-work/wt/ArmourBaby/.analysis/validation/20261128T164506-native-baby-armor-shells-toilq9k8/ops.json",
+    "pid": 1531407,
+    "protocol_version": "2025-11-25",
+    "resource_paths": {
+      "KRASNOKAMEN_CLIENT_ASSET_INDEX": "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data/assets/asset-index.json",
+      "KRASNOKAMEN_CLIENT_ASSET_ROOT": "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data/assets",
+      "KRASNOKAMEN_CLIENT_DATA_DIR": "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data/data/vanilla",
+      "KRASNOKAMEN_CLIENT_RESOURCE_ROOT": "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data/resources"
+    },
+    "root": "/run/media/kaiserroman/games/solaris-work/wt/ArmourBabyClient",
+    "runtime_dir": "/run/media/kaiserroman/games/solaris-work/wt/ArmourBabyClient/.analysis/harness-runs/native-62udc2ky/runtime",
+    "scenario": {
+      "error": "scene-shot assertion failed: baby_armor_family_shells_reachable",
+      "scenario": {
+        "assertions": {
+          "baby_armor_client_root_pinned": true,
+          "baby_armor_family_shells_reachable": false,
+          "baby_armor_shell_faces_sample_the_jar_rects": true,
+          "baby_armor_shells_camera_unchanged": true,
+          "baby_armor_shells_cpu_path": true,
+          "baby_armor_shells_indices_match_the_authored_shells": true,
+          "baby_armor_shells_layer_present": true,
+          "baby_armor_shells_reached_client": true,
+          "baby_leggings_band_is_the_jars": true,
+          "empty_frame_has_no_armour_shells": true,
+          "empty_gpu_complete": true,
+          "empty_image_size": true,
+          "in_play": true,
+          "shells-entities_minecraft:drowned": true,
+          "shells_gpu_complete": true,
+          "shells_image_size": true,
+          "teleport_arrived": true
+        },
+        "baby_armor_authored_quads": 54,
+        "baby_armor_client_root": "/run/media/kaiserroman/games/solaris-work/wt/ArmourBabyClient",
+        "baby_armor_family_shell_files": [
+          "armor_baby_drowned_chest",
+          "armor_baby_drowned_feet",
+          "armor_baby_drowned_head",
+          "armor_baby_drowned_legs",
+          "armor_baby_piglin_chest",
+          "armor_baby_piglin_feet",
+          "armor_baby_piglin_head",
+          "armor_baby_piglin_legs",
+          "armor_baby_zombie_chest",
+          "armor_baby_zombie_feet",
+          "armor_baby_zombie_head",
+          "armor_baby_zombie_legs",
+          "armor_baby_zombie_villager_chest",
+          "armor_baby_zombie_villager_feet",
+          "armor_baby_zombie_villager_head",
+          "armor_baby_zombie_villager_legs",
+          "armor_baby_zombified_piglin_chest",
+          "armor_baby_zombified_piglin_feet",
+          "armor_baby_zombified_piglin_head",
+          "armor_baby_zombified_piglin_legs"
+        ],
+        "baby_armor_generic_shell_files": [
+          "armor_baby_chest",
+          "armor_baby_feet",
+          "armor_baby_head",
+          "armor_baby_legs"
+        ],
+        "baby_armor_shell_deviations": [],
+        "baby_armor_shell_faces": 270,
+        "baby_armor_shells_dump_entities": [
+          "minecraft:drowned"
+        ],
+        "baby_armor_shells_indices": 324,
+        "baby_armor_shells_layers": [
+          {
+            "indices": 324,
+            "layer": 5,
+            "material": "ArmorCutoutNoCull",
+            "max": [
+              232.791,
+              161.022,
+              235.866
+            ],
+            "min": [
+              232.209,
+              159.976,
+              235.261
+            ],
+            "quads": 54,
+            "uv_digest": 9939530774577242662
+          }
+        ],
+        "baby_armor_texel_density_range": [
+          0.4167,
+          1.1538
+        ],
+        "baby_leggings_bands": {
+          "drowned": 1.9,
+          "husk": 1.9,
+          "piglin": 1.5,
+          "zombie": 1.9,
+          "zombie_villager": 1.9,
+          "zombified_piglin": 1.5
+        },
+        "error": "RuntimeError: scene-shot assertion failed: baby_armor_family_shells_reachable",
+        "fixture_commands": [],
+        "id": "scene-shot",
+        "passed": false,
+        "visual_review_required": [
+          "Inspect shells.png: the authored checks prove the shipped numbers; the frame proves the drowned's own four shells are what it draws, not that other families' texels are."
+        ]
+      }
+    },
+    "server_binary_path": "/run/media/kaiserroman/games/solaris-work/pins/964d7f628927-server-x86_64-unknown-linux-gnu-incr/krasnokamen",
+    "server_binary_sha256": "253d895543da855816d5b1cf9ae4f6784abedb2a79120461ab55405682196dac",
+    "settings_path": "/run/media/kaiserroman/games/solaris-work/wt/ArmourBaby/.analysis/validation/20261128T164506-native-baby-armor-shells-toilq9k8/xdg/krasnokamen-client/client-settings.json",
+    "settings_sha256": "4a5237e504963c6a0c67f2176644453a11348da2d79ba93d0739df87cebb5a37",
+    "validation_mode": "graphical",
+    "window_focus": {
+      "display": ":110",
+      "mechanism": "XRaiseWindow+XSetInputFocus",
+      "pid": 1531407,
+      "window_id": 2097154,
+      "x_server_focus_verified": true
+    }
+  },
+  "duration_seconds": 30.227,
+  "ended_at": "2026-11-28T16:45:36+00:00",
+  "error": "scene-shot assertion failed: baby_armor_family_shells_reachable",
+  "exits": [
+    0,
+    -15
+  ],
+  "logs": [
+    "/run/media/kaiserroman/games/solaris-work/wt/ArmourBaby/.analysis/validation/20261128T164506-native-baby-armor-shells-toilq9k8/server.log",
+    "/run/media/kaiserroman/games/solaris-work/wt/ArmourBaby/.analysis/validation/20261128T164506-native-baby-armor-shells-toilq9k8/xvfb.log",
+    ".analysis/validation/20261128T164506-native-baby-armor-shells-toilq9k8/native-client.log"
+  ],
+  "profile": "scene-shot",
+  "scope": "real-client",
+  "started_at": "2026-11-28T16:45:05+00:00",
+  "status": "failed",
+  "tree": {
+    "dirty": true,
+    "head": "964d7f62892720288bade23ac9bdc5c028d146a1",
+    "sha256": "33f701e6a81c539342ba34bfe1f65f4beb0d34012414bd6db2d2dac640a9625c"
+  }
+}
