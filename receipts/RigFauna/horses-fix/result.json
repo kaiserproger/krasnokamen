@@ -1,0 +1,482 @@
+{
+  "client": "native",
+  "client_binary": {
+    "dirty": false,
+    "head": "ec325b294267816e684f658bdde00c5936ed827a",
+    "manifest_path": "/run/media/kaiserroman/games/solaris-work/pins/ec325b294267-client-x86_64-unknown-linux-gnu-incr/manifest.json",
+    "path": "/run/media/kaiserroman/games/solaris-work/pins/ec325b294267-client-x86_64-unknown-linux-gnu-incr/krasnokamen-client",
+    "sha256": "a8b9db6548c2234f72d869e2f473df14d3eb6c29519f12f7dd5659e8714ada3f"
+  },
+  "commands": [
+    [
+      "/run/media/kaiserroman/games/solaris-work/pins/dda628d51cd2-server-x86_64-unknown-linux-gnu-incr/krasnokamen",
+      "--config",
+      "/run/media/kaiserroman/games/solaris-work/wt/RigFauna/.analysis/validation/20261128T162219-native-rig-horses-w0g8dfr7/scene-shot.toml",
+      "--no-console"
+    ],
+    [
+      "/run/media/kaiserroman/games/solaris-work/pins/ec325b294267-client-x86_64-unknown-linux-gnu-incr/krasnokamen-client",
+      "play",
+      "--profile",
+      "offline-test",
+      "--server",
+      "127.0.0.1:51077",
+      "--username",
+      "SceneShot",
+      "--automation",
+      "--mcp-http",
+      "127.0.0.1:0",
+      "--windowed",
+      "--data-dir",
+      "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data",
+      "--runtime-dir",
+      "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-hec7vw3_/runtime",
+      "--artifact-dir",
+      "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-hec7vw3_/artifacts"
+    ]
+  ],
+  "details": {
+    "artifact_dir": "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-hec7vw3_/artifacts",
+    "binary_path": "/run/media/kaiserroman/games/solaris-work/pins/ec325b294267-client-x86_64-unknown-linux-gnu-incr/krasnokamen-client",
+    "binary_sha256": "a8b9db6548c2234f72d869e2f473df14d3eb6c29519f12f7dd5659e8714ada3f",
+    "binary_status": "ready",
+    "client_latency_ms": 0,
+    "command_index": 1,
+    "descriptor": {
+      "endpoint": "http://127.0.0.1:44977/mcp",
+      "instance_id": "native-1456368-1795882946999293141",
+      "pid": 1456368,
+      "profile": "offline-test",
+      "protocol_versions": [
+        "2025-11-25"
+      ],
+      "started_unix_ms": "1795882948519",
+      "token_file": "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-hec7vw3_/runtime/native-1456368-1795882946999293141.token"
+    },
+    "descriptor_path": "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-hec7vw3_/runtime/native-1456368-1795882946999293141.json",
+    "headless": false,
+    "initialized": true,
+    "launch_status": "ready",
+    "log": "/run/media/kaiserroman/games/solaris-work/wt/RigFauna/.analysis/validation/20261128T162219-native-rig-horses-w0g8dfr7/native-client.log",
+    "named_scenario": {
+      "commands_cwd": [
+        "/run/media/kaiserroman/games/solaris-work/wt/RigFauna",
+        "/run/media/kaiserroman/games/solaris-work/solaris-client"
+      ],
+      "does_not_prove": "one species per shot; the crowd renderer is switched off for the fixture, so the assertion reads the CPU pass the crowd composite is built from rather than the instanced draw, and the saddle/horse-armour overlay rigs are not equipped here (unit-covered)",
+      "evidence": "graphical",
+      "expected_tests": [],
+      "fixture": "private native client with `KRASNOKAMEN_CLIENT_CROWD=0`, one stationary NoAI mob per shot at a fixed pad and camera (horse, donkey, mule, skeleton_horse, zombie_horse), HUD default",
+      "id": "native-rig-horses",
+      "manifest": null,
+      "prerequisites": [
+        "xvfb"
+      ],
+      "profile": "scene-shot",
+      "proves": "each framed rig's own `EntityCutout` slice (CM-4, cloud-free) is the vanilla layer: the dump's cube count (horse 12, donkey 14, mule 14, skeleton_horse 12, zombie_horse 12) and every per-axis span in blocks equal the authored extents (`<species>_rig_cube_count`, `<species>_rig_spans_are_vanilla`, tolerance 0.06 = the client's own idle pose, up to 0.041 block between runs of one binary, plus rounding) - the horse keeps 12 cubes on both trees, so only the spans separate the invented 10.1 x 33.747 x 41.026 px rig from the vanilla 11.11 x 37.122 x 45.129 px one",
+      "repo_revisions": {
+        "krasnokamen": "dda628d51cd2e9343265c9c137d4a5a279d539b9",
+        "krasnokamen-default-plugins": "635a05dc93552df3e0e69c96970cf3402c94caf7",
+        "krasnokamen-loader": "d508697926173402fb8b52ca4a2d90492127c675"
+      },
+      "scenario_id": "native-rig-horses",
+      "seed": null,
+      "selector": [],
+      "sources": [
+        "tools/harness/rig_horses_scene.json",
+        "tools/harness/backends/scene_shot_checks.py"
+      ]
+    },
+    "operator_fixture": [
+      {
+        "bypassesPlayerLimit": false,
+        "level": 4,
+        "name": "SceneShot",
+        "uuid": "313555a5-c3e0-3d79-b235-d5e2250f2842"
+      }
+    ],
+    "operator_fixture_path": "/run/media/kaiserroman/games/solaris-work/wt/RigFauna/.analysis/validation/20261128T162219-native-rig-horses-w0g8dfr7/ops.json",
+    "pid": 1456368,
+    "protocol_version": "2025-11-25",
+    "resource_paths": {
+      "KRASNOKAMEN_CLIENT_ASSET_INDEX": "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data/assets/asset-index.json",
+      "KRASNOKAMEN_CLIENT_ASSET_ROOT": "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data/assets",
+      "KRASNOKAMEN_CLIENT_DATA_DIR": "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data/data/vanilla",
+      "KRASNOKAMEN_CLIENT_RESOURCE_ROOT": "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data/resources"
+    },
+    "root": "/run/media/kaiserroman/games/solaris-work/solaris-client",
+    "runtime_dir": "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-hec7vw3_/runtime",
+    "scenario": {
+      "assertions": {
+        "donkey_cpu_path": true,
+        "donkey_empty_frame_has_no_rig_layer": true,
+        "donkey_gpu_complete": true,
+        "donkey_image_size": true,
+        "donkey_reached_client": true,
+        "donkey_rig_camera_unchanged": true,
+        "donkey_rig_cube_count": true,
+        "donkey_rig_rendered": true,
+        "donkey_rig_spans_are_vanilla": true,
+        "donkey_single_entity": true,
+        "empty_gpu_complete": true,
+        "empty_image_size": true,
+        "horse_cpu_path": true,
+        "horse_empty_frame_has_no_rig_layer": true,
+        "horse_gpu_complete": true,
+        "horse_image_size": true,
+        "horse_reached_client": true,
+        "horse_rig_camera_unchanged": true,
+        "horse_rig_cube_count": true,
+        "horse_rig_rendered": true,
+        "horse_rig_spans_are_vanilla": true,
+        "horse_rigs_match_vanilla": true,
+        "horse_single_entity": true,
+        "in_play": true,
+        "mule_cpu_path": true,
+        "mule_empty_frame_has_no_rig_layer": true,
+        "mule_gpu_complete": true,
+        "mule_image_size": true,
+        "mule_reached_client": true,
+        "mule_rig_camera_unchanged": true,
+        "mule_rig_cube_count": true,
+        "mule_rig_rendered": true,
+        "mule_rig_spans_are_vanilla": true,
+        "mule_single_entity": true,
+        "skeleton-horse_gpu_complete": true,
+        "skeleton-horse_image_size": true,
+        "skeleton_horse_cpu_path": true,
+        "skeleton_horse_empty_frame_has_no_rig_layer": true,
+        "skeleton_horse_reached_client": true,
+        "skeleton_horse_rig_camera_unchanged": true,
+        "skeleton_horse_rig_cube_count": true,
+        "skeleton_horse_rig_rendered": true,
+        "skeleton_horse_rig_spans_are_vanilla": true,
+        "skeleton_horse_single_entity": true,
+        "teleport_arrived": true,
+        "zombie-horse_gpu_complete": true,
+        "zombie-horse_image_size": true,
+        "zombie_horse_cpu_path": true,
+        "zombie_horse_empty_frame_has_no_rig_layer": true,
+        "zombie_horse_reached_client": true,
+        "zombie_horse_rig_camera_unchanged": true,
+        "zombie_horse_rig_cube_count": true,
+        "zombie_horse_rig_rendered": true,
+        "zombie_horse_rig_spans_are_vanilla": true,
+        "zombie_horse_single_entity": true
+      },
+      "donkey_dump_entities": [
+        "minecraft:donkey"
+      ],
+      "donkey_rig_authored_cubes": 14,
+      "donkey_rig_authored_spans": [
+        0.87,
+        1.9751,
+        2.2308
+      ],
+      "donkey_rig_indices": 504,
+      "donkey_rig_layers": [
+        {
+          "indices": 504,
+          "layer": 5,
+          "material": "EntityCutout",
+          "max": [
+            232.935,
+            161.976,
+            236.45
+          ],
+          "min": [
+            232.065,
+            160.001,
+            234.219
+          ],
+          "quads": 84,
+          "uv_digest": 8590825204935494141
+        },
+        {
+          "indices": 54,
+          "layer": 5,
+          "material": "EntityShadow",
+          "max": [
+            233.438,
+            160.0,
+            236.438
+          ],
+          "min": [
+            231.562,
+            160.0,
+            234.562
+          ],
+          "quads": 9,
+          "uv_digest": 12961345094702391633
+        }
+      ],
+      "donkey_rig_quads": 84,
+      "donkey_rig_spans": [
+        0.87,
+        1.975,
+        2.231
+      ],
+      "fixture_commands": [],
+      "horse_dump_entities": [
+        "minecraft:horse"
+      ],
+      "horse_rig_authored_cubes": 12,
+      "horse_rig_authored_spans": [
+        0.6944,
+        2.3201,
+        2.8206
+      ],
+      "horse_rig_indices": 432,
+      "horse_rig_layers": [
+        {
+          "indices": 432,
+          "layer": 5,
+          "material": "EntityCutout",
+          "max": [
+            232.849,
+            162.297,
+            236.707
+          ],
+          "min": [
+            232.151,
+            160.002,
+            233.871
+          ],
+          "quads": 72,
+          "uv_digest": 6158153621798818157
+        },
+        {
+          "indices": 54,
+          "layer": 5,
+          "material": "EntityShadow",
+          "max": [
+            233.438,
+            160.0,
+            236.438
+          ],
+          "min": [
+            231.562,
+            160.0,
+            234.562
+          ],
+          "quads": 9,
+          "uv_digest": 12961345094702391633
+        }
+      ],
+      "horse_rig_quads": 72,
+      "horse_rig_spans": [
+        0.698,
+        2.295,
+        2.836
+      ],
+      "id": "scene-shot",
+      "mule_dump_entities": [
+        "minecraft:mule"
+      ],
+      "mule_rig_authored_cubes": 14,
+      "mule_rig_authored_spans": [
+        0.92,
+        2.0886,
+        2.359
+      ],
+      "mule_rig_indices": 504,
+      "mule_rig_layers": [
+        {
+          "indices": 504,
+          "layer": 5,
+          "material": "EntityCutout",
+          "max": [
+            232.958,
+            162.11,
+            236.5
+          ],
+          "min": [
+            232.042,
+            160.002,
+            234.151
+          ],
+          "quads": 84,
+          "uv_digest": 4016325427490360765
+        },
+        {
+          "indices": 54,
+          "layer": 5,
+          "material": "EntityShadow",
+          "max": [
+            233.438,
+            160.0,
+            236.438
+          ],
+          "min": [
+            231.562,
+            160.0,
+            234.562
+          ],
+          "quads": 9,
+          "uv_digest": 12961345094702391633
+        }
+      ],
+      "mule_rig_quads": 84,
+      "mule_rig_spans": [
+        0.916,
+        2.108,
+        2.349
+      ],
+      "passed": true,
+      "skeleton_horse_dump_entities": [
+        "minecraft:skeleton_horse"
+      ],
+      "skeleton_horse_rig_authored_cubes": 12,
+      "skeleton_horse_rig_authored_spans": [
+        0.6312,
+        2.1092,
+        2.5641
+      ],
+      "skeleton_horse_rig_indices": 432,
+      "skeleton_horse_rig_layers": [
+        {
+          "indices": 432,
+          "layer": 5,
+          "material": "EntityCutout",
+          "max": [
+            232.814,
+            162.134,
+            236.586
+          ],
+          "min": [
+            232.186,
+            160.002,
+            234.035
+          ],
+          "quads": 72,
+          "uv_digest": 15420146410047576269
+        },
+        {
+          "indices": 54,
+          "layer": 5,
+          "material": "EntityShadow",
+          "max": [
+            233.438,
+            160.0,
+            236.438
+          ],
+          "min": [
+            231.562,
+            160.0,
+            234.562
+          ],
+          "quads": 9,
+          "uv_digest": 12961345094702391633
+        }
+      ],
+      "skeleton_horse_rig_quads": 72,
+      "skeleton_horse_rig_spans": [
+        0.628,
+        2.132,
+        2.551
+      ],
+      "visual_review_required": [
+        "Inspect horse/donkey/mule/skeleton/zombie frames: spans prove proportions; the saddle and horse-armour overlay rigs are not equipped in this fixture."
+      ],
+      "zombie_horse_dump_entities": [
+        "minecraft:zombie_horse"
+      ],
+      "zombie_horse_rig_authored_cubes": 12,
+      "zombie_horse_rig_authored_spans": [
+        0.6312,
+        2.1092,
+        2.5641
+      ],
+      "zombie_horse_rig_indices": 432,
+      "zombie_horse_rig_layers": [
+        {
+          "indices": 432,
+          "layer": 5,
+          "material": "EntityCutout",
+          "max": [
+            232.815,
+            162.126,
+            236.588
+          ],
+          "min": [
+            232.186,
+            160.002,
+            234.033
+          ],
+          "quads": 72,
+          "uv_digest": 3523935830171251841
+        },
+        {
+          "indices": 54,
+          "layer": 5,
+          "material": "EntityShadow",
+          "max": [
+            233.438,
+            160.0,
+            236.438
+          ],
+          "min": [
+            231.562,
+            160.0,
+            234.562
+          ],
+          "quads": 9,
+          "uv_digest": 12961345094702391633
+        }
+      ],
+      "zombie_horse_rig_quads": 72,
+      "zombie_horse_rig_spans": [
+        0.629,
+        2.124,
+        2.555
+      ]
+    },
+    "screenshots": [
+      "/run/media/kaiserroman/games/solaris-work/wt/RigFauna/.analysis/validation/20261128T162219-native-rig-horses-w0g8dfr7/screenshots/empty.png",
+      "/run/media/kaiserroman/games/solaris-work/wt/RigFauna/.analysis/validation/20261128T162219-native-rig-horses-w0g8dfr7/screenshots/horse.png",
+      "/run/media/kaiserroman/games/solaris-work/wt/RigFauna/.analysis/validation/20261128T162219-native-rig-horses-w0g8dfr7/screenshots/donkey.png",
+      "/run/media/kaiserroman/games/solaris-work/wt/RigFauna/.analysis/validation/20261128T162219-native-rig-horses-w0g8dfr7/screenshots/mule.png",
+      "/run/media/kaiserroman/games/solaris-work/wt/RigFauna/.analysis/validation/20261128T162219-native-rig-horses-w0g8dfr7/screenshots/skeleton-horse.png",
+      "/run/media/kaiserroman/games/solaris-work/wt/RigFauna/.analysis/validation/20261128T162219-native-rig-horses-w0g8dfr7/screenshots/zombie-horse.png"
+    ],
+    "seed": 100,
+    "server_binary_path": "/run/media/kaiserroman/games/solaris-work/pins/dda628d51cd2-server-x86_64-unknown-linux-gnu-incr/krasnokamen",
+    "server_binary_sha256": "f4ca032535679b1e6117d739ea58dc3e55bc5b6a314cb88d79bff650a171bef1",
+    "settings": {
+      "fov": 70,
+      "graphics_preset": "low",
+      "render_distance": 8
+    },
+    "settings_path": "/run/media/kaiserroman/games/solaris-work/wt/RigFauna/.analysis/validation/20261128T162219-native-rig-horses-w0g8dfr7/xdg/krasnokamen-client/client-settings.json",
+    "settings_sha256": "4a5237e504963c6a0c67f2176644453a11348da2d79ba93d0739df87cebb5a37",
+    "validation_mode": "graphical",
+    "window_focus": {
+      "display": ":110",
+      "mechanism": "XRaiseWindow+XSetInputFocus",
+      "pid": 1456368,
+      "window_id": 2097154,
+      "x_server_focus_verified": true
+    }
+  },
+  "duration_seconds": 45.58,
+  "ended_at": "2026-11-28T16:23:05+00:00",
+  "error": null,
+  "exits": [
+    0,
+    -15
+  ],
+  "logs": [
+    "/run/media/kaiserroman/games/solaris-work/wt/RigFauna/.analysis/validation/20261128T162219-native-rig-horses-w0g8dfr7/server.log",
+    "/run/media/kaiserroman/games/solaris-work/wt/RigFauna/.analysis/validation/20261128T162219-native-rig-horses-w0g8dfr7/xvfb.log",
+    ".analysis/validation/20261128T162219-native-rig-horses-w0g8dfr7/native-client.log"
+  ],
+  "profile": "scene-shot",
+  "scope": "real-client",
+  "started_at": "2026-11-28T16:22:19+00:00",
+  "status": "passed",
+  "tree": {
+    "dirty": true,
+    "head": "dda628d51cd2e9343265c9c137d4a5a279d539b9",
+    "sha256": "9c35c5ac27ae37f17b124808cfd70e0e6b8be057fe15a20381f2f1070e2f2b5f"
+  }
+}

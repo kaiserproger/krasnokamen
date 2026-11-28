@@ -1687,13 +1687,17 @@ HORSES_ROW = (
     ("skeleton_horse", "skeleton-horse", "minecraft:skeleton_horse", 12, (10.1, 33.747, 41.026)),
     ("zombie_horse", "zombie-horse", "minecraft:zombie_horse", 12, (10.1, 33.747, 41.026)),
 )
-# Rounding of the reported bounds is 1/1000 block; the authored spans are exact to 1/16 px, i.e.
-# 3.9e-5 block, and every pre-image rig differs by at least 0.18 block on one axis.
-RIG_SPAN_TOLERANCE = 0.02
+# Rounding of the reported bounds is 1/1000 block, but the rendered pose is not exactly the rest
+# pose: the client's own idle look moves the topmost part by up to 0.041 block between runs of the
+# same binary (donkey y 1.955..1.996 across four runs; the horse's head top moved 162.311..162.338),
+# so the allowance is a bound on that pose plus the rounding, not a separator. The pre-image rigs
+# miss by 0.063..1.06 block and the published horse by 0.07..0.29, so at least one axis stays red
+# on every control arm.
+RIG_SPAN_TOLERANCE = 0.06
 
 
-def _check_cpu_rig_extents(probe: ProbeSteps, artifact: Path, rows: tuple) -> None:
-    """One stationary CPU-path mob per shot: its own layer is the authored vanilla rig.
+def _measure_cpu_rig_extents(probe: ProbeSteps, artifact: Path, rows: tuple) -> list:
+    """One stationary CPU-path mob per shot: its own layer against the authored vanilla rig.
 
     Angled at the rows that no frame could witness before: MODEL-OPUS-11-HORSES (a horse is a
     `crowd::KINDS` member, so the scene runs with `KRASNOKAMEN_CLIENT_CROWD=0`; the assertion then
@@ -1702,8 +1706,13 @@ def _check_cpu_rig_extents(probe: ProbeSteps, artifact: Path, rows: tuple) -> No
     The measurement is the framed entity's own `EntityCutout` slice (CM-4, cloud-free): its cube
     count and its per-axis spans. Both are the authored vanilla numbers above, so a rig that keeps
     the vanilla cube count but moves proportions (horse: 12 cubes on both sides) still fails.
+
+    The fixture assertions (camera, empty frame, received entity, CPU path, one submission) are
+    checked here because a receipt without them is not evidence. The per-species verdicts are
+    returned so the row's own assertion is checked first and names the row in the failure text;
+    a rig that fails it still leaves every measured number in `report`.
     """
-    matched = []
+    verdicts = []
     for species, shot, entity_type, cubes, spans in rows:
         shots = _qa._load_shots(probe, artifact, ("empty", shot))
         ref, frame = shots["empty"][0], shots[shot][0]
@@ -1727,10 +1736,13 @@ def _check_cpu_rig_extents(probe: ProbeSteps, artifact: Path, rows: tuple) -> No
         probe.check(f"{species}_rig_rendered", not extraction.get("unrendered"))
         layer = _rig_body_layer(extraction)
         probe.report[f"{species}_rig_layers"] = extraction.get("entity_layer_geometry") or []
-        probe.check(f"{species}_rig_layer_present", layer is not None)
         if layer is None:
-            probe.check(f"{species}_rig_cube_count", False)
-            probe.check(f"{species}_rig_spans_are_vanilla", False)
+            probe.report[f"{species}_rig_indices"] = 0
+            probe.report[f"{species}_rig_quads"] = 0
+            probe.report[f"{species}_rig_spans"] = None
+            probe.report[f"{species}_rig_authored_spans"] = [round(span / 16.0, 4) for span in spans]
+            probe.report[f"{species}_rig_authored_cubes"] = cubes
+            verdicts.append((species, False, False))
             continue
         probe.report[f"{species}_rig_indices"] = int(layer.get("indices") or 0)
         probe.report[f"{species}_rig_quads"] = int(layer.get("quads") or 0)
@@ -1739,19 +1751,27 @@ def _check_cpu_rig_extents(probe: ProbeSteps, artifact: Path, rows: tuple) -> No
         probe.report[f"{species}_rig_spans"] = measured
         probe.report[f"{species}_rig_authored_spans"] = authored
         probe.report[f"{species}_rig_authored_cubes"] = cubes
-        probe.check(f"{species}_rig_cube_count",
-                    int(layer.get("indices") or 0) == cubes * 36
+        cubes_ok = (int(layer.get("indices") or 0) == cubes * 36
                     and int(layer.get("quads") or 0) == cubes * 6)
-        spans_match = all(abs(measured[axis] - authored[axis]) <= RIG_SPAN_TOLERANCE
-                          for axis in range(3))
-        probe.check(f"{species}_rig_spans_are_vanilla", spans_match)
-        matched.append(spans_match and int(layer.get("indices") or 0) == cubes * 36)
-    return len(matched) == len(rows) and all(matched)
+        spans_ok = all(abs(measured[axis] - authored[axis]) <= RIG_SPAN_TOLERANCE
+                       for axis in range(3))
+        verdicts.append((species, cubes_ok, spans_ok))
+    return verdicts
+
+
+def _check_cpu_rig_row(probe: ProbeSteps, artifact: Path, rows: tuple, name: str) -> None:
+    """Check the row's own assertion first, then the per-species halves for a passing receipt."""
+    verdicts = _measure_cpu_rig_extents(probe, artifact, rows)
+    probe.check(name, len(verdicts) == len(rows)
+                and all(cubes_ok and spans_ok for _, cubes_ok, spans_ok in verdicts))
+    for species, cubes_ok, spans_ok in verdicts:
+        probe.check(f"{species}_rig_cube_count", cubes_ok)
+        probe.check(f"{species}_rig_spans_are_vanilla", spans_ok)
 
 
 def check_rig_fauna(probe: ProbeSteps, artifact: Path) -> None:
     """MODEL-OPUS-11-RABBIT-FOX-PANDA-VEX: the four rigs render at the vanilla dump's extents."""
-    probe.check("fauna_rigs_match_vanilla", _check_cpu_rig_extents(probe, artifact, FAUNA_ROW))
+    _check_cpu_rig_row(probe, artifact, FAUNA_ROW, "fauna_rigs_match_vanilla")
     probe.report["visual_review_required"] = [
         "Inspect rabbit/fox/panda/vex frames: spans prove proportions, not which faces carry which texels."
     ]
@@ -1766,7 +1786,7 @@ def check_rig_horses(probe: ProbeSteps, artifact: Path) -> None:
     the extents the CPU pass reports are the extents the composite carries, but this scene does not
     draw through the instanced renderer itself.
     """
-    probe.check("horse_rigs_match_vanilla", _check_cpu_rig_extents(probe, artifact, HORSES_ROW))
+    _check_cpu_rig_row(probe, artifact, HORSES_ROW, "horse_rigs_match_vanilla")
     probe.report["visual_review_required"] = [
         "Inspect horse/donkey/mule/skeleton/zombie frames: spans prove proportions; the saddle and "
         "horse-armour overlay rigs are not equipped in this fixture."

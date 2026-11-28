@@ -342,6 +342,7 @@ def run(
         old_xdg = os.environ.get("XDG_DATA_HOME")
         old_packs = os.environ.get("KRASNOKAMEN_CLIENT_RESOURCE_PACKS")
         old_language = os.environ.get("KRASNOKAMEN_CLIENT_LANGUAGE")
+        client_env = scenario.get("client_env") or {}
         old_scene_env = {key: os.environ.get(key) for key in client_env}
         try:
             os.environ["XDG_DATA_HOME"] = str(xdg)

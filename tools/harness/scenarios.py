@@ -1172,7 +1172,7 @@ SCENARIOS: dict[str, Scenario] = {
         scenario_id="native-rig-fauna", requires=("xvfb",),
         sources=("tools/harness/rig_fauna_scene.json", "tools/harness/backends/scene_shot_checks.py"),
         fixture="private native client, one stationary NoAI mob per shot at a fixed pad and camera (rabbit, fox, panda, vex), HUD default",
-        proves="each framed rig's own `EntityCutout` slice (CM-4, cloud-free) is the vanilla layer: the cube count is the dump's (rabbit 9, fox 10, panda 9, vex 7 cubes; six faces each, so 324/360/324/252 indices) and every per-axis span in blocks equals the authored dump extents (`<species>_rig_cube_count`, `<species>_rig_spans_are_vanilla`, tolerance 0.02), which a count alone cannot do for the vex: its pre-image bakes the wings spread (14.3 px against 5.8 px across) at the same 42 quads",
+        proves="each framed rig's own `EntityCutout` slice (CM-4, cloud-free) is the vanilla layer: the cube count is the dump's (rabbit 9, fox 10, panda 9, vex 7 cubes; six faces each, so 324/360/324/252 indices) and every per-axis span in blocks equals the authored dump extents (`<species>_rig_cube_count`, `<species>_rig_spans_are_vanilla`, tolerance 0.06 = the client's own idle pose, up to 0.041 block between runs of one binary, plus rounding), which a count alone cannot do for the vex: its pre-image bakes the wings spread (14.3 px against 5.8 px across) at the same 42 quads",
         limits="one species per shot, the layer's cube count and bounding spans only; which face carries which texels, and the parts' pivots under each species' own animation, stay with the client's model regression tests",
     ),
     "native-rig-horses": _entry(
@@ -1181,7 +1181,7 @@ SCENARIOS: dict[str, Scenario] = {
         scenario_id="native-rig-horses", requires=("xvfb",),
         sources=("tools/harness/rig_horses_scene.json", "tools/harness/backends/scene_shot_checks.py"),
         fixture="private native client with `KRASNOKAMEN_CLIENT_CROWD=0`, one stationary NoAI mob per shot at a fixed pad and camera (horse, donkey, mule, skeleton_horse, zombie_horse), HUD default",
-        proves="each framed rig's own `EntityCutout` slice (CM-4, cloud-free) is the vanilla layer: the dump's cube count (horse 12, donkey 14, mule 14, skeleton_horse 12, zombie_horse 12) and every per-axis span in blocks equal the authored extents (`<species>_rig_cube_count`, `<species>_rig_spans_are_vanilla`, tolerance 0.02) - the horse keeps 12 cubes on both trees, so only the spans separate the invented 10.1 x 33.747 x 41.026 px rig from the vanilla 11.11 x 37.122 x 45.129 px one",
+        proves="each framed rig's own `EntityCutout` slice (CM-4, cloud-free) is the vanilla layer: the dump's cube count (horse 12, donkey 14, mule 14, skeleton_horse 12, zombie_horse 12) and every per-axis span in blocks equal the authored extents (`<species>_rig_cube_count`, `<species>_rig_spans_are_vanilla`, tolerance 0.06 = the client's own idle pose, up to 0.041 block between runs of one binary, plus rounding) - the horse keeps 12 cubes on both trees, so only the spans separate the invented 10.1 x 33.747 x 41.026 px rig from the vanilla 11.11 x 37.122 x 45.129 px one",
         limits="one species per shot; the crowd renderer is switched off for the fixture, so the assertion reads the CPU pass the crowd composite is built from rather than the instanced draw, and the saddle/horse-armour overlay rigs are not equipped here (unit-covered)",
     ),
     "native-rig-parity": _entry(
