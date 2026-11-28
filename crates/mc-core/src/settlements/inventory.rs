@@ -251,6 +251,42 @@ pub(crate) fn unreserved_stock(
     Ok(stock)
 }
 
+/// Free quantities of plain stacks only: a modelled stack is a different
+/// identity to a physical consumer that only moves plain items (the furnace
+/// tender), so it counts toward neither the fuel surplus nor the bill inputs
+/// that surplus may not spend. The reservation floor is subtracted from the
+/// plain total; a floor the plain stacks cannot cover leaves zero, never an
+/// error, because this pool is a planning bound and not a debit.
+pub(crate) fn unreserved_plain_stock(state: &TickState, image: &Image) -> BTreeMap<u32, u64> {
+    let mut stock = BTreeMap::new();
+    for stack in &image.slots {
+        if !stack.is_empty() && stack.item_model.is_none() {
+            *stock.entry(stack.item_id).or_insert(0_u64) += stack.count.max(0) as u64;
+        }
+    }
+    let Ok(canonical) = canonical(state, &image.endpoint) else {
+        return stock;
+    };
+    let Some(canonical) = canonical else {
+        return stock;
+    };
+    let Ok(floors) = super::floor(state, &canonical, None) else {
+        return BTreeMap::new();
+    };
+    for (name, held) in floors {
+        let Ok(name) = mc_data::Identifier::parse(name) else {
+            continue;
+        };
+        let Some(item) = state.registry.items.id_of(&name) else {
+            continue;
+        };
+        if let Some(available) = stock.get_mut(&item) {
+            *available = available.saturating_sub(held);
+        }
+    }
+    stock
+}
+
 fn check_stack(
     state: &TickState,
     endpoint: &Endpoint,

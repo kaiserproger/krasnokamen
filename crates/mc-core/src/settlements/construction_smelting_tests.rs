@@ -522,6 +522,85 @@ fn smelting_larger_masonry_bill_stalls_at_the_unplaced_torch_reservation() {
 }
 
 #[test]
+fn smelting_reserves_bill_fuel_by_plain_identity_not_modelled_stacks() {
+    let (mut state, worker, _) = setup();
+    let worker = state.entities.slot_of(worker).unwrap();
+    let id = state
+        .entities
+        .row(worker)
+        .villager
+        .as_ref()
+        .unwrap()
+        .settlement
+        .unwrap();
+    let (sticks, coal, cobble, stone, torch) = (
+        item(&state, "stick"),
+        item(&state, "coal"),
+        item(&state, "cobblestone"),
+        item(&state, "stone"),
+        item(&state, "torch"),
+    );
+    let plain = |state: &TickState, item: u32| -> i32 {
+        executor::source_images(state, id)
+            .iter()
+            .flat_map(|image| &image.slots)
+            .filter(|stack| stack.item_id == item && stack.item_model.is_none())
+            .map(|stack| stack.count)
+            .sum()
+    };
+    let mut modelled = ItemStack::new(sticks, 2);
+    modelled.item_model = Some(mc_data::Identifier::parse("test:custom_stick").unwrap().into());
+    state.block_entities.get_mut(&CHEST).unwrap().slots[..4].clone_from_slice(&[
+        ItemStack::new(sticks, 2),
+        modelled,
+        ItemStack::new(coal, 2),
+        ItemStack::new(cobble, 8),
+    ]);
+    start_bill(
+        &mut state,
+        id,
+        &[("minecraft:stone", 8), ("minecraft:torch", 5)],
+    );
+    assert_eq!(
+        stone_demand(&state, id, stone),
+        Some(8),
+        "the active bill still needs eight smelted stone"
+    );
+    assert!(super::super::construction_crafting::can_fund(
+        &state,
+        &[(torch, 5)],
+        &executor::source_images(&state, id),
+    ));
+    let before = counts(&state);
+    for _ in 0..16 {
+        assert!(tend(&mut state, worker).is_none());
+        state.tick += 1;
+    }
+    assert_eq!(
+        plain(&state, sticks),
+        2,
+        "the modelled twin is not surplus: both plain sticks belong to the torch bill"
+    );
+    assert_eq!(
+        bank(&state, id, stone),
+        0,
+        "no surplus fuel exists, so no stone is smelted"
+    );
+    assert_eq!(counts(&state), before, "nothing moves without surplus fuel");
+
+    // One extra coal is real surplus: it smelts the stone while the bill's
+    // own coal and every plain stick stay reserved.
+    state.block_entities.get_mut(&CHEST).unwrap().slots[4] = ItemStack::new(coal, 1);
+    let mut expected = counts(&state);
+    produce_stone(&mut state, id, &[worker], 8);
+    expected.remove(&cobble);
+    *expected.get_mut(&coal).unwrap() -= 1;
+    expected.insert(stone, 8);
+    assert_eq!(counts(&state), expected);
+    assert_eq!(plain(&state, sticks), 2);
+}
+
+#[test]
 fn smelting_returns_stone_supplies_and_waits_when_the_active_bill_is_unreadable() {
     use crate::villager::smelting::{Phase, Product};
 

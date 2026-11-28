@@ -3241,10 +3241,11 @@ pub(crate) fn stone_demand(state: &TickState, id: SettlementId, stone: u32) -> O
 fn free_build_stock(state: &TickState, id: SettlementId) -> std::collections::BTreeMap<u32, u64> {
     let mut stock = std::collections::BTreeMap::new();
     for image in executor::source_images(state, id) {
-        if let Ok(free) = super::inventory::unreserved_stock(state, &image) {
-            for (item, count) in free {
-                *stock.entry(item).or_insert(0) += count;
-            }
+        // The smelter only moves plain stacks, so the pool it may not spend
+        // past the bill must count the same identity; merging modelled stacks
+        // by base item id invents surplus fuel that crafting would keep.
+        for (item, count) in super::inventory::unreserved_plain_stock(state, &image) {
+            *stock.entry(item).or_insert(0) += count;
         }
     }
     stock
