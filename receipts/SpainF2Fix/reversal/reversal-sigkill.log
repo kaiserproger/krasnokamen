@@ -1,0 +1,11 @@
+# Reversed sigkill ref (production-hunk reversal of the F2 port)
+
+Command (on the reversed tree, `git apply -R` of the canonical non-test hunks):
+    tools/dev/mem-run.sh -m 12G cargo nextest run -p mc-core --lib founding_split_sigkill
+
+FAIL settlements::construction::founding::tests::split_tests::founding_split_sigkill_recovers_whole_admission_or_unsplit_parent
+  panicked at crates/mc-core/src/settlements/construction_founding_split_tests.rs:490:9  (child: the planning tick must admit the split)
+  panicked at crates/mc-core/src/settlements/construction_founding_split_tests.rs:561:27 (parent: the D68 child must reach its crash boundary)
+Summary [2.222s] 1 test run: 0 passed, 1 failed, 5518 skipped
+
+Green on the fix tree: PASS in 13.9s (validation-founding-suite.log).

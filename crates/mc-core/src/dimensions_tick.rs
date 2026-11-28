@@ -70,6 +70,12 @@ pub(crate) fn swap_globals(root: &mut TickState, world: &mut TickState) {
         &mut root.dimension_globals.reserved_uuids,
         &mut world.dimension_globals.reserved_uuids,
     );
+    // Household composition counts every world, so each local planner reads the
+    // same authority while its siblings are outside the tick owner.
+    std::mem::swap(
+        &mut root.dimension_globals.household_composition,
+        &mut world.dimension_globals.household_composition,
+    );
     // Settlement records remain dimension-local. Founding-grant counts,
     // the allocator sequence and tick budget are global authorities.
     crate::settlements::starter_chest::swap_globals(root, world);
@@ -114,6 +120,9 @@ pub(crate) fn run_tick(
         .is_some()
         .then(std::time::Instant::now);
     if state.other_dimensions.is_empty() {
+        // Single world: every household member is local, so no cross-dimension
+        // composition exists and planners take their own members as the whole.
+        state.dimension_globals.household_composition.clear();
         let (mut output, mut drains, times) = crate::tick::run_dimension_tick(state, inputs);
         let local_done = phase_start.map(|start| start.elapsed()).unwrap_or_default();
         super::travel::finish(state, &mut output, &mut drains);
@@ -169,6 +178,10 @@ pub(crate) fn run_tick(
         }));
     }
     state.dimension_globals.reserved_uuids = reserved;
+    // Count household composition while every world is still owned here: a
+    // local planner must see the family that has an adult in a sibling
+    // dimension, and the taken worlds are invisible to it afterwards.
+    crate::settlements::households::measure_composition(state);
     let mut routes = std::mem::take(&mut state.dimension_routes);
     routes.clear();
     routes.extend(inputs.iter().map(|input| input_dimension(state, input)));

@@ -5,7 +5,13 @@ use crate::settlements::construction::tests::{complete, fixture, fund, open_plan
 use crate::settlements::{households, persistence};
 use crate::{CoreConfig, dimensions::Dimension};
 
-fn flat_site(state: &mut TickState, expedition: &FoundingExpedition) {
+#[path = "construction_founding_access_tests.rs"]
+mod access_tests;
+
+#[path = "construction_founding_split_tests.rs"]
+pub(super) mod split_tests;
+
+pub(super) fn flat_site(state: &mut TickState, expedition: &FoundingExpedition) {
     let bounds = expedition.bounds();
     let wanted = ((bounds.min[0] - 2).div_euclid(16)..=(bounds.max[0] + 2).div_euclid(16))
         .flat_map(|x| {
@@ -27,7 +33,7 @@ fn flat_site(state: &mut TickState, expedition: &FoundingExpedition) {
     state.world.fold_overlay();
 }
 
-fn prepared(stages: usize) -> (TickState, SettlementId, FoundingExpedition) {
+pub(super) fn prepared(stages: usize) -> (TickState, SettlementId, FoundingExpedition) {
     prepared_at(stages, [96, 200, 0])
 }
 
@@ -115,7 +121,7 @@ fn prepared_at(
     (state, parent, expedition)
 }
 
-fn members(state: &TickState) -> serde_json::Value {
+pub(super) fn members(state: &TickState) -> serde_json::Value {
     let mut rows: Vec<_> = state.entities.slots().filter_map(|slot| {
         let row = state.entities.row(slot);
         let v = row.villager.as_ref()?;
@@ -128,7 +134,7 @@ fn members(state: &TickState) -> serde_json::Value {
     serde_json::json!(rows)
 }
 
-fn civil_image(state: &TickState) -> serde_json::Value {
+pub(super) fn civil_image(state: &TickState) -> serde_json::Value {
     serde_json::json!({"records": state.settlements.records().collect::<Vec<_>>(),
         "sequence": state.settlement_sequence, "members": members(state), "plugins": state.plugins})
 }
@@ -247,7 +253,6 @@ fn admission_requires_fed_household_and_loaded_buildable_outpost() {
     {
         let record = state.settlements.get_mut(parent).unwrap();
         record.founding = None;
-        record.construction_cursor = 0;
     }
     // Binding the population expands the native radius to 96. Prepare the
     // actual outside-radius candidate, not the old 48-radius fixture's lot.
@@ -276,11 +281,6 @@ fn admission_requires_fed_household_and_loaded_buildable_outpost() {
             .unwrap()
             .food_level = 12;
     }
-    state
-        .settlements
-        .get_mut(parent)
-        .unwrap()
-        .construction_cursor = 0;
     assert_eq!(state.settlements.member_count(parent), FOUNDING_POPULATION);
     assert!(household_ready(&state, parent, &expedition.household, true));
     admit(&mut state, parent);
@@ -294,6 +294,203 @@ fn admission_requires_fed_household_and_loaded_buildable_outpost() {
     assert_eq!(admitted.destination, expedition.destination);
     assert_eq!(admitted.household, expedition.household);
     validate_claims(&state).unwrap();
+}
+
+#[test]
+fn founding_surveys_neighbouring_lots_after_all_four_compass_sites_refuse() {
+    let (mut state, parent, mut expedition) = prepared(0);
+    let record = state.settlements.get(parent).unwrap();
+    let anchor = record.anchor;
+    let distance = i32::try_from(record.radius).unwrap() + 40;
+    let obsidian = crate::settlements::allocator::tests::block(&state, "minecraft:obsidian", &[]);
+    let mut protected = Vec::new();
+    for [dx, dz] in [[1, 0], [0, 1], [-1, 0], [0, -1]] {
+        expedition.destination = [anchor[0] + dx * distance, 200, anchor[2] + dz * distance];
+        flat_site(&mut state, &expedition);
+        protected.push([
+            expedition.destination[0] + 1,
+            202,
+            expedition.destination[2] + 1,
+        ]);
+    }
+    // A legal site just eight blocks beside the first compass point. This is
+    // ordinary loaded ground, not a relaxed terrain/protection admission.
+    expedition.destination = [anchor[0] + distance, 200, anchor[2] + 8];
+    flat_site(&mut state, &expedition);
+    for &[x, y, z] in &protected {
+        state.world.set_block(x, y, z, obsidian);
+    }
+    state.world.fold_overlay();
+    state.settlements.get_mut(parent).unwrap().founding = None;
+    // The four fixed compass faces refuse; each refusal advances the survey.
+    for face in 0..4 {
+        admit(&mut state, parent);
+        assert!(
+            state.settlements.get(parent).unwrap().founding.is_none(),
+            "compass face {face} is blocked"
+        );
+    }
+    admit(&mut state, parent);
+    assert_eq!(
+        state.settlements.get(parent).unwrap().founding.as_ref(),
+        Some(&expedition)
+    );
+    for [x, y, z] in protected {
+        assert_eq!(state.world.physics_block_at(x, y, z), Some(obsidian));
+    }
+    validate_claims(&state).unwrap();
+}
+
+#[test]
+fn forested_outpost_uses_its_own_access_and_conserves_felled_logs() {
+    let (mut state, parent, expedition) = prepared_at(0, [160, 200, 0]);
+    let root = [
+        expedition.destination[0] + 2,
+        201,
+        expedition.destination[2] + 12,
+    ];
+    let bounds = expedition.bounds();
+    crate::settlements::forestry::tests::grown_world(&mut state, vec![root], "birch");
+    let wanted = (bounds.min[0].div_euclid(16)..=bounds.max[0].div_euclid(16))
+        .flat_map(|x| {
+            (bounds.min[2].div_euclid(16)..=bounds.max[2].div_euclid(16))
+                .map(move |z| (crate::boundary::ChunkPos { x, z }, 0))
+        })
+        .collect();
+    state.world.ensure_blocking(&wanted);
+    for x in bounds.min[0].div_euclid(16)..=bounds.max[0].div_euclid(16) {
+        for z in bounds.min[2].div_euclid(16)..=bounds.max[2].div_euclid(16) {
+            crate::settlements::forestry::tests::warm(&state, [x * 16, 200, z * 16]);
+        }
+    }
+    let project = Project {
+        settlement: parent,
+        blueprint: "spanish_house".into(),
+        level: 1,
+        origin: [
+            expedition.destination[0],
+            200,
+            expedition.destination[2] + 10,
+        ],
+        rotation: 0,
+        building: None,
+        structure: String::new(),
+        ordered: false,
+        builder: None,
+        order_seq: None,
+    };
+    let record = state.settlements.get(parent).unwrap();
+    let radius = record.radius;
+    assert!(
+        layout::Network::for_construction(&state, record)
+            .construction_access(&project)
+            .is_none()
+    );
+    let before = chest(&state);
+    let original = state
+        .world
+        .physics_block_at(root[0], root[1], root[2])
+        .unwrap();
+    let planned = planned_cells(&state, &project, "oak", &mut Default::default());
+    assert!(
+        planned.is_ok(),
+        "the outpost lot plans on its own apron route"
+    );
+    let (_, plan) = planned.unwrap();
+    assert!(
+        plan.iter()
+            .any(|cell| cell.at == root && cell.state == state.registry.states.air)
+    );
+    assert_eq!(
+        state.world.physics_block_at(root[0], root[1], root[2]),
+        Some(original)
+    );
+    assert!(
+        plan.iter().all(|cell| {
+            let at = cell.at;
+            [0, 2]
+                .into_iter()
+                .all(|axis| (bounds.min[axis]..=bounds.max[axis]).contains(&at[axis]))
+                && (bounds.min[1]..=bounds.max[1]).contains(&at[1])
+        }),
+        "the outpost's own work stays inside its reserved volume"
+    );
+    // The world is walkable beyond the claim, but a water barrier across the
+    // claim must refuse access rather than silently route around its boundary.
+    let water = crate::settlements::allocator::tests::block(&state, "minecraft:water", &[]);
+    let barrier = expedition.destination[0] + 12;
+    for z in bounds.min[2]..=bounds.max[2] {
+        state.world.set_block(barrier, 201, z, water);
+    }
+    assert!(
+        planned_cells(&state, &project, "oak", &mut Default::default()).is_err(),
+        "outpost preparation retains the loaded dry-ground and claim boundary fences"
+    );
+    for z in bounds.min[2]..=bounds.max[2] {
+        state
+            .world
+            .set_block(barrier, 201, z, state.registry.states.air);
+    }
+    assert_eq!(
+        chest(&state),
+        before,
+        "planning has no custody side effects"
+    );
+    let foreign = crate::settlements::allocator::tests::block(&state, "minecraft:oak_log", &[]);
+    state.world.set_block(root[0], root[1], root[2], foreign);
+    assert!(
+        planned_cells(&state, &project, "oak", &mut Default::default()).is_err(),
+        "an outpost is not parent territory: foreign logs retain their provenance fence"
+    );
+    state.world.set_block(root[0], root[1], root[2], original);
+    state.world.fold_overlay();
+    fund(&mut state, "spanish_house", 1);
+    let builder = state
+        .entities
+        .slots()
+        .find(|slot| {
+            state
+                .entities
+                .row(*slot)
+                .villager
+                .as_ref()
+                .is_some_and(|v| v.data.profession == Profession::Builder)
+        })
+        .unwrap();
+    assert!(begin(&mut state, project, "oak", 0));
+    let birch = state
+        .registry
+        .items
+        .id_of(&mc_data::Identifier::parse("minecraft:birch_log").unwrap())
+        .unwrap();
+    let count = |state: &TickState| {
+        chest(state)
+            .iter()
+            .filter(|s| s.item_id == birch)
+            .map(|s| s.count)
+            .sum::<i32>()
+    };
+    let old = count(&state);
+    for _ in 0..256 {
+        let handle = projects(state.settlements.get(parent).unwrap())
+            .next()
+            .unwrap()
+            .structure
+            .clone();
+        if executor::next_material(&state, parent, &handle)
+            .unwrap()
+            .is_some()
+        {
+            break;
+        }
+        crate::settlements::construction::tests::attempt(&mut state, parent, builder);
+    }
+    assert_eq!(
+        count(&state) - old,
+        4,
+        "all four natural trunk logs enter ordinary physical storage"
+    );
+    assert_eq!(state.settlements.get(parent).unwrap().radius, radius);
 }
 
 #[test]
@@ -940,11 +1137,15 @@ fn review_future_daughter_radius_fences_a_second_real_admission() {
         "rectangles are disjoint"
     );
     flat_site(&mut state, &candidate);
-    state
-        .settlements
-        .get_mut(other)
-        .unwrap()
-        .construction_cursor = 2;
+    // The east and south faces are outside the loaded fixture, so they refuse
+    // and only advance the survey; the third candidate is the fenced west lot.
+    for face in 0..2 {
+        admit(&mut state, other);
+        assert!(
+            state.settlements.get(other).unwrap().founding.is_none(),
+            "unloaded face {face} cannot admit"
+        );
+    }
     admit(&mut state, other);
     assert!(finish(&mut state, parent, &expedition));
     let directory = tempfile::tempdir().unwrap();

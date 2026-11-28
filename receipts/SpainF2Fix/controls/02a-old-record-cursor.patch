@@ -1,0 +1,30 @@
+diff --git a/crates/mc-core/src/settlements/construction_founding.rs b/crates/mc-core/src/settlements/construction_founding.rs
+index 06af88b3c..402064d0b 100644
+--- a/crates/mc-core/src/settlements/construction_founding.rs
++++ b/crates/mc-core/src/settlements/construction_founding.rs
+@@ -340,12 +340,7 @@ fn admit(state: &mut TickState, parent: SettlementId) {
+     if record.households.is_empty() {
+         return;
+     }
+-    let cursor = state
+-        .settlements
+-        .founding_cursor
+-        .get(&parent)
+-        .copied()
+-        .unwrap_or(0);
++    let cursor = record.construction_cursor;
+     // A complete eligible household always wins, regardless of survey cursor.
+     let whole = record
+         .households
+@@ -408,9 +403,8 @@ fn admit(state: &mut TickState, parent: SettlementId) {
+     });
+     // Only the survey position moves on a refusal; the civil record, household
+     // composition and stock stay untouched.
+-    state
+-        .settlements
+-        .set_founding_cursor(parent, cursor.wrapping_add(1));
++    state.settlements.get_mut(parent).unwrap().construction_cursor =
++        cursor.wrapping_add(1);
+     let Some(expedition) = candidate else { return };
+     if expedition
+         .destination

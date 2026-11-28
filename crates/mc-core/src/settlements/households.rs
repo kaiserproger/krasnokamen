@@ -206,6 +206,49 @@ pub(crate) fn detach(state: &mut TickState, entity: EntityId) {
     state.settlements.queue_household_change(household);
 }
 
+/// Count every household's living members and adults across all worlds before
+/// the dimension coordinator takes the sibling dimensions. Founding admission
+/// reads this composition so a family with an adult in another world is never
+/// taken for a whole family, and a split still counts that adult.
+pub(crate) fn measure_composition(state: &mut TickState) {
+    let mut composition = std::mem::take(&mut state.dimension_globals.household_composition);
+    composition.clear();
+    // No owned settlement can plan a founding, so the scan is skipped outside
+    // civilisation; an idle world pays nothing.
+    let owned = std::iter::once(&*state)
+        .chain(state.other_dimensions.values().map(|world| &**world))
+        .any(|world| {
+            world
+                .settlements
+                .records()
+                .any(|record| record.owner.is_some())
+        });
+    if owned {
+        for world in
+            std::iter::once(&*state).chain(state.other_dimensions.values().map(|world| &**world))
+        {
+            for slot in world.entities.slots() {
+                if !world.entities.body(slot).alive {
+                    continue;
+                }
+                let row = world.entities.row(slot);
+                let Some(villager) = row.villager.as_ref() else {
+                    continue;
+                };
+                let Some(household) = villager.household.as_deref() else {
+                    continue;
+                };
+                let entry = composition.entry(household.to_owned()).or_insert((0, 0));
+                entry.0 += 1;
+                if villager.age >= 0 {
+                    entry.1 += 1;
+                }
+            }
+        }
+    }
+    state.dimension_globals.household_composition = composition;
+}
+
 /// Recovery has already rebuilt each dimension's local projections. Summing
 /// those maps counts visitors without scanning or persisting another roster.
 pub(super) fn rebuild_sizes(state: &mut TickState) {

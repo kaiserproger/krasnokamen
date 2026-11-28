@@ -1,0 +1,106 @@
+CHECK-OK
+        FAIL [   2.282s] ( 9/89) mc-core settlements::construction::founding::tests::access_tests::founding_survey_continues_after_replay_without_a_civil_change
+    test settlements::construction::founding::tests::access_tests::founding_survey_continues_after_replay_without_a_civil_change ... FAILED
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5518 filtered out; finished in 2.23s
+    thread 'settlements::construction::founding::tests::access_tests::founding_survey_continues_after_replay_without_a_civil_change' (155157) panicked at crates/mc-core/src/settlements/construction_founding_access_tests.rs:547:9:
+        FAIL [   2.543s] (11/89) mc-core settlements::construction::founding::tests::access_tests::forestless_outpost_requires_a_route
+    test settlements::construction::founding::tests::access_tests::forestless_outpost_requires_a_route ... FAILED
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5518 filtered out; finished in 2.51s
+    thread 'settlements::construction::founding::tests::access_tests::forestless_outpost_requires_a_route' (155142) panicked at crates/mc-core/src/settlements/construction_founding_access_tests.rs:150:5:
+        FAIL [   2.419s] (13/89) mc-core settlements::construction::founding::tests::access_tests::outpost_corridor_stays_inside_the_reserved_volume_height
+    test settlements::construction::founding::tests::access_tests::outpost_corridor_stays_inside_the_reserved_volume_height ... FAILED
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5518 filtered out; finished in 2.39s
+    thread 'settlements::construction::founding::tests::access_tests::outpost_corridor_stays_inside_the_reserved_volume_height' (155191) panicked at crates/mc-core/src/settlements/construction_founding_access_tests.rs:628:5:
+        FAIL [   3.045s] (15/89) mc-core settlements::construction::founding::tests::admission_requires_fed_household_and_loaded_buildable_outpost
+    test settlements::construction::founding::tests::admission_requires_fed_household_and_loaded_buildable_outpost ... FAILED
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5518 filtered out; finished in 3.01s
+    thread 'settlements::construction::founding::tests::admission_requires_fed_household_and_loaded_buildable_outpost' (155407) panicked at crates/mc-core/src/settlements/construction_founding_tests.rs:293:10:
+        FAIL [   5.126s] (17/89) mc-core settlements::construction::founding::tests::access_tests::player_touched_corridor_log_is_avoided_and_preserved
+    test settlements::construction::founding::tests::access_tests::player_touched_corridor_log_is_avoided_and_preserved ... FAILED
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5518 filtered out; finished in 5.09s
+    thread 'settlements::construction::founding::tests::access_tests::player_touched_corridor_log_is_avoided_and_preserved' (155207) panicked at crates/mc-core/src/settlements/construction_founding_access_tests.rs:202:9:
+        FAIL [   5.388s] (18/89) mc-core settlements::construction::founding::tests::access_tests::outpost_corridor_trees_restart_credits_each_log_once
+    test settlements::construction::founding::tests::access_tests::outpost_corridor_trees_restart_credits_each_log_once ... FAILED
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5518 filtered out; finished in 5.35s
+    thread 'settlements::construction::founding::tests::access_tests::outpost_corridor_trees_restart_credits_each_log_once' (155198) panicked at crates/mc-core/src/settlements/construction_founding_access_tests.rs:202:9:
+        FAIL [   6.317s] (20/89) mc-core settlements::construction::founding::tests::access_tests::survey_reaches_a_lateral_site_during_funded_autonomous_site_search
+    test settlements::construction::founding::tests::access_tests::survey_reaches_a_lateral_site_during_funded_autonomous_site_search ... FAILED
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5518 filtered out; finished in 6.28s
+    thread 'settlements::construction::founding::tests::access_tests::survey_reaches_a_lateral_site_during_funded_autonomous_site_search' (155393) panicked at crates/mc-core/src/settlements/construction_founding_access_tests.rs:88:5:
+        FAIL [   4.561s] (24/89) mc-core settlements::construction::founding::tests::forested_outpost_uses_its_own_access_and_conserves_felled_logs
+    test settlements::construction::founding::tests::forested_outpost_uses_its_own_access_and_conserves_felled_logs ... FAILED
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5518 filtered out; finished in 4.52s
+    thread 'settlements::construction::founding::tests::forested_outpost_uses_its_own_access_and_conserves_felled_logs' (155706) panicked at crates/mc-core/src/settlements/construction_founding_tests.rs:395:5:
+        FAIL [   4.144s] (25/89) mc-core settlements::construction::founding::tests::founding_surveys_neighbouring_lots_after_all_four_compass_sites_refuse
+    test settlements::construction::founding::tests::founding_surveys_neighbouring_lots_after_all_four_compass_sites_refuse ... FAILED
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5518 filtered out; finished in 4.11s
+    thread 'settlements::construction::founding::tests::founding_surveys_neighbouring_lots_after_all_four_compass_sites_refuse' (155815) panicked at crates/mc-core/src/settlements/construction_founding_tests.rs:334:5:
+        FAIL [  10.850s] (26/89) mc-core settlements::construction::founding::tests::access_tests::founding_survey_sweeps_every_ring_position_exactly_once
+    test settlements::construction::founding::tests::access_tests::founding_survey_sweeps_every_ring_position_exactly_once ... FAILED
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5518 filtered out; finished in 10.82s
+    thread 'settlements::construction::founding::tests::access_tests::founding_survey_sweeps_every_ring_position_exactly_once' (155158) panicked at crates/mc-core/src/settlements/construction_founding_access_tests.rs:513:9:
+        FAIL [   5.067s] (78/89) mc-core settlements::construction::founding::tests::split_tests::founding_refuses_a_family_whose_child_is_in_another_world
+    test settlements::construction::founding::tests::split_tests::founding_refuses_a_family_whose_child_is_in_another_world ... FAILED
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5518 filtered out; finished in 4.96s
+    thread 'settlements::construction::founding::tests::split_tests::founding_refuses_a_family_whose_child_is_in_another_world' (163113) panicked at crates/mc-core/src/settlements/construction_founding_split_tests.rs:642:5:
+        FAIL [   4.037s] (79/89) mc-core settlements::construction::founding::tests::split_tests::founding_split_admission_preserves_parent_children_beds_and_every_item
+    test settlements::construction::founding::tests::split_tests::founding_split_admission_preserves_parent_children_beds_and_every_item ... FAILED
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5518 filtered out; finished in 3.95s
+    thread 'settlements::construction::founding::tests::split_tests::founding_split_admission_preserves_parent_children_beds_and_every_item' (163175) panicked at crates/mc-core/src/settlements/construction_founding_split_tests.rs:378:5:
+        FAIL [   3.867s] (80/89) mc-core settlements::construction::founding::tests::split_tests::founding_split_counts_the_adult_staying_in_another_dimension
+    test settlements::construction::founding::tests::split_tests::founding_split_counts_the_adult_staying_in_another_dimension ... FAILED
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5518 filtered out; finished in 3.83s
+    thread 'settlements::construction::founding::tests::split_tests::founding_split_counts_the_adult_staying_in_another_dimension' (163224) panicked at crates/mc-core/src/settlements/construction_founding_split_tests.rs:122:9:
+        FAIL [   3.960s] (81/89) mc-core settlements::construction::founding::tests::split_tests::founding_split_hungry_pair_without_bread_cannot_change_civil_state
+    test settlements::construction::founding::tests::split_tests::founding_split_hungry_pair_without_bread_cannot_change_civil_state ... FAILED
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5518 filtered out; finished in 3.89s
+    thread 'settlements::construction::founding::tests::split_tests::founding_split_hungry_pair_without_bread_cannot_change_civil_state' (163230) panicked at crates/mc-core/src/settlements/construction_founding_split_tests.rs:296:5:
+        FAIL [   3.256s] (82/89) mc-core settlements::construction::founding::tests::split_tests::founding_split_refused_site_has_no_household_or_membership_effect
+    test settlements::construction::founding::tests::split_tests::founding_split_refused_site_has_no_household_or_membership_effect ... FAILED
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5518 filtered out; finished in 3.21s
+    thread 'settlements::construction::founding::tests::split_tests::founding_split_refused_site_has_no_household_or_membership_effect' (163457) panicked at crates/mc-core/src/settlements/construction_founding_split_tests.rs:425:5:
+        FAIL [   3.043s] (83/89) mc-core settlements::construction::founding::tests::split_tests::founding_split_skips_reserved_adults_without_reordering_available_ids
+    test settlements::construction::founding::tests::split_tests::founding_split_skips_reserved_adults_without_reordering_available_ids ... FAILED
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5518 filtered out; finished in 3.02s
+    thread 'settlements::construction::founding::tests::split_tests::founding_split_skips_reserved_adults_without_reordering_available_ids' (163715) panicked at crates/mc-core/src/settlements/construction_founding_split_tests.rs:122:9:
+        FAIL [   3.403s] (84/89) mc-core settlements::construction::founding::tests::split_tests::founding_split_selects_largest_then_lowest_key_and_keeps_an_adult
+    test settlements::construction::founding::tests::split_tests::founding_split_selects_largest_then_lowest_key_and_keeps_an_adult ... FAILED
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5518 filtered out; finished in 3.36s
+    thread 'settlements::construction::founding::tests::split_tests::founding_split_selects_largest_then_lowest_key_and_keeps_an_adult' (163641) panicked at crates/mc-core/src/settlements/construction_founding_split_tests.rs:122:9:
+        FAIL [   3.474s] (86/89) mc-core settlements::construction::founding::tests::split_tests::founding_split_sigkill_recovers_whole_admission_or_unsplit_parent
+    test settlements::construction::founding::tests::split_tests::founding_split_sigkill_recovers_whole_admission_or_unsplit_parent ... FAILED
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5518 filtered out; finished in 3.46s
+    thread 'settlements::construction::founding::tests::split_tests::founding_split_sigkill_recovers_whole_admission_or_unsplit_parent' (163700) panicked at crates/mc-core/src/settlements/construction_founding_split_tests.rs:490:9:
+    thread 'settlements::construction::founding::tests::split_tests::founding_split_sigkill_recovers_whole_admission_or_unsplit_parent' (163694) panicked at crates/mc-core/src/settlements/construction_founding_split_tests.rs:559:14:
+        FAIL [   2.833s] (87/89) mc-core settlements::construction::founding::tests::split_tests::founding_split_skips_wandering_builders_and_outbound_walkers
+    test settlements::construction::founding::tests::split_tests::founding_split_skips_wandering_builders_and_outbound_walkers ... FAILED
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5518 filtered out; finished in 2.81s
+    thread 'settlements::construction::founding::tests::split_tests::founding_split_skips_wandering_builders_and_outbound_walkers' (163842) panicked at crates/mc-core/src/settlements/construction_founding_split_tests.rs:122:9:
+        FAIL [   2.558s] (88/89) mc-core settlements::construction::founding::tests::split_tests::founding_split_whole_household_goes_first_despite_cursor_on_larger_family
+    test settlements::construction::founding::tests::split_tests::founding_split_whole_household_goes_first_despite_cursor_on_larger_family ... FAILED
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5518 filtered out; finished in 2.53s
+    thread 'settlements::construction::founding::tests::split_tests::founding_split_whole_household_goes_first_despite_cursor_on_larger_family' (164062) panicked at crates/mc-core/src/settlements/construction_founding_split_tests.rs:407:5:
+        FAIL [   3.794s] (89/89) mc-core settlements::construction::founding::tests::split_tests::founding_split_surveys_each_site_once_with_multiple_households
+    test settlements::construction::founding::tests::split_tests::founding_split_surveys_each_site_once_with_multiple_households ... FAILED
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5518 filtered out; finished in 3.77s
+    thread 'settlements::construction::founding::tests::split_tests::founding_split_surveys_each_site_once_with_multiple_households' (164024) panicked at crates/mc-core/src/settlements/construction_founding_split_tests.rs:358:9:
+     Summary [  55.890s] 89 tests run: 68 passed, 21 failed, 5430 skipped
+        FAIL [   2.282s] ( 9/89) mc-core settlements::construction::founding::tests::access_tests::founding_survey_continues_after_replay_without_a_civil_change
+        FAIL [   2.543s] (11/89) mc-core settlements::construction::founding::tests::access_tests::forestless_outpost_requires_a_route
+        FAIL [   2.419s] (13/89) mc-core settlements::construction::founding::tests::access_tests::outpost_corridor_stays_inside_the_reserved_volume_height
+        FAIL [   3.045s] (15/89) mc-core settlements::construction::founding::tests::admission_requires_fed_household_and_loaded_buildable_outpost
+        FAIL [   5.126s] (17/89) mc-core settlements::construction::founding::tests::access_tests::player_touched_corridor_log_is_avoided_and_preserved
+        FAIL [   5.388s] (18/89) mc-core settlements::construction::founding::tests::access_tests::outpost_corridor_trees_restart_credits_each_log_once
+        FAIL [   6.317s] (20/89) mc-core settlements::construction::founding::tests::access_tests::survey_reaches_a_lateral_site_during_funded_autonomous_site_search
+        FAIL [   4.561s] (24/89) mc-core settlements::construction::founding::tests::forested_outpost_uses_its_own_access_and_conserves_felled_logs
+        FAIL [   4.144s] (25/89) mc-core settlements::construction::founding::tests::founding_surveys_neighbouring_lots_after_all_four_compass_sites_refuse
+        FAIL [  10.850s] (26/89) mc-core settlements::construction::founding::tests::access_tests::founding_survey_sweeps_every_ring_position_exactly_once
+        FAIL [   5.067s] (78/89) mc-core settlements::construction::founding::tests::split_tests::founding_refuses_a_family_whose_child_is_in_another_world
+        FAIL [   4.037s] (79/89) mc-core settlements::construction::founding::tests::split_tests::founding_split_admission_preserves_parent_children_beds_and_every_item
+        FAIL [   3.867s] (80/89) mc-core settlements::construction::founding::tests::split_tests::founding_split_counts_the_adult_staying_in_another_dimension
+        FAIL [   3.960s] (81/89) mc-core settlements::construction::founding::tests::split_tests::founding_split_hungry_pair_without_bread_cannot_change_civil_state
+=== restoring
+?? receipts/SpainF2Fix/controls/
+
+
+Wall time: 227.84 seconds

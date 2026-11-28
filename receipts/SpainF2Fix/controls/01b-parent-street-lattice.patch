@@ -1,0 +1,18 @@
+diff --git a/crates/mc-core/src/settlements/forestry.rs b/crates/mc-core/src/settlements/forestry.rs
+index 45dc8a473..ccd038752 100644
+--- a/crates/mc-core/src/settlements/forestry.rs
++++ b/crates/mc-core/src/settlements/forestry.rs
+@@ -1135,11 +1135,8 @@ pub(crate) fn cells(
+             lot.push([x, y, z]);
+         }
+     }
+-    let route = if let Some(expedition) = clearance.founding.as_ref() {
+-        super::construction::founding::outpost_access::route(state, record, expedition, project)
+-    } else {
+-        super::layout::Network::for_construction(state, record).construction_access(project)
+-    };
++    let route =
++        super::layout::Network::for_construction(state, record).construction_access(project);
+     let mut columns = match route {
+         Some(route) => route,
+         None if clearance.founding.is_none()
