@@ -1,0 +1,66 @@
+{
+  "id": "MODEL-OPUS-N4",
+  "verdict": "promoted",
+  "fix_commit": "client:910406e8b82cfc2e36e212ac43562f50f6805fdc",
+  "fix_commit_full": "910406e8b82cfc2e36e212ac43562f50f6805fdc",
+  "promoted_at": "2026-11-28T14:21:46+00:00",
+  "tree_head": "05c133178c1be9c671e6a3ce22d53d650e57a502",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "client_fix": true,
+  "control_tree": "client",
+  "control": "client_receipt_pair",
+  "negative_control": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/ClientNativeA/.analysis/validation/20261128T141852-native-entity-camel-husk-5ulzkrc1/result.json",
+    "client_head": "8da9f54a2a0b32b300d1f4a41d2fb8703c7cb7a7",
+    "server_binary_sha256": "255997ed61256dd284eace9c1327ac18cc6c129d012ee1058a4779aa481304bc",
+    "red": [
+      "harness:scene-shot:native-entity-camel-husk"
+    ],
+    "states": {
+      "harness:scene-shot:native-entity-camel-husk": "red"
+    }
+  },
+  "restored": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/ClientNativeA/.analysis/validation/20261128T141823-native-entity-camel-husk-gg0w2fey/result.json",
+    "client_head": "910406e8b82cfc2e36e212ac43562f50f6805fdc",
+    "server_binary_sha256": "255997ed61256dd284eace9c1327ac18cc6c129d012ee1058a4779aa481304bc",
+    "green": [
+      "harness:scene-shot:native-entity-camel-husk"
+    ],
+    "states": {
+      "harness:scene-shot:native-entity-camel-husk": "green"
+    },
+    "tree_head": "05c133178c1be9c671e6a3ce22d53d650e57a502",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/ClientNativeA/.analysis/validation/20261128T141823-native-entity-camel-husk-gg0w2fey/result.json",
+    "client_head": "910406e8b82cfc2e36e212ac43562f50f6805fdc",
+    "server_binary_sha256": "255997ed61256dd284eace9c1327ac18cc6c129d012ee1058a4779aa481304bc",
+    "green": [
+      "harness:scene-shot:native-entity-camel-husk"
+    ],
+    "states": {
+      "harness:scene-shot:native-entity-camel-husk": "green"
+    },
+    "tree_head": "05c133178c1be9c671e6a3ce22d53d650e57a502",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "client_control_delta": {
+    "fix_patch_id": "cfd751e8a7cf29df29cd73cda8677277e3ad3286",
+    "paths": [
+      "assets/krasnokamen/models/entity/camel.json",
+      "assets/krasnokamen/models/entity/camel_husk.json"
+    ]
+  },
+  "candidate_refs": {
+    "client:krasnokamen-client:entities::animation_tests::camel_back_and_saddle_carry_the_received_standing_and_sitting_seat": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/ClientNativeA/.analysis/validation/20261128T142145-ledger-promote-fiw0wm3w"
+}

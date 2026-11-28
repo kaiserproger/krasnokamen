@@ -4,8 +4,11 @@ title = "15 stained-glass-pane GUI icons ≈1.5× too opaque (0.70 vs 0.46); cau
 area = "client"
 repro = "source"
 severity = "major"
-status = "open"
+status = "fixed"
 source = "/run/media/kaiserroman/games/solaris-work/scenarios/terra-armada-20261101/model-audit/sonnet-model-remainder-20261103.md:125"
-regression = ["client:krasnokamen-client:ui::state::item_projection_tests::gui_blended_item_draws_only_the_facing_side_after_rotation"]
-fix_commit = "client:83994480"
+proving_assertions = { "harness:scene-shot:native-pane-gui" = "pane_icon_single_facing_quad" }
+proving_refs = ["harness:scene-shot:native-pane-gui"]
+regression = ["client:krasnokamen-client:ui::state::item_projection_tests::gui_blended_item_draws_only_the_facing_side_after_rotation", "harness:scene-shot:native-pane-gui"]
+fix_commit = "client:a7d204d8f5ee0e9cfce53f483c75aef37a7a09a8"
 repro_check = "control receipts/XClientUi/controls-2.log: 83994480's cull hunk no longer applies as a patch (reflowed by 9a645aa9), so its added lines were removed verbatim (quoted byte-identical in controls/pane-alpha-reverted-lines.txt) -> 12 vs 6 indices, both slab faces blended. The ref asserts the mechanism (one viewer-facing blended quad), a proxy for the audit's 0.70-vs-0.46 pixel value; the pixel check is the stage-3 GUI gate. area=client, candidate"
+promotion = "docs/bugs/promotions/MODEL-PANE-ALPHA.json"

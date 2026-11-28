@@ -288,6 +288,97 @@ def check_shield_gui(probe: ProbeSteps, artifact: Path) -> None:
     ]
 
 
+def _mask_points(empty, items, box) -> list[tuple[int, int]]:
+    """Pixels inside `box` that differ between the empty and the item frame."""
+    return [(x, y) for x in range(box[0], box[2]) for y in range(box[1], box[3])
+            if max(abs(p - q) for p, q in zip(empty.getpixel((x, y)), items.getpixel((x, y)))) > 25]
+
+
+def _mask_mean(points: list[tuple[int, int]], image) -> tuple[float, float, float]:
+    total = [0.0, 0.0, 0.0]
+    for x, y in points:
+        pixel = image.getpixel((x, y))
+        for channel in range(3):
+            total[channel] += pixel[channel]
+    count = max(len(points), 1)
+    return (total[0] / count, total[1] / count, total[2] / count)
+
+
+def _chroma(rgb: tuple[float, float, float]) -> float:
+    return max(rgb) - min(rgb)
+
+
+def check_pane_gui(probe: ProbeSteps, artifact: Path) -> None:
+    """MODEL-PANE-ALPHA: a blended stained-glass-pane GUI icon draws one facing quad.
+
+    `83994480` added the rear-face cull to `ui::state::append_item`: the GUI overlay
+    has no depth attachment, so an ordinary translucent/cutout item model used to
+    blend both coincident faces into the same icon pixels. Over the same hotbar
+    background the icon's own chroma is `a * chroma(texture)` with one blend and
+    `(2 - a) * a * chroma(texture)` with two, so the pane icon's chroma against the
+    frame's own opaque reference - the same-dye `red_wool` block icon in the next
+    slot, whose faces render at `a = 1` - is the effective opacity of the icon,
+    measured from pixels with no probe.
+
+    Measured on the pinned pair (2026-11-28): the wool icon reads the same 54.122
+    chroma on both arms, the pane icon 37.949 with the cull (ratio 0.7012) and
+    57.403 without it (ratio 1.0606) - 1.512x, the `2 - a` of a double blend at
+    `a = 0.47`, i.e. the audit's "~1.5x too opaque". The 0.86 ceiling sits between
+    the two (23% above the candidate, 19% below the control) and the exact numbers
+    are reported, so a run states the icon's opacity instead of a pass/fail alone.
+    """
+    shots = _qa._load_shots(probe, artifact, ("cells-empty", "cells-items"))
+    empty_f, items_f = shots["cells-empty"][0], shots["cells-items"][0]
+    probe.check("cells_camera_unchanged", all(
+        abs(a - b) < 0.01 for a, b in zip(empty_f["camera_position"], items_f["camera_position"])
+    ) and abs(empty_f["yaw"] - items_f["yaw"]) < 0.01
+      and abs(empty_f["pitch"] - items_f["pitch"]) < 0.01)
+    empty, items = shots["cells-empty"][1], shots["cells-items"][1]
+    # The same fixed hotbar geometry `check_shield_gui` measures at GUI scale 3.
+    slot = lambda index: (368 + 62 * index, 656, 428 + 62 * index, 718)
+    pane_box, wool_box, paper_box = slot(0), slot(1), slot(2)
+    probe.report["pane_gui_slot_boxes"] = [list(pane_box), list(wool_box), list(paper_box)]
+    pane_points = _mask_points(empty, items, pane_box)
+    wool_points = _mask_points(empty, items, wool_box)
+    paper_points = _mask_points(empty, items, paper_box)
+    probe.check("pane_icon_visible", len(pane_points) >= 200)
+    probe.check("wool_icon_visible", len(wool_points) >= 400)
+    probe.check("paper_icon_visible", len(paper_points) >= 400)
+    if not (pane_points and wool_points):
+        probe.check("pane_icon_single_facing_quad", False)
+        return
+    pane_delta = _chroma(_mask_mean(pane_points, items)) - _chroma(_mask_mean(pane_points, empty))
+    wool_delta = _chroma(_mask_mean(wool_points, items)) - _chroma(_mask_mean(wool_points, empty))
+    ratio = pane_delta / wool_delta if wool_delta > 0 else 0.0
+    probe.report["pane_gui_icon_pixels"] = {
+        "pane": len(pane_points), "wool": len(wool_points), "paper": len(paper_points),
+    }
+    probe.report["pane_gui_chroma_delta"] = {"pane": round(pane_delta, 3), "wool": round(wool_delta, 3)}
+    probe.report["pane_gui_effective_opacity"] = round(ratio, 4)
+    probe.check("pane_icon_single_facing_quad", ratio <= 0.86)
+    probe.report["visual_review_required"] = [
+        "Inspect cells-items.png: the icons are the pane and the same-dye wool; the numbers are opacity."
+    ]
+
+
+def check_entity_camel_husk(probe: ProbeSteps, artifact: Path) -> None:
+    """MODEL-OPUS-N4: `camel_husk` submits the vanilla 26.3 camel rig, not the old one.
+
+    `ee258651` rewrites `camel.json` and `camel_husk.json` to `camel#main`: the invented
+    camel's separate `neck` bone and `humps` cube become the vanilla head, ears, hump and
+    tail. Both rigs hold 12 cubes (72 quads, 432 indices) nested in their bones, so a
+    cube count cannot separate them; the layer's own x-span can. Model units are 1/16
+    block, so the vanilla camel body's -7.5..7.5 is 0.9375 blocks wide against the
+    invented rig's -6..6 = 0.75: the 0.85 floor sits between the two arms. Measured on the
+    pinned pair (2026-11-28): 0.942 with the fix against 0.75 without it (the authored span
+    plus the standing pose's leg bob), with the cube count 432/72 unchanged on both arms.
+    `rig_layer_spans` carries the numbers; `minecraft:camel_husk` is not a `crowd::KINDS`
+    member, so the mob stays on the CPU path and reports its layers.
+    """
+    _check_cpu_rig_layer(probe, artifact, "camel-husk", "minecraft:camel_husk",
+                         "camel-husk-entities", 432, 72, x_span_floor=0.85)
+
+
 def check_entity_fire(probe: ProbeSteps, artifact: Path) -> None:
     """MODEL-ENTITY-FIRE: the burning entity's fire layer carries the vanilla flame bands.
 
@@ -1520,7 +1611,8 @@ def _rig_body_layer(extraction: dict):
 
 
 def _check_cpu_rig_layer(probe: ProbeSteps, artifact: Path, shot: str, entity_type: str,
-                         dump_name: str, indices: int, quads: int) -> None:
+                         dump_name: str, indices: int, quads: int,
+                         x_span_floor: float | None = None) -> None:
     """One CPU-path mob's rig submits exactly its authored cube layer, and its fixtures hold.
 
     Shared body of the mob-rig scenes: the `empty` frame carries no `EntityCutout` slice, the
@@ -1569,6 +1661,9 @@ def _check_cpu_rig_layer(probe: ProbeSteps, artifact: Path, shot: str, entity_ty
     # number (six quads per cube, nested bones included), the fixed rig's the candidate's.
     probe.check("rig_layer_indices",
                 int(layer.get("indices") or 0) == indices and int(layer.get("quads") or 0) == quads)
+    if x_span_floor is not None:
+        probe.report["rig_layer_x_span_floor"] = x_span_floor
+        probe.check("rig_layer_x_span_at_least", spans[0] >= x_span_floor)
 
 
 def check_entity_bogged(probe: ProbeSteps, artifact: Path) -> None:
