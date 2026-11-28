@@ -168,27 +168,6 @@ the previous one's handoff.
   (`receipts/<lane>/HANDOFF.md`) and starts a new context before the next
   task; it does not carry 150–260k tokens of a finished task into every turn.
 
-### Current executor roster (owner D156, 2026-11-28)
-
-Owner decision; supersedes the D69/D83 routing above wherever they conflict.
-
-- **Main** (`modelRoles.default`): `kimi-code/k3.1-pro-highspeed:high`. Kimi Code
-  login is independent per host (device login); never copy the OAuth refresh
-  family between machines. `Highspeed` bills **2× usage cost** and is reserved
-  for the hero seat.
-- **Advisor** (`modelRoles.advisor`): `openai-codex/gpt-6.2-sol:xhigh`.
-- **Executors**: `worker-sol` = `openai-codex/gpt-6.2-sol`, `worker-terra` =
-  `openai-codex/gpt-6.1-terra`, `worker-deepseek` =
-  `opencode-go/deepseek-v4.1-flash`.
-- **Kimi for executors**: plain `kimi-code/k3.1-pro` (1× usage cost), and for
-  rows that do not need the top seat the weaker variants `kimi-code/k3` (1M),
-  `kimi-code/k3-256k` (262K), `kimi-code/kimi-for-coding` (33K out),
-  `kimi-code/kimi-for-coding-highspeed`, `kimi-code/kimi-k2.7-code`.
-  **Never** hand `k3.1-pro-highspeed` to pool executors: it doubles quota burn.
-- Selectors are read from `omp models` on the host. Roles are written by the
-  `/model` picker or `config.yml`; `omp config set modelRoles.*` fails with
-  unknown setting.
-
 ### Model routing while Claude is out (owner D69)
 
 Owner D69, 2026-11-20, reported the Claude weekly limit at 98%. Owner D83,
@@ -222,6 +201,29 @@ Mistral until 1 December (no reset time specified). Decisions:
   session, not the definition's.
 - Not decided: GLM 5.3 as a reviewer (owner idea only) and whether this routing
   ends with the Monday reset (ask the owner then).
+
+### Current executor roster (owner D156, 2026-11-28)
+
+Owner decision; supersedes the D69/D83 routing above wherever they conflict.
+
+- **Main** (`modelRoles.default`): `kimi-code/k3.1-pro:high` (owner D156a,
+  2026-11-28: the plain variant; `k3.1-pro-highspeed` stays off the hero seat
+  unless the owner asks for it by name — it bills **2× usage cost** and is
+  faster at ~2× token cost, which does not by itself justify switching back).
+  Kimi Code login is independent per host (device login); never copy the OAuth
+  refresh family between machines.
+- **Advisor** (`modelRoles.advisor`): `openai-codex/gpt-6.2-sol:xhigh`.
+- **Executors**: `worker-sol` = `openai-codex/gpt-6.2-sol`, `worker-terra` =
+  `openai-codex/gpt-6.1-terra`, `worker-deepseek` =
+  `opencode-go/deepseek-v4.1-flash`.
+- **Kimi for executors**: plain `kimi-code/k3.1-pro` (1× usage cost), and for
+  rows that do not need the top seat the weaker variants `kimi-code/k3` (1M),
+  `kimi-code/k3-256k` (262K), `kimi-code/kimi-for-coding` (33K out),
+  `kimi-code/kimi-for-coding-highspeed`.
+  **Never** hand `k3.1-pro-highspeed` to pool executors: it doubles quota burn.
+- Selectors are read from `omp models` on the host. Roles are written by the
+  `/model` picker or `config.yml`; `omp config set modelRoles.*` fails with
+  unknown setting.
 
 ### Fleet speed rules
 
