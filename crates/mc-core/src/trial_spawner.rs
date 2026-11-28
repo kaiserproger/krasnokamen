@@ -480,7 +480,7 @@ fn pending_tick(state: &mut TickState, spawner: &mut Spawner, changes: &mut Chan
     if let Some(slot) = state.entities.slot_of_uuid(pending.uuid) {
         state.entities.set_pos(slot, pending.position);
         let (body, row) = state.entities.parts_mut(slot);
-        body.movement = crate::blueprint::MovementClass::Stationary;
+        body.movement = mc_blueprint::MovementClass::Stationary;
         row.controls.no_ai = true;
     }
     if state.tick < pending.deadline {
@@ -562,7 +562,7 @@ fn spawn_ominous_item(
     let id = state.spawn_mob(type_id, at, 1.0);
     let slot = state.entities.slot_of(id).expect("spawned marker");
     let (body, row) = state.entities.parts_mut(slot);
-    body.movement = crate::blueprint::MovementClass::Stationary;
+    body.movement = mc_blueprint::MovementClass::Stationary;
     row.controls.no_ai = true;
     row.controls.invulnerable = true;
     row.persistent = true;

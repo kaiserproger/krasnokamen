@@ -15,8 +15,8 @@ use mc_data::items::krasnokamen_required_items;
 use mc_physics::BlockMaterialIds;
 use mc_world::BlockRegistry;
 
-use crate::blueprint::{MobBlueprint, finish_blueprints, vanilla_blueprints};
 use crate::config::CoreError;
+use mc_blueprint::{MobBlueprint, finish_blueprints, vanilla_blueprints};
 
 type LoadedVanillaData = (
     mc_data::item_components::ItemFactsTable,
@@ -112,7 +112,7 @@ pub struct RegistryTables {
     /// Resolved block states the tick needs by name.
     pub states: ResolvedStates,
     /// Mob blueprints keyed by blueprint key (protocol entity type id, or a
-    /// data-defined [`CUSTOM_TYPE_FLAG`](crate::blueprint::CUSTOM_TYPE_FLAG)
+    /// data-defined [`CUSTOM_TYPE_FLAG`](mc_blueprint::CUSTOM_TYPE_FLAG)
     /// key). Mutate only through methods that rebuild `blueprint_index`.
     pub(crate) blueprints: Vec<(u32, MobBlueprint)>,
     /// Dense key -> position in `blueprints` (`u32::MAX` = none); vanilla
@@ -603,11 +603,16 @@ impl CoreRegistry {
         crate::special_mobs::extend_blueprints(&entity_types, &entity_loot, &mut blueprints);
         crate::copper_golem::extend_blueprints(&entity_types, &mut blueprints);
         crate::end_fight::extend_blueprints(&entity_types, &mut blueprints);
-        crate::species::extend_blueprints(&entity_types, &items, &entity_loot, &mut blueprints);
+        mc_blueprint::species::extend_blueprints(
+            &entity_types,
+            &items,
+            &entity_loot,
+            &mut blueprints,
+        );
         crate::projectiles::extend_blueprints(&entity_types, &mut blueprints);
         crate::vehicles::extend_blueprints(&entity_types, &mut blueprints);
         finish_blueprints(&entity_types, &mut blueprints);
-        crate::species::apply_food_tags(&tags, &mut blueprints);
+        mc_blueprint::species::apply_food_tags(&tags, &mut blueprints);
         let name = |id: &str| Identifier::parse(id).expect("vanilla entity identifier parses");
         let item_type_id = entity_types
             .id_of(&name("minecraft:item"))
@@ -811,7 +816,7 @@ impl CoreRegistry {
     /// bound violation, unknown reference or duplicate id is a load error.
     pub fn register_blueprint(
         &mut self,
-        definition: crate::blueprint::MobBlueprintDef,
+        definition: mc_blueprint::MobBlueprintDef,
     ) -> Result<u32, CoreError> {
         if self
             .blueprints
@@ -826,7 +831,7 @@ impl CoreRegistry {
         let ordinal = self
             .blueprints
             .iter()
-            .filter(|(id, _)| id & crate::blueprint::CUSTOM_TYPE_FLAG != 0)
+            .filter(|(id, _)| id & mc_blueprint::CUSTOM_TYPE_FLAG != 0)
             .count();
         let blueprint = definition
             .admit(ordinal, &self.entity_types, &self.entity_loot)
@@ -846,7 +851,7 @@ impl CoreRegistry {
 }
 
 fn index_slot(type_id: u32) -> usize {
-    if type_id & crate::blueprint::CUSTOM_TYPE_FLAG == 0 {
+    if type_id & mc_blueprint::CUSTOM_TYPE_FLAG == 0 {
         type_id as usize
     } else {
         mc_data::entity_types::ENTITY_TYPE_COUNT + ((type_id >> 16) & 0x7FFF) as usize

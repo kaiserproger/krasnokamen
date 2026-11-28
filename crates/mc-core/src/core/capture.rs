@@ -22,7 +22,7 @@ pub(crate) enum VariantError {
 pub(crate) fn variant_from_vanilla_entity(
     record: &mc_data::entity_nbt::VanillaEntity,
 ) -> Result<Option<(u8, mc_data::entity_data_value::EntityDataValue)>, VariantError> {
-    let Some(registry) = crate::blueprint::variant_registry(&record.id) else {
+    let Some(registry) = mc_blueprint::variant_registry(&record.id) else {
         return Ok(None);
     };
     let Some((_, tag)) = record.extra_fields.iter().find(|(key, _)| key == "variant") else {
@@ -35,7 +35,7 @@ pub(crate) fn variant_from_vanilla_entity(
         .map_err(|_| VariantError::Malformed(format!("variant: invalid identifier {name}")))?;
     let value = mc_data::required_registry_entry_id(registry, &id)
         .ok_or_else(|| VariantError::Unknown(name.to_string()))?;
-    Ok(crate::blueprint::variant_data(&record.id, value))
+    Ok(mc_blueprint::variant_data(&record.id, value))
 }
 
 /// Add the checkpoint entity's variant to its restored appearance. A corrupt
@@ -69,7 +69,7 @@ pub(crate) fn validate_variant_images(
     extra: &[(u8, crate::journal::EntityDataValueImage)],
 ) -> Result<(), String> {
     use mc_data::entity_data_value::EntityDataValue as V;
-    let species_index = crate::blueprint::variant_data(name, 0).map(|(index, _)| index);
+    let species_index = mc_blueprint::variant_data(name, 0).map(|(index, _)| index);
     for (index, image) in extra {
         let value = restore_data_value(image);
         let (V::ChickenVariant(id)
@@ -82,8 +82,8 @@ pub(crate) fn validate_variant_images(
             }
             continue;
         };
-        let belongs = crate::blueprint::variant_data(name, id) == Some((*index, value));
-        let registry = crate::blueprint::variant_registry(name).filter(|_| belongs);
+        let belongs = mc_blueprint::variant_data(name, id) == Some((*index, value));
+        let registry = mc_blueprint::variant_registry(name).filter(|_| belongs);
         let Some(registry) = registry else {
             return Err(format!(
                 "variant data index {index}: value does not belong to {name}"
@@ -109,7 +109,7 @@ pub(crate) fn appearance_from_vanilla_entity(
     };
     if let Some(wool) = record.sheep_wool {
         image.extra.push((
-            crate::blueprint::SHEEP_WOOL_DATA_INDEX,
+            mc_blueprint::SHEEP_WOOL_DATA_INDEX,
             crate::journal::EntityDataValueImage::Byte(wool as i8),
         ));
     }
@@ -455,7 +455,7 @@ pub(super) fn entity_capture_record(
             || blueprint
                 .goals
                 .iter()
-                .any(|goal| goal.kind == crate::blueprint::GoalKind::Breed)
+                .any(|goal| goal.kind == mc_blueprint::GoalKind::Breed)
     });
     let mut extra_fields = row
         .villager
@@ -479,27 +479,27 @@ pub(super) fn entity_capture_record(
             mc_nbt::Tag::Byte(i8::from(row.appearance.baby)),
         ));
     }
-    if let Some(registry) = crate::blueprint::variant_registry(&name)
+    if let Some(registry) = mc_blueprint::variant_registry(&name)
         && let Some(variant) = row.appearance.extra.iter().find_map(|(index, value)| {
             let id = match (name.as_str(), *index, value) {
                 (
-                    crate::blueprint::VARIANT_CHICKEN,
-                    crate::blueprint::CHICKEN_VARIANT_DATA_INDEX,
+                    mc_blueprint::VARIANT_CHICKEN,
+                    mc_blueprint::CHICKEN_VARIANT_DATA_INDEX,
                     mc_data::entity_data_value::EntityDataValue::ChickenVariant(id),
                 )
                 | (
-                    crate::blueprint::VARIANT_COW,
-                    crate::blueprint::COW_VARIANT_DATA_INDEX,
+                    mc_blueprint::VARIANT_COW,
+                    mc_blueprint::COW_VARIANT_DATA_INDEX,
                     mc_data::entity_data_value::EntityDataValue::CowVariant(id),
                 )
                 | (
-                    crate::blueprint::VARIANT_PIG,
-                    crate::blueprint::PIG_VARIANT_DATA_INDEX,
+                    mc_blueprint::VARIANT_PIG,
+                    mc_blueprint::PIG_VARIANT_DATA_INDEX,
                     mc_data::entity_data_value::EntityDataValue::PigVariant(id),
                 )
                 | (
-                    crate::blueprint::VARIANT_ZOMBIE_NAUTILUS,
-                    crate::blueprint::ZOMBIE_NAUTILUS_VARIANT_DATA_INDEX,
+                    mc_blueprint::VARIANT_ZOMBIE_NAUTILUS,
+                    mc_blueprint::ZOMBIE_NAUTILUS_VARIANT_DATA_INDEX,
                     mc_data::entity_data_value::EntityDataValue::ZombieNautilusVariant(id),
                 ) => *id,
                 _ => return None,
@@ -515,10 +515,10 @@ pub(super) fn entity_capture_record(
     extra_fields.extend(
         crate::journal::EntityStateImage::from_row(body, row).to_fields(&view.registry.blocks),
     );
-    if type_id & crate::blueprint::CUSTOM_TYPE_FLAG != 0 {
+    if type_id & mc_blueprint::CUSTOM_TYPE_FLAG != 0 {
         let presentation = view
             .registry
-            .entity_type_name(crate::blueprint::wire_type_id(type_id))?;
+            .entity_type_name(mc_blueprint::wire_type_id(type_id))?;
         extra_fields.push((
             "krasnokamen:Presentation".into(),
             mc_nbt::Tag::String(presentation.into()),

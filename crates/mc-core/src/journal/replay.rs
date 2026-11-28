@@ -419,7 +419,7 @@ impl EntityStateImage {
                     || blueprint
                         .goals
                         .iter()
-                        .any(|goal| goal.kind == crate::blueprint::GoalKind::Breed)
+                        .any(|goal| goal.kind == mc_blueprint::GoalKind::Breed)
             });
         let (entity_life, love) = crate::entity_life::from_record(record, ageable);
         let mut image = Self {

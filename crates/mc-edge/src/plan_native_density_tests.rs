@@ -268,7 +268,7 @@ fn edge_plan_native_density_bench() {
 #[test]
 #[ignore = "release performance receipt; not a correctness gate"]
 fn edge_plan_native_delta_bench() {
-    use mc_core::blueprint::MovementClass;
+    use mc_blueprint::MovementClass;
     use mc_core::entities::{ColdFields, EntityKind, EntityStore};
 
     let shared_appearance = Arc::new(EntityAppearance::default());

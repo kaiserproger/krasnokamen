@@ -169,7 +169,7 @@ pub(crate) fn restore(state: &mut TickState, slot: EntitySlot) {
     let Some(record) = row.tnt else {
         return;
     };
-    body.movement = crate::blueprint::MovementClass::Stationary;
+    body.movement = mc_blueprint::MovementClass::Stationary;
     body.height = HEIGHT;
     row.speed = 0.0;
     row.attack_damage = 0.0;

@@ -55,7 +55,7 @@ fn equal_item_better(new: &ItemStack, old: &ItemStack) -> bool {
 /// tools, damage within a weapon class, durability/enchantment for equal items.
 fn better(
     registry: &crate::registry::CoreRegistry,
-    capabilities: crate::blueprint::Capabilities,
+    capabilities: mc_blueprint::Capabilities,
     new: &ItemStack,
     old: Option<&ItemStack>,
 ) -> bool {

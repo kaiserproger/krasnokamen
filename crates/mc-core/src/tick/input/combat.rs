@@ -221,9 +221,9 @@ pub(in crate::tick) fn attack(
                 || crate::taming::excluded_sweep(row)
                 || !matches!(
                     body.movement,
-                    crate::blueprint::MovementClass::Walker
-                        | crate::blueprint::MovementClass::Swimmer
-                        | crate::blueprint::MovementClass::Player
+                    mc_blueprint::MovementClass::Walker
+                        | mc_blueprint::MovementClass::Swimmer
+                        | mc_blueprint::MovementClass::Player
                 )
             {
                 continue;

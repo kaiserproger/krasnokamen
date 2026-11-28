@@ -1,0 +1,20 @@
+[package]
+name = "mc-blueprint"
+description = "Mob blueprints as data: movement class, goals, capabilities and vanilla tables (Krasnokamen)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+mc-data = { path = "../mc-data" }
+mc-script = { path = "../mc-script" }
+serde = { workspace = true }
+# `MobBlueprintDef` is parsed from data-pack JSON: keep the exact float parsing
+# mc-core used for the same text (ADR 0016 admission).
+serde_json = { workspace = true, features = ["float_roundtrip"] }

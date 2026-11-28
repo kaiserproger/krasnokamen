@@ -177,9 +177,9 @@ fn retained_frame_markers_stay_recoverable_at_limit() {
 
 #[test]
 fn spatial_candidates_match_dense_frames_and_bound_work() {
-    use crate::blueprint::MovementClass;
     use crate::boundary::EntityAppearance;
     use crate::entities::{ColdFields, EntityKind, EntityStore};
+    use mc_blueprint::MovementClass;
     use mc_domain::EntityId;
 
     for count in [0, 10_000, 100_000] {

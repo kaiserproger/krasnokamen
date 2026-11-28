@@ -128,7 +128,7 @@ pub(crate) fn sync_appearance(
         return;
     };
     let (half_width, height) =
-        crate::blueprint::blueprint_dimensions(blueprint, baby, villager.sleeping);
+        mc_blueprint::blueprint_dimensions(blueprint, baby, villager.sleeping);
     let speed = if zombie {
         Some(if baby { 6.45 } else { 4.3 })
     } else {

@@ -50,7 +50,7 @@ pub(super) struct ReadRow {
     /// Velocity written last tick: the standing decision between AI thinks.
     pub(super) vel: [f64; 3],
     pub(super) rotation: [f32; 3],
-    pub(super) movement: crate::blueprint::MovementClass,
+    pub(super) movement: mc_blueprint::MovementClass,
     pub(super) air_supply: i32,
     pub(super) horizontal_impulse: [f64; 2],
     pub(super) alive: bool,
@@ -74,7 +74,7 @@ pub(super) struct ReadRow {
     pub(super) hops: bool,
     pub(super) hop_aggressive: bool,
     pub(super) avoids_armadillos: bool,
-    pub(super) aquatic_control: crate::species::AquaticControl,
+    pub(super) aquatic_control: mc_blueprint::species::AquaticControl,
     /// Resolved from the blueprint's goal set (data, not type names).
     pub(super) chaser: bool,
     /// Breed goal, eligibility, adulthood, cooldown and love checked once.
@@ -478,7 +478,7 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
                     && state.entities.row(slot).health > 0.0
                     && !crate::axolotl::playing_dead(state.entities.row(slot))
                     && mc_data::entity_types::entity_type_contract_26_1_2_by_protocol_id(
-                        crate::blueprint::wire_type_id(type_id),
+                        mc_blueprint::wire_type_id(type_id),
                     )
                     .is_some_and(|contract| {
                         contract.behavior.archetype

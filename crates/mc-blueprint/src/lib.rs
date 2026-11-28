@@ -8,6 +8,8 @@
 //! blueprints enter through [`MobBlueprintDef::admit`] and fail closed on any
 //! field outside its [`limits`].
 
+pub mod species;
+
 use std::ops::RangeInclusive;
 use std::sync::LazyLock;
 
@@ -19,41 +21,37 @@ use crate::species::AquaticControl;
 /// never leave it a rounding step inside a block.
 /// The vanilla type name of the player body; one literal keys every player
 /// contract lookup in the crate.
-pub(crate) const PLAYER_TYPE_NAME: &str = "minecraft:player";
+pub const PLAYER_TYPE_NAME: &str = "minecraft:player";
 
 /// The vanilla type name of the falling block (a non-living body with a
 /// contract entry of its own).
-pub(crate) const FALLING_BLOCK_TYPE_NAME: &str = "minecraft:falling_block";
+pub const FALLING_BLOCK_TYPE_NAME: &str = "minecraft:falling_block";
 
-pub(crate) fn contract_dimensions(name: &str) -> mc_data::entity_types::EntityDimensions {
+pub fn contract_dimensions(name: &str) -> mc_data::entity_types::EntityDimensions {
     mc_data::entity_types::entity_type_contract_26_1_2_by_name(name)
         .map(mc_data::entity_types::canonical_dimensions)
         .expect("the vanilla entity contract carries every simulated type")
 }
 
-pub(crate) static PLAYER_BODY: LazyLock<mc_data::entity_types::EntityDimensions> =
+pub static PLAYER_BODY: LazyLock<mc_data::entity_types::EntityDimensions> =
     LazyLock::new(|| contract_dimensions(PLAYER_TYPE_NAME));
 
 /// Vanilla `Pose.FALL_FLYING` body height (`EntityDimensions.scalable(0.6F, 0.6F)`),
 /// widened exactly from the f32 contract.
-pub(crate) const PLAYER_FALL_FLYING_HEIGHT: f64 = 0.6_f32 as f64;
+pub const PLAYER_FALL_FLYING_HEIGHT: f64 = 0.6_f32 as f64;
 
 /// Vanilla `Pose.CROUCHING` body height (`EntityDimensions.scalable(0.6F, 1.5F)`).
-pub(crate) const PLAYER_CROUCHING_HEIGHT: f64 = 1.5_f32 as f64;
+pub const PLAYER_CROUCHING_HEIGHT: f64 = 1.5_f32 as f64;
 
 /// Vanilla `Pose.SLEEPING` square body (`EntityDimensions.scalable(0.2F, 0.2F)`).
-pub(crate) const SLEEPING_POSE_SIZE: f64 = 0.2_f32 as f64;
+pub const SLEEPING_POSE_SIZE: f64 = 0.2_f32 as f64;
 
 /// Vanilla `LivingEntity#getDefaultDimensions` for a mob blueprint: the sleeping
 /// pose's square body, otherwise the blueprint's own contract body halved for a
 /// baby (exact). The blueprint already carries the f32 contract width, so a live
 /// refresh (`sync_appearance`, `stand_up`, warden poses) cannot overwrite it with
 /// a hand-written table.
-pub(crate) fn blueprint_dimensions(
-    blueprint: &MobBlueprint,
-    baby: bool,
-    sleeping: bool,
-) -> (f64, f64) {
+pub fn blueprint_dimensions(blueprint: &MobBlueprint, baby: bool, sleeping: bool) -> (f64, f64) {
     if sleeping {
         return (SLEEPING_POSE_SIZE / 2.0, SLEEPING_POSE_SIZE);
     }
@@ -66,7 +64,7 @@ pub(crate) fn blueprint_dimensions(
 /// age (a baby is exactly half). One source for every live body size, so a
 /// villager writing `sync_appearance` cannot overwrite the contract with a
 /// hand-written table entry.
-pub(crate) fn living_dimensions(name: &str, baby: bool, sleeping: bool) -> (f64, f64) {
+pub fn living_dimensions(name: &str, baby: bool, sleeping: bool) -> (f64, f64) {
     if sleeping {
         return (SLEEPING_POSE_SIZE / 2.0, SLEEPING_POSE_SIZE);
     }
@@ -75,7 +73,7 @@ pub(crate) fn living_dimensions(name: &str, baby: bool, sleeping: bool) -> (f64,
     (dimensions.half_width() * scale, dimensions.height * scale)
 }
 
-pub(crate) static FALLING_BLOCK_BODY: LazyLock<mc_data::entity_types::EntityDimensions> =
+pub static FALLING_BLOCK_BODY: LazyLock<mc_data::entity_types::EntityDimensions> =
     LazyLock::new(|| contract_dimensions(FALLING_BLOCK_TYPE_NAME));
 
 /// How the entity phase moves this mob. Selects a [`mc_physics`]
@@ -318,10 +316,10 @@ pub enum TamingProfile {
 }
 
 impl TamingProfile {
-    pub(crate) fn equine(self) -> bool {
+    pub fn equine(self) -> bool {
         matches!(self, Self::Equine | Self::PackEquine | Self::SterileEquine)
     }
-    pub(crate) fn collared(self) -> bool {
+    pub fn collared(self) -> bool {
         matches!(self, Self::BonePet | Self::FishPet)
     }
 }
@@ -380,7 +378,7 @@ pub const FUSE_TICKS: u32 = 30;
 pub const CREEPER_POWER: f32 = 3.0;
 
 /// Vanilla categories, caps and despawn distances share the data contract.
-pub use mc_data::entity_types::MobCategory;
+use mc_data::entity_types::MobCategory;
 
 /// One mob type as data.
 #[derive(Debug, Clone, PartialEq)]
@@ -541,7 +539,7 @@ impl MobBlueprintDef {
 
     /// Validate against the [`limits`] and build the blueprint with key
     /// `ordinal`. Any violation is a load error naming the field.
-    pub(crate) fn admit(
+    pub fn admit(
         mut self,
         ordinal: usize,
         entity_types: &mc_data::entity_types::EntityTypeRegistry,
@@ -739,12 +737,12 @@ pub const COW_VARIANT_DATA_INDEX: u8 = 18;
 pub const PIG_VARIANT_DATA_INDEX: u8 = 19;
 pub const ZOMBIE_NAUTILUS_VARIANT_DATA_INDEX: u8 = 21;
 
-pub(crate) const VARIANT_CHICKEN: &str = "minecraft:chicken";
-pub(crate) const VARIANT_COW: &str = "minecraft:cow";
-pub(crate) const VARIANT_PIG: &str = "minecraft:pig";
-pub(crate) const VARIANT_ZOMBIE_NAUTILUS: &str = "minecraft:zombie_nautilus";
+pub const VARIANT_CHICKEN: &str = "minecraft:chicken";
+pub const VARIANT_COW: &str = "minecraft:cow";
+pub const VARIANT_PIG: &str = "minecraft:pig";
+pub const VARIANT_ZOMBIE_NAUTILUS: &str = "minecraft:zombie_nautilus";
 
-pub(crate) fn variant_registry(entity: &str) -> Option<&'static str> {
+pub fn variant_registry(entity: &str) -> Option<&'static str> {
     match entity {
         VARIANT_CHICKEN => Some("chicken_variant"),
         VARIANT_COW => Some("cow_variant"),
@@ -754,7 +752,7 @@ pub(crate) fn variant_registry(entity: &str) -> Option<&'static str> {
     }
 }
 
-pub(crate) fn variant_data(
+pub fn variant_data(
     entity: &str,
     value: u32,
 ) -> Option<(u8, mc_data::entity_data_value::EntityDataValue)> {

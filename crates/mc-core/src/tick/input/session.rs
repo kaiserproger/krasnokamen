@@ -254,12 +254,12 @@ pub(in crate::tick) fn join(
             pickup_delay: 0,
             item: None,
             appearance,
-            movement: crate::blueprint::MovementClass::Player,
-            half_width: crate::blueprint::PLAYER_BODY.half_width(),
+            movement: mc_blueprint::MovementClass::Player,
+            half_width: mc_blueprint::PLAYER_BODY.half_width(),
             height: if fall_flying {
-                crate::blueprint::PLAYER_FALL_FLYING_HEIGHT
+                mc_blueprint::PLAYER_FALL_FLYING_HEIGHT
             } else {
-                crate::blueprint::PLAYER_BODY.height
+                mc_blueprint::PLAYER_BODY.height
             },
             speed: 4.3,
             attack_damage: 1.0,

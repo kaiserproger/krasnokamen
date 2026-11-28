@@ -52,7 +52,7 @@ pub(crate) fn spawn(
                 health: 5.0,
                 ..Default::default()
             }),
-            movement: crate::blueprint::MovementClass::Item,
+            movement: mc_blueprint::MovementClass::Item,
             half_width: 0.25,
             height: 0.5,
             speed: 0.0,

@@ -7,12 +7,12 @@ mod shooters;
 mod summons;
 mod wither;
 
-use crate::blueprint::GoalKind;
 use crate::boundary::EntityEvent;
 use crate::effects::{ActiveEffect, EffectId};
 use crate::entities::EntitySlot;
 use crate::intent::{DamageSource, Footprint, Intent, IntentKind};
 use crate::tick::TickState;
+use mc_blueprint::GoalKind;
 use mc_data::entity_data_value::EntityDataValue;
 use mc_domain::EntityId;
 use mc_physics::mth;
@@ -99,7 +99,7 @@ pub(crate) fn crossbow_appearance(state: &mut TickState, slot: EntitySlot) {
     let index = match state.entities.body(slot).kind {
         crate::entities::EntityKind::Mob { type_id } => {
             mc_data::entity_types::entity_type_contract_26_1_2_by_protocol_id(
-                crate::blueprint::wire_type_id(type_id),
+                mc_blueprint::wire_type_id(type_id),
             )
             .and_then(|contract| match contract.name {
                 "minecraft:pillager" => Some(17),
@@ -251,7 +251,7 @@ pub(crate) struct Runtime {
     pub raider_targets: HashMap<EntityId, raiders::HeldTarget>,
 }
 
-pub(crate) fn goal(blueprint: &crate::blueprint::MobBlueprint) -> Option<GoalKind> {
+pub(crate) fn goal(blueprint: &mc_blueprint::MobBlueprint) -> Option<GoalKind> {
     blueprint.goals.iter().map(|goal| goal.kind).find(|kind| {
         matches!(
             kind,

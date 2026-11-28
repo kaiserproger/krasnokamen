@@ -15,7 +15,7 @@
 //!
 //! The counts are printed with `--nocapture` and asserted where they pin a contract.
 use super::*;
-use mc_core::blueprint::MovementClass;
+use mc_blueprint::MovementClass;
 use mc_core::entities::{ColdFields, EntityKind, EntityStore};
 
 const RESIDENTS: i32 = 1008;

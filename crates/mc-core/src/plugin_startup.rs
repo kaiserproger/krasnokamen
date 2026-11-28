@@ -21,9 +21,9 @@ use mc_script::{
 };
 use mc_worldgen::{ClayRule, TerrainGenerator, TreeRule};
 
-use crate::blueprint::MobCategory;
 use crate::config::CoreError;
 use crate::registry::CoreRegistry;
+use mc_data::entity_types::MobCategory;
 
 /// Install the host's actual configure answers and discovery-verified artifacts.
 ///
@@ -55,7 +55,7 @@ pub fn apply(
         .mob_blueprints()
         .map(|(owner, text)| {
             let definition =
-                crate::blueprint::MobBlueprintDef::from_json(text).map_err(CoreError::Registry)?;
+                mc_blueprint::MobBlueprintDef::from_json(text).map_err(CoreError::Registry)?;
             if definition.id.namespace() != owner {
                 return Err(CoreError::Registry(format!(
                     "plugin {owner} cannot define mob {}",
@@ -272,7 +272,7 @@ pub fn world_identity(registry: &CoreRegistry) -> Result<Vec<u8>, CoreError> {
         mob_blueprints: registry
             .blueprints
             .iter()
-            .filter(|(key, _)| key & crate::blueprint::CUSTOM_TYPE_FLAG != 0)
+            .filter(|(key, _)| key & mc_blueprint::CUSTOM_TYPE_FLAG != 0)
             .map(|(_, blueprint)| format!("{blueprint:?}"))
             .collect(),
         ore_profile: registry

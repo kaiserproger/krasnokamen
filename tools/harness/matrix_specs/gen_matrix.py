@@ -1106,7 +1106,7 @@ CODE_DIMS = {
     "living_entity (mc-data entity contracts)": {n: f"mobs.{n}" for n, _, _ in CG["living"]},
     "nonliving_entity (mc-data entity contracts)": {n: CG["map_nonliving"](n) for n in CG["nonliving"]},
     "mob_category (mc-data MobCategory)": {c: f"spawning.natural_{c}" for c in CG["mob_categories"]},
-    "ai_goal (core:blueprint.rs GoalKind)": {g: (GOAL_MAP.get(g) or [None])[0] for g in CG["goal_kinds"]},
+    "ai_goal (crates/mc-blueprint/src/lib.rs GoalKind)": {g: (GOAL_MAP.get(g) or [None])[0] for g in CG["goal_kinds"]},
     "villager_profession (core:villager/mod.rs)": {p: f"villagers.profession_{p}" for p in CG["professions"]},
     "settlement_subcommand (edge:command_tree.rs SETTLEMENT_HELP/ECONOMY)": {**{h: f"settlements.{h.replace(' ', '_')}" for h, _ in CG["settlement_help"]},
                                                                              **{f"{a} {b}": f"settlements.{a}_{b}" for a, b, _ in CG["settlement_eco"]}},

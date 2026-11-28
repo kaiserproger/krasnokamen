@@ -1,4 +1,4 @@
-use crate::blueprint::{Goal, GoalKind, MobBlueprint, MobParams, MovementClass, Sensors};
+use mc_blueprint::{Goal, GoalKind, MobBlueprint, MobParams, MovementClass, Sensors};
 
 pub(crate) fn extend_blueprints(
     types: &mc_data::entity_types::EntityTypeRegistry,
@@ -208,7 +208,7 @@ pub(crate) fn extend_blueprints(
                 .mob_category(),
                 wool: false,
                 spawn_weight: 1,
-                capabilities: crate::blueprint::Capabilities::default(),
+                capabilities: mc_blueprint::Capabilities::default(),
             },
         ));
     }

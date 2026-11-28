@@ -945,7 +945,7 @@ pub(crate) fn tick(state: &mut TickState, intents: &mut Vec<crate::intent::Inten
             if !state.entities.body(target_slot).alive
                 || state.entities.body(target_slot).id == actor
                 || state.entities.body(target_slot).movement
-                    == crate::blueprint::MovementClass::Projectile
+                    == mc_blueprint::MovementClass::Projectile
                 || spin.hit.contains(&row.uuid)
             {
                 continue;

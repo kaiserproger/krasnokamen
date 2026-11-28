@@ -366,7 +366,7 @@ pub(crate) fn supports(state: &TickState, type_id: u32, name: &str, key: &str) -
         | "Pose" => name == "minecraft:armor_stand",
         "Size" => matches!(name, "minecraft:slime" | "minecraft:magma_cube"),
         "facing" => is_painting,
-        "variant" => is_painting || crate::blueprint::variant_registry(name).is_some(),
+        "variant" => is_painting || mc_blueprint::variant_registry(name).is_some(),
         "Value" | "Count" => contract.is_some_and(|c| {
             c.behavior.physical_simulation
                 == mc_data::entity_types::PhysicalSimulationClass::ExperienceOrb
@@ -488,9 +488,9 @@ fn authored_fields(
                 let known = if is_painting {
                     state.registry.paintings.iter().any(|v| v.name == id)
                 } else {
-                    variant = crate::blueprint::variant_registry(name)
+                    variant = mc_blueprint::variant_registry(name)
                         .and_then(|registry| mc_data::required_registry_entry_id(registry, &id))
-                        .and_then(|value| crate::blueprint::variant_data(name, value));
+                        .and_then(|value| mc_blueprint::variant_data(name, value));
                     variant.is_some()
                 };
                 if !known {
@@ -1105,9 +1105,9 @@ pub(crate) fn apply(state: &mut TickState, id: EntityId, mut image: Image) {
     if let Some(wool) = native.sheep_wool {
         appearance
             .extra
-            .retain(|(index, _)| *index != crate::blueprint::SHEEP_WOOL_DATA_INDEX);
+            .retain(|(index, _)| *index != mc_blueprint::SHEEP_WOOL_DATA_INDEX);
         appearance.extra.push((
-            crate::blueprint::SHEEP_WOOL_DATA_INDEX,
+            mc_blueprint::SHEEP_WOOL_DATA_INDEX,
             EntityDataValue::Byte(wool as i8),
         ));
     }

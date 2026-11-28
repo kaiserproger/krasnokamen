@@ -74,7 +74,7 @@ fn fence_knot_anchors_roundtrip_and_break_releases_lead() {
     let knot_slot = slot(&state, knot);
     assert_eq!(
         state.entities.body(knot_slot).movement,
-        crate::blueprint::MovementClass::Stationary
+        mc_blueprint::MovementClass::Stationary
     );
     let fixed = [
         f64::from(p.x) + 0.5,

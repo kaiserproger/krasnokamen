@@ -1,7 +1,7 @@
 //! Reliable wire projection regressions over real entity revisions.
 use super::*;
 use crate::plan::{ChunkPacketCache, TickPlanIndex, plan_viewer};
-use mc_core::blueprint::MovementClass;
+use mc_blueprint::MovementClass;
 use mc_core::boundary::{ChangeSet, EntityAppearance, PlayerChange, TickOutput};
 use mc_core::entities::{ColdFields, EntityKind, EntitySlot, EntityStore};
 use mc_domain::{ConnectionId, EntityId};

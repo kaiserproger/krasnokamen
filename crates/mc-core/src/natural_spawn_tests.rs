@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
-use crate::blueprint::MobCategory;
 use crate::boundary::PlayerInput;
 use crate::entities::{EntityKind, EntitySlot};
 use crate::registry::CoreRegistry;
 use crate::tick::{TickState, run_tick};
 use crate::world::ChunkWorld;
+use mc_data::entity_types::MobCategory;
 use mc_domain::{ConnectionId, EntityId};
 
 fn test_state(sim_distance: i32) -> TickState {

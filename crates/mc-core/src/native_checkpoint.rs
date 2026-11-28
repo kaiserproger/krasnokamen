@@ -117,7 +117,7 @@ pub fn hydrate_entity(
         blueprint
             .goals
             .iter()
-            .any(|goal| goal.kind == crate::blueprint::GoalKind::Breed)
+            .any(|goal| goal.kind == mc_blueprint::GoalKind::Breed)
     });
     let mut appearance = appearance_from_vanilla_entity(&record);
     crate::core::native_variant(&record, &mut appearance).map_err(invalid)?;

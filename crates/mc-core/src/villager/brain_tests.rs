@@ -980,7 +980,7 @@ fn rest_sleeps_in_owned_bed_and_morning_wakes_metadata() {
     assert_eq!(state.entities.row(slot).appearance.pose, 0);
     assert_eq!(
         state.entities.body(slot).height,
-        crate::blueprint::contract_dimensions("minecraft:villager").height
+        mc_blueprint::contract_dimensions("minecraft:villager").height
     );
 }
 

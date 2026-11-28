@@ -20,7 +20,7 @@ vanilla type; unique mechanics and presentation layouts remain separate.
 
 ### Capability model
 
-`MobBlueprint` (`crates/mc-core/src/blueprint.rs`) is owned data
+`MobBlueprint` (`crates/mc-blueprint/src/lib.rs`) is owned data
 (`name: String`, `goals: Vec<Goal>`). It holds:
 
 - **movement class**: `Walker | Swimmer | Flyer | Amphibious | Stationary`. *Flies*

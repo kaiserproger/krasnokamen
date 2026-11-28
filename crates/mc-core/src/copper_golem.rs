@@ -84,9 +84,10 @@ pub(crate) fn to_fields(value: &CopperState) -> Vec<(String, Tag)> {
 /// Retain the loaded entity contract's geometry, including exact float widening.
 pub(crate) fn extend_blueprints(
     types: &mc_data::entity_types::EntityTypeRegistry,
-    out: &mut Vec<(u32, crate::blueprint::MobBlueprint)>,
+    out: &mut Vec<(u32, mc_blueprint::MobBlueprint)>,
 ) {
-    use crate::blueprint::*;
+    use mc_blueprint::*;
+    use mc_data::entity_types::MobCategory;
     let name = Identifier::parse("minecraft:copper_golem").expect("id");
     let Some(facts) = types.facts_of(&name) else {
         return;
@@ -522,7 +523,7 @@ fn move_to(state: &mut TickState, slot: EntitySlot, target: Option<[f64; 3]>) {
     let pos = state.entities.pos(slot);
     let body = state.entities.body(slot);
     let horizontal = target
-        .map(|p| crate::entity_motion::steer(crate::blueprint::MovementClass::Walker, pos, p, 3.0))
+        .map(|p| crate::entity_motion::steer(mc_blueprint::MovementClass::Walker, pos, p, 3.0))
         .unwrap_or([0.0; 3]);
     let dt = mc_physics::TICK_SECONDS;
     let velocity = [

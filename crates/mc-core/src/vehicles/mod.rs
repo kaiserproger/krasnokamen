@@ -128,7 +128,7 @@ pub(crate) fn restore(state: &mut TickState, slot: EntitySlot) {
         return;
     }
     let (body, row) = state.entities.parts_mut(slot);
-    body.movement = crate::blueprint::MovementClass::Stationary;
+    body.movement = mc_blueprint::MovementClass::Stationary;
     row.persistent = true;
     sync_metadata(state, slot);
 }
@@ -160,7 +160,7 @@ fn sync_metadata(state: &mut TickState, slot: EntitySlot) {
 }
 pub(crate) fn extend_blueprints(
     registry: &mc_data::entity_types::EntityTypeRegistry,
-    out: &mut Vec<(u32, crate::blueprint::MobBlueprint)>,
+    out: &mut Vec<(u32, mc_blueprint::MobBlueprint)>,
 ) {
     for type_id in 0..mc_data::entity_types::ENTITY_TYPE_COUNT as u32 {
         let Some(c) = mc_data::entity_types::entity_type_contract_26_1_2_by_protocol_id(type_id)
@@ -176,16 +176,16 @@ pub(crate) fn extend_blueprints(
         };
         out.push((
             type_id,
-            crate::blueprint::MobBlueprint {
+            mc_blueprint::MobBlueprint {
                 name: c.name.to_owned(),
                 type_id,
-                movement: crate::blueprint::MovementClass::Stationary,
+                movement: mc_blueprint::MovementClass::Stationary,
                 goals: Vec::new(),
-                sensors: crate::blueprint::Sensors {
+                sensors: mc_blueprint::Sensors {
                     sight_range: 0.0,
                     attack_reach: 0.0,
                 },
-                params: crate::blueprint::MobParams {
+                params: mc_blueprint::MobParams {
                     max_health: 4.0,
                     speed: 0.0,
                     attack_damage: 0.0,
@@ -199,10 +199,10 @@ pub(crate) fn extend_blueprints(
                 offspring: None,
                 breed_food: Vec::new(),
                 loot_table: None,
-                category: crate::blueprint::MobCategory::Misc,
+                category: mc_data::entity_types::MobCategory::Misc,
                 wool: false,
                 spawn_weight: 0,
-                capabilities: crate::blueprint::Capabilities::default(),
+                capabilities: mc_blueprint::Capabilities::default(),
             },
         ));
     }

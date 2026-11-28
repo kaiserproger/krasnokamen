@@ -21,7 +21,8 @@ fn linear_targets(state: &TickState) -> Vec<(EntityId, [f64; 3])> {
             continue;
         };
         if state.registry.blueprint(type_id).is_some_and(|b| {
-            b.category == crate::blueprint::MobCategory::Monster && b.name != "minecraft:creeper"
+            b.category == mc_data::entity_types::MobCategory::Monster
+                && b.name != "minecraft:creeper"
         }) {
             out.push((body.id, state.entities.pos(slot)));
         }

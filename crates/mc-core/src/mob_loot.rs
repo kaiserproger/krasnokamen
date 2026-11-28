@@ -30,7 +30,7 @@ pub fn mob_drops(
     if let Some(wool) = wool {
         entity.components.insert(
             Identifier::parse("minecraft:sheep/color").expect("component id parses"),
-            crate::blueprint::DYE_COLORS[usize::from(wool & 0x0F)].to_owned(),
+            mc_blueprint::DYE_COLORS[usize::from(wool & 0x0F)].to_owned(),
         );
         entity.sheep_sheared = Some(wool & 0x10 != 0);
     }

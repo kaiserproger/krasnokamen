@@ -92,7 +92,7 @@ pub(super) fn equip(
                             } else if !row.loot.can_pick_up_loot {
                                 return;
                             }
-                            let wire_type = crate::blueprint::wire_type_id(type_id);
+                            let wire_type = mc_blueprint::wire_type_id(type_id);
                             let Some(contract) =
                                 mc_data::entity_types::entity_type_contract_26_1_2_by_protocol_id(
                                     wire_type,

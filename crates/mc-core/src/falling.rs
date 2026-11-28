@@ -23,7 +23,7 @@ pub struct FallingState {
 /// falling body must never checkpoint as an unrecoverable nonliving Walker.
 pub(crate) fn initialize(state: &mut TickState, slot: crate::entities::EntitySlot, type_id: u32) {
     if mc_data::entity_types::entity_type_contract_26_1_2_by_protocol_id(type_id)
-        .is_none_or(|contract| contract.name != crate::blueprint::FALLING_BLOCK_TYPE_NAME)
+        .is_none_or(|contract| contract.name != mc_blueprint::FALLING_BLOCK_TYPE_NAME)
     {
         return;
     }
@@ -51,10 +51,10 @@ pub(crate) fn configure(state: &mut TickState, id: EntityId) {
     };
     state
         .entities
-        .set_half_width(slot, crate::blueprint::FALLING_BLOCK_BODY.half_width());
+        .set_half_width(slot, mc_blueprint::FALLING_BLOCK_BODY.half_width());
     let (body, row) = state.entities.parts_mut(slot);
-    body.movement = crate::blueprint::MovementClass::Stationary;
-    body.height = crate::blueprint::FALLING_BLOCK_BODY.height;
+    body.movement = mc_blueprint::MovementClass::Stationary;
+    body.height = mc_blueprint::FALLING_BLOCK_BODY.height;
     row.speed = 0.0;
     row.persistent = true;
     if let Some(falling) = row.falling {
@@ -261,7 +261,7 @@ pub(crate) fn run(
             removed.push(id);
             continue;
         }
-        let half_width = crate::blueprint::FALLING_BLOCK_BODY.half_width();
+        let half_width = mc_blueprint::FALLING_BLOCK_BODY.half_width();
         let min_x = (old[0].min(old[0] + desired.x) - half_width).floor() as i32;
         let max_x = (old[0].max(old[0] + desired.x) + half_width).floor() as i32;
         let min_z = (old[2].min(old[2] + desired.z) - half_width).floor() as i32;
@@ -280,8 +280,8 @@ pub(crate) fn run(
             &sampler,
             mc_physics::Vec3::new(old[0], old[1], old[2]),
             mc_physics::Aabb {
-                half_width: crate::blueprint::FALLING_BLOCK_BODY.half_width(),
-                height: crate::blueprint::FALLING_BLOCK_BODY.height,
+                half_width: mc_blueprint::FALLING_BLOCK_BODY.half_width(),
+                height: mc_blueprint::FALLING_BLOCK_BODY.height,
             },
             desired,
             false,
@@ -314,13 +314,12 @@ pub(crate) fn run(
                 old[1] + resolved.delta.y * t,
                 old[2] + resolved.delta.z * t,
             ];
-            let half_width = crate::blueprint::FALLING_BLOCK_BODY.half_width();
+            let half_width = mc_blueprint::FALLING_BLOCK_BODY.half_width();
             for x in ((center[0] - half_width).floor() as i32)
                 ..=((center[0] + half_width - 1e-7).floor() as i32)
             {
                 for y in (center[1].floor() as i32)
-                    ..=((center[1] + crate::blueprint::FALLING_BLOCK_BODY.height - 1e-7).floor()
-                        as i32)
+                    ..=((center[1] + mc_blueprint::FALLING_BLOCK_BODY.height - 1e-7).floor() as i32)
                 {
                     for z in ((center[2] - half_width).floor() as i32)
                         ..=((center[2] + half_width - 1e-7).floor() as i32)
@@ -470,7 +469,7 @@ fn impact(
     if amount == 0.0 {
         return;
     }
-    let falling_half_width = crate::blueprint::FALLING_BLOCK_BODY.half_width();
+    let falling_half_width = mc_blueprint::FALLING_BLOCK_BODY.half_width();
     let reach = state.entities.max_half_width() + falling_half_width;
     let mut targets = Vec::new();
     for x in ((position[0] - reach).floor() as i32).div_euclid(16)
@@ -488,7 +487,7 @@ fn impact(
                         && body.alive
                         && (p[0] - position[0]).abs() < body.half_width + falling_half_width
                         && (p[2] - position[2]).abs() < body.half_width + falling_half_width
-                        && p[1] < position[1] + crate::blueprint::FALLING_BLOCK_BODY.height
+                        && p[1] < position[1] + mc_blueprint::FALLING_BLOCK_BODY.height
                         && p[1] + body.height > position[1]
                     {
                         targets.push(slot);

@@ -22,6 +22,7 @@ path = "src/bin/krasnokamen.rs"
 [dependencies]
 workspace-features.workspace = true
 mc-core = { path = "../mc-core" }
+mc-blueprint = { path = "../mc-blueprint" }
 mc-domain = { path = "../mc-domain" }
 mc-inventory = { path = "../mc-inventory" }
 mc-survival = { path = "../mc-survival" }

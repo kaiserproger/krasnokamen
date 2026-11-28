@@ -67,7 +67,7 @@ pub(crate) fn name(state: &TickState, slot: EntitySlot) -> &'static str {
         .and_then(mc_data::entity_types::entity_type_contract_26_1_2_by_protocol_id)
         .map_or("", |contract| contract.name)
 }
-fn capabilities(state: &TickState, slot: EntitySlot) -> crate::blueprint::Capabilities {
+fn capabilities(state: &TickState, slot: EntitySlot) -> mc_blueprint::Capabilities {
     type_id(state.entities.body(slot))
         .and_then(|key| state.registry.blueprint(key))
         .map(|blueprint| blueprint.capabilities)
@@ -216,7 +216,7 @@ fn action(
     held: &ItemStack,
     secondary: bool,
 ) -> Option<Action> {
-    use crate::blueprint::RidingProfile;
+    use mc_blueprint::RidingProfile;
     let body = state.entities.body(target);
     let row = state.entities.row(target);
     if !body.alive {
@@ -729,8 +729,8 @@ fn leave_vehicle(state: &mut TickState, slot: EntitySlot, actor: EntityId) {
             &sampler,
             mc_physics::Vec3::new(pos[0], pos[1], pos[2]),
             mc_physics::Aabb {
-                half_width: crate::blueprint::PLAYER_BODY.half_width(),
-                height: crate::blueprint::PLAYER_BODY.height,
+                half_width: mc_blueprint::PLAYER_BODY.half_width(),
+                height: mc_blueprint::PLAYER_BODY.height,
             },
             mc_physics::Vec3::new(width, 0.0, 0.0),
             state.entities.ground(slot),
@@ -863,14 +863,14 @@ fn controllable(state: &TickState, slot: EntitySlot, actor: EntityId) -> bool {
     }
     let capabilities = capabilities(state, slot);
     if (row.loot.saddle.is_none() && name(state, slot) != "minecraft:happy_ghast")
-        || capabilities.riding == crate::blueprint::RidingProfile::Unsteered
+        || capabilities.riding == mc_blueprint::RidingProfile::Unsteered
         || (capabilities.taming.equine() && !row.entity_life.tamed)
     {
         return false;
     }
     let stick = match capabilities.riding {
-        crate::blueprint::RidingProfile::CarrotStick => "minecraft:carrot_on_a_stick",
-        crate::blueprint::RidingProfile::FungusStick => "minecraft:warped_fungus_on_a_stick",
+        mc_blueprint::RidingProfile::CarrotStick => "minecraft:carrot_on_a_stick",
+        mc_blueprint::RidingProfile::FungusStick => "minecraft:warped_fungus_on_a_stick",
         _ => return true,
     };
     [

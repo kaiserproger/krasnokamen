@@ -1,9 +1,9 @@
 //! Behavior tests for the production native movement/control kernels.
-use crate::blueprint::MovementClass;
 use crate::entity_motion::{
     MotionInput, MotionResult, breathe, look, panic, steer, step, wander, wander_heading,
 };
-use crate::species::AquaticControl;
+use mc_blueprint::MovementClass;
+use mc_blueprint::species::AquaticControl;
 use mc_physics::{Aabb, BlockMaterial, BlockSampler, EntityBody, Vec3};
 
 struct Habitat<F>(F);

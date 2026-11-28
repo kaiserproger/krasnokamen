@@ -365,7 +365,7 @@ pub enum MobGrief {
     VillagerFarming,
     SheepGrazing,
     /// A mob blast whose blueprint never breaks blocks (data-defined
-    /// [`Explosion::griefing`](crate::blueprint::Explosion::griefing) off).
+    /// [`Explosion::griefing`](mc_blueprint::Explosion::griefing) off).
     Never,
 }
 

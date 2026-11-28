@@ -430,7 +430,7 @@ fn can_spawn(
         .blueprint(type_id)
         .expect("admitted blueprint");
     if state.difficulty == mc_survival::Difficulty::Peaceful
-        && bp.category == crate::blueprint::MobCategory::Monster
+        && bp.category == mc_data::entity_types::MobCategory::Monster
     {
         return false;
     }
@@ -451,7 +451,7 @@ fn can_spawn(
         (block_range[0]..=block_range[1]).contains(&block)
             && (sky_range[0]..=sky_range[1]).contains(&sky)
     } else {
-        use crate::blueprint::MobCategory;
+        use mc_data::entity_types::MobCategory;
         match bp.category {
             MobCategory::Monster => match bp.name.as_str() {
                 "minecraft:blaze" => state.brightness(x, y, z) <= 11,
@@ -502,7 +502,7 @@ fn can_spawn(
             for by in y..=(at[1] + bp.height - 1e-7).floor() as i32 {
                 if !state.world.block_at(bx, by, bz).is_some_and(|id| {
                     let material = state.registry.materials.classify(id);
-                    if matches!(bp.movement, crate::blueprint::MovementClass::Swimmer) {
+                    if matches!(bp.movement, mc_blueprint::MovementClass::Swimmer) {
                         material == mc_physics::BlockMaterial::Water
                     } else {
                         material == mc_physics::BlockMaterial::Air

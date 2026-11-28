@@ -195,7 +195,7 @@ pub(in crate::tick) fn step_entity(
     {
         vel = crate::entity_motion::steer(row.movement, row.pos, target, speed);
         look_target = Some(target);
-    } else if crate::blueprint::is_frog(row.type_id)
+    } else if mc_blueprint::is_frog(row.type_id)
         && let Some((target, speed)) = crate::frog::drive(ctx.entities.row(row.slot))
     {
         vel = crate::entity_motion::steer(row.movement, row.pos, target, speed);
@@ -218,7 +218,7 @@ pub(in crate::tick) fn step_entity(
         // to integrate while every chunk under its footprint is unchanged
         // since the last entity phase read it (a block edit, load or
         // eviction there wakes it this tick).
-        if row.movement == crate::blueprint::MovementClass::Walker
+        if row.movement == mc_blueprint::MovementClass::Walker
             && row.ground
             && row.vel == [0.0; 3]
             && row.levitation <= 0.0
@@ -357,7 +357,7 @@ pub(in crate::tick) fn step_entity(
                 ) && !matches!(
                     row.special,
                     Some(crate::hostile::Special::Native(
-                        crate::blueprint::GoalKind::SonicBoom | crate::blueprint::GoalKind::VexLife
+                        mc_blueprint::GoalKind::SonicBoom | mc_blueprint::GoalKind::VexLife
                     ))
                 );
                 let attack_damage = if row.is_slime_size_one {

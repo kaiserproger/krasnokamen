@@ -68,9 +68,7 @@ fn hittables_from_slots(
                     .players
                     .get(&body.id)
                     .is_some_and(|player| !player.creative() && !player.spectator()),
-                EntityKind::Mob { .. } => {
-                    body.movement != crate::blueprint::MovementClass::Projectile
-                }
+                EntityKind::Mob { .. } => body.movement != mc_blueprint::MovementClass::Projectile,
                 EntityKind::Item { .. } => include_items,
                 EntityKind::ExperienceOrb { .. } => false,
             };

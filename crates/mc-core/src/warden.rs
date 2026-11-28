@@ -299,7 +299,7 @@ pub(crate) fn run(
                     intents,
                     id,
                     slot,
-                    crate::blueprint::GoalKind::SonicBoom,
+                    mc_blueprint::GoalKind::SonicBoom,
                     &[(target, at)],
                     attack,
                 );

@@ -87,7 +87,7 @@ pub(crate) fn drive(
             return Some([0.0; 3]);
         }
         return Some(crate::entity_motion::steer(
-            crate::blueprint::MovementClass::Swimmer,
+            mc_blueprint::MovementClass::Swimmer,
             pos,
             target,
             f64::from(speed) * 2.0,
@@ -104,7 +104,7 @@ pub(crate) fn drive(
         return Some([0.0; 3]);
     }
     Some(crate::entity_motion::steer(
-        crate::blueprint::MovementClass::Swimmer,
+        mc_blueprint::MovementClass::Swimmer,
         pos,
         target,
         f64::from(speed) * 2.0,

@@ -298,7 +298,7 @@ impl PrepSummary {
         let mut summary = Self::default();
         for (offset, row) in rows.iter().enumerate() {
             summary.temptation_consumers += usize::from(row.temptable && row.alive && row.think);
-            summary.has_dolphin |= row.movement == crate::blueprint::MovementClass::Swimmer
+            summary.has_dolphin |= row.movement == mc_blueprint::MovementClass::Swimmer
                 && crate::dolphin::is_dolphin(row.type_id);
             if row.chaser && row.alive {
                 if row.is_iron_golem {
@@ -570,13 +570,13 @@ fn read_row_with(
             let special = blueprint.and_then(crate::hostile::special_of);
             (
                 blueprint.is_some_and(|blueprint| {
-                    blueprint.has_goal(crate::blueprint::GoalKind::MeleeChase)
+                    blueprint.has_goal(mc_blueprint::GoalKind::MeleeChase)
                 }) || matches!(
                     special,
                     Some(crate::hostile::Special::Ranged | crate::hostile::Special::Swell)
                 ),
                 blueprint
-                    .is_some_and(|blueprint| blueprint.has_goal(crate::blueprint::GoalKind::Breed)),
+                    .is_some_and(|blueprint| blueprint.has_goal(mc_blueprint::GoalKind::Breed)),
                 false,
                 false,
                 special,
@@ -599,7 +599,7 @@ fn read_row_with(
     let is_iron_golem = blueprint.is_some_and(|bp| bp.capabilities.hunts_monsters);
     let is_slime_size_one = fields.slime_size() == Some(1)
         && blueprint
-            .is_some_and(|bp| bp.capabilities.size_profile == crate::blueprint::SizeProfile::Slime);
+            .is_some_and(|bp| bp.capabilities.size_profile == mc_blueprint::SizeProfile::Slime);
     let has_effects = flags & MOTION_EFFECTS != 0;
     let chaser = !battle
         && chaser
@@ -614,8 +614,7 @@ fn read_row_with(
             || body
                 .hurt_at
                 .is_some_and(|at| view.tick.saturating_sub(at) < 100))
-        && blueprint
-            .is_some_and(|blueprint| blueprint.has_goal(crate::blueprint::GoalKind::FleeFire))
+        && blueprint.is_some_and(|blueprint| blueprint.has_goal(mc_blueprint::GoalKind::FleeFire))
     {
         if body.burn_ticks > 0 { 2.0 } else { 1.25 }
     } else {
@@ -686,7 +685,7 @@ fn read_row_with(
         hop_aggressive: aggressive,
         avoids_armadillos: blueprint
             .is_some_and(|blueprint| blueprint.capabilities.avoids_armadillos),
-        aquatic_control: blueprint.map_or(crate::species::AquaticControl::Other, |blueprint| {
+        aquatic_control: blueprint.map_or(mc_blueprint::species::AquaticControl::Other, |blueprint| {
             blueprint.capabilities.aquatic
         }),
         chaser,
@@ -721,7 +720,7 @@ fn read_row_with(
             || (matches!(
                 special,
                 Some(crate::hostile::Special::Native(
-                    crate::blueprint::GoalKind::Beam | crate::blueprint::GoalKind::ElderBeam
+                    mc_blueprint::GoalKind::Beam | mc_blueprint::GoalKind::ElderBeam
                 ))
             ) && view
                 .hostile

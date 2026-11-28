@@ -12,6 +12,9 @@ installs ([ADR 0015](decisions/0015-multiversion-protocol-translation.md)).
 - `crates/mc-edge`: CLI, configuration, connections, authentication, packet
   decode and per-viewer presentation; it does not own gameplay state.
 - `crates/mc-core`: native tick, gameplay, intents/merge, journal and checkpoint.
+  `crates/mc-blueprint` owns the mob species/blueprint data contract: movement
+  classes, goals, sensors, parameters, capabilities and vanilla tables; it names
+  no core type and the core executes that data during its entity phase.
   Domain crates below it own rules that name no core type: `mc-inventory`
   (player inventory, menus, crafting and station rules) and `mc-survival`
   (health, hunger, air, fall, damage reduction, experience and player melee);

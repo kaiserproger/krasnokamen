@@ -30,7 +30,6 @@
 //! recipe cycle path is a fixed stack array.
 
 use super::residents;
-use crate::blueprint::DYE_COLORS;
 use crate::boundary::ChunkPos;
 use crate::entities::EntityKind;
 use crate::settlements::buildings::BuildingKind;
@@ -38,6 +37,7 @@ use crate::settlements::inventory::Image;
 use crate::settlements::{SettlementId, SettlementRecord};
 use crate::tick::TickState;
 use crate::villager::VillagerProfession;
+use mc_blueprint::DYE_COLORS;
 use mc_data::recipes::{Ingredient, Recipe, RecipeKind};
 
 /// Deepest allowed recipe chain, mirroring the crafting planner.

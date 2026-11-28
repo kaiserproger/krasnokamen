@@ -192,7 +192,7 @@ pub(crate) fn restore(state: &mut TickState, slot: EntitySlot) {
     state.entities.set_rot(slot, yaw, pitch);
     state.entities.set_half_width(slot, 0.375);
     let (body, row) = state.entities.parts_mut(slot);
-    body.movement = crate::blueprint::MovementClass::Stationary;
+    body.movement = mc_blueprint::MovementClass::Stationary;
     body.height = if face < 2 { 0.0625 } else { 0.75 };
     row.controls.no_ai = true;
     row.item = None;

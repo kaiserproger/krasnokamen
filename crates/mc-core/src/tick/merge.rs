@@ -1165,7 +1165,7 @@ impl TickState {
                         stack: Some(stack),
                     }),
                     appearance,
-                    movement: crate::blueprint::MovementClass::Item,
+                    movement: mc_blueprint::MovementClass::Item,
                     half_width: 0.125,
                     height: 0.25,
                     speed: 0.0,

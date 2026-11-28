@@ -62,7 +62,7 @@ pub fn horse(name: &str) -> bool {
     )
 }
 
-pub(crate) fn food(state: &TickState, food: Option<crate::blueprint::MobFood>, item: u32) -> bool {
+pub(crate) fn food(state: &TickState, food: Option<mc_blueprint::MobFood>, item: u32) -> bool {
     static TAGS: std::sync::LazyLock<(mc_data::Identifier, [mc_data::Identifier; 8])> =
         std::sync::LazyLock::new(|| {
             (
@@ -96,11 +96,11 @@ pub(crate) fn action(
     actor: Uuid,
     body: &crate::entities::Body,
     row: &ColdRow,
-    profile: crate::blueprint::TamingProfile,
+    profile: mc_blueprint::TamingProfile,
     held: &str,
     food: bool,
 ) -> Option<Action> {
-    use crate::blueprint::TamingProfile;
+    use mc_blueprint::TamingProfile;
     let pet = &row.entity_life.taming;
     if pet.owner.is_none()
         && ((profile == TamingProfile::BonePet && held == "minecraft:bone")
@@ -122,7 +122,7 @@ pub(crate) fn action(
     }
     if profile.collared()
         && pet.owner == Some(actor)
-        && let Some(color) = crate::blueprint::DYE_COLORS.iter().position(|color| {
+        && let Some(color) = mc_blueprint::DYE_COLORS.iter().position(|color| {
             held.strip_prefix("minecraft:")
                 .and_then(|h| h.strip_suffix("_dye"))
                 == Some(*color)
@@ -227,7 +227,7 @@ pub(crate) fn apply(state: &mut TickState, slot: EntitySlot, actor: Uuid, action
     let maximum = max_health(state, state.entities.body(slot), state.entities.row(slot));
     let wolf = crate::mounts::type_id(state.entities.body(slot))
         .and_then(|key| state.registry.blueprint(key))
-        .is_some_and(|bp| bp.capabilities.taming == crate::blueprint::TamingProfile::BonePet);
+        .is_some_and(|bp| bp.capabilities.taming == mc_blueprint::TamingProfile::BonePet);
     let mut half_width = None;
     let (body, row) = state.entities.parts_mut(slot);
     let event = match *action {
@@ -319,12 +319,12 @@ pub(crate) fn apply(state: &mut TickState, slot: EntitySlot, actor: Uuid, action
 pub(crate) fn sync(state: &mut TickState, slot: EntitySlot) {
     let key = crate::mounts::type_id(state.entities.body(slot));
     let name = key
-        .map(crate::blueprint::wire_type_id)
+        .map(mc_blueprint::wire_type_id)
         .and_then(mc_data::entity_types::entity_type_contract_26_1_2_by_protocol_id)
         .map_or("", |contract| contract.name);
     let bone_pet = key
         .and_then(|key| state.registry.blueprint(key))
-        .is_some_and(|bp| bp.capabilities.taming == crate::blueprint::TamingProfile::BonePet);
+        .is_some_and(|bp| bp.capabilities.taming == mc_blueprint::TamingProfile::BonePet);
     let row = state.entities.row_mut(slot);
     restore(row, name, bone_pet);
     state.appearance_changed.push(state.entities.body(slot).id);

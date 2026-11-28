@@ -4,7 +4,7 @@
 //! authoritative data. The small supplemental parameter table supplies gameplay
 //! tunables for species whose scalar attributes are not yet in mc-data.
 
-use crate::blueprint::{Goal, GoalKind, MobBlueprint, MobParams, MovementClass, Sensors};
+use crate::{Goal, GoalKind, MobBlueprint, MobParams, MovementClass, Sensors};
 use mc_data::entity_types::{
     EntityArchetype, EntityTypeRegistry, entity_type_contract_26_1_2_by_protocol_id,
 };
@@ -193,7 +193,7 @@ pub fn extend_blueprints(
                     attack_damage: facts.attributes.attack_damage.unwrap_or(
                         if hostile
                             || profile.combat == MobCombatPolicy::Arrow
-                            || crate::blueprint::is_frog(type_id)
+                            || crate::is_frog(type_id)
                         {
                             supplemental.2
                         } else {
@@ -213,7 +213,7 @@ pub fn extend_blueprints(
                 category: contract.mob_category(),
                 wool: false,
                 spawn_weight: 1,
-                capabilities: crate::blueprint::Capabilities::default(),
+                capabilities: crate::Capabilities::default(),
             },
         ));
     }
@@ -232,10 +232,7 @@ pub enum AquaticControl {
 
 /// Resolve species food tags once at startup; the loaded data pack's membership
 /// is used rather than a second hard-coded per-tick item policy.
-pub(crate) fn apply_food_tags(
-    tags: &mc_data::tags::TagsData,
-    blueprints: &mut [(u32, MobBlueprint)],
-) {
+pub fn apply_food_tags(tags: &mc_data::tags::TagsData, blueprints: &mut [(u32, MobBlueprint)]) {
     let registry =
         mc_data::Identifier::parse(mc_data::tags::ITEM_REGISTRY).expect("canonical registry");
     let Some(item_tags) = tags.registries.get(&registry) else {

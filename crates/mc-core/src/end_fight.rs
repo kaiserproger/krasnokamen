@@ -736,9 +736,9 @@ pub(crate) fn damage_committed(state: &mut TickState, slot: EntitySlot, amount: 
 
 pub(crate) fn extend_blueprints(
     types: &mc_data::entity_types::EntityTypeRegistry,
-    out: &mut Vec<(u32, crate::blueprint::MobBlueprint)>,
+    out: &mut Vec<(u32, mc_blueprint::MobBlueprint)>,
 ) {
-    use crate::blueprint::*;
+    use mc_blueprint::*;
     for (name, health, width, height) in [
         ("minecraft:ender_dragon", 200.0, 8.0, 8.0),
         ("minecraft:end_crystal", 1.0, 1.0, 2.0),

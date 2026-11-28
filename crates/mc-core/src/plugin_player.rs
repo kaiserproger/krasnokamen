@@ -956,7 +956,8 @@ pub(crate) fn allows_damage(state: &TickState, actor: EntityId, target: EntityId
         return true;
     };
     allows_block(state, actor, entity_cell(state, slot))
-        || crate::natural_spawn::category_of(state, slot) == crate::blueprint::MobCategory::Monster
+        || crate::natural_spawn::category_of(state, slot)
+            == mc_data::entity_types::MobCategory::Monster
 }
 
 /// Whether a protected zone shields `target` from this damage source: only a

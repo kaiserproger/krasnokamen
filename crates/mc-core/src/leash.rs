@@ -91,7 +91,7 @@ pub(crate) fn initialize(state: &mut TickState, slot: EntitySlot) {
         .dimensions;
     state.entities.set_half_width(slot, dimensions.half_width());
     let (body, row) = state.entities.parts_mut(slot);
-    body.movement = crate::blueprint::MovementClass::Stationary;
+    body.movement = mc_blueprint::MovementClass::Stationary;
     body.height = dimensions.height;
     row.speed = 0.0;
     row.attack_damage = 0.0;

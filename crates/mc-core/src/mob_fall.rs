@@ -10,10 +10,10 @@
 //! mid-air holds the distance, and replay must not keep it after a landing
 //! (`Controls::journal_eq`).
 
-use crate::blueprint::MovementClass;
 use crate::effects::EffectId;
 use crate::entities::{EntityKind, EntitySlot};
 use crate::tick::TickState;
+use mc_blueprint::MovementClass;
 
 /// A pointed upper tip handles landing before the ordinary block fall path.
 pub(crate) fn stalagmite_at(state: &TickState, position: [f64; 3]) -> bool {
