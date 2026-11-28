@@ -380,7 +380,7 @@ impl CoreRegistry {
             mc_data::trial_loot::TrialLootTables::load(root).map_err(CoreError::Registry)?,
         );
         let light = Arc::new(
-            mc_data::block_light::load(root.join("reports/block_light.json"))
+            mc_data::block_light::load(root.join("reports/block_light.json"), &report)
                 .map_err(|error| CoreError::Registry(error.to_string()))?,
         );
         let map_colors: Vec<u8> = serde_json::from_slice(

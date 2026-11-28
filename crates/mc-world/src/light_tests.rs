@@ -404,7 +404,7 @@ fn engine_runs_on_real_spawn_chunk_when_data_present() {
 
     let report = mc_data::blocks::load_blocks_report(&blocks_path).unwrap();
     let registry = BlockRegistry::from_report(&report).unwrap();
-    let table = mc_data::block_light::load(&light_path).unwrap();
+    let table = mc_data::block_light::load(&light_path, &report).unwrap();
 
     let payloads = crate::anvil::region::read_region(&region_path).unwrap();
     // Find the first chunk that's Status:full.

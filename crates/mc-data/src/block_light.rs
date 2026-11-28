@@ -415,8 +415,11 @@ struct RawTable {
     entries: Vec<Vec<i64>>,
 }
 
-/// Read and parse the table at `path`.
-pub fn load(path: impl AsRef<Path>) -> Result<BlockLightTable, BlockLightError> {
+/// Read and parse the table at `path`, using the caller's block report for shape faces.
+pub fn load(
+    path: impl AsRef<Path>,
+    report: &[BlockReport],
+) -> Result<BlockLightTable, BlockLightError> {
     let path = path.as_ref();
     if !path.is_file() {
         return Err(BlockLightError::Missing(path.to_path_buf()));
@@ -426,10 +429,10 @@ pub fn load(path: impl AsRef<Path>) -> Result<BlockLightTable, BlockLightError> 
         &|path, source| BlockLightError::Io { path, source },
         &|path, source| BlockLightError::Parse { path, source },
     )?;
-    parse_raw(raw)
+    parse_raw(raw, report)
 }
 
-fn parse_raw(raw: RawTable) -> Result<BlockLightTable, BlockLightError> {
+fn parse_raw(raw: RawTable, report: &[BlockReport]) -> Result<BlockLightTable, BlockLightError> {
     let expected = raw.max_state_id as usize + 1;
     if raw.entries.len() != expected {
         return Err(BlockLightError::LengthMismatch {
@@ -488,10 +491,7 @@ fn parse_raw(raw: RawTable) -> Result<BlockLightTable, BlockLightError> {
 
     Ok(BlockLightTable {
         version: raw.version,
-        faces: shape_faces(
-            &crate::blocks::krasnokamen_required_blocks_report(),
-            expected,
-        ),
+        faces: shape_faces(report, expected),
         emission,
         opacity,
         propagates_sky,

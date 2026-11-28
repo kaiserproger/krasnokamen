@@ -25,9 +25,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let count: usize = args[4].parse()?;
     assert!(count > 0);
-    let blocks = Arc::new(BlockRegistry::from_report(
-        &mc_data::blocks::krasnokamen_required_blocks_report(),
-    )?);
+    let report = mc_data::blocks::krasnokamen_required_blocks_report();
+    let blocks = Arc::new(BlockRegistry::from_report(&report)?);
     let items = mc_data::items::krasnokamen_required_items();
     let loot = mc_data::loot::chest_26_1_2::ChestLootCatalog::new();
     let fixture = Path::new(&args[2]);
@@ -57,8 +56,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         load_us.push(start.elapsed().as_micros() as u64);
         chunks.push(chunk);
     }
-    let light_table =
-        mc_data::block_light::load(Path::new(&args[1]).join("reports/block_light.json"))?;
+    let light_table = mc_data::block_light::load(
+        Path::new(&args[1]).join("reports/block_light.json"),
+        &report,
+    )?;
     {
         let mut workspace = mc_world::light::LightWorkspace::new();
         for chunk in &mut chunks {

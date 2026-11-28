@@ -166,10 +166,13 @@ fn cached_chunk_packets_follow_revisions() {
     let base = empty(0);
     let mut edited = (*base).clone();
     edited.set_block(4, 64, 4, mc_world::BlockStateId(1));
-    let light_table = mc_data::block_light::load(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../data/vanilla/reports/block_light.json"
-    ))
+    let light_table = mc_data::block_light::load(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../data/vanilla/reports/block_light.json"
+        ),
+        &mc_data::blocks::krasnokamen_required_blocks_report(),
+    )
     .expect("block light report loads");
     let mut neighbours = [[None; 3]; 3];
     neighbours[1][1] = Some(&edited);

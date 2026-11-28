@@ -283,7 +283,7 @@ pub fn load_effective_block_light(
     blocks_report: &[mc_data::blocks::BlockReport],
 ) -> Result<mc_data::block_light::BlockLightTable> {
     let path = vanilla_data_dir.join("reports").join("block_light.json");
-    let table = mc_data::block_light::load(&path)
+    let table = mc_data::block_light::load(&path, blocks_report)
         .with_context(|| format!("loading vanilla block-light table from {}", path.display()))?;
     if let Some(max_state_id) = blocks_report
         .iter()

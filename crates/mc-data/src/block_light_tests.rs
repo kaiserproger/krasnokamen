@@ -204,7 +204,7 @@ fn loads_synthetic_table() {
             "entries": [[0,0,1,0],[14,0,1,0],[0,15,0,1]]
         }"#,
     );
-    let t = load(&path).unwrap();
+    let t = load(&path, &[]).unwrap();
     assert_eq!(t.version, "26.1.2-test");
     assert_eq!(t.len(), 3);
     assert_eq!(t.emission(1), Some(14));
@@ -225,7 +225,7 @@ fn loads_synthetic_table_with_suffocation_fact() {
         }"#,
     );
 
-    let table = load(&path).expect("four-field block-state facts should load");
+    let table = load(&path, &[]).expect("four-field block-state facts should load");
     assert_eq!(table.len(), 2);
     assert_eq!(table.suffocating(0), Some(false));
     assert_eq!(table.suffocating(1), Some(true));
@@ -244,7 +244,7 @@ fn three_field_table_requires_regeneration() {
         }"#,
     );
 
-    let error = load(&path).expect_err("old table must not guess suffocation from opacity");
+    let error = load(&path, &[]).expect_err("old table must not guess suffocation from opacity");
     assert!(matches!(
         error,
         BlockLightError::EntryShape {
@@ -256,7 +256,7 @@ fn three_field_table_requires_regeneration() {
 
 #[test]
 fn missing_file_is_reported_clearly() {
-    let err = load("/definitely/does/not/exist/block_light.json").unwrap_err();
+    let err = load("/definitely/does/not/exist/block_light.json", &[]).unwrap_err();
     assert!(matches!(err, BlockLightError::Missing(_)));
 }
 
@@ -268,7 +268,7 @@ fn length_mismatch_is_an_error() {
         "x.json",
         r#"{"version":"v","max_state_id":1,"entries":[[0,0,1]]}"#,
     );
-    let err = load(&path).unwrap_err();
+    let err = load(&path, &[]).unwrap_err();
     assert!(matches!(err, BlockLightError::LengthMismatch { .. }));
 }
 
@@ -280,7 +280,7 @@ fn out_of_range_emission_is_an_error() {
         "x.json",
         r#"{"version":"v","max_state_id":0,"entries":[[16,0,1,0]]}"#,
     );
-    let err = load(&path).unwrap_err();
+    let err = load(&path, &[]).unwrap_err();
     assert!(matches!(
         err,
         BlockLightError::OutOfRange {
@@ -299,7 +299,7 @@ fn invalid_propagates_sky_is_an_error() {
         "x.json",
         r#"{"version":"v","max_state_id":0,"entries":[[0,0,2,0]]}"#,
     );
-    let err = load(&path).unwrap_err();
+    let err = load(&path, &[]).unwrap_err();
     assert!(matches!(err, BlockLightError::InvalidBool { value: 2, .. }));
 }
 
@@ -311,7 +311,7 @@ fn entry_shape_is_an_error() {
         "x.json",
         r#"{"version":"v","max_state_id":0,"entries":[[0,0]]}"#,
     );
-    let err = load(&path).unwrap_err();
+    let err = load(&path, &[]).unwrap_err();
     assert!(matches!(
         err,
         BlockLightError::EntryShape {
@@ -338,7 +338,7 @@ fn real_table_matches_known_blocks() {
     );
 
     let blocks = crate::blocks::load_blocks_report(&blocks_path).unwrap();
-    let table = load(&light_path).unwrap();
+    let table = load(&light_path, &blocks).unwrap();
     assert_eq!(
         table.version, "26.3",
         "block_light.json version should track 26.1.2",
@@ -404,10 +404,13 @@ fn real_table_matches_known_blocks() {
 
 #[test]
 fn local_loader_matches_checkout_report() {
-    let table = super::load(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../data/vanilla/reports/block_light.json"
-    ))
+    let table = super::load(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../data/vanilla/reports/block_light.json"
+        ),
+        &crate::blocks::krasnokamen_required_blocks_report(),
+    )
     .expect("extracted vanilla report loads");
     assert!(!table.is_empty());
     assert_eq!(table.version, "26.3");
