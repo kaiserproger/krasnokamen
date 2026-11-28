@@ -30,8 +30,9 @@ PY
 
 All four are re-land members of reversal pairs whose fix was correct and whose
 branch simply never reached `main`. They were merged into client `main`
-(`7f12f6df`) with `--no-ff`, so each sha stays resolvable, and `cargo check`
-passed on the merged tree (rc=0; only a `winit` lint hint).
+(`7f12f6df`) with `--no-ff`, so each SHA stays resolvable. `git diff --exit-code
+fc7868a4 7f12f6df` is empty: the merges changed ancestry, not the committed
+client tree. The `cargo check | tail` pipeline did not record Cargo's exit code.
 
 ## Second pass: 70 fixed client rows, 0 unpublished
 
