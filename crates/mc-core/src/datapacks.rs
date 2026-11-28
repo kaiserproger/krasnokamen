@@ -2222,11 +2222,29 @@ mod settlement_smelting_tests {
             53
         );
         packs.resources.insert(
+            "test/recipe/iron.json".into(),
+            r#"{"type":"minecraft:smelting","ingredient":"minecraft:raw_iron","result":{"id":"minecraft:iron_ingot"},"cookingtime":53}"#.into(),
+        );
+        packs.install_content(&mut registry).unwrap();
+        assert_eq!(
+            registry.smelting[Product::Iron as usize]
+                .unwrap()
+                .cook_ticks,
+            53,
+            "replacing an already-installed recipe is re-resolved"
+        );
+        packs.resources.insert(
             "test/recipe/stone.json".into(),
             r#"{"type":"minecraft:smelting","ingredient":"minecraft:cobblestone","result":{"id":"minecraft:stone","count":2},"cookingtime":53}"#.into(),
         );
         packs.install_content(&mut registry).unwrap();
         assert!(registry.smelting[Product::Stone as usize].is_none());
+        assert_eq!(
+            registry.smelting[Product::Iron as usize]
+                .unwrap()
+                .cook_ticks,
+            53
+        );
     }
 }
 
