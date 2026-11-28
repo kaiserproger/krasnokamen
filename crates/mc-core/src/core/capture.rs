@@ -115,7 +115,9 @@ pub(crate) fn appearance_from_vanilla_entity(
     }
     for (key, tag) in &record.extra_fields {
         match (key.as_str(), tag) {
-            ("CustomName", _) => image.custom_name = mc_data::Name::from_nbt(tag),
+            ("CustomName", mc_nbt::Tag::String(name)) => {
+                image.custom_name = Some(mc_data::Name::plain(name.clone()));
+            }
             ("CustomNameVisible", mc_nbt::Tag::Byte(value)) => {
                 image.custom_name_visible = *value != 0;
             }
