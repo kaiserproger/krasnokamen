@@ -465,6 +465,16 @@ pub struct VillagerState {
     pub conversion_time: Option<i32>,
     pub conversion_player: Option<Uuid>,
 }
+impl VillagerState {
+    /// The carried stacks in the canonical inventory-image shape. The brain
+    /// picks a builder's route while this villager is detached from its entity
+    /// row, so route planning reads the load it was handed, never the row.
+    pub(crate) fn carry_slots(&self) -> [ItemStack; 8] {
+        self.inventory
+            .each_ref()
+            .map(|stack| stack.clone().unwrap_or(ItemStack::EMPTY))
+    }
+}
 impl Default for VillagerState {
     fn default() -> Self {
         Self {

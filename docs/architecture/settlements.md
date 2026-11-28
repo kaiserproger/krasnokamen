@@ -65,7 +65,12 @@ craftable in one unit. The route carries a typed source (bank, or one debtor's
 uuid): a cell is a destination, never an identity, so two residents in one cell
 or a bank and a resident in one cell cannot swap the body that pays. An
 admissible bank plan always wins; otherwise the route names the debtor that the
-debit will reach. Owed carry is
+debit will reach, and a refused bank with no debtor to pay still names its cell
+so the tick attempts the debit and records the real refusal instead of losing
+the stall reason. The route is planned against the builder's load as the calling
+hook holds it, because the brain runs the hook with the villager detached from
+its entity row and a canonical carry load there answers `NotFound`; only the
+transaction (the tick) loads the canonical image. Owed carry is
 a shared physical pool, not earmarked for one remaining project: the first
 eligible bound builder to reach the resident may collect its own remaining
 haul, even when a neighbouring project also needs that material. Both projects

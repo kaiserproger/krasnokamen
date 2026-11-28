@@ -62,12 +62,16 @@ fn carried(v: &VillagerState, item: u32, count: u32) -> bool {
         >= count
 }
 
+/// The route to this item for the bound builder. `carry` is the builder's load
+/// as the caller holds it: `work` runs with the villager detached from its
+/// entity row, so the canonical carry image cannot be loaded here.
 fn storage_target(
     state: &TickState,
     slot: EntitySlot,
     id: SettlementId,
     handle: &str,
     item: u32,
+    carry: &[mc_data::ItemStack],
 ) -> Option<executor::Pickup> {
     executor::pickup_point(
         state,
@@ -76,6 +80,7 @@ fn storage_target(
         handle,
         item,
         state.entities.pos(slot),
+        carry,
     )
 }
 
@@ -426,7 +431,9 @@ pub(crate) fn work(
     if let Some((item, count)) = executor::next_material(state, id, &project.structure).ok()?
         && !carried(v, item, count)
     {
-        let pickup = storage_target(state, slot, id, &project.structure, item)?;
+        // This hook runs with `v` detached from the entity row, so its route is
+        // planned against the load it was handed.
+        let pickup = storage_target(state, slot, id, &project.structure, item, &v.carry_slots())?;
         return Some(WorkTarget {
             pos: block_pos(pickup.at),
             exact: executor::needs_approach(state, id, slot, &pickup, item),
@@ -717,8 +724,13 @@ pub(crate) fn tick(state: &mut TickState, id: SettlementId) {
                 count,
             )
         {
+            let carry = {
+                let villager = state.entities.row(slot).villager.as_ref().expect("builder");
+                villager.carry_slots()
+            };
             if step == 0
-                && let Some(pickup) = storage_target(state, slot, id, &project.structure, item)
+                && let Some(pickup) =
+                    storage_target(state, slot, id, &project.structure, item, &carry)
                 && executor::pickup_reached(state, id, slot, &pickup, item)
             {
                 let uuid = state.entities.row(slot).uuid;

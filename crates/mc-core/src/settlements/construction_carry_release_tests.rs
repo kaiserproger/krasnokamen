@@ -13,6 +13,18 @@ pub(crate) fn item(state: &TickState, name: &str) -> u32 {
         .unwrap()
 }
 
+/// The route probe reads the builder's load from its caller, never back from
+/// the entity row, so a test hands in what the row carries.
+fn carry_of(state: &TickState, builder: EntitySlot) -> [ItemStack; 8] {
+    state
+        .entities
+        .row(builder)
+        .villager
+        .as_ref()
+        .unwrap()
+        .carry_slots()
+}
+
 /// R5's remaining storehouse work: 26 planks, then four fences already carried
 /// by the released Weaponsmith. Every bank slot is occupied; crafting another
 /// fence needs a new slot. The 26-plank variant exercises the earlier
@@ -226,6 +238,7 @@ fn worksite_release_returns_26_planks_and_the_next_builder_collects_all_four_fen
         &handle,
         fence,
         state.entities.pos(builder),
+        &carry_of(&state, builder),
     )
     .unwrap();
     assert_eq!(pickup.at, [14, 201, 14]);
@@ -320,7 +333,8 @@ fn physical_handoff_is_bounded_by_the_duty_and_preserves_stack_components() {
             uuid,
             &handle,
             fence,
-            state.entities.pos(builder)
+            state.entities.pos(builder),
+            &carry_of(&state, builder),
         ),
         None,
         "unowed personal items are not construction sources"
@@ -483,6 +497,7 @@ fn donor_arrival_and_handoff_share_the_exact_body_distance() {
         &handle,
         fence,
         state.entities.pos(builder),
+        &carry_of(&state, builder),
     )
     .unwrap();
     assert_eq!(pickup.source, executor::PickupSource::Debtor(donor_uuid));
@@ -553,6 +568,7 @@ fn bank_crafting_is_preferred_to_a_released_resident_pickup() {
         &handle,
         fence,
         state.entities.pos(builder),
+        &carry_of(&state, builder),
     )
     .unwrap();
     assert_eq!(pickup.source, executor::PickupSource::Bank);
@@ -609,7 +625,8 @@ fn bank_crafting_is_preferred_to_a_released_resident_pickup() {
         uuid,
         &handle,
         [1, 201, 1],
-        fence
+        fence,
+        &carry_of(&state, builder)
     ));
     state.entities.set_pos(builder, [13.5, 201.0, 14.5]);
     let pickup = executor::pickup_point(
@@ -619,6 +636,7 @@ fn bank_crafting_is_preferred_to_a_released_resident_pickup() {
         &handle,
         fence,
         state.entities.pos(builder),
+        &carry_of(&state, builder),
     )
     .unwrap();
     assert_eq!(pickup.source, executor::PickupSource::Debtor(donor_uuid));
@@ -669,6 +687,7 @@ fn a_bank_and_a_resident_in_one_cell_debit_the_selected_body() {
         &handle,
         fence,
         state.entities.pos(builder),
+        &carry_of(&state, builder),
     )
     .unwrap();
     assert_eq!(pickup.source, executor::PickupSource::Debtor(donor_uuid));

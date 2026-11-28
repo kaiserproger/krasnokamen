@@ -1681,8 +1681,9 @@ pub(crate) fn fetch(
     if crate::settlements::economy::worker_reserved(state, Some(id), uuid) {
         return Err(Failure::Busy);
     }
-    let request = haul_request(state, id, uuid, handle)?;
-    let Some((_, wanted)) = request.plan.iter().find(|(planned, _)| *planned == item) else {
+    let carry = inventory::load(state, &inventory::Endpoint::VillagerCarry { uuid })?;
+    let plan = haul_plan_for(state, id, uuid, handle, &carry.slots)?;
+    let Some((_, wanted)) = plan.plan.iter().find(|(planned, _)| *planned == item) else {
         return Err(Failure::Blocked);
     };
     match pickup.source {
@@ -1690,7 +1691,7 @@ pub(crate) fn fetch(
         // body that pays.
         PickupSource::Debtor(donor) => released_carry::take(state, id, uuid, donor, item, *wanted),
         PickupSource::Bank => {
-            let haul = bank_haul(state, id, &request, pickup.at, item)?;
+            let haul = bank_haul(state, id, &plan, handle, &carry.slots, pickup.at, item)?;
             let changes: Vec<_> = haul
                 .images
                 .into_iter()
@@ -1699,7 +1700,7 @@ pub(crate) fn fetch(
                     (before.slots != after).then_some(inventory::Change { before, after })
                 })
                 .chain(std::iter::once(inventory::Change {
-                    before: haul.carry,
+                    before: carry,
                     after: haul.carry_after,
                 }))
                 .collect();
@@ -1715,20 +1716,22 @@ pub(crate) fn fetch(
 
 /// The bound builder's remaining bill and this trip's plan, before any stock is
 /// touched. Shared by the real bank debit and the pre-route admissibility probe.
-struct HaulRequest {
-    carry: inventory::Image,
+struct HaulPlan {
     plan: Vec<(u32, u32)>,
     bill: Vec<(u32, u32)>,
-    handle: String,
 }
 
-fn haul_request(
+/// The bound builder's bill and plan against `carry`. The load is handed in,
+/// never loaded back by uuid: the brain selects a builder's route while the
+/// villager is detached from its entity row, so the canonical carry load
+/// answers NotFound exactly where the route is needed.
+fn haul_plan_for(
     state: &TickState,
     id: SettlementId,
     uuid: uuid::Uuid,
     handle: &str,
-) -> Result<HaulRequest, Failure> {
-    let carry = inventory::load(state, &inventory::Endpoint::VillagerCarry { uuid })?;
+    carry: &[mc_data::ItemStack],
+) -> Result<HaulPlan, Failure> {
     let ledger = ledger(state)?;
     // Only the builder bound to this project hauls for it, and only against
     // that project's remaining bill (S1b/S2: carry is per project).
@@ -1755,19 +1758,14 @@ fn haul_request(
             ))
         })
         .collect::<Result<Vec<_>, Failure>>()?;
-    for stack in carry.slots.iter().filter(|stack| stack.count > 0) {
+    for stack in carry.iter().filter(|stack| stack.count > 0) {
         if let Some((_, count)) = bill.iter_mut().find(|(item, _)| *item == stack.item_id) {
             *count = count.saturating_sub(stack.count as u32);
         }
     }
-    let mut plan = haul_plan(state, record, &carry.slots);
+    let mut plan = haul_plan(state, record, carry);
     crate::settlements::construction::order_storage_haul(state, id, &project.blueprint, &mut plan);
-    Ok(HaulRequest {
-        carry,
-        plan,
-        bill,
-        handle: handle.to_owned(),
-    })
+    Ok(HaulPlan { plan, bill })
 }
 
 /// What one bank haul would move, computed without mutating anything. A route
@@ -1776,7 +1774,6 @@ fn haul_request(
 struct Haul {
     images: Vec<inventory::Image>,
     stock_after: Vec<Vec<mc_data::ItemStack>>,
-    carry: inventory::Image,
     carry_after: Vec<mc_data::ItemStack>,
     crafting_delta: BTreeMap<u32, i64>,
 }
@@ -1784,7 +1781,9 @@ struct Haul {
 fn bank_haul(
     state: &TickState,
     id: SettlementId,
-    request: &HaulRequest,
+    plan: &HaulPlan,
+    handle: &str,
+    carry: &[mc_data::ItemStack],
     position: [i32; 3],
     item: u32,
 ) -> Result<Haul, Failure> {
@@ -1797,20 +1796,19 @@ fn bank_haul(
     }
     let mut stock_after: Vec<Vec<mc_data::ItemStack>> =
         images.iter().map(|image| image.slots.clone()).collect();
-    let mut carry_after = request.carry.slots.clone();
+    let mut carry_after = carry.to_vec();
     let rules = state.registry.item_rules();
     // The rest of the settlement's active bills are not this haul's to spend
     // (D8 review SOL-3).
-    let Some(neighbours) =
-        crate::settlements::construction::other_active_bill(state, id, &request.handle)
+    let Some(neighbours) = crate::settlements::construction::other_active_bill(state, id, handle)
     else {
         // Another project's bill cannot be read, so its materials cannot be
         // reserved: refuse the haul instead of spending them (SOL-3b).
         return Err(Failure::Blocked);
     };
-    let mut remaining_bill = request.bill.clone();
+    let mut remaining_bill = plan.bill.clone();
     let mut crafting_delta = BTreeMap::<u32, i64>::new();
-    for (planned, wanted) in request.plan.iter().copied() {
+    for (planned, wanted) in plan.plan.iter().copied() {
         // Craft the whole haul; on a shortfall settle for what stock can give.
         let mut amount = wanted;
         let mut crafted = None;
@@ -1968,7 +1966,6 @@ fn bank_haul(
     Ok(Haul {
         images,
         stock_after,
-        carry: request.carry.clone(),
         carry_after,
         crafting_delta,
     })
@@ -2180,7 +2177,8 @@ impl Pickup {
 
 /// Prefer bank stock or bank crafting only when this builder's real haul from
 /// that bank is admissible; the one-unit craft probe ignores reservations and
-/// the shared wood account.
+/// the shared wood account. `carry` is the builder's load as handed to the
+/// planning path (the brain holds it detached from the entity row).
 pub(crate) fn bank_admissible(
     state: &TickState,
     id: SettlementId,
@@ -2188,14 +2186,15 @@ pub(crate) fn bank_admissible(
     handle: &str,
     position: [i32; 3],
     item: u32,
+    carry: &[mc_data::ItemStack],
 ) -> bool {
-    let Ok(request) = haul_request(state, id, uuid, handle) else {
+    let Ok(plan) = haul_plan_for(state, id, uuid, handle, carry) else {
         return false;
     };
-    if !request.plan.iter().any(|(planned, _)| *planned == item) {
+    if !plan.plan.iter().any(|(planned, _)| *planned == item) {
         return false;
     }
-    bank_haul(state, id, &request, position, item).is_ok()
+    bank_haul(state, id, &plan, handle, carry, position, item).is_ok()
 }
 
 /// The route this bound builder should take for `item`: an admissible bank, or
@@ -2207,6 +2206,7 @@ pub(crate) fn pickup_point(
     handle: &str,
     item: u32,
     origin: [f64; 3],
+    carry: &[mc_data::ItemStack],
 ) -> Option<Pickup> {
     let images = source_images(state, id);
     let has_item = |image: &inventory::Image| {
@@ -2231,9 +2231,17 @@ pub(crate) fn pickup_point(
             })
             .min_by(|(_, a), (_, b)| a.total_cmp(b))
             .map(|(point, _)| point);
-        if let Some(position) = bank
-            && bank_admissible(state, id, uuid, handle, position, item)
-        {
+        if let Some(position) = bank {
+            if bank_admissible(state, id, uuid, handle, position, item, carry) {
+                return Some(Pickup::bank(position));
+            }
+            // An inadmissible bank still names a destination when no debtor can
+            // pay: the fetch runs and records its own refusal, so a full carry
+            // or a reserve shortfall stays a named stall reason instead of
+            // "nowhere to go".
+            if let Some((donor, at)) = released_carry::pickup_point(state, id, item, origin) {
+                return Some(Pickup::debtor(donor, at));
+            }
             return Some(Pickup::bank(position));
         }
     }
