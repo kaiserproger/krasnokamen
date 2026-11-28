@@ -1,8 +1,11 @@
-# Open queue by what unblocks each row, 2026-11-28
+# Open queue by recorded fix reference, 2026-11-28
 
-199 open rows.
+199 open rows. This index groups recorded references, not diagnoses or work order.
+No recorded fix does not mean new code is needed: the pose rows have historical
+fix candidates but incomplete live proof, and the sign rows describe rigs that
+26.3 no longer uses. Read each row's `repro_check` for its actual next step.
 
-## no fix yet: needs an authored fix — 93
+## No `fix_commit` recorded — 93
 
 | row | area | severity |
 | --- | --- | --- |
@@ -100,7 +103,9 @@
 | `WINDOWS-BACKUP-SECOND-HANDLE-ERROR-33` | gameplay | major |
 | `WORN-DRAGON-HEAD-GEOMETRY` | client | minor |
 
-## patch: needs a passed real-client receipt on the candidate — 55
+## `patch:` reference recorded — 55
+
+See [PatchRows triage](../PatchRows/TRIAGE.md) for the separate control, patch, and receipt blockers on its frozen candidate; a new client receipt alone cannot unblock every row.
 
 | row | area | severity |
 | --- | --- | --- |
@@ -160,7 +165,7 @@
 | `VILLAGER-BABY-WADES-INTO-HEAD-DEEP-WATER` | gameplay | major |
 | `VILLAGER-HOUSE-EXIT-FOLIAGE` | gameplay | major |
 
-## client fix: needs a reversal pair and a scene — 29
+## Client fix reference recorded — 29
 
 | row | area | severity |
 | --- | --- | --- |
@@ -194,7 +199,7 @@
 | `WINDOWS-CLIENT-SETUP-SYMLINK` | client | major |
 | `WINDOWS-CONSOLE-WINDOW` | client | major |
 
-## core commit: needs a red control — 19
+## Core fix reference recorded — 19
 
 | row | area | severity |
 | --- | --- | --- |
@@ -218,7 +223,7 @@
 | `TEST-NATIVE-HEALTH` | harness | minor |
 | `TIME-LEGACY-FROZEN-CLOCK-CONVERSION` | gameplay | major |
 
-## loader: needs a Loader-side pair — 3
+## Loader fix reference recorded — 3
 
 | row | area | severity |
 | --- | --- | --- |

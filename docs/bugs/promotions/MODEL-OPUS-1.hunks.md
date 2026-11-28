@@ -28,8 +28,8 @@ pair.
 ## The a/-side
 
 No adaptation is needed: the pre-rename a/-side lines are byte-identical to the
-rename-era pre-image, so `git diff d8541701 b820caaa` equals the two production
-lines above, verbatim.
+rename-era pre-image, so `git diff d8541701 b820caaa` carries the four line
+replacements above, verbatim: two in `zombie.json` and two in `giant.json`.
 
 Two corrections to earlier versions of this map: it first said "nothing is
 omitted", which was false once the row was split; it then claimed the giant's

@@ -21,9 +21,8 @@ Labels ([decision V1](../DECISIONS.md#evidence)):
 found for the area on 2026-11-27 under `.analysis/validation/` of the main
 checkout and every worktree. Receipts are not in Git, and removing a worktree
 removes its receipts. A run proves only what its scenario asserts. "Rows" counts
-ledger rows fixed with a real-client receipt (`client_receipt` in
-`bugs/promotions/*.json`: 232 rows, 1 on a vanilla Java client, 2 on Horizon
-clients, the rest on the native client).
+fixed ledger rows that point to a promotion with a real-client receipt
+(`client_receipt` in the row's promotion JSON): 230 rows.
 
 ## Release
 

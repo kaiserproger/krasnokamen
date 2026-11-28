@@ -1,6 +1,6 @@
 # MODEL-OPUS-N3 — historical fix hunk map
 
-Status: open. The local reversal pair has a real graphical red/green, but its restore `client:bc7429a36c29d09429a0c84bd66cf0ba0e6b983e` is not in published client main. The published original `client:e8fe40c2` cannot be pinned by the current client pin tool because that tree still names the `solaris-client` package. This map is not a promotion receipt.
+Status: fixed. The measured restore `client:bc7429a36c29d09429a0c84bd66cf0ba0e6b983e` reached published client main via `f4b5a531`. The historical fix `client:e8fe40c2` still names the `solaris-client` package and cannot be pinned by the current client pin tool. The separate promotion receipt is `MODEL-OPUS-N3.json`.
 
 The pair is control `client:035c0dadf4e122723d3624fb1416af3dae0f44db` and restore `client:bc7429a36c29d09429a0c84bd66cf0ba0e6b983e`, based on client `529ed2dfe4c1ec9cbcf5f43b7489f09625dc5d5a`. The preimage adaptation is solely the rename from `assets/solaris/models/entity/player_head.json` to `assets/krasnokamen/models/entity/player_head.json`: the control restores the historical file bytes verbatim; the restore re-lands the current fixed bytes. The rest of the bulk commit remains present.
 
@@ -111,4 +111,4 @@ The following lists every text hunk in the original bulk commit, including test 
 | `src/ui/state.rs` | `@@ -4671,3 +4674,7 @@ mod banner_item_order_tests {` | (a) Kept: other model, equipment, animation, rendering or UI behaviour outside the isolated hat-model change |
 | `tools/entity_models.py` | `@@ -326,6 +326,9 @@ def preview(path, out, texture_override=None):` | (a) Kept: other model, equipment, animation, rendering or UI behaviour outside the isolated hat-model change |
 
-The shared graphical assertion is `harness:scene-shot:native-player-head` → `placed_head_hat_layer_pixels`. The control/restore results and their scope are recorded in `receipts/D145ClientTail/MODEL-OPUS-N3/evidence.md`; neither a published restore nor promotion is claimed.
+The shared graphical assertion is `harness:scene-shot:native-player-head` → `placed_head_hat_layer_pixels`. The original control/restore runs and their scope are recorded in `receipts/D145ClientTail/MODEL-OPUS-N3/evidence.md`; `MODEL-OPUS-N3.json` records the subsequent promotion and the green client unit guard.
