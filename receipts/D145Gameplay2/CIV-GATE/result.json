@@ -1,0 +1,160 @@
+{
+  "client": "native",
+  "client_binary": {
+    "dirty": false,
+    "head": "529ed2dfe4c1ec9cbcf5f43b7489f09625dc5d5a",
+    "manifest_path": "/run/media/kaiserroman/games/solaris-work/pins/529ed2dfe4c1-client-x86_64-unknown-linux-gnu/manifest.json",
+    "path": "/run/media/kaiserroman/games/solaris-work/pins/529ed2dfe4c1-client-x86_64-unknown-linux-gnu/krasnokamen-client",
+    "sha256": "31cf654585586062a7024fccae05e6c2ca37bfda4414084c8d472db78be5fbb5"
+  },
+  "commands": [
+    [
+      "/run/media/kaiserroman/games/solaris-work/pins/529ed2dfe4c1-client-x86_64-unknown-linux-gnu/krasnokamen-client",
+      "play",
+      "--profile",
+      "offline-test",
+      "--server",
+      "127.0.0.1:58695",
+      "--username",
+      "VillageAuto",
+      "--automation",
+      "--mcp-http",
+      "127.0.0.1:0",
+      "--windowed",
+      "--data-dir",
+      "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data",
+      "--runtime-dir",
+      "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-5dsetxh7/runtime",
+      "--artifact-dir",
+      "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-5dsetxh7/artifacts"
+    ]
+  ],
+  "details": {
+    "artifact_dir": "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-5dsetxh7/artifacts",
+    "binary_path": "/run/media/kaiserroman/games/solaris-work/pins/529ed2dfe4c1-client-x86_64-unknown-linux-gnu/krasnokamen-client",
+    "binary_sha256": "31cf654585586062a7024fccae05e6c2ca37bfda4414084c8d472db78be5fbb5",
+    "binary_status": "ready",
+    "birth_verdict": {
+      "reason": "Birth proof requires retained server claim/birth audit events and a current clean checkpoint.",
+      "status": "unverified"
+    },
+    "command_index": 0,
+    "descriptor": {
+      "endpoint": "http://127.0.0.1:43197/mcp",
+      "instance_id": "native-3128252-1795857822069030635",
+      "pid": 3128252,
+      "profile": "offline-test",
+      "protocol_versions": [
+        "2025-11-25"
+      ],
+      "started_unix_ms": "1795857824401",
+      "token_file": "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-5dsetxh7/runtime/native-3128252-1795857822069030635.token"
+    },
+    "descriptor_path": "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-5dsetxh7/runtime/native-3128252-1795857822069030635.json",
+    "failure": {
+      "client_binary": {
+        "path": "/run/media/kaiserroman/games/solaris-work/pins/529ed2dfe4c1-client-x86_64-unknown-linux-gnu/krasnokamen-client",
+        "sha256": "31cf654585586062a7024fccae05e6c2ca37bfda4414084c8d472db78be5fbb5"
+      },
+      "exit_code": null,
+      "logs": [
+        "/run/media/kaiserroman/games/solaris-work/wt/D145Gameplay2/.analysis/validation/20261128T092332-civilization-seed-qa-ex2fwwe3/server.log",
+        "/run/media/kaiserroman/games/solaris-work/wt/D145Gameplay2/.analysis/validation/20261128T092332-civilization-seed-qa-ex2fwwe3/xvfb.log",
+        ".analysis/validation/20261128T092332-civilization-seed-qa-ex2fwwe3/native-client.log"
+      ],
+      "phase": "scenario",
+      "server_binary": {
+        "path": "/run/media/kaiserroman/games/solaris-work/pins/503e95bd03e3-server-x86_64-unknown-linux-gnu-incr/krasnokamen",
+        "sha256": "d9f6264ffcc2e2e423ff37fce990c20567b2fdf11ef4ecded0b2ed425e08acc2"
+      },
+      "signal": null
+    },
+    "headless": false,
+    "initialized": true,
+    "launch_status": "ready",
+    "log": "/run/media/kaiserroman/games/solaris-work/wt/D145Gameplay2/.analysis/validation/20261128T092332-civilization-seed-qa-ex2fwwe3/native-client.log",
+    "operator_fixture": [
+      {
+        "bypassesPlayerLimit": false,
+        "level": 4,
+        "name": "VillageAutoB",
+        "uuid": "a28ffe2e-52c8-3488-b053-610ece7dd281"
+      },
+      {
+        "bypassesPlayerLimit": false,
+        "level": 4,
+        "name": "VillageAuto",
+        "uuid": "e983010d-f286-36e9-858b-940a82005344"
+      }
+    ],
+    "operator_fixture_path": "/run/media/kaiserroman/games/solaris-work/wt/D145Gameplay2/.analysis/validation/20261128T092332-civilization-seed-qa-ex2fwwe3/ops.json",
+    "pid": 3128252,
+    "protocol_version": "2025-11-25",
+    "resource_paths": {
+      "KRASNOKAMEN_CLIENT_ASSET_INDEX": "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data/assets/asset-index.json",
+      "KRASNOKAMEN_CLIENT_ASSET_ROOT": "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data/assets",
+      "KRASNOKAMEN_CLIENT_DATA_DIR": "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data/data/vanilla",
+      "KRASNOKAMEN_CLIENT_RESOURCE_ROOT": "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data/resources"
+    },
+    "root": "/run/media/kaiserroman/games/solaris-work/solaris-client",
+    "runtime_dir": "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-5dsetxh7/runtime",
+    "seed": 24,
+    "server_address": "127.0.0.1:58695",
+    "server_binary_path": "/run/media/kaiserroman/games/solaris-work/pins/503e95bd03e3-server-x86_64-unknown-linux-gnu-incr/krasnokamen",
+    "server_binary_sha256": "d9f6264ffcc2e2e423ff37fce990c20567b2fdf11ef4ecded0b2ed425e08acc2",
+    "settings_path": "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-5dsetxh7/client-settings.json",
+    "settings_sha256": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
+    "snapshot_binary_path": "/run/media/kaiserroman/games/solaris-work/pins/ffd5201093c2-b9b648df-bots-x86_64-unknown-linux-gnu/player-scale-bots",
+    "snapshot_binary_sha256": "a47f798bfd17c330d4c8980da35f67ebf9f33bcaf5bc71966368bf99870a1073",
+    "spawn": [
+      128,
+      69,
+      0
+    ],
+    "validation_mode": "graphical",
+    "verdict_limitations": {
+      "births": "Birth proof requires retained server claim/birth audit events and a current clean checkpoint."
+    },
+    "verdicts": {
+      "adopted_houses_certified": true,
+      "all": false,
+      "births": false,
+      "iron_smelted": true,
+      "new_house": false,
+      "second_building": false
+    },
+    "village_center": [
+      136,
+      70,
+      -216
+    ],
+    "window_focus": {
+      "display": ":110",
+      "mechanism": "XRaiseWindow+XSetInputFocus",
+      "pid": 3128252,
+      "window_id": 2097154,
+      "x_server_focus_verified": true
+    },
+    "world_dir": "/run/media/kaiserroman/games/solaris-work/wt/D145Gameplay2/.analysis/validation/20261128T092332-civilization-seed-qa-ex2fwwe3/world"
+  },
+  "duration_seconds": 2666.992,
+  "ended_at": "2026-11-28T10:07:59+00:00",
+  "error": "sustained unchanged project status and buildings for one full game day",
+  "exits": [
+    -15
+  ],
+  "logs": [
+    "/run/media/kaiserroman/games/solaris-work/wt/D145Gameplay2/.analysis/validation/20261128T092332-civilization-seed-qa-ex2fwwe3/server.log",
+    "/run/media/kaiserroman/games/solaris-work/wt/D145Gameplay2/.analysis/validation/20261128T092332-civilization-seed-qa-ex2fwwe3/xvfb.log",
+    ".analysis/validation/20261128T092332-civilization-seed-qa-ex2fwwe3/native-client.log"
+  ],
+  "profile": "civilization-seed-qa",
+  "scope": "real-client",
+  "started_at": "2026-11-28T09:23:32+00:00",
+  "status": "failed",
+  "tree": {
+    "dirty": false,
+    "head": "503e95bd03e30b0eb4275f15160b4bdeba6867b2",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}
