@@ -22,7 +22,7 @@ found for the area on 2026-11-27 under `.analysis/validation/` of the main
 checkout and every worktree. Receipts are not in Git, and removing a worktree
 removes its receipts. A run proves only what its scenario asserts. "Rows" counts
 ledger rows fixed with a real-client receipt (`client_receipt` in
-`bugs/promotions/*.json`: 221 rows, 1 on a vanilla Java client, 2 on Horizon
+`bugs/promotions/*.json`: 232 rows, 1 on a vanilla Java client, 2 on Horizon
 clients, the rest on the native client).
 
 ## Release
@@ -59,7 +59,7 @@ clients, the rest on the native client).
 | Battles | Verified for the end camera | 2026-11-15 `java-battle-end-camera`, 26.1.2 Loader client; 2026-11-25 `battle-crash-handoff`, Horizon clients | 8/8; `battle-rearm-recovery` 20/20 with Horizon clients (2026-11-24); `battle-live-spectator-follows-respawn` 9/9 native (2026-11-25). 2 rows |
 | Screen sharing, voice, Loader | Verified on Fabric with Loader and Simple Voice Chat | 2026-11-26 `screens-voice-qa`; 2026-11-17 `loader-fabric-mixed-interaction` | 11/11 verdicts: consent, deny, app audio, viewer respawn, SVC proximity Fabric–Fabric and Fabric–native, SVC group; chat, visibility and item handoff between Fabric and native. 4 rows |
 | Far terrain | Verified for Distant Horizons on 26.1.2 | 2026-10-22 `dh-gate`, Fabric with DH 3.3.3; 2026-11-19 `horizon-lod-live`, Horizon client | DH pass; Horizon 18/18 at view distance 4, LOD 64. Native `[lod]`: no retained harness receipt. DH on 26.2 and 26.3: Not run |
-| Native client, singleplayer | Native-gated | 2026-11-28 `native-zombie-limb-uv`, `native-giant-limb-uv`, `native-pane-gui`, `native-entity-camel-husk`, `native-crossbow-pose`; 2026-11-27 `native-model-layers` | 101/101 and 15/15. 41 rows on client presentation. RC5 assets: see [Release](#release) |
+| Native client, singleplayer | Native-gated | 2026-11-28 `native-zombie-limb-uv`, `native-giant-limb-uv`, `native-pane-gui`, `native-entity-camel-husk`, `native-crossbow-pose`; 2026-11-27 `native-model-layers`; 2026-11-25 `native-sp-slow-machine` | `native-model-layers`: 101/101; `native-sp-slow-machine`: 15/15. 41 rows on client presentation. RC5 assets: see [Release](#release) |
 | Joins under load | Native-gated | 2026-11-24 `join-lag-gate` | 3/3, 23 passing runs. Measured numbers: [profiles](performance/PROFILES.md) |
 
 ## Coverage by client
