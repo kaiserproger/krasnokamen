@@ -220,7 +220,8 @@ class ForwardingProxy:
         channel = body[offset:offset + channel_length].decode("utf-8")
         offset += channel_length
         if channel != "velocity:player_info":
-            upstream.write(varint(2) + varint(message_id) + b"\x00")
+            packet = varint(LOGIN_PLUGIN_RESPONSE) + varint(message_id) + b"\x00"
+            upstream.write(varint(len(packet)) + packet)
             await upstream.drain()
             return False
         response = bytearray()

@@ -80,7 +80,7 @@ class ForwardingProxyTests(unittest.TestCase):
             login = await vf.read_frame(reader)
             seen["handshake"] = handshake
             seen["login"] = login
-            request = vf.varint(4) + vf.string("velocity:player_info") + bytes([4])
+            request = vf.varint(vf.LOGIN_PLUGIN_REQUEST) + vf.varint(0) + vf.string("velocity:player_info") + bytes([4])
             writer.write(vf.varint(len(request)) + request)
             await writer.drain()
             frame = await vf.read_frame(reader)
@@ -137,7 +137,7 @@ class ForwardingProxyTests(unittest.TestCase):
             thread.join(5)
         packet_id, message_id, successful, decoded = seen["response"]
         self.assertEqual(packet_id, vf.LOGIN_PLUGIN_RESPONSE)
-        self.assertEqual(message_id, 4)
+        self.assertEqual(message_id, 0)
         self.assertTrue(successful)
         # The scene player keeps its own identity; only the published property is forwarded.
         self.assertEqual(decoded["name"], "SceneShot")
