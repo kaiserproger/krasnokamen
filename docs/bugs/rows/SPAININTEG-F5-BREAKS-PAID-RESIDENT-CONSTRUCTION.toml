@@ -2,7 +2,7 @@
 id = "SPAININTEG-F5-BREAKS-PAID-RESIDENT-CONSTRUCTION"
 title = "The F5 released-carry merge left 66 construction tests red: paid resident construction stalls at 85% with remaining materials, and the whole construction suite fails with it."
 area = "gameplay"
-repro = "test"
+repro = "cargo"
 severity = "blocker"
 status = "open"
 source = "Integrated correctness run 20261128T123240-correctness-khpnxrth on main cd2cd586f: 66 of 9569 tests failed, every one of them under `settlements::construction` (planner 13, founding 10+2, site 7, preparation 7, tests 5, growth 5, terrain 4, storage 3, parallel tick 3, fortification 3, provenance 2, fencing 2, culture 1, stall 1, relayout 1), the first being `spanish_blueprints_finish_through_paid_resident_construction` with 'construction did not finish: spanish_church · level 1 · 85% … Remaining materials'."
