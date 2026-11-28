@@ -8,5 +8,11 @@ status = "open"
 source = "D123 review rounds 2-4 (`construction.rs`: `unbound_project(..).is_some()` in `plan_pass` and `storage::plan`). A one-worker village admitted an upgrade that `assign_builder` cannot staff without borrowing its only gatherer (`may_borrow = false` for upgrades, `construction_builders.rs`), so the project stayed unbound with `tried == 0`; the gate then refused every later admission, and nothing withdrew it: `withdraw_opened_site` fires only in the opening pass of a project that already has a builder. Cause (measured): An unbound project has no age bound: `unbound_project` reports it forever, and the only release is a later stall-release pass that assumes the project was assigned. Round 4's B1 fix (`builders::upgrade_staffable` before `preparation::upgrade_project`) closes the one-worker admission that created the state; the residual case is a project whose builder is lost after assignment (death, profession change) and whose site placed nothing."
 failing_first = "reported"
 
-regression = []
-repro_check = ["Proof shape: a settlement with one builder and one staffed gatherer, an autonomous upgrade admitted before the B1 gate (or a project unbound by removing its builder), then N planner passes; assert the settlement admits an unrelated funded project after a bounded unbound age. Today the gate refuses it forever."]
+regression = [
+  "cargo:mc-core:settlements::construction::stall_tests::a_lost_builder_does_not_leave_an_unpaid_autonomous_upgrade_holding_the_planner",
+  "cargo:mc-core:settlements::construction::stall_tests::an_order_nobody_was_bound_to_keeps_its_site_through_stall_windows",
+]
+proving_refs = ["cargo:mc-core:settlements::construction::stall_tests::a_lost_builder_does_not_leave_an_unpaid_autonomous_upgrade_holding_the_planner"]
+proving_assertions = { "cargo:mc-core:settlements::construction::stall_tests::a_lost_builder_does_not_leave_an_unpaid_autonomous_upgrade_holding_the_planner" = "crates/mc-core/src/settlements/construction_stall_tests.rs:787" }
+fix_commit = "3d1242d2989f6b5e36831dac1babfa077f0c15bc"
+repro_check = ["A level-two autonomous upgrade is left unbound after its builder changes profession and a fresh planner watch observes the post-image; the remaining gatherer cannot take upgrades. After a full game day of planner passes outside the work shift, the pre-fix plan remains Prepared. The restore cancels it without consuming materials, retains the original level-one camp and admits funded storage when a builder is available. The unstaffed owner order is kept on both sides. See receipts/D145Gameplay/SETTLEMENT-UNBOUND-PROJECT-BLOCKS-PLANNER/planner-only-control.log and restore-green.log."]
