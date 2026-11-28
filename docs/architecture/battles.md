@@ -161,6 +161,14 @@ target or formation slot. A side slide must retain the headroom required by
 steps in its projected direction; otherwise steering weighs another direction
 instead of pressing into a canopy-blocked step. The bounded detour prevents
 the slot from pulling the horse back into the same obstacle on its next tick.
+For a foot soldier fitting a stationary held slot, two individually clear
+bypasses can undo each other across the nearest-grid-axis boundary. If the
+nominal slot's footprint intersects the solid column refusing the direct
+probe, and the next tick's bypass would reverse the current one, the soldier
+stands. This lookahead is stateless: a new reachable slot moves the same
+soldier normally. Marching, pursuit, wounded and routing movement, and walking
+out from under rock do not use this stand decision.
+
 The ten-second stall census runs after target validation. A soldier holding a
 live enemy within six blocks is in contact, not advancing, even when its virtual
 leader is farther ahead. An invalid retained target cannot hide a blocked soldier;

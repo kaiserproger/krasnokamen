@@ -278,7 +278,19 @@ fn sample_movement(
     {
         let target = runtime.heading_target(index);
         let heading = [target[0] - m.pos[0], target[2] - m.pos[2]];
-        let turned = around_obstacles(frame, runtime, slot, drive, heading, Mover::Foot);
+        let regiment = &runtime.regiments[m.regiment];
+        let mover = if regiment.spec.order == super::formation::Order::Hold
+            && regiment.speed == 0.0
+            && !m.routing
+            && !m.wounded
+            && !m.wavering
+            && m.close_on.is_none()
+        {
+            Mover::HeldFoot
+        } else {
+            Mover::Foot
+        };
+        let turned = around_obstacles(frame, runtime, slot, drive, heading, mover);
         // A terrain turn (the clear way along a wall, at the drive's speed)
         // replaces the drive the gap was kept for. Keep it again, or every body
         // following one wall walks into the one ahead and the wall's end gathers
@@ -300,6 +312,8 @@ fn sample_movement(
 pub(crate) enum Mover<'a> {
     /// On foot: boxed in, it stands ([`super::ground::deflect_foot`]).
     Foot,
+    /// On foot, fitting a stationary slot in a held regiment.
+    HeldFoot,
     /// A mounted body and its bounded way out of a terrain pocket
     /// ([`super::ground::deflect_mounted`]).
     Mounted(&'a mut Option<super::ground::Escape>),
@@ -323,6 +337,9 @@ pub(crate) fn around_obstacles(
     let turned = match mover {
         Mover::Foot => {
             super::ground::deflect_foot(world, registry, pos, half_width, drive, heading, 1.0)
+        }
+        Mover::HeldFoot => {
+            super::ground::deflect_held_foot(world, registry, pos, half_width, drive, heading)
         }
         Mover::Mounted(escape) => super::ground::deflect_mounted(
             world, registry, pos, half_width, drive, heading, 1.0, escape, frame.tick,
