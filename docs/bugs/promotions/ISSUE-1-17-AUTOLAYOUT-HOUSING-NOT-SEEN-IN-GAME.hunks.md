@@ -1,9 +1,15 @@
 # ISSUE-1-17-AUTOLAYOUT-HOUSING-NOT-SEEN-IN-GAME — HEAD re-break control patch
 
 Patch: `docs/bugs/promotions/ISSUE-1-17-AUTOLAYOUT-HOUSING-NOT-SEEN-IN-GAME.patch`
-(`patch:cae7712f8d8e8973…`), the row's `fix_commit`. It reverses on the clean
-committed tree at `b67e1b0612` (`git apply -R --check`, plain context) and is
-what a promotion passes as `--fix-patch`.
+(`patch:d796f10ada3792…`, 2026-11-28), the row's `fix_commit`. It reverses on the
+clean committed tree at `3511c5e815e8` (`git apply -R --check`, plain context) and
+is what a promotion passes as `--fix-patch`. The former `patch:cae7712f8d8e8973…`
+reversed only up to `b67e1b0612`: `plan_pass` later gained the wall/gate/well
+`fortification_site` admission, so its `construction.rs` hunk no longer applied.
+The rebuild is a `git apply -R --3way` whose one conflict was resolved by removing
+**only** this row's `meadow_site` admission and helper; the neighbouring
+`fortification_site` block belongs to `ISSUE-1-17-NO-PERIMETER-WALL-GATE-OR-WELL`
+and is deliberately kept.
 
 ## What the fix is (origin `patch:5f50f42f…`, kept whole in `promotions/ISSUE-1-17-AUTOLAYOUT-HOUSING-NOT-SEEN-IN-GAME.origin.patch`)
 
@@ -52,9 +58,23 @@ spare bed could take. The fix:
 ## Reverse-apply evidence
 
 `git apply -R --check docs/bugs/promotions/ISSUE-1-17-AUTOLAYOUT-HOUSING-NOT-SEEN-IN-GAME.patch`
-on the committed tree `b67e1b0612` succeeds.
+on the committed tree `3511c5e815e8` (2026-11-28) succeeds. The older receipts
+below were taken on `b67e1b0612`; the 2026-11-28 pair supersedes them because
+that is the tree the patch now reverses on.
 
-Control runs (reversed tree, then restored):
+Control runs on `3511c5e815e8` (`wt/D145Gameplay2`), logs under
+`receipts/D145Gameplay2/ISSUE-1-17-AUTOLAYOUT-HOUSING-NOT-SEEN-IN-GAME/`:
+
+- red (`control-red.log`, reversed tree): `a_town_short_of_wheat_seeds_clears_a_meadow_for_its_first_farm`
+  fails at `construction_site_tests.rs:1261` — `left: Some("road")`, `right: Some("meadow")`;
+  `the_first_farm_costs_no_dirt` fails at `blueprints_tests.rs:186` — "farm level 1 must not bill dirt".
+- green (`control-green.log`, restored tree): the same five refs, `5 tests run: 5 passed`.
+- `a_town_with_the_farms_wheat_seeds_in_stock_clears_no_meadow`,
+  `a_house_short_of_unproducible_wool_does_not_hide_the_farms_extraction` and
+  `fed_residents_with_no_spare_bed_keep_their_bread` stay green on the control; the row
+  names the two flipping refs plus the graphical `births` in `proving_refs`.
+
+Older receipts (superseded, kept on record):
 
 - `settlements::construction::site_tests::a_town_short_of_wheat_seeds_clears_a_meadow_for_its_first_farm`
   → `.analysis/validation/20261123T201419-test-5h5f7z3b` (`status: failed`):

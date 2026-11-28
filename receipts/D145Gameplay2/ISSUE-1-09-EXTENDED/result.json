@@ -1,0 +1,179 @@
+{
+  "client": "native",
+  "client_binary": {
+    "dirty": false,
+    "head": "529ed2dfe4c1ec9cbcf5f43b7489f09625dc5d5a",
+    "manifest_path": "/run/media/kaiserroman/games/solaris-work/pins/529ed2dfe4c1-client-x86_64-unknown-linux-gnu/manifest.json",
+    "path": "/run/media/kaiserroman/games/solaris-work/pins/529ed2dfe4c1-client-x86_64-unknown-linux-gnu/krasnokamen-client",
+    "sha256": "31cf654585586062a7024fccae05e6c2ca37bfda4414084c8d472db78be5fbb5"
+  },
+  "commands": [
+    [
+      "/run/media/kaiserroman/games/solaris-work/pins/2e6dd09c8b19-server-x86_64-unknown-linux-gnu-incr/krasnokamen",
+      "--config",
+      "/run/media/kaiserroman/games/solaris-work/wt/D145Scene/.analysis/validation/20261128T123516-native-settlement-buildings-upgrade-muev690j/scene-shot.toml",
+      "--no-console"
+    ],
+    [
+      "/run/media/kaiserroman/games/solaris-work/pins/529ed2dfe4c1-client-x86_64-unknown-linux-gnu/krasnokamen-client",
+      "play",
+      "--profile",
+      "offline-test",
+      "--server",
+      "127.0.0.1:40771",
+      "--username",
+      "SceneShot",
+      "--automation",
+      "--mcp-http",
+      "127.0.0.1:0",
+      "--windowed",
+      "--data-dir",
+      "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data",
+      "--runtime-dir",
+      "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-0sz50wmd/runtime",
+      "--artifact-dir",
+      "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-0sz50wmd/artifacts"
+    ]
+  ],
+  "details": {
+    "artifact_dir": "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-0sz50wmd/artifacts",
+    "binary_path": "/run/media/kaiserroman/games/solaris-work/pins/529ed2dfe4c1-client-x86_64-unknown-linux-gnu/krasnokamen-client",
+    "binary_sha256": "31cf654585586062a7024fccae05e6c2ca37bfda4414084c8d472db78be5fbb5",
+    "binary_status": "ready",
+    "client_latency_ms": 0,
+    "command_index": 1,
+    "descriptor": {
+      "endpoint": "http://127.0.0.1:45405/mcp",
+      "instance_id": "native-365650-1795869323808469204",
+      "pid": 365650,
+      "profile": "offline-test",
+      "protocol_versions": [
+        "2025-11-25"
+      ],
+      "started_unix_ms": "1795869325449",
+      "token_file": "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-0sz50wmd/runtime/native-365650-1795869323808469204.token"
+    },
+    "descriptor_path": "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-0sz50wmd/runtime/native-365650-1795869323808469204.json",
+    "headless": false,
+    "initialized": true,
+    "launch_status": "ready",
+    "log": "/run/media/kaiserroman/games/solaris-work/wt/D145Scene/.analysis/validation/20261128T123516-native-settlement-buildings-upgrade-muev690j/native-client.log",
+    "named_scenario": {
+      "commands_cwd": [
+        "/run/media/kaiserroman/games/solaris-work/wt/D145Scene",
+        "/run/media/kaiserroman/games/solaris-work/solaris-client"
+      ],
+      "does_not_prove": "chat commands, not the Buildings dialog Upgrade button (army-qa presses that); does not build with Builders (buildings-qa) or cover level 3, gates or the remaining workshop kinds",
+      "evidence": "graphical",
+      "expected_tests": [],
+      "fixture": "private world; flat stone pad; hand-built stone wall, tower, barracks with two beds, farmer workshop with composters and a mason workshop with a stonecutter inside `/settlement create buildqa 32`",
+      "id": "native-settlement-buildings-upgrade",
+      "manifest": null,
+      "prerequisites": [
+        "xvfb"
+      ],
+      "profile": "scene-shot",
+      "proves": "the native player receives a certificate for each of the four kinds (fortification, military, production twice: farmer and mason); after a clean server restart the wall is still level 1 in `/settlement building list`, an explicit `/settlement building upgrade <id>` order raises it and the list itself reports level 2, and the farmer workshop upgraded from a second composter replies `Upgraded building #<id> to level 2.`",
+      "repo_revisions": {
+        "krasnokamen": "2e6dd09c8b1970f5facfdd0f4b8014d6e3e37060",
+        "krasnokamen-default-plugins": "635a05dc93552df3e0e69c96970cf3402c94caf7",
+        "krasnokamen-loader": "d508697926173402fb8b52ca4a2d90492127c675"
+      },
+      "scenario_id": "native-settlement-buildings-upgrade",
+      "seed": null,
+      "selector": [],
+      "sources": [
+        "tools/harness/backends/scene_shot.py",
+        "tools/harness/settlement_buildings_scene.json"
+      ]
+    },
+    "operator_fixture": [
+      {
+        "bypassesPlayerLimit": false,
+        "level": 4,
+        "name": "SceneShot",
+        "uuid": "313555a5-c3e0-3d79-b235-d5e2250f2842"
+      }
+    ],
+    "operator_fixture_path": "/run/media/kaiserroman/games/solaris-work/wt/D145Scene/.analysis/validation/20261128T123516-native-settlement-buildings-upgrade-muev690j/ops.json",
+    "pid": 365650,
+    "protocol_version": "2025-11-25",
+    "resource_paths": {
+      "KRASNOKAMEN_CLIENT_ASSET_INDEX": "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data/assets/asset-index.json",
+      "KRASNOKAMEN_CLIENT_ASSET_ROOT": "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data/assets",
+      "KRASNOKAMEN_CLIENT_DATA_DIR": "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data/data/vanilla",
+      "KRASNOKAMEN_CLIENT_RESOURCE_ROOT": "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data/resources"
+    },
+    "root": "/run/media/kaiserroman/games/solaris-work/solaris-client",
+    "runtime_dir": "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-0sz50wmd/runtime",
+    "scenario": {
+      "assertions": {
+        "barracks-certified_contains_0": true,
+        "chat_received_Certified barracks #": true,
+        "chat_received_Certified farmer #": true,
+        "chat_received_Certified mason #": true,
+        "chat_received_Certified tower #": true,
+        "chat_received_Certified wall #": true,
+        "chat_received_Founded buildqa": true,
+        "farmer-certified_contains_0": true,
+        "farmer_certification_reply": true,
+        "farmer_one_certified_building": true,
+        "farmer_upgraded_to_level_2": true,
+        "in_play": true,
+        "mason-certified_contains_0": true,
+        "teleport_arrived": true,
+        "tower-certified_contains_0": true,
+        "wall-certified_contains_0": true,
+        "wall_list_after_upgrade_reply": true,
+        "wall_list_reply": true,
+        "wall_listed_at_level_1": true,
+        "wall_listed_at_level_2": true,
+        "wall_listed_building_found": true,
+        "wall_upgrade_reply": true,
+        "wall_upgraded_to_level_2": true
+      },
+      "fixture_commands": [],
+      "id": "scene-shot",
+      "passed": true
+    },
+    "screenshots": [
+      "/run/media/kaiserroman/games/solaris-work/wt/D145Scene/.analysis/validation/20261128T123516-native-settlement-buildings-upgrade-muev690j/screenshots/separate-buildings.png"
+    ],
+    "seed": 100,
+    "server_binary_path": "/run/media/kaiserroman/games/solaris-work/pins/2e6dd09c8b19-server-x86_64-unknown-linux-gnu-incr/krasnokamen",
+    "server_binary_sha256": "61952f799f5bf4d98f45e3ff31188f2659c6f1d9aceff5656e33b3f25fbf9d2e",
+    "server_restarts": 1,
+    "settings": {},
+    "settings_path": "/run/media/kaiserroman/games/solaris-work/wt/D145Scene/.analysis/validation/20261128T123516-native-settlement-buildings-upgrade-muev690j/xdg/krasnokamen-client/client-settings.json",
+    "settings_sha256": "760e77013809907b4444c29b41ba6cb28163ba547ccee2a2ed7f938f21980a99",
+    "validation_mode": "graphical",
+    "window_focus": {
+      "display": ":110",
+      "mechanism": "XRaiseWindow+XSetInputFocus",
+      "pid": 365650,
+      "window_id": 2097154,
+      "x_server_focus_verified": true
+    }
+  },
+  "duration_seconds": 55.847,
+  "ended_at": "2026-11-28T12:36:11+00:00",
+  "error": null,
+  "exits": [
+    0,
+    -15
+  ],
+  "logs": [
+    "/run/media/kaiserroman/games/solaris-work/wt/D145Scene/.analysis/validation/20261128T123516-native-settlement-buildings-upgrade-muev690j/server.log",
+    "/run/media/kaiserroman/games/solaris-work/wt/D145Scene/.analysis/validation/20261128T123516-native-settlement-buildings-upgrade-muev690j/xvfb.log",
+    ".analysis/validation/20261128T123516-native-settlement-buildings-upgrade-muev690j/native-client.log"
+  ],
+  "profile": "scene-shot",
+  "scope": "real-client",
+  "started_at": "2026-11-28T12:35:16+00:00",
+  "status": "passed",
+  "tree": {
+    "dirty": false,
+    "head": "2e6dd09c8b1970f5facfdd0f4b8014d6e3e37060",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}
