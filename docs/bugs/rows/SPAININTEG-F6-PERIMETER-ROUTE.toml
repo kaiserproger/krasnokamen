@@ -15,3 +15,12 @@ regression = [
   "python:tools.harness.test_gathering_audit:GatheringAuditTests.test_finalizer_without_census_keeps_real_block_preimages_and_no_warehouse_proof",
   "python:tools.harness.test_retained_storehouse:RetainedAcceptanceTests.test_transient_construction_ground_rejects_gate"
 ]
+fix_commit = "ebba113ff"
+
+# Provenance recorded 2026-11-29 (wt/SpainCloseout): the behaviour landed on main as
+# ebba113ff (route goal in villager/building.rs, `git blame` at building.rs:378-406, plus
+# the retained-gate harness modules). Promotion is patch-mode: the commit's non-test hunks
+# no longer reverse-apply on HEAD (`git apply -R --check` fails at building.rs:14), and a
+# straight reversal removes the helpers six of the row's python refs import, so the
+# carried hunks must be the dispatch, with the modules kept as the kept-helper class.
+# The row is `repro = "client"` with no graphical ref, so rule 3 also refuses it.

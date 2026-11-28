@@ -15,3 +15,13 @@ regression = [
   "cargo:mc-core:settlements::construction::stall_tests::a_held_day_clock_does_not_stop_the_builder_stall_window",
   "cargo:mc-core:settlements::construction::stall_tests::a_released_builder_is_not_rebound_before_an_unshunned_builder",
 ]
+fix_commit = "23444357e"
+
+# Provenance recorded 2026-11-29 (wt/SpainCloseout): the behaviour landed on main as
+# 23444357e (the port commit the merge 2d1ecfe91 carries; `git blame` gives it the
+# `shun_list`/game-tick lines at construction_builders.rs:257-295 and the stall window in
+# construction.rs). Promotion is patch-mode: that commit's non-test hunks no longer
+# reverse-apply on HEAD (`git apply -R --check` fails at construction.rs:2089, D131), so
+# docs/bugs/fix-patches/ and a promotions/ hunks map are still owed. The row is also
+# `repro = "client"` and registers no graphical ref, so `ledger promote` refuses it at
+# rule 3 until a real-client assertion carries the symptom.

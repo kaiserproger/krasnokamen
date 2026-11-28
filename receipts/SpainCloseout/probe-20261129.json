@@ -1,0 +1,224 @@
+{
+  "tree_head": "ea53d49ad2ebaa49c1bfbfaa6b49ee5ad7b970c7",
+  "tree_start": {
+    "head": "ea53d49ad2ebaa49c1bfbfaa6b49ee5ad7b970c7",
+    "dirty": true,
+    "sha256": "f3c09b518637518211917377fb8e250f80ecf6b91162abdf0697a9521c3e76c0"
+  },
+  "tree_end": {
+    "head": "ea53d49ad2ebaa49c1bfbfaa6b49ee5ad7b970c7",
+    "dirty": true,
+    "sha256": "f3c09b518637518211917377fb8e250f80ecf6b91162abdf0697a9521c3e76c0"
+  },
+  "tree_stable": true,
+  "client_run": false,
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/SpainCloseout/.analysis/validation/20261128T183129-ledger-probe-nczr_6rf",
+  "counts": {
+    "green": 5
+  },
+  "rows": {
+    "SPAININTEG-F1-TERRAIN-REACH": {
+      "verdict": "green",
+      "reason": "",
+      "status": "open",
+      "refs": {
+        "cargo:mc-core:settlements::construction::terrain_tests::a_pit_deeper_than_the_reach_is_ramped_and_filled_by_a_walking_builder": {
+          "state": "green",
+          "detail": ""
+        },
+        "cargo:mc-core:settlements::construction::terrain_tests::a_deep_pocket_and_open_floor_gaps_complete_on_the_farm": {
+          "state": "green",
+          "detail": ""
+        },
+        "cargo:mc-core:settlements::construction::terrain_tests::a_hillside_far_above_the_roof_is_cut_by_a_stair_the_builder_climbs": {
+          "state": "green",
+          "detail": ""
+        },
+        "cargo:mc-core:settlements::construction::terrain_tests::a_sealed_shaft_deeper_than_the_reach_is_a_named_refusal": {
+          "state": "green",
+          "detail": ""
+        },
+        "cargo:mc-core:settlements::construction::terrain_tests::a_lot_within_the_old_limits_costs_the_terrain_plan_nothing": {
+          "state": "green",
+          "detail": ""
+        },
+        "cargo:mc-core:settlements::construction::terrain_tests::late_lava_in_a_dry_fill_cell_is_refused_without_debit": {
+          "state": "green",
+          "detail": ""
+        },
+        "cargo:mc-core:settlements::construction::terrain_tests::a_cut_under_a_late_falling_block_is_refused_without_debit": {
+          "state": "green",
+          "detail": ""
+        },
+        "cargo:mc-core:settlements::construction::terrain_tests::a_cut_under_the_builders_feet_is_refused_without_debit": {
+          "state": "green",
+          "detail": ""
+        },
+        "cargo:mc-core:settlements::construction::terrain_tests::a_fluid_source_that_needs_the_ramp_is_a_named_refusal": {
+          "state": "green",
+          "detail": ""
+        },
+        "cargo:mc-core:settlements::construction::terrain_tests::a_ramp_step_outside_the_territory_is_refused": {
+          "state": "green",
+          "detail": ""
+        },
+        "cargo:mc-core:settlements::construction::terrain_tests::the_terrain_rule_follows_the_cell_not_the_stage": {
+          "state": "green",
+          "detail": ""
+        },
+        "cargo:mc-core:settlements::construction::terrain_tests::an_expensive_refusal_is_debited_from_the_shared_site_budget": {
+          "state": "green",
+          "detail": ""
+        },
+        "cargo:mc-core:settlements::construction::terrain_tests::the_winner_recheck_is_debited_from_the_shared_site_budget": {
+          "state": "green",
+          "detail": ""
+        },
+        "cargo:mc-core:settlements::construction::terrain_tests::a_deep_fill_snapshot_is_taller_than_64_and_survives": {
+          "state": "green",
+          "detail": ""
+        }
+      }
+    },
+    "SPAININTEG-F4-BUILDER-SHUN": {
+      "verdict": "green",
+      "reason": "",
+      "status": "open",
+      "refs": {
+        "cargo:mc-core:settlements::construction::stall_tests::a_builder_shun_lifts_on_its_game_tick_deadline": {
+          "state": "green",
+          "detail": ""
+        },
+        "cargo:mc-core:settlements::construction::stall_tests::a_frozen_simulation_does_not_lift_a_builder_shun": {
+          "state": "green",
+          "detail": ""
+        },
+        "cargo:mc-core:settlements::construction::stall_tests::a_sole_shunned_native_builder_is_still_assigned": {
+          "state": "green",
+          "detail": ""
+        },
+        "cargo:mc-core:settlements::construction::stall_tests::an_unshunned_retrain_candidate_is_bound_before_a_shunned_native_builder": {
+          "state": "green",
+          "detail": ""
+        },
+        "cargo:mc-core:settlements::construction::stall_tests::a_frozen_simulation_adds_no_builder_stall_window": {
+          "state": "green",
+          "detail": ""
+        },
+        "cargo:mc-core:settlements::construction::stall_tests::a_held_day_clock_does_not_stop_the_builder_stall_window": {
+          "state": "green",
+          "detail": ""
+        },
+        "cargo:mc-core:settlements::construction::stall_tests::a_released_builder_is_not_rebound_before_an_unshunned_builder": {
+          "state": "green",
+          "detail": ""
+        }
+      }
+    },
+    "SPAININTEG-F5-RELEASED-CARRY": {
+      "verdict": "green",
+      "reason": "",
+      "status": "open",
+      "refs": {
+        "cargo:mc-core:settlements::construction::carry_release_tests::a_return_duty_reserves_only_its_addressable_physical_stock": {
+          "state": "green",
+          "detail": ""
+        },
+        "cargo:mc-core:settlements::construction::carry_release_tests::physical_handoff_is_bounded_by_the_duty_and_preserves_stack_components": {
+          "state": "green",
+          "detail": ""
+        },
+        "cargo:mc-core:settlements::construction::carry_release_tests::donor_arrival_and_handoff_share_the_exact_body_distance": {
+          "state": "green",
+          "detail": ""
+        },
+        "cargo:mc-core:settlements::construction::carry_release_tests::bank_crafting_is_preferred_to_a_released_resident_pickup": {
+          "state": "green",
+          "detail": ""
+        },
+        "cargo:mc-core:settlements::construction::carry_release_tests::a_handoff_leaves_the_unpaid_part_of_the_duty_recorded": {
+          "state": "green",
+          "detail": ""
+        },
+        "cargo:mc-core:settlements::construction::carry_release_tests::released_fences_unblock_full_bank_storehouse_next_cell": {
+          "state": "green",
+          "detail": ""
+        },
+        "cargo:mc-core:settlements::construction::carry_release_tests::worksite_release_returns_26_planks_and_the_next_builder_collects_all_four_fences": {
+          "state": "green",
+          "detail": ""
+        },
+        "cargo:mc-core:settlements::construction::carry_release_tests::a_smaller_duty_caps_the_handoff_before_the_remaining_haul": {
+          "state": "green",
+          "detail": ""
+        },
+        "cargo:mc-core:settlements::construction::carry_release_tests::a_bank_and_a_resident_in_one_cell_debit_the_selected_body": {
+          "state": "green",
+          "detail": ""
+        },
+        "cargo:mc-core:settlements::construction::carry_release_tests::two_debtors_in_one_cell_debit_only_the_selected_body": {
+          "state": "green",
+          "detail": ""
+        },
+        "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::construction_carry_tests::released_construction_handoff_replays_both_carries_and_the_return_duty": {
+          "state": "green",
+          "detail": ""
+        },
+        "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::construction_carry_tests::unpublished_construction_handoff_recovers_the_original_custody_and_duty": {
+          "state": "green",
+          "detail": ""
+        }
+      }
+    },
+    "SPAININTEG-F6-PERIMETER-ROUTE": {
+      "verdict": "green",
+      "reason": "",
+      "status": "open",
+      "refs": {
+        "cargo:mc-core:villager::building::site_reach_tests::a_builder_does_not_wait_beneath_a_neighbours_roof_stand": {
+          "state": "green",
+          "detail": ""
+        },
+        "python:tools.harness.test_retained_storehouse:RetainedWindowTests.test_window_reaches_the_next_work_shift_from_the_checkpoint_phase": {
+          "state": "green",
+          "detail": ""
+        },
+        "python:tools.harness.test_retained_storehouse:RetainedCadenceTests.test_off_shift_runs_large_batches_without_a_full_census": {
+          "state": "green",
+          "detail": ""
+        },
+        "python:tools.harness.test_retained_storehouse:RetainedCadenceTests.test_only_the_boundary_and_work_shift_pay_a_full_census": {
+          "state": "green",
+          "detail": ""
+        },
+        "python:tools.harness.test_gathering_audit:GatheringAuditTests.test_finalizer_without_block_frames_never_requests_an_empty_native_probe": {
+          "state": "green",
+          "detail": ""
+        },
+        "python:tools.harness.test_gathering_audit:GatheringAuditTests.test_finalizer_without_census_keeps_real_block_preimages_and_no_warehouse_proof": {
+          "state": "green",
+          "detail": ""
+        },
+        "python:tools.harness.test_retained_storehouse:RetainedAcceptanceTests.test_transient_construction_ground_rejects_gate": {
+          "state": "green",
+          "detail": ""
+        }
+      }
+    },
+    "SPAININTEG-F7-DIAGNOSTICS": {
+      "verdict": "green",
+      "reason": "",
+      "status": "open",
+      "refs": {
+        "cargo:mc-core:settlements::construction::diagnostics_tests::planner_and_courtship_records_reach_the_phase_log": {
+          "state": "green",
+          "detail": ""
+        },
+        "cargo:mc-core:settlements::decision_log::tests::courtship_summary_emits_once_per_eligible_window_per_town": {
+          "state": "green",
+          "detail": ""
+        }
+      }
+    }
+  }
+}
