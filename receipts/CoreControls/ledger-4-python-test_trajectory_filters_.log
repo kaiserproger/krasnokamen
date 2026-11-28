@@ -1,0 +1,14 @@
+F
+======================================================================
+FAIL: test_trajectory_filters_the_reply_without_passing_entity_type (tools.harness.test_scene_shot.EntityRelativeTrajectoryTests.test_trajectory_filters_the_reply_without_passing_entity_type)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/ledger-control-6170j1ht/tree/tools/harness/test_scene_shot.py", line 1595, in test_trajectory_filters_the_reply_without_passing_entity_type
+    self.assertNotIn("entity_type", arguments)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'entity_type' unexpectedly found in {'radius': 16, 'entity_type': 'minecraft:armor_stand', 'limit': 16}
+
+----------------------------------------------------------------------
+Ran 1 test in 0.003s
+
+FAILED (failures=1)

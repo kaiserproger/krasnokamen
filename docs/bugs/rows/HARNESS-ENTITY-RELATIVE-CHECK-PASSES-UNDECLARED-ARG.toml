@@ -4,7 +4,7 @@ title = "check_entity_relative_trajectory passes an undeclared `entity_type` arg
 area = "harness"
 severity = "major"
 repro = "source"
-status = "open"
+status = "fixed"
 source = "Main, 2026-11-28 18:10: the java-matrix-system-chat control run in wt/W1ChatCtl died with 'tool_harness/backends/scene_shot_checks.py:1779: minecraft_list_entities: arguments: undeclared entity_type' (result 20261128T110024-java-matrix-system-chat-owcn_jc_). The call is scene_shot_checks.py:1779-1780, inside check_entity_relative_trajectory, which the scene registers."
 fix_commit = "0418474f2288ad2b2b44edda60d8886329622a58"
 regression = ["python:tools.harness.test_scene_shot:EntityRelativeTrajectoryTests.test_trajectory_filters_the_reply_without_passing_entity_type"]
@@ -13,3 +13,4 @@ repro_check = "The validator is tools/harness/mcp_schema.py:127-133: the server'
 # repro is `source`, not `command`: the defect is a source-level contract violation
 # (an argument the tool schema does not declare), reproduced by the static schema
 # preflight and by the unit test; no operator command reproduces it.
+promotion = "docs/bugs/promotions/HARNESS-ENTITY-RELATIVE-CHECK-PASSES-UNDECLARED-ARG.json"

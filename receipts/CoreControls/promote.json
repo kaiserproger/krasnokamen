@@ -1,0 +1,58 @@
+{
+  "id": "HARNESS-ENTITY-RELATIVE-CHECK-PASSES-UNDECLARED-ARG",
+  "verdict": "promoted",
+  "fix_commit": "0418474f2288ad2b2b44edda60d8886329622a58",
+  "fix_commit_full": "0418474f2288ad2b2b44edda60d8886329622a58",
+  "promoted_at": "2026-11-28T17:04:39+00:00",
+  "tree_head": "f9bf2d2baccac7a7b128e195c9cf37f15a12049e",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "06b6b55344b482774a2ba9164384ce4ca26bf4cf24bab29c36368aa48955fdb5",
+  "control_tree_head": "f9bf2d2baccac7a7b128e195c9cf37f15a12049e",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": null,
+  "reversed_files": [
+    "tools/harness/backends/scene_shot_checks.py"
+  ],
+  "kept_test_files": [
+    "tools/harness/test_scene_shot.py"
+  ],
+  "negative_control": {
+    "python:tools.harness.test_scene_shot:EntityRelativeTrajectoryTests.test_trajectory_filters_the_reply_without_passing_entity_type": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/tmp/ledger-control-6170j1ht/tree/tools/harness/test_scene_shot.py",
+        "line": 1595,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.harness.test_scene_shot:EntityRelativeTrajectoryTests.test_trajectory_filters_the_reply_without_passing_entity_type": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19618,
+      "after": 19618,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/solaris/.analysis/validation/20261128T165942-ledger-promote-o3psenso"
+}
