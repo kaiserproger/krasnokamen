@@ -359,7 +359,7 @@ fn admit(state: &mut TickState, parent: SettlementId) {
     let distance = i32::try_from(record.radius).expect("bounded radius") + 40;
     // Four fixed compass points can all be steep even when a neighbouring
     // loaded lot is legal. Sweep sideways along each face of the same ring.
-    let candidate = cursor as usize / record.households.len();
+    let candidate = cursor as usize;
     let [dx, dz] = [[1, 0], [0, 1], [-1, 0], [0, -1]][candidate % 4];
     let lateral = (candidate / 4 % (2 * (distance / SITE_STEP) + 1) as usize) as i32;
     let step = if lateral % 2 == 1 {

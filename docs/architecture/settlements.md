@@ -329,9 +329,10 @@ Main requires independent persistence review before integration.
 A styled owned town with at least 24 residents first considers a complete, fed
 household of two or three members, including at least two adults, with no military,
 conversion or economic reservation. Otherwise D68 splits the largest household
-(ties: lowest key) that can retain an adult: its two lowest-id available adults
-form a new `Split` household. Reserved adults and outbound migration walkers
-cannot leave; transit members have no living body and cannot be selected.
+(equal sizes: lexicographically lowest key, so `"1-10"` precedes `"1-9"`) that
+can retain an adult: its two lowest-id available adults form a new `Split`
+household. Reserved adults, wandering villagers, Builders and outbound migration
+walkers cannot leave; transit members have no living body and cannot be selected.
 The selected adults must satisfy the same food admission as a whole household.
 Children stay. No resident is spawned and the outpost still has three house beds.
 
@@ -344,6 +345,9 @@ There are no new persisted fields or schema changes: the existing settlement
 post-image (household sequence, household records and founding) and villager
 post-images (household keys) share one native WAL batch. A crash between the
 in-memory split and admission has no published batch and recovers the old image.
+A published split stays a separate household if its expedition is later
+cancelled; there is no merge back. The next admission considers it as a whole
+household first, if it is ready.
 
 The parent persists only an optional `founding` object containing a ground-level
 `destination` and the existing `household` key. It reserves a loaded, buildable

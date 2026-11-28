@@ -169,6 +169,149 @@ fn founding_split_skips_reserved_adults_without_reordering_available_ids() {
 }
 
 #[test]
+fn founding_split_skips_wandering_builders_and_outbound_walkers() {
+    for exclusion in ["wandering", "builder", "outbound"] {
+        let (mut state, parent, _, members, _) = prepared_split();
+        let slot = state.entities.slot_of(members[0]).unwrap();
+        match exclusion {
+            "wandering" => {
+                state
+                    .entities
+                    .row_mut(slot)
+                    .villager
+                    .as_mut()
+                    .unwrap()
+                    .wandering = true
+            }
+            "builder" => {
+                state
+                    .entities
+                    .row_mut(slot)
+                    .villager
+                    .as_mut()
+                    .unwrap()
+                    .data
+                    .profession = Profession::Builder
+            }
+            "outbound" => {
+                let uuid = state.entities.row(slot).uuid;
+                crate::settlements::migration::tests::mark_outbound(&mut state, uuid);
+                assert!(crate::settlements::migration::target(&state, uuid).is_some());
+            }
+            _ => unreachable!(),
+        }
+        assert_eq!(
+            split_members(&state, parent),
+            Some([members[1], members[2]]),
+            "{exclusion}"
+        );
+    }
+}
+
+#[test]
+fn founding_split_counts_the_adult_staying_in_another_dimension() {
+    let (mut state, parent, key, members, _) = prepared_split();
+    state
+        .entities
+        .row_mut(state.entities.slot_of(members[2]).unwrap())
+        .villager
+        .as_mut()
+        .unwrap()
+        .age = -24000;
+    assert_eq!(split_members(&state, parent), None);
+    let mut foreign = crate::settlements::allocator::tests::test_state();
+    foreign.dimension = Dimension::Nether;
+    foreign.entities.set_next_wire_id(100);
+    let slot = crate::settlements::allocator::tests::villager(&mut foreign, [8.5, 81.0, 8.5]);
+    let adult = foreign.entities.body(slot).id;
+    let v = foreign.entities.row_mut(slot).villager.as_mut().unwrap();
+    v.settlement = Some(parent);
+    v.household = Some(key.clone());
+    v.age = 0;
+    state
+        .other_dimensions
+        .insert(Dimension::Nether, Box::new(foreign));
+    households::rebuild_sizes(&mut state);
+    assert_eq!(
+        split_members(&state, parent),
+        Some([members[0], members[1]])
+    );
+    admit(&mut state, parent);
+    assert!(state.settlements.get(parent).unwrap().founding.is_some());
+    let foreign = &state.other_dimensions[&Dimension::Nether];
+    let v = foreign
+        .entities
+        .row(foreign.entities.slot_of(adult).unwrap())
+        .villager
+        .as_ref()
+        .unwrap();
+    assert_eq!(v.household.as_deref(), Some(key.as_str()));
+    assert_eq!(v.settlement, Some(parent));
+}
+
+#[test]
+fn founding_split_hungry_pair_without_bread_cannot_change_civil_state() {
+    let (mut state, parent, _, members, _) = prepared_split();
+    for &entity in &members[..2] {
+        let v = state
+            .entities
+            .row_mut(state.entities.slot_of(entity).unwrap())
+            .villager
+            .as_mut()
+            .unwrap();
+        v.food_level = 0;
+        v.inventory.fill(None);
+    }
+    let before = tests::civil_image(&state);
+    let sequence = state.settlements.get(parent).unwrap().household_sequence;
+    admit(&mut state, parent);
+    assert_eq!(tests::civil_image(&state), before);
+    assert_eq!(
+        state.settlements.get(parent).unwrap().household_sequence,
+        sequence
+    );
+}
+
+#[test]
+fn founding_split_surveys_each_site_once_with_multiple_households() {
+    let (mut state, parent, _, _, mut expedition) = prepared_split();
+    family(&mut state, parent, 3, 1);
+    family(&mut state, parent, 3, 1);
+    let record = state.settlements.get(parent).unwrap();
+    assert_eq!(record.households.len(), 3);
+    expedition.household = format!("{}-{}", parent.0, record.household_sequence + 1);
+    let anchor = record.anchor;
+    let distance = i32::try_from(record.radius).unwrap() + 40;
+    let obsidian = crate::settlements::allocator::tests::block(&state, "minecraft:obsidian", &[]);
+    let mut protected = Vec::new();
+    for [dx, dz] in [[1, 0], [0, 1], [-1, 0], [0, -1]] {
+        expedition.destination = [anchor[0] + dx * distance, 200, anchor[2] + dz * distance];
+        tests::flat_site(&mut state, &expedition);
+        protected.push([
+            expedition.destination[0] + 1,
+            202,
+            expedition.destination[2] + 1,
+        ]);
+    }
+    expedition.destination = [anchor[0] + distance, 200, anchor[2] + 8];
+    tests::flat_site(&mut state, &expedition);
+    for &[x, y, z] in &protected {
+        state.world.set_block(x, y, z, obsidian);
+    }
+    state.world.fold_overlay();
+    for cursor in 0..4 {
+        admit(&mut state, parent);
+        assert!(state.settlements.get(parent).unwrap().founding.is_none());
+        assert_eq!(state.settlements.founding_cursor[&parent], cursor + 1);
+    }
+    admit(&mut state, parent);
+    assert_eq!(
+        state.settlements.get(parent).unwrap().founding.as_ref(),
+        Some(&expedition)
+    );
+}
+
+#[test]
 fn founding_split_admission_preserves_parent_children_beds_and_every_item() {
     let (mut state, parent, key, members, expedition) = prepared_split();
     let before = possessions(&state);

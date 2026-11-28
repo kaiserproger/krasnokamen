@@ -169,7 +169,7 @@ fn gain(source: f64, destination: f64, distance: f64) -> f64 {
 
 #[cfg(test)]
 #[path = "migration_tests.rs"]
-mod tests;
+pub(in crate::settlements) mod tests;
 
 #[cfg(test)]
 #[path = "migration_return_tests.rs"]
