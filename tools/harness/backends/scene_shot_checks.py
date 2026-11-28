@@ -475,6 +475,10 @@ def check_rig_parity(probe: ProbeSteps, artifact: Path) -> None:
     phase, and still separates the rig fix; it does NOT witness the pose itself (the flap dips to
     0.7014 against the 0.6937 rest pose), which is why MODEL-OPUS-11 is unit-covered and open.
 
+    The hoglin's own row is `native-rig-hoglin` now: this scene's frame reads the same 396 indices
+    the control does not change, because the MODEL-OPUS-10 pair never touched `hoglin.json`; only
+    its own scene reverts that file and separates 396 from 540.
+
     What remains true of the frame: `entity_extraction.entity_indices` is the whole dynamic pass and
     the cloud layer is appended into the same `scene.dynamic` first, so a total count cannot isolate
     a rig (about 51,500 for one mob); CM-4's `entity_indices_by_material` is the *entity pass only*,
@@ -1788,6 +1792,135 @@ def check_entity_stray(probe: ProbeSteps, artifact: Path) -> None:
     carries the same `stray.json` the fix rewrote, so the layers are reported.
     """
     _check_cpu_rig_layer(probe, artifact, "stray", "minecraft:stray", "stray-entities", 252, 42)
+
+
+def check_rig_hoglin(probe: ProbeSteps, artifact: Path) -> None:
+    """MODEL-OPUS-10-HOGLIN: one hoglin submits the vanilla 26.3 layer's eleven cubes.
+
+    `4092ac53` re-authored eighteen rigs from the vanilla layer polygons; for the hoglin the
+    vanilla 26.3 jar's `HoglinModel.createBodyLayer` decompiles to the same eleven cubes the layer
+    dump has (body 16x14x26 at y 7, the zero-width dorsal mane 10 tall inflated 0.001, the
+    14x6x19 head at 50 degrees, two 6x1x4 ears at -+40, two 2x11x2 horns, four legs), so the dump
+    is not stale for this row. Eleven cubes x six faces x six indices = 396 indices (66 quads);
+    the pre-image rig (`hoglin.json` at `4092ac53^`) has fifteen cubes - the tusks are their own
+    bones and every leg is two cubes - i.e. 540 indices.
+
+    A count cannot carry the row's own symptom ("ears and tusks keep the pre-26.3 shape"), so the
+    same frame's `EntityCutout` bbox is checked against the dump's authored extents, evaluated
+    with the client's bone convention (pivot relative to the parent, rotation Z then Y then X,
+    cube origin relative to the pivot, feet at y = 24 px). The ears at -+40 degrees reach
+    x = -+11.2389 px, a 22.4778 px = 1.4049-block span (pre-image 1.0521), and the highest
+    geometry is the mane's dorsal fin 7 px above the body top, 31.0010 px = 1.9376 blocks
+    (pre-image 1.4000). Two captured frames on the published client read 1.406 x 1.936 and
+    1.412 x 1.916 blocks, the analytic values plus the breathing below. Every living entity's root
+    carries the client's idle breathing
+    (`motion::breathing`, `sin(...) * 0.011` about the feet: height x(1 +- 0.011), x/z x(1 -+
+    0.0055)), so each window is the authored number scaled by that constant +- 0.002 of
+    three-decimal rounding, not a spread fitted between runs: the control's frame reads
+    1.050 x 1.408, far outside both. The horns' front reach (z 40.2506 px = 2.5157, pre-image 1.9838) is
+    reported as the third span.
+
+    Fixtures first: the `empty` frame carries no rig layer, the entity dump lists exactly one
+    `minecraft:hoglin`, the frame reports it eligible and submitted on the CPU path (a crowd mob
+    would report `submitted: 0`), and its texture layer is rendered.
+    """
+    _check_rig_layer_and_span(
+        probe, artifact, "hoglin", "minecraft:hoglin", "hoglin-entities",
+        indices=396, quads=66, assertion="hoglin_ears_and_tusks_are_the_vanilla_layer",
+        windows={"x": (1.3952, 1.4146), "y": (1.9143, 1.9609)},
+        pre_image="540 indices / 1.0521 x 1.4000 x 1.9838 blocks",
+    )
+
+
+def check_rig_strider(probe: ProbeSteps, artifact: Path) -> None:
+    """MODEL-OPUS-10-STRIDER: one strider submits the vanilla 26.3 layer's nine cubes.
+
+    The vanilla 26.3 jar's `AdultStriderModel.createBodyLayer` decompiles to nine cubes: the
+    16x14x16 body (no head bone at all), six flat 12x0x16 bristle fans at -70/-65/-50 degrees per
+    side, and two 4x16x4 legs. The pre-image rig (`strider.json` at `4092ac53^`) has twenty-one:
+    one head cube, six three-bone bristle chains welded onto it (eighteen cubes) and two legs.
+    Nine cubes x six faces x six indices = 324 indices (54 quads) against the pre-image's 756.
+
+    The row is "bristles and proportions are not vanilla", so the same frame's bbox carries the
+    shape: the fans' outer tips reach x = -+15.7132 px, a 31.4269 px = 1.9642-block span
+    (pre-image 1.2317), and the body's own 16 px depth reads 16.0000 px = 1.0000 block on z
+    (pre-image 0.8750). Both are evaluated from the dump's cube list with the client's bone
+    convention (pivot relative to the parent, rotation Z then Y then X, cube origin relative to
+    the pivot, feet at y = 24 px) and are authored numbers, not fitted differences; each window
+    is the analytic value scaled by the client's idle breathing (`motion::breathing`,
+    `sin(...) * 0.011` about the feet: x/z x(1 -+ 0.0055)) +- 0.002 of three-decimal rounding. The
+    control's frame reads 1.232 on x and 0.875 on z, far outside both. The height (29.0000 px = 1.8125, pre-image 1.7000) is reported.
+
+    Fixtures first: the `empty` frame carries no rig layer, the entity dump lists exactly one
+    `minecraft:strider`, the frame reports it eligible and submitted on the CPU path, and its
+    texture layer is rendered. No scene framed a strider before this one.
+    """
+    _check_rig_layer_and_span(
+        probe, artifact, "strider", "minecraft:strider", "strider-entities",
+        indices=324, quads=54, assertion="strider_bristles_and_proportions_are_the_vanilla_layer",
+        windows={"x": (1.9514, 1.9770), "z": (0.9925, 1.0075)},
+        pre_image="756 indices / 1.2317 x 1.7000 x 0.8750 blocks",
+    )
+
+
+def _check_rig_layer_and_span(
+    probe: ProbeSteps, artifact: Path, shot: str, entity_type: str, dump_name: str, *,
+    indices: int, quads: int, assertion: str, windows: dict[str, tuple[float, float]],
+    pre_image: str,
+) -> None:
+    """One CPU-path mob's rig layer: exact authored cube count plus derived bbox windows.
+
+    Shared body of `check_rig_hoglin` / `check_rig_strider`. The per-axis windows are anchored to
+    the vanilla 26.3 cube list evaluated with the client's bone convention, never to a spread
+    measured between the pair's two arms; `pre_image` is recorded for the hunk map.
+    """
+    axis = {"x": 0, "y": 1, "z": 2}
+    shots = _qa._load_shots(probe, artifact, ("empty", shot))
+    ref, frame = shots["empty"][0], shots[shot][0]
+    probe.check("rig_camera_unchanged", all(
+        abs(a - b) < 0.01 for a, b in zip(ref["camera_position"], frame["camera_position"])
+    ) and abs(ref["yaw"] - frame["yaw"]) < 0.01 and abs(ref["pitch"] - frame["pitch"]) < 0.01)
+    empty_layers = (ref.get("entity_extraction") or {}).get("entity_layer_geometry") or []
+    extraction = frame.get("entity_extraction") or {}
+    probe.report["rig_empty_layers"] = empty_layers
+    probe.report["rig_layers"] = extraction.get("entity_layer_geometry") or []
+    probe.check("empty_frame_has_no_rig_layer", _rig_body_layer({"entity_layer_geometry": empty_layers}) is None)
+    dump = artifact / f"{dump_name}.json"
+    dumped = []
+    if dump.is_file():
+        dumped = (json.loads(dump.read_text()).get("entities") or [])
+    probe.report["rig_eligible"] = int(extraction.get("eligible") or 0)
+    probe.report["rig_submitted"] = extraction.get("submitted")
+    probe.report["rig_crowd"] = int(extraction.get("crowd") or 0)
+    probe.report["rig_dump_entities"] = [entity.get("entity_type") for entity in dumped]
+    probe.check("rig_reached_client",
+                int(extraction.get("eligible") or 0) >= 1
+                and any(entity.get("entity_type") == entity_type for entity in dumped))
+    probe.check("rig_cpu_path", int(extraction.get("crowd") or 0) == 0)
+    probe.check("rig_submitted", isinstance(extraction.get("submitted"), int)
+                and int(extraction.get("submitted") or 0) >= 1)
+    probe.check("rig_rendered", not extraction.get("unrendered"))
+    layer = _rig_body_layer(extraction)
+    probe.check("rig_layer_present", layer is not None)
+    if layer is None:
+        probe.check(assertion, False)
+        return
+    layer_indices = int(layer.get("indices") or 0)
+    layer_quads = int(layer.get("quads") or 0)
+    spans = [round(float(layer["max"][i]) - float(layer["min"][i]), 4) for i in range(3)]
+    probe.report["rig_layer_indices"] = layer_indices
+    probe.report["rig_layer_quads"] = layer_quads
+    probe.report["rig_layer_spans"] = spans
+    probe.report["rig_layer_pre_image"] = pre_image
+    # One check per row: `probe.check` raises on the first false, so a separate count check would
+    # take the red receipt's name away from the row's own assertion. The count terms are in it.
+    probe.check(assertion, layer_indices == indices and layer_quads == quads and all(
+        windows[name][0] <= spans[index] <= windows[name][1] for name, index in axis.items()
+        if name in windows))
+    probe.report["visual_review_required"] = [
+        f"Inspect {shot}.png: the counts prove the authored cube list and the spans the derived"
+        " silhouette, not the texel placement inside it."
+    ]
 
 
 def check_wither_skull_selection(probe: ProbeSteps, artifact: Path) -> None:

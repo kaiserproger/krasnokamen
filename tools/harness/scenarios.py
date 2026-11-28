@@ -1166,6 +1166,24 @@ SCENARIOS: dict[str, Scenario] = {
         proves="the allay's own `EntityCutout` slice (CM-4, cloud-free) inside the derived flap envelope 0.68..1.03 (`allay_wing_span_within_wings`): the pre-image's baked-spread wings read 1.122, the vanilla rig with AllayModel.setupAnim sweeps 0.7014..1.0135 over the flap, and both bounds are computed from the dump before the pair",
         limits="one entity and one bbox: the envelope cannot separate a rig without the pose from one with it (0.6937 rest pose), which the client unit test allay_wings_take_the_vanilla_setup_anim_pose pins instead",
     ),
+    "native-rig-hoglin": _entry(
+        id="native-rig-hoglin", summary="The hoglin submits the vanilla 26.3 layer's ears, horns and mane",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-rig-hoglin", requires=("xvfb",),
+        sources=("tools/harness/rig_hoglin_scene.json", "tools/harness/backends/scene_shot_checks.py"),
+        fixture="private native client, one stationary `minecraft:hoglin` at a fixed pad and camera, HUD default; a hoglin is not a `crowd::KINDS` member, so its layer is reported",
+        proves="the frame's own `EntityCutout` slice (CM-4, cloud-free) is the vanilla 26.3 `HoglinModel.createBodyLayer` cube list: 396 indices / 66 quads (11 cubes), against the pre-image's 540 / 90 (15 cubes: the tusks as their own bones, two-cube legs), and its bbox reads the dump's authored extents - the ears' 1.4049-block span and the mane's 1.9376-block height against 1.0521 / 1.4000 on the pre-image (`hoglin_ears_and_tusks_are_the_vanilla_layer`); the `empty` frame carries no rig layer and the `hoglin-entities` dump lists `minecraft:hoglin`",
+        limits="one rig's cube list and rest-pose bbox at one camera; the horns' front reach (2.5157 blocks) is reported, not asserted, and the texel placement inside the vanilla UV windows stays unit-covered (`post_rc4_reauthored_rigs_keep_their_reference_silhouettes`)",
+    ),
+    "native-rig-strider": _entry(
+        id="native-rig-strider", summary="The strider submits the vanilla 26.3 body, bristle fans and legs",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-rig-strider", requires=("xvfb",),
+        sources=("tools/harness/rig_strider_scene.json", "tools/harness/backends/scene_shot_checks.py"),
+        fixture="private native client, one stationary `minecraft:strider` at a fixed pad and camera, HUD default; no earlier scene summoned a strider, and a strider is not a `crowd::KINDS` member",
+        proves="the frame's own `EntityCutout` slice (CM-4, cloud-free) is the vanilla 26.3 `AdultStriderModel.createBodyLayer` cube list: 324 indices / 54 quads (9 cubes: the 16x14x16 body with no head bone, six flat bristle fans, two legs), against the pre-image's 756 / 126 (21 cubes: a head cube carrying six three-bone bristle chains), and its bbox reads the dump's authored extents - the fans' 1.9642-block span and the body's 1.0000-block depth against 1.2317 / 0.8750 (`strider_bristles_and_proportions_are_the_vanilla_layer`); the `empty` frame carries no rig layer and the `strider-entities` dump lists `minecraft:strider`",
+        limits="one rig's cube list and rest-pose bbox at one camera; the height (1.8125 blocks) is reported, not asserted, and the bristle-fan UV overrides stay unit-covered (`post_rc4_reauthored_rigs_keep_their_reference_silhouettes`)",
+    ),
     "native-rig-parity": _entry(
         id="native-rig-parity", summary="A re-authored rig submits the vanilla layer's own parts",
         owner="core:harness", evidence="graphical", profile="scene-shot",
@@ -1173,7 +1191,7 @@ SCENARIOS: dict[str, Scenario] = {
         sources=("tools/harness/rig_parity_scene.json", "tools/harness/backends/scene_shot_checks.py"),
         fixture="private native client, one stationary mob per shot at a fixed pad and camera (hoglin, guardian, allay, vex, baby bee), HUD default",
         proves="each framed rig's own entity-pass `EntityCutout` count (CM-4, cloud-free) as evidence only: MODEL-OPUS-10 promotes on `native-rig-guardian` now, and the allay horizontal span is asserted as a derived envelope 0.68..1.03 (`allay_wing_span_within_wings`): with the vanilla `AllayModel.setupAnim` pose applied the flap sweeps the span over 0.7014..1.0135, the pre-image's baked-spread wings read 1.122, and the envelope does not witness the pose itself (see MODEL-OPUS-11)",
-        limits="one species per shot, counts only and no promotion: the rig is the `EntityCutout` slice of CM-4's cloud-free per-material pass, each frame must hold exactly one entity, and the parts' exact vanilla shapes plus the rigs whose count did not change (hoglin, rabbit, fox, panda, vex, crowd-rendered horse family) stay unit-covered",
+        limits="one species per shot, counts only and no promotion: the rig is the `EntityCutout` slice of CM-4's cloud-free per-material pass, each frame must hold exactly one entity, and the parts' exact vanilla shapes plus the rigs whose count did not change (rabbit, fox, panda, vex, crowd-rendered horse family) stay unit-covered",
     ),
     "native-shield-gui": _entry(
         id="native-shield-gui", summary="The shield's GUI icon is the vanilla 26.3 plate size",
