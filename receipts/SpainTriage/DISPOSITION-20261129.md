@@ -22,7 +22,14 @@ active-bill stone smelting, derived masonry supply, furnace-fuel protection and 
 reservation, including the shortfall and unreadable-bill cases. Current `villager/smelting.rs:1-2,105-112`
 models iron smelting only; no `fuel_budget`/fuel-protection/stone-smelting identifiers exist on main.
 
-Consequence for the ledger: `SPAININTEG-F1-TERRAIN-REACH`, `-F4-BUILDER-SHUN`, `-F5-RELEASED-CARRY`,
-`-F6-PERIMETER-ROUTE`, `-F7-DIAGNOSTICS` describe behaviour main already has and can be closed on a
-current-main run of their refs; `SPAININTEG-F3-CONSTRUCTION-SUPPLY` is a real port, not a closure.
-`SPAININTEG-REPORT-UNPORTED-WORK` stays open until F3 lands, and then records the branch's retirement.
+F3 is missing from `main`, not from the port worktree. `wt/SpainD7Re` at
+`d3a9336bf` has all four source changes ported (`2ae829c13`, `3aaa431fd`,
+`bb0d35c7b`, `fa677430d`). Its `receipts/SpainD7Re/REPORT-F3.md` records scoped
+controls and candidate results. Next: independent persistence/custody review
+and verification on integration, not a second port.
+
+Consequence for the ledger: `SPAININTEG-F1-TERRAIN-REACH`, `-F4-BUILDER-SHUN`,
+`-F5-RELEASED-CARRY`, `-F6-PERIMETER-ROUTE` and `-F7-DIAGNOSTICS` have source-level
+matches on `main`. Each still needs its own control, restore and required live
+proof before `ledger promote`. The SpainInteg branch stays a source series; the
+tracker remains open until the family work is verified.

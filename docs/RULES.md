@@ -27,6 +27,7 @@ Design choices are in [DECISIONS.md](../DECISIONS.md), mistakes already made in
 - "Won't make it" does not exist: when behind, add agents, moderately, instead of cutting scope. (D20, D28)
 - Open bugs stay visible: reconcile the ledger at goal start and before status or release decisions, and report material open bugs while doing features. (D81)
 - Fix bugs in batches of related rows per agent, never one row per agent; one integrated L2 per compatible batch, while each row keeps its own control, client proof and reviews. (D80, D85, D117)
+- Workers run only tests for changed modules and direct consumers. For an extraction, compare sorted `--list` outputs before and after to check registration parity; Main alone runs the full integrated L2 before push. (D152, D162)
 - At most three substantive updates per checkpoint (outcome, blocker, closeout); no per-command narration. (contract)
 - Conserve paid model quota: no needless calls, full rereads, status chatter or repeated checks. (D101, D120)
 
