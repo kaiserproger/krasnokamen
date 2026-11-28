@@ -158,6 +158,8 @@ Tree: this worktree, base `d3b459f55` + the fix.
 | `python3 -m tools.harness run fmt` | PASS | `.analysis/validation/20261128T183624-fmt-d_5bnbpf` |
 | `python3 -m tools.harness run code-health` | PASS | `.analysis/validation/20261128T183640-code-health-ix1nrkgd` |
 | `cargo clippy -p mc-core --lib --tests -- -D warnings` (through `tools/dev/mem-run.sh -m 12G`) | PASS, `Finished dev profile` with no warnings (3m 14s) | bg_12389 |
+| same scoped test on the committed tree (`HEAD 24e204903`, fix commit) | PASS, 81 tests run, 81 passed | `.analysis/validation/20261128T184124-test-6vfph5xg` |
+| `python3 -m tools.harness ledger probe SUMMON-REJECTS-UNUSED-ENTITY-NBT` | `SUMMON-REJECTS-UNUSED-ENTITY-NBT: green` (the registered `cargo:` ref resolves and runs this test) | `.analysis/validation/20261128T184348-ledger-probe-jtvtr7t_/probe.json` |
 
 Negative control panic (the row's own command on the pre-fix production code):
 
