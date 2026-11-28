@@ -369,9 +369,11 @@ def check_entity_camel_husk(probe: ProbeSteps, artifact: Path) -> None:
     tail. Both rigs hold 12 cubes (72 quads, 432 indices) nested in their bones, so a
     cube count cannot separate them; the layer's own x-span can. Model units are 1/16
     block, so the vanilla camel body's -7.5..7.5 is 0.9375 blocks wide against the
-    invented rig's -6..6 = 0.75: the 0.85 floor sits between the two arms. The spans and
-    the uv digest are reported; `minecraft:camel_husk` is not a `crowd::KINDS` member, so
-    the mob stays on the CPU path and reports its layers.
+    invented rig's -6..6 = 0.75: the 0.85 floor sits between the two arms. Measured on the
+    pinned pair (2026-11-28): 0.942 with the fix against 0.75 without it (the authored span
+    plus the standing pose's leg bob), with the cube count 432/72 unchanged on both arms.
+    `rig_layer_spans` carries the numbers; `minecraft:camel_husk` is not a `crowd::KINDS`
+    member, so the mob stays on the CPU path and reports its layers.
     """
     _check_cpu_rig_layer(probe, artifact, "camel-husk", "minecraft:camel_husk",
                          "camel-husk-entities", 432, 72, x_span_floor=0.85)

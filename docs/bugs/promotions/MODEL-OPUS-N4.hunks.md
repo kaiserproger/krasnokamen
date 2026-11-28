@@ -45,4 +45,5 @@ fix is reversed (the test hunks stay), and nothing else in the two files is touc
 x-span. Model units are 1/16 block, so the vanilla camel body's `-7.5..7.5` is 0.9375 blocks
 wide and the invented rig's `-6..6` is 0.75; the floor is 0.85. Both rigs hold 12 cubes (72
 quads, 432 indices), so `rig_layer_indices` documents composition only — the span is the
-separating assertion — and `rig_layer_spans`/`rig_layer_uv_digest` are reported for the receipt.
+separating assertion. Measured on this pair: x-span 0.942 with the fix against 0.75 without
+it (`rig_layer_spans` carries it), 432/72 indices on both arms.
