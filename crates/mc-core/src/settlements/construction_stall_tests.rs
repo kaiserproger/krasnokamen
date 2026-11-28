@@ -728,6 +728,88 @@ fn an_unpaid_project_that_never_starts_gives_back_the_slot_to_the_queued_order()
     );
 }
 
+#[test]
+fn a_lost_builder_does_not_leave_an_unpaid_autonomous_upgrade_holding_the_planner() {
+    let (mut state, id, builder) = fixture();
+    tests::open_plan(&mut state);
+    tests::fund(&mut state, "lumber_camp", 1);
+    tests::start(&mut state, id, "lumber_camp", 1, None);
+    tests::complete(&mut state, id, builder);
+    let camp = *state
+        .settlements
+        .get(id)
+        .unwrap()
+        .buildings
+        .keys()
+        .next()
+        .unwrap();
+    tests::fund(&mut state, "lumber_camp", 2);
+    tests::start(&mut state, id, "lumber_camp", 2, Some(camp));
+    let project = &mut state.settlements.get_mut(id).unwrap().projects[0];
+    project.ordered = false;
+    let upgrade = project.structure.clone();
+    tests::bind_project(&mut state, id, &upgrade, builder);
+    let baseline = executor::status(&state, id, &upgrade).unwrap();
+    assert_eq!(baseline.state, ScriptStructureState::Prepared);
+    assert_eq!(baseline.completed_work_units, 0);
+    let gatherer = super::super::allocator::tests::villager(&mut state, [1.5, 201.0, 3.5]);
+    let entity = state.entities.body(gatherer).id;
+    super::super::bind(&mut state, id, entity).unwrap();
+    let change_profession = |state: &mut TickState, slot, profession| {
+        state
+            .entities
+            .row_mut(slot)
+            .villager
+            .as_mut()
+            .unwrap()
+            .data
+            .profession = profession;
+    };
+    change_profession(&mut state, gatherer, Profession::Lumberjack);
+    change_profession(&mut state, builder, Profession::Nitwit);
+    // Keep the unbound post-image a restarted planner sees; its runtime watch
+    // has no record of the lost incumbent.
+    rebind_lost_builders(&mut state, id);
+    assert_eq!(
+        unbound_project(&state.settlements, id).as_deref(),
+        Some(upgrade.as_str()),
+        "losing the builder leaves the gatherer unable to take the upgrade"
+    );
+    tests::fund(&mut state, "storage", 1);
+    // The admission gate is stuck even outside the work shift. Expiry must
+    // use planner time, not the village's held daylight clock.
+    state.day_time = 10_000;
+    for _ in 0..=24_000 / PLAN_CADENCE {
+        state.tick += PLAN_CADENCE;
+        planner_tick(&mut state, &mut site_turn::SiteBudget::default());
+    }
+    let abandoned = executor::status(&state, id, &upgrade).unwrap();
+    assert_eq!(
+        abandoned.state,
+        ScriptStructureState::Cancelled,
+        "the lost builder must not hold the planner at zero work"
+    );
+    assert!(abandoned.consumed.is_empty());
+    assert_eq!(state.settlements.get(id).unwrap().buildings[&camp].level, 1);
+
+    change_profession(&mut state, builder, Profession::Builder);
+    for _ in 0..80 {
+        state.tick += PLAN_CADENCE;
+        planner_tick(&mut state, &mut site_turn::SiteBudget::default());
+        if access::projects_of(&state.settlements, id)
+            .any(|project| !project.ordered && project.blueprint == "storage")
+        {
+            break;
+        }
+    }
+    let status = project_status(&state, id);
+    assert!(
+        access::projects_of(&state.settlements, id)
+            .any(|project| !project.ordered && project.blueprint == "storage"),
+        "the lost builder must not block admission of funded storage: {status:?}"
+    );
+}
+
 /// Spain seed 100 (pin 3068dfb1b857): the owner's church waited for a builder
 /// through two stall windows, was cancelled and re-sited twice, autonomous
 /// work took its freed ground, and the third search ended site_refused
