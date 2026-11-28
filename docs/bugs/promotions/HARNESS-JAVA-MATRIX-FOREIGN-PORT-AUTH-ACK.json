@@ -1,0 +1,83 @@
+{
+  "id": "HARNESS-JAVA-MATRIX-FOREIGN-PORT-AUTH-ACK",
+  "verdict": "promoted",
+  "fix_commit": "patch:b01f47a0c0ce0159bbb38caeacc711e5bb618600a7298732dbefb4e18c2ca242",
+  "fix_commit_full": "patch:b01f47a0c0ce0159bbb38caeacc711e5bb618600a7298732dbefb4e18c2ca242",
+  "promoted_at": "2026-11-28T18:13:07+00:00",
+  "tree_head": "9565c79ca4a9e708ee83080fe39b7e7c839028e9",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "be43f79609e6129cb192ed937a08bfd303234fca949051a685cfa3660255302c",
+  "control_tree_head": "9565c79ca4a9e708ee83080fe39b7e7c839028e9",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "b01f47a0c0ce0159bbb38caeacc711e5bb618600a7298732dbefb4e18c2ca242",
+  "reversed_files": [
+    "tools/harness/backends/java_matrix.py",
+    "tools/harness/runtime.py"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "python:tools.harness.test_harness:ReadinessCleanupTests.test_wait_port_child_exit_wins_over_foreign_listener": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p3-candidate/tools/harness/test_harness.py",
+        "line": 908,
+        "error": "AssertionError"
+      }
+    },
+    "python:tools.harness.test_harness:ReadinessCleanupTests.test_wait_port_does_not_accept_a_foreign_listener": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p3-candidate/tools/harness/test_harness.py",
+        "line": 880,
+        "error": "AssertionError"
+      }
+    },
+    "python:tools.harness.test_java_matrix:MatrixTest.test_server_instance_leases_both_ports_under_flock": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p3-candidate/tools/harness/test_java_matrix.py",
+        "line": 96,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.harness.test_harness:ReadinessCleanupTests.test_wait_port_child_exit_wins_over_foreign_listener": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_harness:ReadinessCleanupTests.test_wait_port_does_not_accept_a_foreign_listener": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_java_matrix:MatrixTest.test_server_instance_leases_both_ports_under_flock": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19618,
+      "after": 19618,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/CorePromote3/.analysis/validation/20261128T180204-ledger-promote-59nydk5i"
+}
