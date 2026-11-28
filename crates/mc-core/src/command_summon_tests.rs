@@ -309,14 +309,29 @@ fn negative_experience_orb_pickup_preserves_xp_and_native_mending_damage() {
 }
 
 #[test]
-fn experience_orb_summon_rejects_invalid_or_misapplied_fields_before_allocation() {
+fn experience_orb_summon_rejects_invalid_fields_before_allocation() {
     let mut state = rejected_tag_fixture();
     for value in ["0", "-1", "1.5f", "'bad'"] {
         rejected_tag_in_state(&mut state, "experience_orb", "Count", value);
     }
     rejected_tag_in_state(&mut state, "experience_orb", "Value", "'bad'");
-    rejected_tag_in_state(&mut state, "cow", "Value", "5s");
-    rejected_tag_in_state(&mut state, "cow", "Count", "4");
+}
+
+/// `Value`/`Count` are the experience orb's own fields. On a cow vanilla ignores
+/// them, so the cow spawns as a cow and never becomes an orb.
+#[test]
+fn experience_orb_fields_on_a_mob_are_ignored() {
+    let (state, id) = summon("cow", "{Value:5s,Count:4}");
+    let slot = state.entities.slot_of(id).unwrap();
+    assert!(state.entities.row(slot).item.is_none());
+    let uuid = state.entities.row(slot).uuid;
+    let (_, chunks, _) = crate::core::checkpoint_data_for(&state, state.tick);
+    let native = chunks
+        .values()
+        .flat_map(|chunk| &chunk.entities)
+        .find(|entity| entity.uuid == uuid)
+        .unwrap();
+    assert!(native.experience_orb.is_none());
 }
 
 #[test]
@@ -566,6 +581,125 @@ fn custom_name_literal_component_is_applied() {
     }
 }
 
+/// Vanilla's entity codec reads only the keys the spawned entity declares and
+/// ignores every other key: a chicken summoned with the zombie family's `IsBaby`
+/// (the row's own command), a pig's `Saddle`, a key no entity reads, or an unused
+/// key with the wrong type still spawns as an adult chicken, and the dropped field
+/// is never persisted. Not special-cased to a chicken: an iron golem drops
+/// `IsBaby` too. SUMMON-REJECTS-UNUSED-ENTITY-NBT.
+#[test]
+fn summon_ignores_nbt_fields_the_entity_does_not_read() {
+    let (state, id) = summon(
+        "chicken",
+        "{IsBaby:1b,NoAI:1b,Invulnerable:1b,Rotation:[0f,0f]}",
+    );
+    let slot = state.entities.slot_of(id).unwrap();
+    let row = state.entities.row(slot);
+    assert!(
+        !row.appearance.baby,
+        "unused IsBaby made the chicken a baby"
+    );
+    assert_eq!(row.entity_life.child_ticks, 0, "unused IsBaby set an age");
+    assert!(
+        row.controls.no_ai,
+        "the supported NoAI in the same NBT was lost"
+    );
+    assert!(
+        row.controls.invulnerable,
+        "the supported Invulnerable in the same NBT was lost"
+    );
+
+    for (kind, nbt) in [
+        // Another species' own save field, a key no entity reads, an unused key
+        // whose value the owning entity would reject, and a second species.
+        ("chicken", "{Saddle:1b}"),
+        ("chicken", "{NoSuchSummonField:1b}"),
+        ("chicken", "{IsBaby:'abc'}"),
+        ("iron_golem", "{IsBaby:1b}"),
+    ] {
+        let (state, id) = summon(kind, nbt);
+        let slot = state.entities.slot_of(id).unwrap();
+        let row = state.entities.row(slot);
+        assert!(
+            !row.appearance.baby,
+            "{kind} {nbt}: a dropped field changed the baby state"
+        );
+        assert_eq!(
+            row.entity_life.child_ticks, 0,
+            "{kind} {nbt}: a dropped field set an age"
+        );
+        let uuid = row.uuid;
+        let (_, chunks, _) = crate::core::checkpoint_data_for(&state, state.tick);
+        let native = chunks
+            .values()
+            .flat_map(|chunk| &chunk.entities)
+            .find(|entity| entity.uuid == uuid)
+            .unwrap();
+        for key in ["IsBaby", "Saddle", "NoSuchSummonField"] {
+            assert!(
+                !native.extra_fields.iter().any(|(seen, _)| seen == key),
+                "{kind} {nbt}: dropped {key} was persisted"
+            );
+        }
+    }
+}
+
+/// Keys mc-core does not model (`Silent`, `Glowing`, `LeftHanded`) and keys another
+/// entity owns (`fuse` on a zombie, `BlockState` on primed TNT) no longer refuse the
+/// summon; the key is dropped and the entity keeps its default. The named
+/// difference from vanilla: the fields vanilla reads but this server does not apply
+/// spawn without the field applied, where vanilla would apply it.
+#[test]
+fn summon_ignores_unmodelled_and_foreign_keys() {
+    for (kind, nbt) in [
+        ("cow", "{Silent:1b}"),
+        ("cow", "{Glowing:1b}"),
+        ("cow", "{LeftHanded:1b}"),
+        ("cow", "{UnsupportedExample:1b}"),
+    ] {
+        let (state, id) = summon(kind, nbt);
+        let uuid = state.entities.row(state.entities.slot_of(id).unwrap()).uuid;
+        let (_, chunks, _) = crate::core::checkpoint_data_for(&state, state.tick);
+        let native = chunks
+            .values()
+            .flat_map(|chunk| &chunk.entities)
+            .find(|entity| entity.uuid == uuid)
+            .unwrap();
+        for key in ["Silent", "Glowing", "LeftHanded", "UnsupportedExample"] {
+            assert!(
+                !native.extra_fields.iter().any(|(seen, _)| seen == key),
+                "{kind} {nbt}: dropped {key} was persisted"
+            );
+        }
+    }
+    let (state, id) = summon("zombie", "{fuse:5s}");
+    assert!(
+        state
+            .entities
+            .row(state.entities.slot_of(id).unwrap())
+            .tnt
+            .is_none(),
+        "a zombie took a TNT fuse"
+    );
+    let (state, id) = summon("falling_block", "{fuse:5s}");
+    assert!(
+        state
+            .entities
+            .row(state.entities.slot_of(id).unwrap())
+            .tnt
+            .is_none(),
+        "a falling block took a TNT fuse"
+    );
+    let (state, id) = summon("tnt", "{BlockState:{Name:'minecraft:sand'}}");
+    let tnt = state
+        .entities
+        .row(state.entities.slot_of(id).unwrap())
+        .tnt
+        .as_ref()
+        .expect("primed TNT state");
+    assert_eq!(tnt.fuse, 80, "a dropped BlockState changed the TNT fuse");
+}
+
 fn rejected_tag_fixture() -> TickState {
     let (mut state, _, _) = crate::hostile_tests::setup(8.0);
     state.gamerules.insert("spawn_mobs".into(), "false".into());
@@ -622,14 +756,6 @@ fn rejected_tag_in_state(state: &mut TickState, kind: &str, key: &str, value: &s
     );
 }
 
-macro_rules! unsupported_tag {
-    ($test:ident, $key:literal, $value:literal) => {
-        #[test]
-        fn $test() {
-            rejected_tag_reaches_sender("cow", $key, $value);
-        }
-    };
-}
 #[test]
 fn custom_name_visible_is_authoritative_and_can_clear() {
     for visible in [false, true] {
@@ -691,8 +817,6 @@ fn custom_name_visible_is_authoritative_and_can_clear() {
         assert!(EntityStateImage::from_record(&state.registry, &invalid).is_err());
     }
 }
-unsupported_tag!(silent_is_explicitly_unsupported, "Silent", "1b");
-unsupported_tag!(glowing_is_explicitly_unsupported, "Glowing", "1b");
 #[test]
 fn summon_tags_match_selectors_and_survive_checkpoint() {
     for (kind, nbt) in [
@@ -751,17 +875,32 @@ fn summon_tags_reject_invalid_types_before_spawn() {
         rejected_tag_reaches_sender("cow", "Tags", value);
     }
 }
-unsupported_tag!(left_handed_is_explicitly_unsupported, "LeftHanded", "1b");
-unsupported_tag!(unknown_tag_names_reach_chat, "UnsupportedExample", "1b");
-
+/// `IsBaby` is the zombie family's own field; for a species whose baby model the
+/// blueprint does not retain, vanilla ignores the key and the summon spawns an
+/// adult. A refused key here is the row's own symptom.
 #[test]
-fn is_baby_is_rejected_when_species_has_no_retained_baby_model() {
-    rejected_tag_reaches_sender("iron_golem", "IsBaby", "1b");
+fn is_baby_is_ignored_when_species_has_no_retained_baby_model() {
+    let (state, id) = summon("iron_golem", "{IsBaby:1b}");
+    let row = state.entities.row(state.entities.slot_of(id).unwrap());
+    assert!(!row.appearance.baby);
+    assert_eq!(row.entity_life.child_ticks, 0);
+    let (_, chunks, _) = crate::core::checkpoint_data_for(&state, state.tick);
+    let native = chunks
+        .values()
+        .flat_map(|chunk| &chunk.entities)
+        .find(|entity| entity.uuid == row.uuid)
+        .unwrap();
+    assert!(!native.extra_fields.iter().any(|(key, _)| key == "IsBaby"));
 }
 
+/// `Age` applies to an ageable species; the iron golem's own field set has no
+/// age, so vanilla ignores the key and the golem keeps its adult default.
 #[test]
-fn age_is_rejected_when_species_is_not_ageable() {
-    rejected_tag_reaches_sender("iron_golem", "Age", "-100");
+fn age_is_ignored_when_species_is_not_ageable() {
+    let (state, id) = summon("iron_golem", "{Age:-100}");
+    let row = state.entities.row(state.entities.slot_of(id).unwrap());
+    assert!(!row.appearance.baby);
+    assert_eq!(row.entity_life.child_ticks, 0);
 }
 
 #[test]
@@ -957,13 +1096,17 @@ fn slime_size_is_applied_and_clamped() {
         let row = state.entities.row(state.entities.slot_of(id).unwrap());
         assert_eq!(row.loot.slime_size, Some(size), "{kind} {nbt}");
     }
-    let (mut state, actor, _) = crate::hostile_tests::setup(8.0);
-    let parsed = crate::commands::parse("summon cow ~ ~ ~ {Size:1}", true).unwrap();
-    let mut changes = ChangeSet::default();
-    crate::command_execution::execute(&mut state, ConnectionId(1), actor, &parsed, &mut changes);
+    // `Size` is the slime family's own; a cow does not read it, so the key is
+    // dropped and the cow spawns with no slime size instead of being refused.
+    let (state, id) = summon("cow", "{Size:1}");
     assert!(
-        changes.entities_spawned.is_empty(),
-        "Size is slime/magma-only"
+        state
+            .entities
+            .row(state.entities.slot_of(id).unwrap())
+            .loot
+            .slime_size
+            .is_none(),
+        "a cow took a slime Size"
     );
 }
 
@@ -1105,8 +1248,14 @@ fn summon_equipment_rejects_invalid_stacks_components_and_chances_before_allocat
         rejected_tag_in_state(&mut state, "cow", "drop_chances", value);
     }
     rejected_tag_in_state(&mut state, "cow", "CanPickUpLoot", "'bad'");
+    // Equipment, chances and pickup loot are the living kit's own fields; a boat is
+    // not living, so the keys are dropped and the boat spawns with no kit instead
+    // of the summon being refused.
     for key in ["equipment", "drop_chances", "CanPickUpLoot"] {
-        rejected_tag_in_state(&mut state, "oak_boat", key, "{}");
+        let (state, id) = summon("oak_boat", &format!("{{{key}:{{}}}}"));
+        let row = state.entities.row(state.entities.slot_of(id).unwrap());
+        assert!(row.appearance.equipment.iter().all(Option::is_none));
+        assert!(!row.loot.can_pick_up_loot, "{key}");
     }
 }
 
@@ -1362,33 +1511,36 @@ fn container_vehicle_summon_carries_vanilla_items_cargo() {
     assert_eq!(vehicle.slots.len(), 5);
     assert_eq!(vehicle.slots[4].item_id, item(&state, "iron_ingot"));
 
-    // A vehicle without a container does not take `Items`, and the slot bound is
-    // the container's own.
-    let (mut state, actor, _) = crate::hostile_tests::setup(8.0);
+    // A vehicle without a container takes no `Items`, and a key no vehicle reads is
+    // dropped: the minecart spawns empty instead of the summon being refused.
     for nbt in [
         "{Items:[{Slot:0b,id:\"minecraft:diamond\",count:1}]}",
-        "{Items:[{Slot:5b,id:\"minecraft:diamond\",count:1}]}",
         "{Items:[{Slot:0b,id:\"minecraft:diamond\",count:1}],MinecartImproper:1}",
     ] {
-        let kind = if nbt.contains("Slot:5b") {
-            "hopper_minecart"
-        } else {
-            "minecart"
-        };
-        let parsed = crate::commands::parse(&format!("summon {kind} ~ ~ ~ {nbt}"), true).unwrap();
-        let mut changes = ChangeSet::default();
-        crate::command_execution::execute(
-            &mut state,
-            ConnectionId(1),
-            actor,
-            &parsed,
-            &mut changes,
-        );
+        let (state, id) = summon("minecart", nbt);
+        let row = state.entities.row(state.entities.slot_of(id).unwrap());
         assert!(
-            changes.entities_spawned.is_empty(),
-            "{kind} {nbt} must be refused"
+            row.entity_life
+                .vehicle
+                .as_ref()
+                .is_none_or(|vehicle| vehicle.slots.iter().all(mc_data::ItemStack::is_empty)),
+            "minecart {nbt}: dropped Items was applied"
         );
     }
+
+    // The container's own slot bound is still enforced before allocation.
+    let (mut state, actor, _) = crate::hostile_tests::setup(8.0);
+    let parsed = crate::commands::parse(
+        "summon hopper_minecart ~ ~ ~ {Items:[{Slot:5b,id:\"minecraft:diamond\",count:1}]}",
+        true,
+    )
+    .unwrap();
+    let mut changes = ChangeSet::default();
+    crate::command_execution::execute(&mut state, ConnectionId(1), actor, &parsed, &mut changes);
+    assert!(
+        changes.entities_spawned.is_empty(),
+        "an out-of-range hopper cargo slot must be refused"
+    );
 }
 
 #[test]
@@ -1423,7 +1575,16 @@ fn villager_summon_keeps_its_authored_profession_and_rejects_bad_data() {
     assert_eq!(data.profession, crate::villager::VillagerProfession::Farmer);
     assert_eq!(data.level, 2);
     rejected_tag_reaches_sender("villager", "VillagerData", "{profession:'minecraft:bogus'}");
-    rejected_tag_reaches_sender("cow", "VillagerData", "{profession:'minecraft:farmer'}");
+    // `VillagerData` is the villager row's own; a cow does not read it, so the key
+    // is dropped and the cow spawns with no villager row.
+    let (state, id) = summon("cow", "{VillagerData:{profession:'minecraft:farmer'}}");
+    assert!(
+        state
+            .entities
+            .row(state.entities.slot_of(id).unwrap())
+            .villager
+            .is_none()
+    );
 }
 
 #[test]
@@ -1505,7 +1666,10 @@ fn climate_variant_summons_reject_wrong_registry_and_type_before_allocation() {
         }
     }
     rejected_tag_in_state(&mut state, "zombie_nautilus", "variant", "'minecraft:cold'");
-    rejected_tag_in_state(&mut state, "sheep", "variant", "'minecraft:warm'");
+    // `variant` is not a sheep field in this blueprint's registry set: the key is
+    // dropped and the sheep spawns instead of the summon being refused.
+    let (state, id) = summon("sheep", "{variant:'minecraft:warm'}");
+    assert!(state.entities.slot_of(id).is_some());
 }
 #[test]
 fn summon_tnt_accepts_fuse_and_explosion_power_and_applies_them() {
@@ -1582,12 +1746,11 @@ fn summon_falling_block_accepts_block_state_and_time_and_defaults_to_sand() {
 
 #[test]
 fn summon_rejects_tnt_and_falling_block_fields_on_wrong_entities_and_bad_values() {
+    // A key the entity does not read (`fuse` on a zombie or a falling block,
+    // `BlockState` on primed TNT) is now dropped instead of refusing the summon;
+    // `summon_ignores_nbt_fields_the_entity_does_not_read` covers that. The values
+    // below are still refused because the field is the entity's own and malformed.
     let mut state = rejected_tag_fixture();
-    // fuse belongs to primed TNT only.
-    rejected_tag_in_state(&mut state, "zombie", "fuse", "5s");
-    rejected_tag_in_state(&mut state, "falling_block", "fuse", "5s");
-    // BlockState belongs to falling blocks only.
-    rejected_tag_in_state(&mut state, "tnt", "BlockState", "{Name:\"minecraft:sand\"}");
     // A non-gravity block is not a valid falling block state.
     rejected_tag_in_state(
         &mut state,
@@ -1656,23 +1819,36 @@ fn chested_horse_summon_carries_vanilla_items_cargo() {
     assert_eq!(mount.cargo.len(), 9);
     assert_eq!(mount.cargo[8].item_id, item(&state, "wheat"));
 
-    // A horse has no mount cargo; the slot bound and the field set are the mount's own,
-    // and every refusal happens before the entity exists.
-    let (mut state, actor, _) = crate::hostile_tests::setup(8.0);
+    // A horse has no mount cargo and a mule no Strength: those keys are dropped and
+    // the mount spawns with the defaults, instead of the summon being refused.
     for (kind, nbt) in [
         (
             "horse",
             "{ChestedHorse:1b,Items:[{Slot:0b,id:\"minecraft:diamond\",count:1}]}",
         ),
-        (
-            "donkey",
-            "{ChestedHorse:1b,Items:[{Slot:15b,id:\"minecraft:diamond\",count:1}]}",
-        ),
-        ("donkey", "{ChestedHorse:1b,Items:{Slot:0b}}"),
         ("mule", "{Strength:3}"),
         ("cow", "{ChestedHorse:1b}"),
     ] {
-        let parsed = crate::commands::parse(&format!("summon {kind} ~ ~ ~ {nbt}"), true).unwrap();
+        let (state, id) = summon(kind, nbt);
+        let slot = state.entities.slot_of(id).unwrap();
+        let mount = &state.entities.row(slot).entity_life.mount;
+        assert!(
+            !mount.chested,
+            "{kind} {nbt}: a dropped ChestedHorse was applied"
+        );
+        assert!(
+            mount.cargo.is_empty(),
+            "{kind} {nbt}: dropped cargo was applied"
+        );
+    }
+
+    // The chested species' own slot bound still refuses before allocation.
+    let (mut state, actor, _) = crate::hostile_tests::setup(8.0);
+    for nbt in [
+        "{ChestedHorse:1b,Items:[{Slot:15b,id:\"minecraft:diamond\",count:1}]}",
+        "{ChestedHorse:1b,Items:{Slot:0b}}",
+    ] {
+        let parsed = crate::commands::parse(&format!("summon donkey ~ ~ ~ {nbt}"), true).unwrap();
         let mut changes = ChangeSet::default();
         crate::command_execution::execute(
             &mut state,
@@ -1683,7 +1859,7 @@ fn chested_horse_summon_carries_vanilla_items_cargo() {
         );
         assert!(
             changes.entities_spawned.is_empty(),
-            "{kind} {nbt} must be refused"
+            "donkey {nbt} must be refused"
         );
     }
 }

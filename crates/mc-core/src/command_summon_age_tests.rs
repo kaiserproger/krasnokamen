@@ -250,16 +250,27 @@ fn summon_baby_tags_do_not_cross_families() {
     ] {
         let name = format!("minecraft:{kind}");
         let type_id = state.registry.entity_type_id(&name).unwrap();
+        // A key another family owns is dropped, not refused: the entity spawns and
+        // the value never reaches its baby/age state.
+        let image = prepare(
+            &state,
+            type_id,
+            &name,
+            [0.0; 3],
+            &Tag::Compound(vec![(key.into(), Tag::Int(1))]),
+        )
+        .expect("a foreign baby tag is dropped");
         assert!(
-            prepare(
-                &state,
-                type_id,
-                &name,
-                [0.0; 3],
-                &Tag::Compound(vec![(key.into(), Tag::Int(1))])
-            )
-            .is_err(),
-            "{kind} {key}"
+            !image
+                .native
+                .extra_fields
+                .iter()
+                .any(|(seen, _)| seen == key),
+            "{kind} {key} was applied"
+        );
+        assert_eq!(
+            image.state.entity_life.child_ticks, 0,
+            "{kind} {key} set an age"
         );
     }
 }

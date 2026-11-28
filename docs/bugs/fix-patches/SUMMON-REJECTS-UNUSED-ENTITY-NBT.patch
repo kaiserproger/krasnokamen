@@ -1,0 +1,39 @@
+diff --git a/crates/mc-core/src/command_summon.rs b/crates/mc-core/src/command_summon.rs
+index 234874d59..25ee07802 100644
+--- a/crates/mc-core/src/command_summon.rs
++++ b/crates/mc-core/src/command_summon.rs
+@@ -393,7 +393,10 @@ pub(crate) fn supports(state: &TickState, type_id: u32, name: &str, key: &str) -
+ }
+ /// Normalised summon fields and the validated typed `variant` appearance value, if any.
+ type Authored = (Vec<(String, Tag)>, Option<(u8, EntityDataValue)>);
+-/// Validate `authored` against the summon field set and normalise each value.
++/// Normalise every authored field the target entity reads. A key the entity does
++/// not take — another species' own field, or one no entity takes — is dropped:
++/// vanilla's entity codec decodes only its declared keys and ignores the rest, so
++/// the entity keeps its default instead of the summon being refused.
+ fn authored_fields(
+     state: &TickState,
+     type_id: u32,
+@@ -409,15 +412,13 @@ fn authored_fields(
+         if fields.iter().any(|(seen, _)| seen == key) {
+             return Err(error(format!("Duplicate summon NBT field {key}")));
+         }
+-        let Some(supported) = supports(state, type_id, name, key) else {
+-            return Err(error(format!(
+-                "Unknown or unsupported summon NBT field {key}"
+-            )));
+-        };
+-        if !supported {
+-            return Err(error(format!(
+-                "Entity does not support summon NBT field {key}"
+-            )));
++        // Vanilla `EntityType.create` decodes only the fields the spawned entity's
++        // codec declares: a key another species owns (`supports` false) or one no
++        // entity reads (`None`) is ignored, and the entity keeps its default. The
++        // fields it does read stay validated and typed below.
++        match supports(state, type_id, name, key) {
++            Some(true) => {}
++            Some(false) | None => continue,
+         }
+         let value = match key.as_str() {
+             "id" | "Pos" => continue,
