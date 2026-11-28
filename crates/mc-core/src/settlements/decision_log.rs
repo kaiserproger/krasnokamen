@@ -11,7 +11,7 @@ pub(crate) fn enabled() -> bool {
     static ENABLED: std::sync::LazyLock<bool> =
         std::sync::LazyLock::new(|| std::env::var_os("MC_CORE_PHASE_LOG").is_some());
     #[cfg(test)]
-    if FORCED.load(std::sync::atomic::Ordering::SeqCst) {
+    if FORCED.with(std::cell::Cell::get) {
         return true;
     }
     *ENABLED
@@ -20,18 +20,31 @@ pub(crate) fn enabled() -> bool {
 /// Test-only override for [`enabled`]: the environment is read once per
 /// process, so a test cannot set `MC_CORE_PHASE_LOG` for its own run. The guard
 /// clears the flag again on drop, including on a panic.
+///
+/// The flag is thread-local on purpose. `tracing` caches one interest per
+/// callsite for the whole process, and a callsite first reached with no
+/// subscriber present is cached as `Interest::never` for good: a later
+/// `with_default` only rebuilds the callsites already registered, so an event
+/// that a concurrently running test triggered on a bare thread can drop the
+/// capturing test's own line. A process-wide flag lets every other test's
+/// planner pass and courtship loop reach those callsites while the capturing
+/// test holds the guard; scoping it to the thread that took it keeps the
+/// callsites first reached inside that thread's subscriber.
 #[cfg(test)]
-static FORCED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+thread_local! {
+    static FORCED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 
 #[cfg(test)]
 pub(crate) struct ForcedEnabled;
 
 #[cfg(test)]
 impl ForcedEnabled {
-    /// Observe as `MC_CORE_PHASE_LOG=1` would, until the guard is dropped.
+    /// Observe as `MC_CORE_PHASE_LOG=1` would, until the guard is dropped, on
+    /// this thread only.
     #[allow(dead_code)]
     pub(crate) fn take() -> Self {
-        FORCED.store(true, std::sync::atomic::Ordering::SeqCst);
+        FORCED.with(|forced| forced.set(true));
         Self
     }
 }
@@ -39,7 +52,7 @@ impl ForcedEnabled {
 #[cfg(test)]
 impl Drop for ForcedEnabled {
     fn drop(&mut self) {
-        FORCED.store(false, std::sync::atomic::Ordering::SeqCst);
+        FORCED.with(|forced| forced.set(false));
     }
 }
 
