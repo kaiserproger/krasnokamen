@@ -200,6 +200,19 @@ def baseline_server_tick(server: Any, log_path: Path, timeout: float) -> int:
 
 def verify_birth_snapshot(snapshot: dict[str, Any], name: str, baseline: int, final: int,
                           baby_uuid: str, baseline_tick: int, log: Any) -> dict[str, Any]:
+    """Prove net growth and the pictured baby from the checkpoint and the audit log.
+
+    A matching event carries the same child uuid, the settlement that emitted
+    it, a tick inside the observation window, and a persistent birth record whose
+    `birth_tick` and `birth_sequence` encode that same tick with a nonzero
+    ordinal and two distinct named parents. The event's household is the one the
+    child was born into; membership is mutable (`households::split_member` moves
+    a grown member into a new household, D44), so the villager's *current*
+    household is not compared. Household identities are allocated monotonically
+    per settlement and never reused, so the event's id must parse as
+    `{settlement}-{sequence}` with `1 <= sequence <= household_sequence`.
+    """
+
     def fail(reason: str) -> dict[str, Any]:
         return {"verified": False, "status": "unverified", "reason": reason}
 
@@ -236,6 +249,18 @@ def verify_birth_snapshot(snapshot: dict[str, Any], name: str, baseline: int, fi
     if final < baseline + 2:
         return fail("population growth is below two")
     by_id = {row["uuid"]: row["payload"]["krasnokamen:VillagerRuntime"] for row in rows}
+    allocated = towns[0].get("household_sequence")
+
+    def allocated_at_birth(household: Any) -> bool:
+        if not isinstance(household, str):
+            return False
+        founder, separator, sequence = household.partition("-")
+        if not separator or founder != str(settlement) or not sequence.isdigit():
+            return False
+        if str(int(sequence)) != sequence or int(sequence) < 1:
+            return False
+        return not isinstance(allocated, int) or int(sequence) <= allocated
+
     proven: set[str] = set()
     for child, born_in, household, tick in births:
         info = by_id.get(child)
@@ -243,7 +268,7 @@ def verify_birth_snapshot(snapshot: dict[str, Any], name: str, baseline: int, fi
             continue
         sequence = info.get("birth_sequence")
         parents = info.get("birth_parents")
-        if (info.get("household") == household and info.get("birth_tick") == tick
+        if (allocated_at_birth(household) and info.get("birth_tick") == tick
                 and isinstance(sequence, int) and sequence // 65536 == tick
                 and sequence % 65536 != 0 and isinstance(parents, list) and len(parents) == 2
                 and all(isinstance(parent, str) and parent for parent in parents) and len(set(parents)) == 2):
