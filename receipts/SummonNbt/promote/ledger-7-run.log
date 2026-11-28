@@ -1,0 +1,8 @@
+mem-run: scope -p MemoryMax=12G -p MemorySwapMax=1G -p CPUQuota=800% -p CPUWeight=50 nice=19 exclusive=0 perf=0 cpus=all slice=solaris-heavy.slice target=/run/media/kaiserroman/games/solaris-work/targets/slot-c expect=4096MiB key='cargo nextest run -p mc-core -E (package(mc-core) & test(=command_summon::tests::summon_ignores_nbt_fields_the_entity_does_not_read)) --ignore-default-filter --no-fail-fast --no-tests=fail --status-level pass'
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.32s
+────────────
+ Nextest run ID fc901639-de1f-450c-baf8-0db160988ee2 with nextest profile: default
+    Starting 1 test across 2 binaries (5567 tests skipped)
+        PASS [   3.799s] (1/1) mc-core command_summon::tests::summon_ignores_nbt_fields_the_entity_does_not_read
+────────────
+     Summary [   3.821s] 1 test run: 1 passed, 5567 skipped

@@ -1,0 +1,30 @@
+mem-run: scope -p MemoryMax=12G -p MemorySwapMax=1G -p CPUQuota=800% -p CPUWeight=50 nice=19 exclusive=0 perf=0 cpus=all slice=solaris-heavy.slice target=/run/media/kaiserroman/games/solaris-work/targets/slot-c expect=4096MiB key='cargo nextest run -p mc-core -E (package(mc-core) & test(=command_summon::tests::summon_ignores_nbt_fields_the_entity_does_not_read)) --ignore-default-filter --no-fail-fast --no-tests=fail --status-level pass'
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.27s
+────────────
+ Nextest run ID a11811d2-aaca-4e34-8d5d-e8b8b97e01dd with nextest profile: default
+    Starting 1 test across 2 binaries (5567 tests skipped)
+        FAIL [   2.693s] (1/1) mc-core command_summon::tests::summon_ignores_nbt_fields_the_entity_does_not_read
+  stdout ───
+
+    running 1 test
+    test command_summon::tests::summon_ignores_nbt_fields_the_entity_does_not_read ... FAILED
+
+    failures:
+
+    failures:
+        command_summon::tests::summon_ignores_nbt_fields_the_entity_does_not_read
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5564 filtered out; finished in 2.65s
+
+  stderr ───
+
+    thread 'command_summon::tests::summon_ignores_nbt_fields_the_entity_does_not_read' (2589697) panicked at crates/mc-core/src/command_summon_tests.rs:27:5:
+    assertion `left == right` failed: chicken {IsBaby:1b,NoAI:1b,Invulnerable:1b,Rotation:[0f,0f]}: {ConnectionId(1): [Chat { message: "Entity does not support summon NBT field IsBaby" }]}
+      left: 0
+     right: 1
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+────────────
+     Summary [   2.715s] 1 test run: 0 passed, 1 failed, 5567 skipped
+        FAIL [   2.693s] (1/1) mc-core command_summon::tests::summon_ignores_nbt_fields_the_entity_does_not_read
+error: test run failed
