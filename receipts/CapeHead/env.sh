@@ -1,6 +1,6 @@
 # CapeHead gate environment (source it; paths are the pins these receipts used).
-export KRASNOKAMEN_SERVER_BINARY=/run/media/kaiserroman/games/solaris-work/pins/854ee919a745-server-x86_64-unknown-linux-gnu-incr/krasnokamen
-export KRASNOKAMEN_SERVER_CONTROL_BINARY=/run/media/kaiserroman/games/solaris-work/pins/87aa84478058-server-x86_64-unknown-linux-gnu-incr/krasnokamen
+export KRASNOKAMEN_SERVER_BINARY=/run/media/kaiserroman/games/solaris-work/pins/12b140de884d-server-x86_64-unknown-linux-gnu-incr/krasnokamen
+export KRASNOKAMEN_SERVER_CONTROL_BINARY=/run/media/kaiserroman/games/solaris-work/pins/12b140de884d-36a5e1aa-server-x86_64-unknown-linux-gnu-incr/krasnokamen
 export KRASNOKAMEN_CLIENT_BINARY=/run/media/kaiserroman/games/solaris-work/pins/ff677dfca12f-client-x86_64-unknown-linux-gnu-incr/krasnokamen-client
 export KRASNOKAMEN_CLIENT_ROOT=/run/media/kaiserroman/games/solaris-work/qa-armada/template-data
 export KRASNOKAMEN_CLIENT_DATA_DIR=$KRASNOKAMEN_CLIENT_ROOT/data/vanilla
