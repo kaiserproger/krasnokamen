@@ -16,3 +16,13 @@ regression = ["cargo:mc-core:settlements::construction::terrain_tests::a_pit_dee
 # #[cfg(test)] module) and 17db23183's non-test hunks do not reverse
 # (construction_site_refusals.rs:390). `repro = "client"` with no graphical ref refuses at
 # rule 3 first.
+
+# CorePromote4 measured 2026-11-29: no runnable forward-ported control was produced. All
+# three commits' production diffs fail `git apply -R --check` on HEAD
+# (world_structure_operations.rs:153, registry.rs:145, construction_terrain.rs:944), and the
+# created construction_terrain.rs is called directly by the kept 14 refs
+# (construction_terrain_tests.rs:1137-1156/2138-2142, `preparation::terrain::*`): deleting it
+# makes the refs unrunnable, while a dispatch-only reversal's a/-side would have to restore
+# the deleted construction_reach.rs and undo later rewrites (category (c)/(a)). Closing needs
+# a fix commit/guard whose carried hunks those refs observe, or a Main/owner decision on the
+# pre-feature module restoration, plus the graphical terrain ref.

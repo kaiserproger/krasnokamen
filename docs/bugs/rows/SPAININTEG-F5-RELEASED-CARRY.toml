@@ -69,3 +69,11 @@ Row stays open: repro = "client", so promotion needs a real-client run before fi
 # the caller's load), so there is no single fix_commit. Promotion is patch-mode over the
 # union; 102ed9d6a alone reverses on HEAD, the others do not. `repro = "client"` with no
 # graphical ref refuses at rule 3 first.
+
+# CorePromote4 measured 2026-11-29: same wall as F1. Every chain commit's production diff
+# fails `git apply -R --check` on HEAD (villager/building.rs:355/59/66 plus the
+# settlement_builds.rs rewrite), the chain has no single fix_commit, and the reland/route
+# commits changed APIs the kept tests consume (the 7-argument pickup_point call at
+# construction_carry_release_tests.rs:683). A subset reverse is a hand re-break. Closing needs
+# a single recorded fix commit whose production hunks reverse against unchanged HEAD tests,
+# plus the graphical carry ref.
