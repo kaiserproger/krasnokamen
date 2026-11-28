@@ -346,3 +346,14 @@ family 2, 2026-11-28). Count cross-dimension facts once into a global authority
 (`Globals::household_composition`) before the worlds are taken. Check: a test
 through `crate::tick::run_tick` with a member in another world, not a direct
 call.
+**A route hook that reloads the canonical carry stalls every builder.** The
+brain detaches the villager from its entity row (`villager/brain.rs`) before
+`building::work`, so `inventory::load(VillagerCarry)` answers `NotFound` there;
+F5's bank admissibility probe ran that load from the route hook and every
+builder lost its storage target once it stood away from the chest
+(2026-11-28, `spanish_blueprints_finish_through_paid_resident_construction`
+stalled at 85%). Pass the load the caller holds (`VillagerState::carry_slots`)
+into route planning and load the canonical image only where the transaction
+runs. Check: `builder_walks_to_solid_storage_then_selects_exact_site_target`
+takes the villager out of the row, calls `work`, and still expects the storage
+cell.

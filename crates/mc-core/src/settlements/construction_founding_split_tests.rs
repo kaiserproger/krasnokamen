@@ -4,9 +4,11 @@ use crate::settlements::households::{self, HouseholdOrigin};
 use crate::{CoreConfig, dimensions::Dimension};
 use mc_domain::EntityId;
 
+/// One post-split observer the test installs before the tick that splits.
+type SplitObserver = Box<dyn FnOnce(&TickState)>;
+
 thread_local! {
-    static AFTER_SPLIT: std::cell::RefCell<Option<Box<dyn FnOnce(&TickState)>>> =
-        std::cell::RefCell::new(None);
+    static AFTER_SPLIT: std::cell::RefCell<Option<SplitObserver>> = const { std::cell::RefCell::new(None) };
 }
 
 pub(in crate::settlements) fn observe_split(state: &TickState) {
