@@ -519,7 +519,8 @@ pub(super) fn advance(
         let rotation = lot.rotation;
         let size = blueprint.footprint(Rotation::from_quarter_turns(rotation));
         survey.door = layout::door_outside(blueprint, lot.origin, rotation);
-        match check(
+        survey.spent = 0;
+        let checked = check(
             state,
             record,
             lot.origin,
@@ -527,7 +528,10 @@ pub(super) fn advance(
             record.founding.as_ref(),
             survey,
             Some(&floors[usize::from(rotation) % 4]),
-        ) {
+        );
+        // The terrain plan's work, refusals included, is the site budget's too.
+        *budget = budget.saturating_sub(std::mem::take(&mut survey.spent) / UNITS_PER_LOT);
+        match checked {
             Err(reason) => report.reject(reason, lot.origin),
             // `check` cannot model the tree plan, and `forestry::cells` refuses a
             // lot whose own trees have no walking route or whose tree work it
@@ -1185,7 +1189,14 @@ pub(super) struct Survey<'a> {
     /// The column outside the candidate lot's door, set before each check: the
     /// builder's terrain stands are walked from it (`reach`).
     pub(super) door: Option<[i32; 2]>,
+    /// Work units the last check spent in the terrain plan, refusals included;
+    /// the sweep debits them from the shared site budget (`UNITS_PER_LOT`).
+    pub(super) spent: u32,
 }
+
+/// Terrain-plan work units one examined lot's worth of the site budget buys: a
+/// lot costs one unit of budget and one more per this many plan units.
+pub(super) const UNITS_PER_LOT: u32 = 128;
 
 /// `floors` are the footprint columns of this candidate's own authored floor.
 pub(super) fn check(
@@ -1205,7 +1216,11 @@ pub(super) fn check(
     // attribution. A founding site lies outside the parent's territory and
     // keeps every protection.
     let Survey {
-        clearance, walk, door, ..
+        clearance,
+        walk,
+        door,
+        spent,
+        ..
     } = survey;
     clearance.within(record);
     let max: [i32; 3] = std::array::from_fn(|axis| origin[axis] + i32::from(size[axis]) - 1);
@@ -1256,9 +1271,22 @@ pub(super) fn check(
                                     && !clearance.clearable(state, [x, y, z], Some(lot))
                             })
                         })
-                        .map_or(Reason::SurfaceUnavailable, |y| {
-                            tree_refusal(state, [x, y, z], record.contains([x, y, z]))
-                        })
+                        .map_or_else(
+                            || {
+                                // Inside the territory a slope or pit past the
+                                // search window is a lot nobody can work.
+                                if record.contains([x, floor, z])
+                                    && super::preparation::terrain::beyond_window(
+                                        state, floor, x, z,
+                                    )
+                                {
+                                    Reason::TerrainNoAccess
+                                } else {
+                                    Reason::SurfaceUnavailable
+                                }
+                            },
+                            |y| tree_refusal(state, [x, y, z], record.contains([x, y, z])),
+                        )
                 })?;
             lowest = lowest.min(height);
             columns.push(([x, z], height));
@@ -1478,7 +1506,7 @@ pub(super) fn check(
     }
     // One rule with the builder executor (owner D7/D45): the plan the executor
     // follows is built here, once, and the lot is accepted only when it exists.
-    let Some(terrain) = super::preparation::terrain::plan(
+    let terrain = match super::preparation::terrain::plan(
         state,
         record.id,
         "",
@@ -1486,9 +1514,18 @@ pub(super) fn check(
         *door,
         &columns,
         &cut_cells,
-    ) else {
-        return Err(Reason::TerrainNoAccess);
+    ) {
+        Ok(terrain) => terrain,
+        Err(denied) => {
+            *spent = spent.saturating_add(denied.units);
+            return Err(match denied.why {
+                super::preparation::terrain::Why::NoAccess => Reason::TerrainNoAccess,
+                super::preparation::terrain::Why::FillBeyondTerritory => Reason::HeightVariance,
+                super::preparation::terrain::Why::CutBeyondTerritory => Reason::CutBeyondEnvelope,
+            });
+        }
     };
+    *spent = spent.saturating_add(terrain.units);
     cost.units = terrain.units;
     Ok(cost)
 }

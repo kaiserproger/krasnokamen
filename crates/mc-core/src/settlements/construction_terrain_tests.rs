@@ -1844,3 +1844,320 @@ fn a_seventy_high_reservation_survives_a_restart() {
     assert!(!probe(&restored, floor + 90), "and no further");
     crate::plugin_structures::validate(&restored).expect("the reopened ledger validates");
 }
+
+/// The terrain plan of the pit lot `dig_pit` leaves, asked directly: columns of
+/// the two west rows have their ground `depth` under the floor, the rest at it.
+fn plan_pit(
+    state: &TickState,
+    id: SettlementId,
+    site: &Site,
+    depth: i32,
+) -> Result<preparation::terrain::Verdict, preparation::terrain::Denied> {
+    let floor = site.lot.origin[1];
+    let [ox, _, oz] = site.lot.origin;
+    let door = door_column(state, site);
+    let mut ground = Vec::new();
+    for x in ox..ox + i32::from(site.size[0]) {
+        for z in oz..oz + i32::from(site.size[2]) {
+            let deep = x < ox + 2 && [x, z] != door;
+            ground.push(([x, z], if deep { floor - depth } else { floor }));
+        }
+    }
+    let blueprint = blueprints::get(&state.registry, "storage").unwrap();
+    preparation::terrain::plan(
+        state,
+        id,
+        "",
+        preparation::terrain::Lot {
+            origin: site.lot.origin,
+            size: site.size,
+        },
+        layout::door_outside(blueprint, site.lot.origin, site.lot.rotation),
+        &ground,
+        &[],
+    )
+}
+
+/// Owner D7/D45: fluid sources fill before any dry fill, so one that needs a
+/// ramp support or a stand not yet built could never be reached in order: the
+/// lot is refused by name before it is reserved.
+#[test]
+fn a_fluid_source_that_needs_the_ramp_is_a_named_refusal() {
+    let (mut state, id, _) = fixture();
+    let site = only_lot(&mut state, id);
+    dig_pit(&mut state, &site, 20);
+    let floor = site.lot.origin[1];
+    let plan = plan_pit(&state, id, &site, 20).expect("the dry pit has a ramp");
+    assert!(!plan.order.fill.is_empty(), "the pit needs its ramp");
+    let [ox, _, oz] = site.lot.origin;
+    let water = block(&state, "minecraft:water", &[("level", "0")]);
+    state.world.set_block(ox, floor - 19, oz + 1, water);
+    state.world.fold_overlay();
+    assert_eq!(
+        plan_pit(&state, id, &site, 20)
+            .err()
+            .map(|denied| denied.why),
+        Some(preparation::terrain::Why::NoAccess),
+        "a source at the bottom would fill first, out of reach"
+    );
+}
+
+/// Owner D7/D45: every step the builder stands on and every cell it edits lies
+/// inside the territory, not only the columns deeper than four blocks.
+#[test]
+fn a_ramp_step_outside_the_territory_is_refused() {
+    let (mut state, id, _) = fixture();
+    let site = only_lot(&mut state, id);
+    dig_pit(&mut state, &site, 20);
+    let floor = site.lot.origin[1];
+    let [ox, _, oz] = site.lot.origin;
+    plan_pit(&state, id, &site, 20).expect("inside the territory the pit has a ramp");
+    // The floor row of the lot's far corner is the farthest cell the sphere keeps;
+    // the pit's bottom, nineteen rows lower, then lies outside it.
+    let record = state.settlements.get_mut(id).unwrap();
+    let far = [
+        ox + i32::from(site.size[0]),
+        floor,
+        oz + i32::from(site.size[2]),
+    ];
+    let reach = (0..3)
+        .map(|axis| (i64::from(far[axis]) - i64::from(record.anchor[axis])).pow(2))
+        .sum::<i64>();
+    record.radius = (reach as f64).sqrt().ceil() as u32;
+    assert_eq!(
+        plan_pit(&state, id, &site, 20)
+            .err()
+            .map(|denied| denied.why),
+        Some(preparation::terrain::Why::FillBeyondTerritory)
+    );
+}
+
+/// Owner D7/D45: the site search is debited for the plan's work, refusals
+/// included, not only one unit per lot.
+#[test]
+fn the_terrain_plan_reports_its_work_even_when_it_refuses() {
+    let (mut state, id, _) = fixture();
+    let site = only_lot(&mut state, id);
+    let record = state.settlements.get(id).unwrap().clone();
+    let blueprint = blueprints::get(&state.registry, "storage").unwrap();
+    let floors = site_refusals::floor_columns(blueprint, site.lot.rotation);
+    let survey_of = |state: &TickState| {
+        let mut survey = site_refusals::Survey::default();
+        survey.door = layout::door_outside(blueprint, site.lot.origin, site.lot.rotation);
+        let checked = site_refusals::check(
+            state,
+            &record,
+            site.lot.origin,
+            blueprint.footprint(Rotation::from_quarter_turns(site.lot.rotation)),
+            record.founding.as_ref(),
+            &mut survey,
+            Some(&floors),
+        );
+        (checked.err(), survey.spent)
+    };
+    assert_eq!(
+        survey_of(&state),
+        (None, 0),
+        "a lot within the old limits costs the plan nothing"
+    );
+    dig_pit(&mut state, &site, 20);
+    let (accepted, spent) = survey_of(&state);
+    assert_eq!(accepted, None);
+    assert!(
+        spent > 0,
+        "the accepted plan's work reaches the sweep's budget"
+    );
+    // A sealed shaft refuses as TerrainNoAccess; its search work is spent all the same.
+    let (mut state, id2, _) = fixture();
+    let site = only_lot(&mut state, id2);
+    dig(&mut state, &site, 30);
+    let (refused, spent) = survey_of(&state);
+    assert_eq!(refused, Some(site_refusals::Reason::TerrainNoAccess));
+    assert!(spent > 0, "the refusal carries its work too");
+}
+
+/// The builder's stage question is answered once per stage, not scanned per
+/// decision.
+#[test]
+fn the_terrain_stage_is_scanned_once_per_stage() {
+    let (state, id, _) = fixture();
+    let scans = std::cell::Cell::new(0);
+    let ask = |stage: u32, len: usize| {
+        state
+            .settlements
+            .terrain_stage(id, "handle", stage, len, || {
+                scans.set(scans.get() + 1);
+                true
+            })
+    };
+    assert!(ask(0, 10));
+    assert!(ask(0, 10));
+    assert_eq!(scans.get(), 1, "the second decision reads the kept answer");
+    assert!(ask(1, 10));
+    assert!(ask(1, 11));
+    assert_eq!(
+        scans.get(),
+        3,
+        "a new stage or a changed length is scanned again"
+    );
+}
+
+/// An admitted storage project with its builder bound, a pillar of `name` as its
+/// cut, and the handle: the executor is driven step by step from here.
+fn bound_pillar(
+    name: &str,
+    dropped: &str,
+) -> (
+    TickState,
+    SettlementId,
+    crate::entities::EntitySlot,
+    Site,
+    Pillar,
+    String,
+) {
+    let (mut state, id, builder) = fixture();
+    let site = only_lot(&mut state, id);
+    state.settlements.get_mut(id).unwrap().radius = 200;
+    let pillar = pillar(&mut state, &site, name, dropped, 1);
+    request_started(&mut state, id, "storage");
+    let handle = state.settlements.get(id).unwrap().projects[0]
+        .structure
+        .clone();
+    super::tests::bind_project(&mut state, id, &handle, builder);
+    // Beside the first cut cell, on its level: the builder stands on no cell it
+    // is about to remove.
+    let cut = pillar.cells[0];
+    state.entities.set_pos(
+        builder,
+        [
+            f64::from(cut[0]) + 4.5,
+            f64::from(cut[1]),
+            f64::from(cut[2]) + 0.5,
+        ],
+    );
+    (state, id, builder, site, pillar, handle)
+}
+
+/// The builder's own feet rest on the cell the next cut removes: nothing is
+/// written or credited, and the builder is not dropped.
+#[test]
+fn a_cut_under_the_builders_feet_is_refused_without_debit() {
+    let (mut state, id, builder, _, pillar, handle) = bound_pillar("stone", "cobblestone");
+    let cut = pillar.cells[0];
+    state.entities.set_pos(
+        builder,
+        [
+            f64::from(cut[0]) + 0.5,
+            f64::from(cut[1] + 1),
+            f64::from(cut[2]) + 0.5,
+        ],
+    );
+    let before = stock(&state, pillar.item);
+    let uuid = state.entities.row(builder).uuid;
+    assert_eq!(
+        executor::advance(&mut state, id, &handle, uuid),
+        Err(mc_script::ScriptOperationFailure::Blocked)
+    );
+    assert_eq!(name_of(&state, cut), "stone", "the support stays");
+    assert_eq!(stock(&state, pillar.item), before, "nothing was credited");
+    state.entities.set_pos(
+        builder,
+        [
+            f64::from(cut[0]) + 4.5,
+            f64::from(cut[1]),
+            f64::from(cut[2]) + 0.5,
+        ],
+    );
+    executor::advance(&mut state, id, &handle, uuid).expect("from beside it the cut goes through");
+}
+
+/// A falling block that arrived above the cut after admission would drop into the
+/// cleared cell: the cut waits, with no debit.
+#[test]
+fn a_cut_under_a_late_falling_block_is_refused_without_debit() {
+    let (mut state, id, builder, _, pillar, handle) = bound_pillar("stone", "cobblestone");
+    let cut = pillar.cells[0];
+    let sand = block(&state, "minecraft:sand", &[]);
+    state.world.set_block(cut[0], cut[1] + 1, cut[2], sand);
+    state.world.fold_overlay();
+    let before = stock(&state, pillar.item);
+    let uuid = state.entities.row(builder).uuid;
+    assert_eq!(
+        executor::advance(&mut state, id, &handle, uuid),
+        Err(mc_script::ScriptOperationFailure::Blocked)
+    );
+    assert_eq!(name_of(&state, cut), "stone");
+    assert_eq!(stock(&state, pillar.item), before);
+}
+
+/// Lava that flowed into a dry fill cell after admission is no cell the proof
+/// covered: the fill is refused, nothing is debited and the lava stays.
+#[test]
+fn late_lava_in_a_dry_fill_cell_is_refused_without_debit() {
+    let (mut state, id, builder) = fixture();
+    let site = only_lot(&mut state, id);
+    state.settlements.get_mut(id).unwrap().radius = 200;
+    dig(&mut state, &site, 3);
+    request_started(&mut state, id, "storage");
+    let handle = state.settlements.get(id).unwrap().projects[0]
+        .structure
+        .clone();
+    super::tests::bind_project(&mut state, id, &handle, builder);
+    let uuid = state.entities.row(builder).uuid;
+    let next = executor::next_cell(&state, id, &handle)
+        .unwrap()
+        .expect("a first cell");
+    let lava = state.registry.states.lava_levels[0];
+    state.world.set_block(next[0], next[1], next[2], lava);
+    state.world.fold_overlay();
+    let dirt = item(&state, "dirt");
+    let before = stock(&state, dirt) + carried(&state, builder, dirt);
+    assert_eq!(
+        executor::advance(&mut state, id, &handle, uuid),
+        Err(mc_script::ScriptOperationFailure::Blocked)
+    );
+    assert_eq!(
+        stock(&state, dirt) + carried(&state, builder, dirt),
+        before,
+        "no dirt was paid"
+    );
+    assert_ne!(name_of(&state, next), "dirt");
+}
+
+/// A block swapped into an accepted cut cell after admission, inside the
+/// territory, is village property: it is cut and credited by its own drop.
+fn swapped_block_is_cut_and_credited(swapped: &str, dropped: &str) {
+    let (mut state, id, builder, _, pillar, handle) = bound_pillar("stone", "cobblestone");
+    // The canonical loot tables pay the swapped block's own drop.
+    state.registry = std::sync::Arc::new(
+        crate::registry::CoreRegistry::load(Some(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla"),
+        ))
+        .unwrap(),
+    );
+    let cut = pillar.cells[0];
+    let swap = block(&state, &format!("minecraft:{swapped}"), &[]);
+    state.world.set_block(cut[0], cut[1], cut[2], swap);
+    state.world.fold_overlay();
+    let credit = item(&state, dropped);
+    let before = stock(&state, credit);
+    let uuid = state.entities.row(builder).uuid;
+    let advanced = executor::advance(&mut state, id, &handle, uuid);
+    assert_eq!(advanced, Ok(false), "the swapped {swapped} is cut");
+    assert_eq!(name_of(&state, cut), "air");
+    assert_eq!(
+        stock(&state, credit),
+        before + 1,
+        "the swapped block pays its own drop"
+    );
+}
+
+#[test]
+fn a_swapped_cobblestone_in_a_cut_cell_is_cut_and_credited() {
+    swapped_block_is_cut_and_credited("cobblestone", "cobblestone");
+}
+
+#[test]
+fn a_swapped_dirt_in_a_cut_cell_is_cut_and_credited() {
+    swapped_block_is_cut_and_credited("dirt", "dirt");
+}

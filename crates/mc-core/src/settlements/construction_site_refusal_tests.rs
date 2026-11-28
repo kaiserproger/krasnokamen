@@ -344,8 +344,14 @@ fn terrain_shape_limits_hold_outside_the_territory_only() {
         (8, Ok(8), Reason::HeightVariance),
         (12, Ok(12), Reason::SurfaceUnavailable),
         (30, Err(Reason::TerrainNoAccess), Reason::SurfaceUnavailable),
+        // Past the discovery window: inside it a pit with no end is no access.
+        (
+            130,
+            Err(Reason::TerrainNoAccess),
+            Reason::SurfaceUnavailable,
+        ),
     ] {
-        for y in 160..=200 {
+        for y in 60..=200 {
             state.world.set_block(6, y, 6, air);
         }
         state.world.set_block(6, 200 - depth, 6, stone);

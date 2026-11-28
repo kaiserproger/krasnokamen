@@ -992,6 +992,27 @@ pub(super) fn debit(
             }
             return Err(Failure::Blocked);
         }
+        // Nothing is debited for a write the live world no longer allows: a cut
+        // under the builder's own feet or under a falling block (it would drop
+        // into the cleared cell or onto the builder), and a fill into lava the
+        // admitted plan never held (a late flow the proof did not cover).
+        if cell.state == state.registry.states.air
+            && block != cell.state
+            && crate::settlements::construction::preparation::terrain::cut_unsafe(
+                state, slot, cell.at,
+            )
+        {
+            return Err(Failure::Blocked);
+        }
+        if cell.state != state.registry.states.air
+            && matches!(
+                crate::settlements::construction::preparation::liquid::contained(state, block),
+                Some((crate::fluids::Fluid::Lava, _))
+            )
+            && portions::identity(state, block)? != *expected
+        {
+            return Err(Failure::Blocked);
+        }
         // Any actual cut into air, whichever branch credits it, never opens a
         // path for water or lava into the site.
         if cell.state == state.registry.states.air && block != cell.state {
@@ -1351,9 +1372,11 @@ pub(crate) fn other_sites(
         .collect()
 }
 
-/// Whether any cell of the project's current stage satisfies `matches`. A plain
-/// scan of the stored stage: the builder asks once per decision which reach
-/// rule the stage's cells were planned under.
+/// Whether any cell of the project's current stage satisfies `matches`, the
+/// builder's question of which reach rule the stage's cells were planned under.
+/// The answer is kept per project while the stage keeps its index and length
+/// (`Registry::terrain_stage`), so the stage is scanned once, not per decision;
+/// `matches` must therefore be one fixed predicate per project.
 pub(crate) fn stage_holds(
     state: &TickState,
     settlement: SettlementId,
@@ -1366,10 +1389,15 @@ pub(crate) fn stage_holds(
     let Ok(record) = structure(&ledger, &owner(settlement), handle) else {
         return false;
     };
-    record
-        .cells
-        .get(record.snapshot.current_stage_index as usize)
-        .is_some_and(|cells| cells.iter().any(|cell| matches(cell.at)))
+    let index = record.snapshot.current_stage_index;
+    let Some(cells) = record.cells.get(index as usize) else {
+        return false;
+    };
+    state
+        .settlements
+        .terrain_stage(settlement, handle, index, cells.len(), || {
+            cells.iter().any(|cell| matches(cell.at))
+        })
 }
 
 /// Whether a body standing with its feet at `pos` (half width, height) would

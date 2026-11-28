@@ -656,10 +656,117 @@ fn routes(state: &TickState, from: [f64; 3], to: Stand) -> bool {
         )
 }
 
-/// The plan for a lot's terrain work, `None` when no builder can do it. `ground`
-/// is each footprint column's discovered ground, `cuts` every cell the plan
-/// cuts. Lots whose cells all lie within a perimeter stand's reach return an
-/// empty order and cost nothing: they keep the perimeter rule unchanged.
+/// Whether writing air into `at` is unsafe now: it is the builder's last support
+/// (its body box rests on that cell and on no other full block), or a falling
+/// block above it would lose its support. Re-read from the live world
+/// immediately before the write: a late block, however it came, is not what the
+/// plan was certified against. A body straddling two columns keeps standing on
+/// the one it does not lose.
+pub(crate) fn cut_unsafe(
+    state: &TickState,
+    builder: crate::entities::EntitySlot,
+    at: [i32; 3],
+) -> bool {
+    let pos = state.entities.pos(builder);
+    let half = state.entities.body(builder).half_width;
+    let row = (pos[1] - 1e-4).floor() as i32;
+    let span = |centre: f64| (centre - half).floor() as i32..=(centre + half).floor() as i32;
+    let under = |x: i32, z: i32| span(pos[0]).contains(&x) && span(pos[2]).contains(&z);
+    let loses_support = at[1] == row
+        && under(at[0], at[2])
+        && !span(pos[0]).any(|x| {
+            span(pos[2]).any(|z| [x, z] != [at[0], at[2]] && supports(state, [x, row, z]))
+        });
+    loses_support
+        || state
+            .world
+            .physics_block_at(at[0], at[1] + 1, at[2])
+            .is_some_and(|block| crate::falling::gravity(&state.registry.blocks, block))
+}
+
+/// Whether a lot column's ground lies beyond the discovery window of
+/// `liquid::ground_y_for_lot` (`SPAN` rows past the band, either way): solid at
+/// the window's top (a slope that never ends) or open at its bottom (a pit
+/// that never ends). Inside the territory that is no access, not a missing
+/// surface (owner D7/D45).
+pub(crate) fn beyond_window(state: &TickState, floor: i32, x: i32, z: i32) -> bool {
+    let band = crate::settlements::construction::SITE_BAND;
+    let reach = band * (SPAN / band + 1);
+    let solid = |y: i32| {
+        state.world.physics_block_at(x, y, z).is_some_and(|block| {
+            block != state.registry.states.air && !super::liquid::has_fluid(state, block)
+        })
+    };
+    let open = |y: i32| {
+        state
+            .world
+            .physics_block_at(x, y, z)
+            .is_some_and(|block| block == state.registry.states.air)
+    };
+    solid(floor + reach) || open(floor - reach)
+}
+
+/// The cells no stand of `stands` serves by the executor's own condition
+/// (`serves`): what the persistent stands leave to a ramp. A fill is served only
+/// from a stand above it, so a stand beside or below a cell does not count it.
+fn unserved(stands: &[Stand], cells: &[[i32; 3]], fill: bool) -> Vec<[i32; 3]> {
+    let mut near: HashMap<[i32; 2], Vec<&Stand>> = HashMap::new();
+    cells
+        .iter()
+        .copied()
+        .filter(|cell| {
+            let around = near.entry([cell[0], cell[2]]).or_insert_with(|| {
+                stands
+                    .iter()
+                    .filter(|stand| {
+                        let dx = stand.point[0] - f64::from(cell[0]) - 0.5;
+                        let dz = stand.point[2] - f64::from(cell[2]) - 0.5;
+                        dx * dx + dz * dz <= REACH * REACH
+                    })
+                    .collect()
+            });
+            !around.iter().any(|stand| serves(stand, *cell, fill))
+        })
+        .collect()
+}
+
+/// Why a lot's terrain work has no plan.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Why {
+    /// No builder can reach the work, or the ramp that would reach it cannot be
+    /// walked or executed in order.
+    NoAccess,
+    /// A ramp step or one of its fill edits lies outside the territory.
+    FillBeyondTerritory,
+    /// A ramp step or one of its cuts lies outside the territory.
+    CutBeyondTerritory,
+}
+
+/// A refused plan and the work finding that out cost: the site search debits it
+/// all the same.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Denied {
+    pub(crate) why: Why,
+    pub(crate) units: u32,
+}
+
+/// Whether the world cell holds fluid.
+fn fluid_at(state: &TickState, cell: [i32; 3]) -> bool {
+    state
+        .world
+        .physics_block_at(cell[0], cell[1], cell[2])
+        .is_some_and(|block| super::liquid::has_fluid(state, block))
+}
+
+/// The plan for a lot's terrain work, or why it has none. `ground` is each
+/// footprint column's discovered ground, `cuts` every cell the plan cuts. Lots
+/// whose cells all lie within a perimeter stand's reach return an empty order
+/// and cost nothing: they keep the perimeter rule unchanged.
+///
+/// Admission is the executor's own condition: a fill cell counts as reached only
+/// by a stand above it (`serves`), a fluid cell may not need a ramp (a source
+/// fills before the ramp's supports exist), every ramp step and edit lies inside
+/// the territory, and the real router walks the ramp's root both ways.
 pub(crate) fn plan(
     state: &TickState,
     settlement: SettlementId,
@@ -668,12 +775,12 @@ pub(crate) fn plan(
     door: Option<[i32; 2]>,
     ground: &[([i32; 2], i32)],
     cuts: &[[i32; 3]],
-) -> Option<Verdict> {
+) -> Result<Verdict, Denied> {
     let floor = lot.origin[1];
     // The perimeter rule serves everything within the old band and the authored
     // roof: such a lot costs nothing here and keeps its order untouched.
     if !ground.iter().any(|&(_, g)| lot.deep(g + 1)) && !cuts.iter().any(|cell| lot.high(cell[1])) {
-        return Some(Verdict::default());
+        return Ok(Verdict::default());
     }
     let fill: Vec<[i32; 3]> = ground
         .iter()
@@ -692,12 +799,13 @@ pub(crate) fn plan(
         units: (fill.len() + high.len()) as u32,
     };
     if fill.is_empty() && high.is_empty() {
-        return Some(verdict);
+        return Ok(verdict);
     }
     let sites = executor::other_sites(state, settlement, handle);
     let seeds = door_seeds(state, &lot, door);
     let (stands, nodes) = walk(state, &lot, &sites, &seeds);
     verdict.units += nodes;
+    let denied = |units: u32, why: Why| Denied { why, units };
     let cut_set: HashSet<[i32; 3]> = cuts.iter().copied().collect();
     // Stands that outlast the stages of this plan: every stand outside the
     // footprint, and the footprint's own natural ground above the floor row
@@ -710,35 +818,18 @@ pub(crate) fn plan(
                     && !cut_set.contains(&[stand.cell[0], stand.cell[1] - 1, stand.cell[2]]))
         })
         .collect();
-    let from = seeds.first().and_then(|cell| standing(state, *cell))?;
-    // What the outside stands reach stays under the perimeter rule's persistent
-    // stands; the rest needs a ramp.
-    let out_of_reach = |cells: &[[i32; 3]]| -> Vec<[i32; 3]> {
-        let mut near: HashMap<[i32; 2], Vec<&Stand>> = HashMap::new();
-        cells
-            .iter()
-            .copied()
-            .filter(|cell| {
-                let stands = near.entry([cell[0], cell[2]]).or_insert_with(|| {
-                    fixed
-                        .iter()
-                        .filter(|stand| {
-                            let dx = stand.point[0] - f64::from(cell[0]) - 0.5;
-                            let dz = stand.point[2] - f64::from(cell[2]) - 0.5;
-                            dx * dx + dz * dz <= REACH * REACH
-                        })
-                        .collect()
-                });
-                !stands.iter().any(|stand| works(stand, *cell))
-            })
-            .collect()
+    let Some(from) = seeds.first().and_then(|cell| standing(state, *cell)) else {
+        return Err(denied(verdict.units, Why::NoAccess));
     };
+    let door_stand = Stand {
+        cell: seeds[0],
+        point: from,
+    };
+    let territory = state.settlements.get(settlement);
     for kind in [Kind::Cut, Kind::Fill] {
-        let cells = match kind {
-            Kind::Fill => &fill,
-            Kind::Cut => &high,
-        };
-        let uncovered = out_of_reach(cells);
+        let fill_kind = kind == Kind::Fill;
+        let cells = if fill_kind { &fill } else { &high };
+        let uncovered = unserved(&fixed, cells, fill_kind);
         verdict.units += uncovered.len() as u32;
         if uncovered.is_empty() {
             continue;
@@ -750,16 +841,75 @@ pub(crate) fn plan(
             ground: &ground,
             cuts: &cut_set,
         };
-        let (path, root) = search(&ramp, &fixed, &uncovered, &mut verdict.units)?;
-        let order = arrange(&ramp, &path, &uncovered)?;
-        // The ramp's root is a stand the router must reach from the door step.
-        if !routes(state, from, root) {
-            return None;
+        let Some((path, root)) = search(&ramp, &fixed, &uncovered, &mut verdict.units) else {
+            return Err(denied(verdict.units, Why::NoAccess));
+        };
+        let Some(order) = arrange(&ramp, &path, &uncovered) else {
+            return Err(denied(verdict.units, Why::NoAccess));
+        };
+        // Fluid sources fill before any dry fill (the ledger's leading liquid
+        // stage), so none may wait for a ramp support or a stand not yet built.
+        if fill_kind && order.iter().any(|cell| fluid_at(state, *cell)) {
+            return Err(denied(verdict.units, Why::NoAccess));
         }
-        match kind {
-            Kind::Fill => verdict.order.fill = order,
-            Kind::Cut => verdict.order.cuts = order,
+        // Every step the builder stands on and every cell it edits: the territory.
+        let beyond = if fill_kind {
+            Why::FillBeyondTerritory
+        } else {
+            Why::CutBeyondTerritory
+        };
+        let steps = path
+            .iter()
+            .map(|(column, f)| [column[0], *f, column[1]])
+            .chain(order.iter().copied());
+        if territory.is_none_or(|record| steps.clone().any(|cell| !record.contains(cell))) {
+            return Err(denied(verdict.units, beyond));
+        }
+        // The ramp's root is a stand the router must reach from the door step and
+        // return from: the builder deposits and fetches between trips.
+        if !routes(state, from, root) || !routes(state, root.point, door_stand) {
+            return Err(denied(verdict.units, Why::NoAccess));
+        }
+        if fill_kind {
+            verdict.order.fill = order;
+        } else {
+            verdict.order.cuts = order;
         }
     }
-    Some(verdict)
+    Ok(verdict)
+}
+
+#[cfg(test)]
+pub(crate) mod unit_tests {
+    use super::*;
+
+    fn stand(x: i32, y: i32, z: i32) -> Stand {
+        Stand {
+            cell: [x, y, z],
+            point: [f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5],
+        }
+    }
+
+    /// Owner D7/D45: admission is the executor's own condition. A stand beside or
+    /// below a fill cell reaches it (`works`) but never places it (`serves`).
+    #[test]
+    fn a_fill_is_served_only_from_above() {
+        let low = [stand(0, 100, 0)];
+        let cell = [3, 104, 0];
+        assert!(
+            works(&low[0], cell),
+            "the cell is within reach of the stand"
+        );
+        assert_eq!(
+            unserved(&low, &[cell], true),
+            vec![cell],
+            "but a fill is not placed upward"
+        );
+        assert!(
+            unserved(&low, &[cell], false).is_empty(),
+            "a cut is worked from any stand in reach"
+        );
+        let high = [stand(0, 108, 0)];
+        assert!(unserved(&high, &[cell], true).is_empty());
+    }
 }

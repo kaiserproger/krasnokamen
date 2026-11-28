@@ -212,7 +212,7 @@ fn cell_plan(
                 .map(|cell| cell.at)
                 .collect::<Vec<_>>(),
         )
-        .ok_or(Preparation)?;
+        .map_err(|_| Preparation)?;
         if !terrain.order.fill.is_empty() || !terrain.order.cuts.is_empty() {
             // The head leads its stage in execution order, made of the plan's own
             // cells; the sort below is stable, so it keeps that order.
