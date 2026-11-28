@@ -41,7 +41,7 @@ impl Name {
         Self::Plain(text.into())
     }
 
-    /// The display text vanilla's `getName().getString()` projects.
+    /// The unformatted projection used by server-side selectors and menus.
     #[must_use]
     pub fn text(&self) -> &str {
         match self {
@@ -82,6 +82,22 @@ impl Name {
         }
     }
 
+    pub(crate) fn from_component_bytes(component: &[u8]) -> Option<Self> {
+        let mut bytes = component;
+        let tag = mc_nbt::read_network_value(&mut bytes).ok()?;
+        if !bytes.is_empty() {
+            return None;
+        }
+        match tag {
+            Tag::String(text) => Some(Self::Plain(text)),
+            Tag::Compound(_) | Tag::List(_) => Some(Self::Component(ComponentName {
+                text: component_text(&tag)?,
+                component: component.to_vec(),
+            })),
+            _ => None,
+        }
+    }
+
     /// The vanilla NBT form: a plain string or the stored component.
     #[must_use]
     pub fn to_nbt(&self) -> Tag {
@@ -107,7 +123,10 @@ impl ComponentName {
     fn to_nbt(&self) -> Tag {
         let mut bytes = self.component.as_slice();
         let tag = mc_nbt::read_network_value(&mut bytes).ok();
-        assert!(bytes.is_empty(), "component bytes validated at construction");
+        assert!(
+            bytes.is_empty(),
+            "component bytes validated at construction"
+        );
         tag.expect("component bytes validated at construction")
     }
 }
@@ -119,10 +138,12 @@ fn component_text(tag: &Tag) -> Option<String> {
         Tag::String(text) => Some(text.clone()),
         Tag::Compound(fields) => {
             let field = |wanted: &str| {
-                fields.iter().find_map(|(key, value)| match (key.as_str(), value) {
-                    (key, Tag::String(text)) if key == wanted => Some(text.clone()),
-                    _ => None,
-                })
+                fields
+                    .iter()
+                    .find_map(|(key, value)| match (key.as_str(), value) {
+                        (key, Tag::String(text)) if key == wanted => Some(text.clone()),
+                        _ => None,
+                    })
             };
             field("text").or_else(|| field("translate"))
         }

@@ -521,39 +521,41 @@ impl ItemStack {
     /// stack preserved from its NBT, when the two still agree.
     #[must_use]
     pub fn custom_name_value(&self) -> Option<Name> {
-        let text = self.custom_name.as_deref()?;
+        let text = self.custom_name.as_deref();
         let styled = self
             .extended()
             .preserved_components
             .iter()
-            .find(|component| component.name == "minecraft:custom_name")
-            .and_then(|component| {
-                let mut bytes = component.value.as_slice();
-                let tag = mc_nbt::read_network_value(&mut bytes).ok()?;
-                bytes.is_empty().then(|| Name::from_nbt(&tag)).flatten()
-            })
-            .filter(|name| name.text() == text);
-        Some(styled.unwrap_or_else(|| Name::plain(text)))
+            .find(|component| component.name == crate::item_nbt::CUSTOM_NAME_COMPONENT)
+            .filter(|component| component.baseline.is_some() == text.is_some())
+            .and_then(|component| Name::from_component_bytes(&component.value))
+            .filter(|name| text.is_none_or(|text| name.text() == text));
+        styled.or_else(|| text.map(Name::plain))
     }
 
     /// Replace the custom name, keeping a styled component the name carries.
     pub fn set_custom_name(&mut self, name: Option<&Name>) {
-        self.clear_preserved_component("minecraft:custom_name");
+        use crate::item_nbt::{CUSTOM_NAME_COMPONENT, component_bytes, literal_name_component};
+
+        self.clear_preserved_component(CUSTOM_NAME_COMPONENT);
         let Some(name) = name else {
             self.custom_name = None;
             return;
         };
-        self.custom_name = Some(name.text().into());
         let Some(component) = name.component() else {
+            self.custom_name = Some(name.text().into());
             return;
         };
-        let baseline = plain_name_component(name.text());
+        // A list can project more text than one NBT string can hold. Keep such
+        // a component without a typed projection rather than dropping it.
+        let baseline = component_bytes(&literal_name_component(name.text())).ok();
+        self.custom_name = baseline.as_ref().map(|_| name.text().into());
         self.extended_mut()
             .preserved_components
             .push(PreservedItemComponent {
-                name: "minecraft:custom_name".into(),
+                name: CUSTOM_NAME_COMPONENT.into(),
                 value: component.to_vec(),
-                baseline: Some(baseline),
+                baseline,
             });
     }
 
@@ -577,18 +579,6 @@ impl ItemStack {
         self.extended_mut().custom_data = Some(custom_data);
         Ok(self)
     }
-}
-
-/// The literal `{text: ...}` component `item_nbt` projects a typed name to.
-/// A preserved styled component restores only while this baseline is unchanged.
-fn plain_name_component(text: &str) -> Vec<u8> {
-    let tag = mc_nbt::Tag::Compound(vec![(
-        "text".into(),
-        mc_nbt::Tag::String(text.to_owned()),
-    )]);
-    let mut bytes = Vec::new();
-    mc_nbt::write_network_value(&mut bytes, &tag).expect("plain text component");
-    bytes
 }
 
 #[cfg(test)]

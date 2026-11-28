@@ -49,12 +49,8 @@ pub(crate) fn apply(
         Action::Detach => detach(state, slot),
         Action::Name => {
             let row = state.entities.row_mut(slot);
-            std::sync::Arc::make_mut(&mut row.appearance).custom_name = Some(mc_data::Name::plain(
-                held.custom_name
-                    .as_deref()
-                    .expect("validated name tag")
-                    .to_owned(),
-            ));
+            std::sync::Arc::make_mut(&mut row.appearance).custom_name =
+                Some(held.custom_name_value().expect("validated name tag"));
             row.persistent = true;
         }
     }

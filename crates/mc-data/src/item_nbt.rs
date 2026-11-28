@@ -235,8 +235,15 @@ fn custom_name_component(fields: &[(String, Tag)]) -> Option<String> {
 }
 
 fn set_custom_name_component(fields: &mut Vec<(String, Tag)>, custom_name: &str) {
-    let value = Tag::Compound(vec![("text".into(), Tag::String(custom_name.to_owned()))]);
-    set_component_field(fields, CUSTOM_NAME_COMPONENT, value);
+    set_component_field(
+        fields,
+        CUSTOM_NAME_COMPONENT,
+        literal_name_component(custom_name),
+    );
+}
+
+pub(crate) fn literal_name_component(text: &str) -> Tag {
+    Tag::Compound(vec![("text".into(), Tag::String(text.to_owned()))])
 }
 
 fn item_model_component(fields: &[(String, Tag)]) -> Result<Option<Arc<Identifier>>, ItemNbtError> {
@@ -389,7 +396,7 @@ fn stew_effects_save(fields: &mut Vec<(String, Tag)>, effects: &[StewEffect]) {
     }
 }
 
-fn component_bytes(tag: &Tag) -> Result<Vec<u8>, ItemNbtError> {
+pub(crate) fn component_bytes(tag: &Tag) -> Result<Vec<u8>, ItemNbtError> {
     let mut bytes = Vec::new();
     mc_nbt::write_network_value(&mut bytes, tag)
         .map_err(|error| ItemNbtError::InvalidComponent(error.to_string()))?;
