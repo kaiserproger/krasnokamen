@@ -370,7 +370,7 @@ fn appearance_delta_heap(delta: &crate::journal::EntityAppearanceDelta) -> usize
         equipment.capacity() * std::mem::size_of::<Option<mc_data::ItemStack>>()
             + equipment.iter().map(opt_item_heap).sum::<usize>()
     }) + match &delta.custom_name {
-        crate::journal::DeltaValue::Set(name) => name.capacity(),
+        crate::journal::DeltaValue::Set(name) => name.heap_size(),
         _ => 0,
     } + delta.extra.as_ref().map_or(0, |extra| {
         extra.capacity() * std::mem::size_of::<(u8, EntityDataValueImage)>()
@@ -402,7 +402,10 @@ fn appearance_heap(appearance: &EntityAppearanceImage) -> usize {
             .iter()
             .map(opt_item_heap)
             .sum::<usize>()
-        + appearance.custom_name.as_ref().map_or(0, String::capacity)
+        + appearance
+            .custom_name
+            .as_ref()
+            .map_or(0, mc_data::Name::heap_size)
         + appearance.extra.capacity() * std::mem::size_of::<(u8, EntityDataValueImage)>()
         + appearance
             .extra

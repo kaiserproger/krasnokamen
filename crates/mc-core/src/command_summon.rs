@@ -1121,7 +1121,7 @@ pub(crate) fn apply(state: &mut TickState, id: EntityId, mut image: Image) {
         .extra_fields
         .iter()
         .find_map(|(key, value)| match value {
-            Tag::String(name) if key == "CustomName" => Some(name.clone()),
+            mc_nbt::Tag::String(name) if key == "CustomName" => Some(mc_data::Name::plain(name.clone())),
             _ => None,
         });
     appearance.custom_name_visible = native.extra_fields.iter().any(

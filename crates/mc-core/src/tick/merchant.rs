@@ -18,7 +18,7 @@ fn menu_title(
     let body = state.entities.body(slot);
     let row = state.entities.row(slot);
     if let Some(name) = &row.appearance.custom_name {
-        return serde_json::to_string(name).expect("string serialization cannot fail");
+        return serde_json::to_string(name.text()).expect("string serialization cannot fail");
     }
     if matches!(
         body.kind,

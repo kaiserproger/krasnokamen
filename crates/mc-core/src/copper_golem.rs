@@ -646,7 +646,7 @@ fn statue(
             "components".into(),
             Tag::Compound(vec![(
                 "minecraft:custom_name".into(),
-                Tag::String(name.clone()),
+                Tag::String(name.text().to_owned()),
             )]),
         ));
     }
@@ -695,11 +695,11 @@ pub(crate) fn revive(state: &mut TickState, pos: BlockPos) -> bool {
         };
         if let Some((_, Tag::Compound(components))) =
             fields.iter().find(|(key, _)| key == "components")
-            && let Some((_, Tag::String(value))) = components
+            && let Some((_, mc_nbt::Tag::String(value))) = components
                 .iter()
                 .find(|(key, _)| key == "minecraft:custom_name")
         {
-            name = Some(value.clone());
+            name = Some(mc_data::Name::plain(value.clone()));
         }
     }
     let Some(type_id) = state

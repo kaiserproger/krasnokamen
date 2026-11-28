@@ -447,6 +447,20 @@ fn write_linear_move_properties<B: BufMut>(buf: &mut B, on_ground: bool) {
     buf.write_varint(i32::from(on_ground));
 }
 
+/// A text component as network NBT: a plain string or the styled compound
+/// vanilla sends. Keeping the component whole preserves its style on the wire.
+fn read_text_component<B: Buf>(buf: &mut B) -> Result<mc_data::Name, CodecError> {
+    let tag = mc_nbt::read_network_value(buf)?;
+    mc_data::Name::from_nbt(&tag).ok_or(CodecError::NotSupported(
+        "entity text component must have a text or translate string",
+    ))
+}
+
+fn write_text_component<B: BufMut>(buf: &mut B, name: &mc_data::Name) -> Result<(), CodecError> {
+    mc_nbt::write_network_value(buf, &name.to_nbt())?;
+    Ok(())
+}
+
 fn read_linear_move_properties<B: Buf>(buf: &mut B) -> Result<bool, CodecError> {
     let properties = buf.read_varint()?;
     if properties >> 1 != 0 {
@@ -824,15 +838,15 @@ pub enum EntityDataValue {
         value: String,
     },
     /// `Component` serializer (id 5): `Display$TextDisplay.DATA_TEXT_ID`
-    /// (index 23). Vanilla `TRUSTED_STREAM_CODEC`; the supported literal-text
-    /// shape encodes exactly like `OptionalComponent`'s payload: network NBT.
+    /// (index 23). Vanilla `TRUSTED_STREAM_CODEC`; the payload is network NBT,
+    /// so the whole text component (text plus style) round-trips.
     Component {
         index: u8,
-        value: String,
+        value: mc_data::Name,
     },
     OptionalComponent {
         index: u8,
-        value: Option<String>,
+        value: Option<mc_data::Name>,
     },
     ItemStack {
         index: u8,
@@ -1134,12 +1148,12 @@ impl EntityDataValue {
                 buf.write_string(value, DEFAULT_MAX_STRING_LEN)?;
             }
             Self::Component { value, .. } => {
-                write_literal_text_component(buf, value)?;
+                write_text_component(buf, value)?;
             }
             Self::OptionalComponent { value, .. } => {
                 buf.write_bool(value.is_some());
-                if let Some(text) = value {
-                    write_literal_text_component(buf, text)?;
+                if let Some(name) = value {
+                    write_text_component(buf, name)?;
                 }
             }
             Self::ItemStack { stack, .. } => stack.encode(buf)?,
@@ -1238,12 +1252,12 @@ impl EntityDataValue {
             },
             5 => Self::Component {
                 index,
-                value: read_literal_text_component(buf)?,
+                value: read_text_component(buf)?,
             },
             6 => Self::OptionalComponent {
                 index,
                 value: if buf.read_bool()? {
-                    Some(read_literal_text_component(buf)?)
+                    Some(read_text_component(buf)?)
                 } else {
                     None
                 },

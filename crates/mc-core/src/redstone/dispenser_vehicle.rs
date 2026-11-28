@@ -88,7 +88,7 @@ pub(super) fn place(
             state.entities.set_rot(slot, yaw, 0.0);
         }
         std::sync::Arc::make_mut(&mut state.entities.row_mut(slot).appearance).custom_name =
-            held.custom_name.as_deref().map(str::to_owned);
+            held.custom_name.as_deref().map(mc_data::Name::plain);
     }
     let key = (pos.x, pos.y, pos.z);
     mc_data::inventory_semantics_26_1_2::decrement_stack(

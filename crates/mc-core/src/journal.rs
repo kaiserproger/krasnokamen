@@ -2070,7 +2070,7 @@ pub struct EntityAppearanceImage {
     pub pose: u8,
     pub shared_flags: u8,
     pub health: f32,
-    pub custom_name: Option<String>,
+    pub custom_name: Option<mc_data::Name>,
     #[serde(default)]
     pub custom_name_visible: bool,
     pub extra: Vec<(u8, EntityDataValueImage)>,
@@ -2175,7 +2175,7 @@ pub struct EntityAppearanceDelta {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub health: Option<f32>,
     #[serde(default, skip_serializing_if = "DeltaValue::is_unchanged")]
-    pub custom_name: DeltaValue<String>,
+    pub custom_name: DeltaValue<mc_data::Name>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custom_name_visible: Option<bool>,
     /// Whole metadata list; set only when the surviving entry order changed.

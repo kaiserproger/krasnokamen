@@ -135,7 +135,7 @@ fn real_custom_name_including_generated_prefix_is_preserved() {
         crate::settlements::presentation::villager_name(state.entities.row(slot).uuid)
     );
     Arc::make_mut(&mut state.entities.row_mut(slot).appearance).custom_name =
-        Some(real_name.clone());
+        Some(mc_data::Name::plain(real_name.clone()));
     let before = (*state.entities.row(slot).appearance).clone();
     assert_eq!(
         appearance(&mut state, id).custom_name.as_deref(),

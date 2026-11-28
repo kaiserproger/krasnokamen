@@ -134,7 +134,7 @@ pub(crate) fn use_on(
     // ArmorStandItem.useOn: floor((wrapDegrees(playerYaw - 180) + 22.5) / 45) * 45.
     let yaw = ((state.entities.rot(actor_slot)[0].rem_euclid(360.0) - 180.0 + 22.5) / 45.0).floor()
         * 45.0;
-    let name = stack.custom_name.as_deref().map(str::to_owned);
+    let name = stack.custom_name.as_deref().map(mc_data::Name::plain);
     let mut image = None;
     if let Some(component) = stack
         .extended()

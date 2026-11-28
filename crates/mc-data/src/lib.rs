@@ -90,6 +90,7 @@ pub mod stations;
 pub mod statistics;
 pub mod storage_blocks;
 pub mod tags;
+pub mod text_component;
 pub mod trial_loot;
 pub mod trial_nbt;
 pub mod vanilla_feature_closure;
@@ -105,6 +106,7 @@ pub mod worldgen_structures;
 pub use identifier::{Identifier, IdentifierError};
 pub use item_stack::ItemStack;
 pub use resource_path::{OpenedResource, ResourcePath, ResourcePathError};
+pub use text_component::{ComponentName, Name};
 
 /// Crate version, exposed so other crates and the binary can report it.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

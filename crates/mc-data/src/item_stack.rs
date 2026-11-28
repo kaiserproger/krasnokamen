@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::{Identifier, ItemEnchantment};
+use crate::{Identifier, ItemEnchantment, Name};
 pub mod death_protection;
 mod station_nbt;
 
@@ -517,6 +517,46 @@ impl ItemStack {
         self
     }
 
+    /// The full custom name: the typed text plus the styled component the
+    /// stack preserved from its NBT, when the two still agree.
+    #[must_use]
+    pub fn custom_name_value(&self) -> Option<Name> {
+        let text = self.custom_name.as_deref()?;
+        let styled = self
+            .extended()
+            .preserved_components
+            .iter()
+            .find(|component| component.name == "minecraft:custom_name")
+            .and_then(|component| {
+                let mut bytes = component.value.as_slice();
+                let tag = mc_nbt::read_network_value(&mut bytes).ok()?;
+                bytes.is_empty().then(|| Name::from_nbt(&tag)).flatten()
+            })
+            .filter(|name| name.text() == text);
+        Some(styled.unwrap_or_else(|| Name::plain(text)))
+    }
+
+    /// Replace the custom name, keeping a styled component the name carries.
+    pub fn set_custom_name(&mut self, name: Option<&Name>) {
+        self.clear_preserved_component("minecraft:custom_name");
+        let Some(name) = name else {
+            self.custom_name = None;
+            return;
+        };
+        self.custom_name = Some(name.text().into());
+        let Some(component) = name.component() else {
+            return;
+        };
+        let baseline = plain_name_component(name.text());
+        self.extended_mut()
+            .preserved_components
+            .push(PreservedItemComponent {
+                name: "minecraft:custom_name".into(),
+                value: component.to_vec(),
+                baseline: Some(baseline),
+            });
+    }
+
     #[must_use]
     pub fn with_item_model(mut self, model: Identifier) -> Self {
         self.item_model = Some(Arc::new(model));
@@ -537,6 +577,18 @@ impl ItemStack {
         self.extended_mut().custom_data = Some(custom_data);
         Ok(self)
     }
+}
+
+/// The literal `{text: ...}` component `item_nbt` projects a typed name to.
+/// A preserved styled component restores only while this baseline is unchanged.
+fn plain_name_component(text: &str) -> Vec<u8> {
+    let tag = mc_nbt::Tag::Compound(vec![(
+        "text".into(),
+        mc_nbt::Tag::String(text.to_owned()),
+    )]);
+    let mut bytes = Vec::new();
+    mc_nbt::write_network_value(&mut bytes, &tag).expect("plain text component");
+    bytes
 }
 
 #[cfg(test)]

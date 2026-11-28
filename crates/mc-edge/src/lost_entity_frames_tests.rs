@@ -31,7 +31,7 @@ static RIDER_APPEARANCE: std::sync::LazyLock<Arc<EntityAppearance>> =
 fn horse_appearance(passengers: Vec<EntityId>, name: Option<&str>) -> Arc<EntityAppearance> {
     Arc::new(EntityAppearance {
         passengers,
-        custom_name: name.map(str::to_owned),
+        custom_name: name.map(mc_data::Name::plain),
         ..Default::default()
     })
 }
