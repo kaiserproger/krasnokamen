@@ -2095,10 +2095,7 @@ fn a_deep_fill_snapshot_is_taller_than_64_and_survives() {
         "the deep-fill snapshot is taller than the old 64-row bound: {}",
         footprint[1]
     );
-    assert!(
-        footprint[1] <= 256,
-        "and inside the ledger's 256-row bound"
-    );
+    assert!(footprint[1] <= 256, "and inside the ledger's 256-row bound");
     let preparation = &record["settlement_preparation"];
     assert!(
         !preparation.is_null(),
@@ -2106,7 +2103,11 @@ fn a_deep_fill_snapshot_is_taller_than_64_and_survives() {
     );
     let min: [i32; 3] = serde_json::from_value(preparation["min"].clone()).unwrap();
     let max: [i32; 3] = serde_json::from_value(preparation["max"].clone()).unwrap();
-    assert_eq!(min[1], floor - depth + 1, "the box reaches the deepest fill");
+    assert_eq!(
+        min[1],
+        floor - depth + 1,
+        "the box reaches the deepest fill"
+    );
     assert_eq!(
         max[1],
         floor + i32::from(authored[1]) - 1,
@@ -2361,7 +2362,6 @@ fn the_winner_recheck_is_debited_from_the_shared_site_budget() {
         8 - recheck
     );
 }
-
 
 /// Owner D7/D45 review: the terrain rule follows the cell, not a memo keyed by
 /// the stage's index and length. Recovery may substitute another same-size set

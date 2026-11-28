@@ -451,12 +451,9 @@ pub(crate) fn terrain_lot(
     if lot.terrain_cell(next) {
         return Some(lot);
     }
-    executor::stage_has_terrain(
-        state,
-        project.settlement,
-        &project.structure,
-        |at| lot.terrain_cell(at),
-    )
+    executor::stage_has_terrain(state, project.settlement, &project.structure, |at| {
+        lot.terrain_cell(at)
+    })
     .then_some(lot)
 }
 

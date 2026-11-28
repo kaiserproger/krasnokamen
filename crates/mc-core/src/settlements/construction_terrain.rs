@@ -950,10 +950,7 @@ pub(crate) mod unit_tests {
             vec![cell],
             "but a fill is not placed upward"
         );
-        assert!(
-            units >= 2,
-            "the scan and its stand comparison are billed"
-        );
+        assert!(units >= 2, "the scan and its stand comparison are billed");
         let mut units = 0;
         assert!(
             unserved(&low, &[cell], false, &mut units).is_empty(),
