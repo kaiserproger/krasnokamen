@@ -1,4 +1,4 @@
-# Behaviour 3 control (a08c0b214, source 83e97e4e8)
+# Behaviour 3 control (cc3c9b697, source 83e97e4e8)
 
 Control tree: behaviour 3's own hunks reversed one by one, its tests kept.
 `control-b3.log` holds the first run (the seven `terrain_tests` cases).
