@@ -15,7 +15,9 @@ regression = [
   "python:tools.harness.test_gathering_audit:GatheringAuditTests.test_finalizer_without_census_keeps_real_block_preimages_and_no_warehouse_proof",
   "python:tools.harness.test_retained_storehouse:RetainedAcceptanceTests.test_transient_construction_ground_rejects_gate"
 ]
-fix_commit = "ebba113ff"
+fix_commit = "patch:1f769dfade09429c54c258126faf507ef93e0a5a1bfc48ffd5eb93b5e0d633a4"
+proving_refs = ["cargo:mc-core:villager::building::site_reach_tests::a_builder_does_not_wait_beneath_a_neighbours_roof_stand"]
+repro_check = "Forward-ported control (CorePromote4, 2026-11-29, tree 42c2bb8fb): docs/bugs/fix-patches/SPAININTEG-F6-PERIMETER-ROUTE.patch reverses ebba113ff's site_target selection on HEAD (a/-side from git show ebba113ff^, three-way for the const block), keeping the six harness modules, the walks helper and WALK_NODES that the kept tests call (building_site_reach_tests.rs:189/195) as the kept-helper class; the map is docs/bugs/promotions/SPAININTEG-F6-PERIMETER-ROUTE.hunks.md. On the reversed tree the cargo ref is red at its own assertion (the goal is the neighbour's roof top again) and the six python refs stay green on the kept modules, so they are excluded as non-proving; HEAD keeps all seven green (receipts/SpainCloseout/probe-20261129.json). The row still needs a passed graphical real-client receipt (CivReceipts) before ledger promote can run."
 
 # Provenance recorded 2026-11-29 (wt/SpainCloseout): the behaviour landed on main as
 # ebba113ff (route goal in villager/building.rs, `git blame` at building.rs:378-406, plus
