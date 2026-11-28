@@ -1,0 +1,48 @@
+diff --git a/crates/mc-core/src/entity_motion.rs b/crates/mc-core/src/entity_motion.rs
+index bdffe384d..7b3495fd1 100644
+--- a/crates/mc-core/src/entity_motion.rs
++++ b/crates/mc-core/src/entity_motion.rs
+@@ -638,6 +638,10 @@ pub(crate) fn step<S: BlockSampler>(
+             resolved.body.on_ground = false;
+         }
+     }
++    // Whether the world refused part of this tick's horizontal step (a wall,
++    // a fence, a trunk). The facing rule below reads it before `resolved` is
++    // consumed.
++    let clipped = resolved.horizontal_collision;
+     body = resolved.body;
+     for (axis, asked, actual) in [
+         (0, requested.x, body.velocity.x),
+@@ -663,10 +667,14 @@ pub(crate) fn step<S: BlockSampler>(
+             impulse[axis] = next;
+         }
+     }
+-    // The battle policy is frozen for this freeze (the candidate A/B measured
+-    // more rotation and head traffic on the A1 scene): battle rows keep facing
+-    // the resolved velocity, the hold above unchanged. A projected battle row
+-    // writes its published facing (D36).
++    // Battle rows keep the frozen policy measured by the A/B (the shared
++    // wanted-direction rule raised rotation and head traffic on the A1 scene),
++    // with one exception: a step the world clipped faces the wanted drive.
++    // Vanilla `MoveControl` turns toward the wanted point, which a wall never
++    // moves, so the old resolved-velocity look turned a galloping horse onto
++    // the slide for the clipped tick and back on the next free one
++    // (BATTLE-CAVALRY-HORSE-YAW-SWAY). A projected battle row writes its
++    // published facing (D36).
+     let rotation = if let Some(rotation) = input
+         .facing
+         .and_then(|facing| facing.written(&input.body, &body))
+@@ -684,7 +692,12 @@ pub(crate) fn step<S: BlockSampler>(
+             body.velocity,
+             input.look_target,
+         );
+-        if input.look_target.is_some() {
++        if input.battle_facing && input.look_target.is_none() && clipped {
++            // Pitch stays `look`'s (it reads the resolved velocity, so a
++            // clipped climb or drop still tips); the head rides the body.
++            let yaw = yaw_toward(input.rotation[0], wanted);
++            recentred(input.rotation, [yaw, turned[1], yaw])
++        } else if input.look_target.is_some() {
+             turned
+         } else {
+             recentred(input.rotation, turned)
