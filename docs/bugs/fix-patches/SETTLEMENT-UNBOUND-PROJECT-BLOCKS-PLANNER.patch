@@ -1,0 +1,67 @@
+diff --git a/crates/mc-core/src/settlements/construction.rs b/crates/mc-core/src/settlements/construction.rs
+index 9177fc83a..bfb864559 100644
+--- a/crates/mc-core/src/settlements/construction.rs
++++ b/crates/mc-core/src/settlements/construction.rs
+@@ -2166,6 +2166,9 @@ const BUILDER_STALL_SHIFT_TICKS: u64 = 3_000;
+ const BUILDER_SHUN_TICKS: u64 = 24_000;
+ /// Longest gap between two planning passes counted as shift time.
+ const BUILDER_WATCH_STEP: u64 = 100;
++/// An unpaid autonomous project that never gets staffed releases the planner
++/// after a game day, including time outside the builder shift.
++const UNBOUND_PROJECT_TICKS: u64 = 24_000;
+ 
+ /// Runtime watch of the active project's work counter; derived, never persisted.
+ #[derive(Debug)]
+@@ -2176,6 +2179,8 @@ pub(crate) struct BuilderWatch {
+     seen: u64,
+     /// Simulated shift ticks without progress.
+     idle: u64,
++    /// Active planner ticks without a builder in this progress episode.
++    unbound: u64,
+     reported: bool,
+     refusal: Option<&'static str>,
+     /// First recovery outcome, consumed by this episode's repeated-stall report.
+@@ -2330,6 +2335,7 @@ fn watch_project(state: &mut TickState, id: SettlementId, project: &Project) ->
+             progress: progress.clone(),
+             seen: game,
+             idle: 0,
++            unbound: 0,
+             reported: false,
+             refusal: None,
+             recovery: None,
+@@ -2342,6 +2348,7 @@ fn watch_project(state: &mut TickState, id: SettlementId, project: &Project) ->
+     if watch.progress != progress {
+         watch.progress = progress;
+         watch.idle = 0;
++        watch.unbound = 0;
+         watch.reported = false;
+         watch.refusal = None;
+         watch.recovery = None;
+@@ -2349,6 +2356,27 @@ fn watch_project(state: &mut TickState, id: SettlementId, project: &Project) ->
+         return false;
+     }
+     watch.bound |= project.builder.is_some();
++    watch.unbound = if project.builder.is_some() {
++        0
++    } else {
++        watch.unbound.saturating_add(elapsed)
++    };
++    if !watch.bound
++        && watch.unbound >= UNBOUND_PROJECT_TICKS
++        && snapshot.consumed.is_empty()
++        && !project.ordered
++    {
++        let unbound_ticks = watch.unbound;
++        let withdrawn = cancel_project(state, id, &project.structure).is_ok();
++        tracing::warn!(
++            settlement = id.0,
++            structure = %project.structure,
++            unbound_ticks,
++            withdrawn,
++            "settlement_unbound_project_withdrawn"
++        );
++        return withdrawn;
++    }
+     if !on_shift {
+         return false;
+     }
