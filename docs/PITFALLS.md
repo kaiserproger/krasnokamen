@@ -369,3 +369,24 @@ into route planning and load the canonical image only where the transaction
 runs. Check: `builder_walks_to_solid_storage_then_selects_exact_site_target`
 takes the villager out of the row, calls `work`, and still expects the storage
 cell.
+
+## Model changes and evidence
+
+**`⏸ Goal` and "Waiting for N background jobs" are not the same state.** A
+model change pauses the goal: it does not resume by itself, and the session
+must not be restarted to get it back. Resume it with `/goal` → Resume in the
+same session. Check: after a model change the goal reads paused until resumed,
+and the jobs keep their own state either way.
+
+**Which model did the work is read from the transcript, not from the bill.** A
+cost counter says what was charged, not what answered. The parent's `.jsonl`
+carries `message.provider` and `message.model` per message, and that is the
+only evidence of the model behind a result. Check: name the session file and
+the field that shows the model, not a dollar figure, whenever a review or a
+promotion depends on who produced the work.
+
+**Kimi OAuth families never move between machines.** The Kimi Code login is a
+device login per host: copying the refresh-token family from one machine to
+another is forbidden. Every host logs in on its own. Check: a host that has not
+done its own device login has no Kimi access, regardless of what another host
+holds (owner D156, 2026-11-28).
