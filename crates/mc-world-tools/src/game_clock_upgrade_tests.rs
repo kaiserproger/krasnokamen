@@ -124,7 +124,19 @@ fn legacy_copy() -> LegacyCopy {
 fn copy_command_checkpoints_legacy_tail_then_archives_identical_wal() {
     let legacy = legacy_copy();
     let (copy, checkpoint) = (&legacy.copy, legacy.checkpoint);
-    let report = upgrade_game_clock(&legacy.operator_config(), copy).unwrap();
+    let conversion = upgrade_game_clock(&legacy.operator_config(), copy);
+    // Ordinary recovery refuses this legacy image. That same refusal from the
+    // explicit conversion command is the original defect, not a fixture failure.
+    assert!(
+        !matches!(
+            &conversion,
+            Err(error) if error.to_string().contains(
+                "world was frozen by an older binary; its catch-up debt cannot be reconstructed; run world upgrade-game-clock --copy <disposable-world-copy>"
+            )
+        ),
+        "explicit conversion still refused this legacy frozen clock: {conversion:?}"
+    );
+    let report = conversion.unwrap();
     assert_eq!(report.tick, checkpoint + 1);
     assert_eq!(report.checkpoint_tick, checkpoint);
     assert_eq!(report.tail_held_ticks, 1);
