@@ -1054,9 +1054,9 @@ SCENARIOS: dict[str, Scenario] = {
         owner="core:harness", evidence="graphical", profile="scene-shot",
         scenario_id="native-zombie-limb-uv", requires=("xvfb",),
         sources=("tools/harness/zombie_limb_scene.json", "tools/harness/backends/scene_shot_checks.py"),
-        fixture="private native client, one stationary glowing zombie at a fixed pad and camera; glowing routes the visible body to the CPU path",
-        proves="the received zombie's 216-index EntityCutout body layer uses the fixed authored UV digest, including the left arm and left leg; the empty frame and CPU fallback are asserted",
-        limits="one zombie frame and its submitted UVs; husk and giant asset texels remain covered by the limb visibility unit regression",
+        fixture="private native client, a stationary glowing zombie and husk at a fixed pad and camera; glowing routes both visible bodies to the CPU path, then the zombie is removed for a husk-only capture",
+        proves="the shared 432-index body layer has the authored UV digest including the zombie left arm and left leg, and the husk-only frame retains its independent digest",
+        limits="two subjects share one texture atlas layer, so the first digest covers both rigs rather than isolating each bone; giant asset texels remain unit-covered",
     ),
     "native-cminor-chick": _entry(
         id="native-cminor-chick", summary="A baby chicken draws the child assembly, not the adult-style stack",
