@@ -553,10 +553,12 @@ fn founding_split_sigkill_recovers_whole_admission_or_unsplit_parent() {
             })();
             let _ = sender.send(observed);
         });
-        ready
-            .recv_timeout(std::time::Duration::from_secs(90))
-            .expect("D68 crash boundary not reached")
-            .unwrap();
+        let observed = ready.recv_timeout(std::time::Duration::from_secs(90));
+        assert!(
+            observed.is_ok(),
+            "the D68 child must reach its crash boundary"
+        );
+        observed.unwrap().unwrap();
         reader.join().unwrap();
         child.0.kill().unwrap();
         let status = child.0.wait().unwrap();
