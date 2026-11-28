@@ -51,6 +51,11 @@ const HEAD: i32 = 4;
 const WALK_NODES: usize = 4096;
 /// Ramp search steps (a step is one column pushed on the ramp).
 const SEARCH_NODES: usize = 1024;
+/// Cell visits one lot's terrain plan may spend on its ramp searches: every
+/// covered-cell pass, ramp step, unserved scan and arrangement pass is charged,
+/// so the same count the site budget debits bounds the real work too
+/// (`construction_site_refusals::UNITS_PER_LOT`).
+const PLAN_WORK: u32 = 4_000_000;
 /// Ramp roots tried per search.
 const ROOTS: usize = 48;
 /// Route nodes the real router may expand to confirm a ramp root's walk.
@@ -337,8 +342,9 @@ pub(crate) struct Order {
 #[derive(Default)]
 pub(crate) struct Verdict {
     pub(crate) order: Order,
-    /// Work units the plan cost: its terrain cells, walk nodes and ramp steps.
-    /// Proportional to the terrain cells; the site search charges it.
+    /// Work units the plan cost: its terrain cells, walk nodes, ramp steps and
+    /// every covered-cell, stand and arrangement read its searches made. It is
+    /// bounded by `PLAN_WORK`; the site search charges it to the shared budget.
     pub(crate) units: u32,
 }
 
@@ -469,13 +475,28 @@ fn search(
     }
     starts.sort_by_key(|(column, _, _)| aim(*column));
     starts.truncate(ROOTS);
-    let covered_by = |column: [i32; 2], f: i32, first: bool, flags: &[bool]| -> Vec<usize> {
-        cells
-            .iter()
-            .enumerate()
-            .filter(|(index, cell)| !flags[*index] && ramp.covers(column, f, first, **cell))
-            .map(|(index, _)| index)
-            .collect()
+    // Real work: every pass below reads `cells`, so it is billed per cell read
+    // and the plan stops once the lot's bound is spent.
+    let base = *nodes;
+    let mut work = 0u32;
+    let covered_by = |work: &mut u32,
+                      column: [i32; 2],
+                      f: i32,
+                      first: bool,
+                      flags: &[bool]|
+     -> Option<Vec<usize>> {
+        *work = work.saturating_add(cells.len() as u32);
+        if base.saturating_add(*work) > PLAN_WORK {
+            return None;
+        }
+        Some(
+            cells
+                .iter()
+                .enumerate()
+                .filter(|(index, cell)| !flags[*index] && ramp.covers(column, f, first, **cell))
+                .map(|(index, _)| index)
+                .collect(),
+        )
     };
     let mut steps = 0usize;
     for (column, f, root) in starts {
@@ -484,7 +505,10 @@ fn search(
         let mut path: Vec<Step> = vec![(column, f)];
         let mut won: Vec<Vec<usize>> = Vec::new();
         let mut options: Vec<Vec<[i32; 2]>> = Vec::new();
-        let first = covered_by(column, f, true, &flags);
+        let Some(first) = covered_by(&mut work, column, f, true, &flags) else {
+            *nodes = base.saturating_add(work).saturating_add(steps as u32);
+            return None;
+        };
         for index in &first {
             flags[*index] = true;
         }
@@ -534,7 +558,7 @@ fn search(
         options.push(neighbours(column, f, &path));
         while remaining > 0 {
             if steps >= SEARCH_NODES {
-                *nodes += steps as u32;
+                *nodes = base.saturating_add(work).saturating_add(steps as u32);
                 return None;
             }
             let (_, here_f) = *path.last()?;
@@ -556,7 +580,10 @@ fn search(
             if !ramp.stand(next, f_next) {
                 continue;
             }
-            let newly = covered_by(next, f_next, false, &flags);
+            let Some(newly) = covered_by(&mut work, next, f_next, false, &flags) else {
+                *nodes = base.saturating_add(work).saturating_add(steps as u32);
+                return None;
+            };
             for index in &newly {
                 flags[*index] = true;
             }
@@ -566,17 +593,31 @@ fn search(
             options.push(neighbours(next, f_next, &path));
         }
         if remaining == 0 {
-            *nodes += steps as u32;
+            *nodes = base.saturating_add(work).saturating_add(steps as u32);
             return Some((path, root));
         }
     }
-    *nodes += steps as u32;
+    *nodes = base.saturating_add(work).saturating_add(steps as u32);
     None
 }
 
 /// The ordered head of one stage built from a ramp: its own cells first, then
-/// every uncovered cell in the order the builder passes the stands.
-fn arrange(ramp: &Ramp<'_>, path: &[Step], cells: &[[i32; 3]]) -> Option<Vec<[i32; 3]>> {
+/// every uncovered cell in the order the builder passes the stands. `units`
+/// receives the pass's real work (a cell read per path stand), so an expensive
+/// arrangement is billed like the search that produced it.
+fn arrange(
+    ramp: &Ramp<'_>,
+    path: &[Step],
+    cells: &[[i32; 3]],
+    units: &mut u32,
+) -> Option<Vec<[i32; 3]>> {
+    let cost = (cells.len() as u64)
+        .saturating_mul(path.len().max(1) as u64 + HEAD as u64)
+        .min(u64::from(u32::MAX)) as u32;
+    *units = units.saturating_add(cost);
+    if *units > PLAN_WORK {
+        return None;
+    }
     let mut order: Vec<[i32; 3]> = Vec::new();
     match ramp.kind {
         Kind::Fill => {
@@ -709,13 +750,17 @@ pub(crate) fn beyond_window(state: &TickState, floor: i32, x: i32, z: i32) -> bo
 /// The cells no stand of `stands` serves by the executor's own condition
 /// (`serves`): what the persistent stands leave to a ramp. A fill is served only
 /// from a stand above it, so a stand beside or below a cell does not count it.
-fn unserved(stands: &[Stand], cells: &[[i32; 3]], fill: bool) -> Vec<[i32; 3]> {
+/// `units` receives the pass's real work: every cell read and every stand
+/// compared for a column whose near stands were not cached yet.
+fn unserved(stands: &[Stand], cells: &[[i32; 3]], fill: bool, units: &mut u32) -> Vec<[i32; 3]> {
     let mut near: HashMap<[i32; 2], Vec<&Stand>> = HashMap::new();
+    *units = units.saturating_add(cells.len() as u32);
     cells
         .iter()
         .copied()
         .filter(|cell| {
             let around = near.entry([cell[0], cell[2]]).or_insert_with(|| {
+                *units = units.saturating_add(stands.len() as u32);
                 stands
                     .iter()
                     .filter(|stand| {
@@ -829,8 +874,7 @@ pub(crate) fn plan(
     for kind in [Kind::Cut, Kind::Fill] {
         let fill_kind = kind == Kind::Fill;
         let cells = if fill_kind { &fill } else { &high };
-        let uncovered = unserved(&fixed, cells, fill_kind);
-        verdict.units += uncovered.len() as u32;
+        let uncovered = unserved(&fixed, cells, fill_kind, &mut verdict.units);
         if uncovered.is_empty() {
             continue;
         }
@@ -844,7 +888,7 @@ pub(crate) fn plan(
         let Some((path, root)) = search(&ramp, &fixed, &uncovered, &mut verdict.units) else {
             return Err(denied(verdict.units, Why::NoAccess));
         };
-        let Some(order) = arrange(&ramp, &path, &uncovered) else {
+        let Some(order) = arrange(&ramp, &path, &uncovered, &mut verdict.units) else {
             return Err(denied(verdict.units, Why::NoAccess));
         };
         // Fluid sources fill before any dry fill (the ledger's leading liquid
@@ -900,16 +944,23 @@ pub(crate) mod unit_tests {
             works(&low[0], cell),
             "the cell is within reach of the stand"
         );
+        let mut units = 0;
         assert_eq!(
-            unserved(&low, &[cell], true),
+            unserved(&low, &[cell], true, &mut units),
             vec![cell],
             "but a fill is not placed upward"
         );
         assert!(
-            unserved(&low, &[cell], false).is_empty(),
+            units >= 2,
+            "the scan and its stand comparison are billed"
+        );
+        let mut units = 0;
+        assert!(
+            unserved(&low, &[cell], false, &mut units).is_empty(),
             "a cut is worked from any stand in reach"
         );
         let high = [stand(0, 108, 0)];
-        assert!(unserved(&high, &[cell], true).is_empty());
+        let mut units = 0;
+        assert!(unserved(&high, &[cell], true, &mut units).is_empty());
     }
 }

@@ -195,7 +195,9 @@ pub(super) struct Cost {
     pub(super) water: u32,
     pub(super) lava: u32,
     /// Work units the terrain plan cost (zero off the terrain path): its
-    /// terrain cells, walk nodes and ramp steps. The site search charges them.
+    /// terrain cells, walk nodes, ramp steps and every covered-cell, stand and
+    /// arrangement read, bounded by the plan's `PLAN_WORK`. The site search
+    /// charges them to its shared budget.
     pub(super) units: u32,
 }
 impl Cost {
@@ -377,7 +379,9 @@ pub(super) struct Winner<'a> {
 }
 
 /// Revalidate the winner once against the current world, then materialize it
-/// exactly once. A winner that no longer passes is reported and dropped.
+/// exactly once. A winner that no longer passes is reported and dropped. Both
+/// plans run here (the re-check and the materialisation's own plan) are debited
+/// from `budget`: a winner is not work the shared site budget may skip.
 pub(super) fn materialize(
     state: &TickState,
     record: &SettlementRecord,
@@ -386,12 +390,13 @@ pub(super) fn materialize(
     survey: &mut Survey,
     images: &[super::super::inventory::Image],
     report: &mut Report,
+    budget: &mut u32,
 ) -> Option<FundedSite> {
     let size = winner
         .blueprint
         .footprint(Rotation::from_quarter_turns(winner.rotation));
     survey.door = layout::door_outside(winner.blueprint, winner.origin, winner.rotation);
-    if let Err(reason) = check(
+    let rechecked = check(
         state,
         record,
         winner.origin,
@@ -399,7 +404,9 @@ pub(super) fn materialize(
         record.founding.as_ref(),
         survey,
         Some(floors),
-    ) {
+    );
+    *budget = budget.saturating_sub(std::mem::take(&mut survey.spent) / UNITS_PER_LOT);
+    if let Err(reason) = rechecked {
         report.reject(reason, winner.origin);
         return None;
     }
@@ -415,9 +422,16 @@ pub(super) fn materialize(
         builder: None,
         order_seq: None,
     };
-    let Ok((bounds, mut cells)) =
-        planned_cells(state, &project, winner.species, &mut survey.clearance)
-    else {
+    let mut work = 0;
+    let planned = planned_cells_billed(
+        state,
+        &project,
+        winner.species,
+        &mut survey.clearance,
+        &mut work,
+    );
+    *budget = budget.saturating_sub(work / UNITS_PER_LOT);
+    let Ok((bounds, mut cells)) = planned else {
         report.reject(Reason::Preparation, winner.origin);
         return None;
     };
@@ -595,10 +609,11 @@ pub(super) fn advance(
     };
     // The world may have moved since that candidate was ranked: re-check it
     // now and restart this sweep when its cost changed. The pass's survey
-    // already describes this world, so a registered root is proved once.
+    // already describes this world, so a registered root is proved once. The
+    // re-check plans the lot again and pays for it like any examined candidate.
     let size = blueprint.footprint(Rotation::from_quarter_turns(rotation));
     survey.door = layout::door_outside(blueprint, origin, rotation);
-    match check(
+    let rechecked = check(
         state,
         record,
         origin,
@@ -606,7 +621,9 @@ pub(super) fn advance(
         record.founding.as_ref(),
         survey,
         Some(&floors[usize::from(rotation) % 4]),
-    ) {
+    );
+    *budget = budget.saturating_sub(std::mem::take(&mut survey.spent) / UNITS_PER_LOT);
+    match rechecked {
         Ok(cost) if cost == stored => {
             if park {
                 // The caller may not admit this tick: keep the proven winner so
@@ -837,6 +854,7 @@ fn scan_site_kinds<'a>(
                             &mut survey,
                             images,
                             &mut report,
+                            &mut budget,
                         )
                     })
                     .flatten();

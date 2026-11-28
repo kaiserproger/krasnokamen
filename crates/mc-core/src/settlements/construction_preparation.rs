@@ -29,7 +29,20 @@ pub(super) fn planned_cells(
     species: &str,
     clearance: &mut crate::settlements::forestry::Clearance,
 ) -> Result<Plan, site_refusals::Reason> {
-    cell_plan(state, project, species, clearance, true)
+    cell_plan(state, project, species, clearance, true, &mut 0)
+}
+
+/// The same plan, reporting the terrain plan's work units in `work`: the site
+/// search debits them from its shared budget, so the materialisation's own plan
+/// is not run outside the debit.
+pub(super) fn planned_cells_billed(
+    state: &TickState,
+    project: &Project,
+    species: &str,
+    clearance: &mut crate::settlements::forestry::Clearance,
+    work: &mut u32,
+) -> Result<Plan, site_refusals::Reason> {
+    cell_plan(state, project, species, clearance, true, work)
 }
 
 /// The same plan, with the upgrade placement fence optionally applied. The
@@ -41,6 +54,7 @@ fn cell_plan(
     species: &str,
     clearance: &mut crate::settlements::forestry::Clearance,
     fence: bool,
+    work: &mut u32,
 ) -> Result<Plan, site_refusals::Reason> {
     use site_refusals::Reason::Preparation;
     // Every `Preparation` exit above names its stage in the planner log: a lot
@@ -196,7 +210,7 @@ fn cell_plan(
     // ramp that serves it first, then every cell in the order the builder passes
     // the ramp's stands. The same plan accepted the lot (`site_refusals::check`).
     if project.building.is_none() {
-        let terrain = terrain::plan(
+        let planned = terrain::plan(
             state,
             project.settlement,
             &project.structure,
@@ -211,8 +225,15 @@ fn cell_plan(
                 .filter(|cell| cell.portion == executor::PortionKind::Cut)
                 .map(|cell| cell.at)
                 .collect::<Vec<_>>(),
-        )
-        .map_err(|_| Preparation)?;
+        );
+        // A refused re-plan costs as much as an accepted one, and the caller's
+        // budget must see either: the sweep's winner re-check and its
+        // materialisation plan outside the per-candidate debit otherwise.
+        *work = (*work).saturating_add(match &planned {
+            Ok(verdict) => verdict.units,
+            Err(denied) => denied.units,
+        });
+        let terrain = planned.map_err(|_| Preparation)?;
         if !terrain.order.fill.is_empty() || !terrain.order.cuts.is_empty() {
             // The head leads its stage in execution order, made of the plan's own
             // cells; the sort below is stable, so it keeps that order.
@@ -472,7 +493,15 @@ pub(super) fn refusal(state: &TickState, project: &Project, species: &str) -> Op
         project.origin,
     )
     .ok()?;
-    let (_, cells) = cell_plan(state, project, species, &mut Default::default(), false).ok()?;
+    let (_, cells) = cell_plan(
+        state,
+        project,
+        species,
+        &mut Default::default(),
+        false,
+        &mut 0,
+    )
+    .ok()?;
     placement_actions(
         state,
         project.settlement,

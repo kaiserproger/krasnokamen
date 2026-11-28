@@ -3598,4 +3598,4 @@ mod liquid_tests;
 pub(crate) mod preparation;
 #[path = "relayout.rs"]
 pub(crate) mod relayout;
-use preparation::planned_cells;
+use preparation::{planned_cells, planned_cells_billed};
