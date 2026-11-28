@@ -1,0 +1,36 @@
+{
+  "blueprint_tests.rs": {
+    "lines": 459,
+    "test_attributes": 8,
+    "assertion_macros": 50,
+    "sha256": "fee6dcc186fa8578929b839ea97db2bacf3e64cf350eb8e0f9dca59a0541b159"
+  },
+  "blueprint_family_tests.rs": {
+    "lines": 149,
+    "test_attributes": 3,
+    "assertion_macros": 14,
+    "sha256": "46b8ca96c5f73498c5a2fe0e09de9d2af1d4f16c9403704892f15a5cdf9012c0"
+  },
+  "species_tests.rs": {
+    "lines": 392,
+    "test_attributes": 5,
+    "assertion_macros": 29,
+    "sha256": "a97c42b89ac7f7a12a2af02c59a6bcc39a5f497eea3fb4a6f180b6321fc39541"
+  },
+  "mc-blueprint/lib.rs": {
+    "lines": 1709,
+    "test_attributes": 0,
+    "assertion_macros": 0,
+    "sha256": "e786b1f88d4ee57f5ee411268d410fce2a81af8da66264b20c3e5fb0abb8f231"
+  },
+  "mc-blueprint/species.rs": {
+    "lines": 393,
+    "test_attributes": 0,
+    "assertion_macros": 0,
+    "sha256": "1ff786e5d8471ada79696115ffe3e144ed239031ad1d25e9157e69f2a305c510"
+  },
+  "mc-core/src total": {
+    "test_attributes": 5535,
+    "assertion_macros": 27657
+  }
+}
