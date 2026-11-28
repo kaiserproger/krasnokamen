@@ -6,5 +6,5 @@ repro = "source"
 severity = "major"
 status = "open"
 source = "/run/media/kaiserroman/games/solaris-work/scenarios/terra-armada-20261101/model-audit/model-review-opus-20261102.md:66"
-repro_check = "BLOCKER 2026-11-25: no commit closed these rigs - git log on assets/krasnokamen/models/entity/{zombie,husk,giant}.json shows only the rename commit f0a6abf6, so the rigs arrived with the initial import and the row has no fix to hold. The missing artifact is a re-audit of the current rigs (or an owner-accepted close), not a control."
-regression = []
+repro_check = "D145Client: pre-rename client commit 433629185 changed zombie, husk and giant left-arm UV [32,48] to mirrored [40,16] and left-leg UV [16,48] to mirrored [0,16]; the changes survive on client 529ed2d. Reversing those six semantic changes in wt/D145ZombieControl makes baked_limbs_sample_visible_texels_of_the_default_skin fail on giant left_arm sampling only transparent texels (receipts/D145Client/MODEL-OPUS-1/control-unit.log); the fixed source passes (restore-unit.log). docs/bugs/fix-patches/MODEL-OPUS-1.patch contains exactly those six original production hunks under current paths and reverse-checks on client 3e64b8a758; the diagnostic control was reformatted by the editing tool, so an exact-patch red/green pair has not yet been established."
+regression = ["client:krasnokamen-client:entities::krasnokamen_models::tests::baked_limbs_sample_visible_texels_of_the_default_skin"]
