@@ -1,17 +1,5 @@
 use super::*;
 
-/// Seed only the runtime outbound reservation for cross-policy exclusion tests.
-pub(in crate::settlements) fn mark_outbound(state: &mut TickState, resident: uuid::Uuid) {
-    state.settlements.migration.targets.insert(
-        resident,
-        BlockPos {
-            x: 64,
-            y: 201,
-            z: 8,
-        },
-    );
-}
-
 fn rich() -> Facts {
     Facts {
         members: 10,

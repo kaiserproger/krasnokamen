@@ -219,7 +219,7 @@ fn founding_split_skips_wandering_builders_and_outbound_walkers() {
             }
             "outbound" => {
                 let uuid = state.entities.row(slot).uuid;
-                crate::settlements::migration::tests::mark_outbound(&mut state, uuid);
+                crate::settlements::migration::founding_fixture::mark_outbound(&mut state, uuid);
                 assert!(crate::settlements::migration::target(&state, uuid).is_some());
             }
             _ => unreachable!(),

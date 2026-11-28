@@ -169,7 +169,7 @@ fn gain(source: f64, destination: f64, distance: f64) -> f64 {
 
 #[cfg(test)]
 #[path = "migration_tests.rs"]
-pub(in crate::settlements) mod tests;
+mod tests;
 
 #[cfg(test)]
 #[path = "migration_return_tests.rs"]
@@ -1168,4 +1168,22 @@ pub(crate) fn info(state: &TickState, id: SettlementId) -> String {
         ));
     }
     message
+}
+#[cfg(test)]
+pub(in crate::settlements) mod founding_fixture {
+    //! Test-only departure marker: a founding split must never take an outbound
+    //! walker. It lives in an inline cfg(test) module, so it is a test hunk and
+    //! never a production API.
+    use super::*;
+
+    pub(in crate::settlements) fn mark_outbound(state: &mut TickState, resident: uuid::Uuid) {
+        state.settlements.migration.targets.insert(
+            resident,
+            BlockPos {
+                x: 64,
+                y: 201,
+                z: 8,
+            },
+        );
+    }
 }
