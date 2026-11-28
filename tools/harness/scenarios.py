@@ -1076,6 +1076,15 @@ SCENARIOS: dict[str, Scenario] = {
         proves="the frame's `entities` record names `warm_zombie_nautilus` (the pre-image ships no such rig, so the warm variant cannot resolve and no warm shell draws) and the layer's lowest geometry sits on the pad top, so the shell reaches the feet instead of floating",
         limits="one camera and one frame; the face's heading and the fan/tentacle texels stay unit-covered, and the frame still needs a visual review",
     ),
+    "native-cminor-holy-chest": _entry(
+        id="native-cminor-holy-chest", summary="The holy battle chest draws armour cubes, not static effect planes",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-cminor-holy-chest", requires=("xvfb",),
+        sources=("tools/harness/cminor_models_scene.json", "tools/harness/backends/scene_shot_checks.py"),
+        fixture="private native client, one `minecraft:armor_stand` at a fixed pad and camera with `equipment:{chest:{id:'krasnokamen_battle:holy'}}` (asset `krasnokamen_battle:holy` + slot 4 selects `minecraft:battle_holy_chest#main`), HUD default; an armour stand is not a `crowd::KINDS` member, so its armour layer is reported",
+        proves="the armour layer's own slice is the authored 20-cube set: 720 indices and a 0.69-block height, against the pre-image's twelve effect planes (1152 indices, 1.72 blocks tall)",
+        limits="one camera and one frame; the armour texels stay unit-covered (`holy_chest_omits_static_effect_planes_but_keeps_armor`), and the frame still needs a visual review",
+    ),
     "native-entity-bogged": _entry(
         id="native-entity-bogged", summary="A bogged submits the 26.3 rig's own cube layer",
         owner="core:harness", evidence="graphical", profile="scene-shot",

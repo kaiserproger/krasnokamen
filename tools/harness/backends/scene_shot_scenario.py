@@ -33,7 +33,7 @@ from .scene_shot_checks import (
     check_rig_allay, check_rig_guardian, check_rig_parity, check_shelf_clock, check_shield_gui, check_structure_box,
     check_toasts,
     check_use_pose,
-    check_cminor_chicken, check_cminor_cows, check_cminor_nautilus,
+    check_cminor_chicken, check_cminor_cows, check_cminor_holy_chest, check_cminor_nautilus,
     check_worn_head,
     player_head_skin_pack,
 )
@@ -69,6 +69,7 @@ NAMED_FIXTURES = {
     "native-cminor-chick": "cminor_models_scene.json",
     "native-cminor-cows": "cminor_models_scene.json",
     "native-cminor-nautilus": "cminor_models_scene.json",
+    "native-cminor-holy-chest": "cminor_models_scene.json",
     "native-entity-bogged": "bogged_scene.json",
     "native-entity-stray": "stray_scene.json",
     "native-wither-skull": "wither_skull_scene.json",
@@ -418,6 +419,8 @@ def run(
                 check_cminor_cows(probe, artifact)
             elif ctx.scenario_id == "native-cminor-nautilus":
                 check_cminor_nautilus(probe, artifact)
+            elif ctx.scenario_id == "native-cminor-holy-chest":
+                check_cminor_holy_chest(probe, artifact)
             elif ctx.scenario_id == "native-entity-bogged":
                 check_entity_bogged(probe, artifact)
             elif ctx.scenario_id == "native-entity-stray":
