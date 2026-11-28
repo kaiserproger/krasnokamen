@@ -567,9 +567,7 @@ pub(crate) fn deflect(
     heading: [f64; 2],
     side: f64,
 ) -> [f64; 2] {
-    match steer(world, registry, pos, half_width, drive, heading, side) {
-        Steered::Direct(out) | Steered::Bypass(out) | Steered::Boxed(out) => out,
-    }
+    steer(world, registry, pos, half_width, drive, heading, side).unwrap_or_else(|boxed| boxed)
 }
 
 /// [`steer`] for a body on foot. Boxed in (no way ahead and no turn of up
@@ -600,20 +598,25 @@ pub(crate) fn deflect_held_foot(
     drive: [f64; 2],
     heading: [f64; 2],
 ) -> [f64; 2] {
-    let turned = steer(world, registry, pos, half_width, drive, heading, 1.0);
+    let turned = steer_branch(world, registry, pos, half_width, drive, heading, 1.0);
     if let Steered::Bypass(turn) = turned
         && undoes_solid_slot_bypass(world, registry, pos, half_width, drive, heading, turn)
     {
         return [0.0; 2];
     }
-    foot_drive(world, registry, pos, turned)
+    foot_drive(world, registry, pos, turned.into_result())
 }
 
-fn foot_drive(world: &ChunkWorld, registry: &CoreRegistry, pos: [f64; 3], turned: Steered) -> [f64; 2] {
-    match turned {
-        Steered::Direct(out) | Steered::Bypass(out) => out,
-        Steered::Boxed(out) if exit(world, registry, pos).is_some() => out,
-        Steered::Boxed(_) => [0.0; 2],
+fn foot_drive(
+    world: &ChunkWorld,
+    registry: &CoreRegistry,
+    pos: [f64; 3],
+    drive: Result<[f64; 2], [f64; 2]>,
+) -> [f64; 2] {
+    match drive {
+        Ok(out) => out,
+        Err(out) if exit(world, registry, pos).is_some() => out,
+        Err(_) => [0.0; 2],
     }
 }
 
@@ -654,7 +657,8 @@ fn undoes_solid_slot_bypass(
     let step = turn.map(|v| v * mc_physics::TICK_SECONDS);
     let pos = [pos[0] + step[0], pos[1], pos[2] + step[1]];
     let heading = [heading[0] - step[0], heading[1] - step[1]];
-    let Steered::Bypass(next) = steer(world, registry, pos, half_width, drive, heading, 1.0) else {
+    let Steered::Bypass(next) = steer_branch(world, registry, pos, half_width, drive, heading, 1.0)
+    else {
         return false;
     };
     let norm = mc_physics::mth::length2(turn[0], turn[1])
@@ -693,7 +697,7 @@ pub(crate) fn deflect_mounted(
     if let Some(Escape { way, until }) = *escape {
         if tick < until
             && speed >= 1e-9
-            && let Steered::Direct(out) | Steered::Bypass(out) = steer(
+            && let Ok(out) = steer(
                 world,
                 registry,
                 pos,
@@ -708,7 +712,7 @@ pub(crate) fn deflect_mounted(
         *escape = None;
     }
     let boxed = match steer(world, registry, pos, half_width, drive, heading, side) {
-        Steered::Direct(out) | Steered::Bypass(out) => {
+        Ok(out) => {
             if out == drive {
                 return out;
             }
@@ -723,8 +727,8 @@ pub(crate) fn deflect_mounted(
             }
             return out;
         }
-        Steered::Boxed(boxed) if speed < 1e-9 => return boxed,
-        Steered::Boxed(boxed) => boxed,
+        Err(boxed) if speed < 1e-9 => return boxed,
+        Err(boxed) => boxed,
     };
     let length = mc_physics::mth::length2(heading[0], heading[1]);
     let dir = if length < 1e-9 {
@@ -768,8 +772,29 @@ enum Steered {
     Boxed([f64; 2]),
 }
 
-/// A terrain turn, the direct way, or the drive to keep when the body is boxed in.
+impl Steered {
+    fn into_result(self) -> Result<[f64; 2], [f64; 2]> {
+        match self {
+            Self::Direct(drive) | Self::Bypass(drive) => Ok(drive),
+            Self::Boxed(drive) => Err(drive),
+        }
+    }
+}
+
 fn steer(
+    world: &ChunkWorld,
+    registry: &CoreRegistry,
+    pos: [f64; 3],
+    half_width: f64,
+    drive: [f64; 2],
+    heading: [f64; 2],
+    side: f64,
+) -> Result<[f64; 2], [f64; 2]> {
+    steer_branch(world, registry, pos, half_width, drive, heading, side).into_result()
+}
+
+/// A terrain turn, the direct way, or the drive to keep when the body is boxed in.
+fn steer_branch(
     world: &ChunkWorld,
     registry: &CoreRegistry,
     pos: [f64; 3],
