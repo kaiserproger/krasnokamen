@@ -88,6 +88,33 @@ fn living_health_metadata_matches_the_local_26_1_2_decompile() {
 }
 
 #[test]
+fn styled_custom_name_keeps_optional_component_wire_payload() {
+    // Entity 42, CustomName accessor 2, OptionalComponent serializer 6,
+    // present=true, then the anonymous compound and metadata terminator.
+    let bytes =
+        b"\x2a\x02\x06\x01\x0a\x08\x00\x04text\x00\x06Bessie\x08\x00\x05color\x00\x03red\x00\xff";
+    let packet = decode_exact::<ClientboundSetEntityData>(bytes);
+    let [
+        EntityDataValue::OptionalComponent {
+            index: 2,
+            value: Some(name),
+        },
+    ] = packet.values.as_slice()
+    else {
+        panic!("expected CustomName metadata");
+    };
+    assert_eq!(name.text(), "Bessie");
+    assert_eq!(
+        name.to_nbt(),
+        mc_nbt::Tag::Compound(vec![
+            ("text".into(), mc_nbt::Tag::String("Bessie".into())),
+            ("color".into(), mc_nbt::Tag::String("red".into())),
+        ])
+    );
+    assert_eq!(encode(&packet), bytes);
+}
+
+#[test]
 fn villager_data_metadata_matches_the_local_26_1_2_javap_layout() {
     let packet = ClientboundSetEntityData {
         entity_id: 42,

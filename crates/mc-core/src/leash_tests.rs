@@ -168,32 +168,53 @@ fn shared_fence_index_reuses_one_knot_and_removes_it_after_last_detach() {
     assert!(changes.entities_removed.is_empty());
 }
 
-/// ENTITY-NAME-TAG-STYLED-COMPONENT-LOSES-STYLE: the tag's typed projection carries only the text,
-/// and the named entity is persisted as a literal string, so whatever style the tag had is gone.
-/// This test states the contract the row asks for (a component on the entity); ignored for now.
+/// ENTITY-NAME-TAG-STYLED-COMPONENT-LOSES-STYLE: a name tag whose
+/// `minecraft:custom_name` is a styled component must give the entity that
+/// component, and the checkpoint must persist it as a component rather than
+/// flatten it to the literal text. Vanilla 26.3 keeps the styled compound.
 #[test]
-#[ignore = "ENTITY-NAME-TAG-STYLED-COMPONENT-LOSES-STYLE: run with -- --ignored"]
 fn a_styled_name_tag_keeps_its_style_on_the_named_entity() {
     let (mut state, actor, pos) = fixture();
     let cow = spawn(&mut state, "cow", pos);
-    hold(&mut state, actor, "name_tag", 2);
-    state.players.get_mut(&actor).unwrap().inventory.slots[0].custom_name = Some("Bessie".into());
+    let tag_id = state
+        .registry
+        .items
+        .id_of(&Identifier::parse("minecraft:name_tag").unwrap())
+        .unwrap();
+    let styled = mc_nbt::Tag::Compound(vec![
+        ("text".into(), mc_nbt::Tag::String("Bessie".into())),
+        ("color".into(), mc_nbt::Tag::String("red".into())),
+    ]);
+    let mut tag = mc_data::item_nbt::stack_from_resolved_component_patch(
+        &state.registry.items,
+        tag_id,
+        vec![(
+            mc_data::item_nbt::CUSTOM_NAME_COMPONENT.into(),
+            styled.clone(),
+        )],
+    )
+    .unwrap();
+    tag.count = 2;
+    state.players.get_mut(&actor).unwrap().inventory.slots[0] = tag;
     run_tick(&mut state, &[use_entity(cow)]);
     let row = state.entities.row(slot(&state, cow));
-    assert_eq!(row.appearance.custom_name.as_deref(), Some("Bessie"));
+    let kept = row.appearance.custom_name.as_ref().expect("named cow");
+    assert_eq!(kept.text(), "Bessie");
+    assert!(kept.is_styled(), "the tag's style reaches the entity");
+    assert_eq!(kept.to_nbt(), styled);
     let (_, chunks, _) = crate::core::checkpoint_data_for(&state, state.tick);
     let native = chunks
         .values()
         .flat_map(|chunk| &chunk.entities)
         .find(|entity| entity.uuid == row.uuid)
         .expect("checkpoint row");
-    let (_, name) = native
+    let (_, stored) = native
         .extra_fields
         .iter()
         .find(|(key, _)| key == "CustomName")
         .expect("CustomName persisted");
-    assert!(
-        matches!(name, mc_nbt::Tag::Compound(_)),
-        "the entity keeps a text component, not a literal string: {name:?}"
+    assert_eq!(
+        stored, &styled,
+        "the entity keeps the text component, not a literal string"
     );
 }

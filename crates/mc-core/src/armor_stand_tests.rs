@@ -718,6 +718,45 @@ fn armor_stand_survival_punch_drops_named_stand_but_not_vanishing_equipment() {
 }
 
 #[test]
+fn armor_stand_drops_its_styled_name_tag_name() {
+    let (mut state, actor) = fixture();
+    let (stand, _) = place(&mut state, actor);
+    let styled = Tag::Compound(vec![
+        ("text".into(), Tag::String("Named display".into())),
+        ("color".into(), Tag::String("red".into())),
+    ]);
+    let tag = mc_data::item_nbt::stack_from_resolved_component_patch(
+        &state.registry.items,
+        item(&state, "minecraft:name_tag", 1).item_id,
+        vec![(
+            mc_data::item_nbt::CUSTOM_NAME_COMPONENT.into(),
+            styled.clone(),
+        )],
+    )
+    .unwrap();
+    state.players.get_mut(&actor).unwrap().inventory.slots[0] = tag;
+    click(&mut state, stand, 0.0);
+    let attack = PlayerInput::Attack {
+        connection: ConnectionId(1),
+        target: stand,
+    };
+    let (output, _, _) = run_tick(&mut state, &[attack.clone(), attack]);
+    assert_eq!(output.changes.entities_removed, vec![stand]);
+    let drops = dropped_stacks(&state, &output.changes.entities_spawned);
+    let [dropped] = drops.as_slice() else {
+        panic!("expected the named stand item, got {drops:?}");
+    };
+    let fields = mc_data::item_nbt::stack_to_fields(&state.registry.items, dropped).unwrap();
+    let Some(Tag::Compound(components)) = mc_data::item_nbt::field(&fields, "components") else {
+        panic!("dropped armor stand has no components");
+    };
+    assert_eq!(
+        mc_data::item_nbt::field(components, mc_data::item_nbt::CUSTOM_NAME_COMPONENT),
+        Some(&styled)
+    );
+}
+
+#[test]
 fn armor_stand_named_tag_renames_normal_and_marker_stands_instead_of_equipping() {
     for marker in [false, true] {
         let (mut state, actor) = fixture();
