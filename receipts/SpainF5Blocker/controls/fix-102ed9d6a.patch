@@ -1,0 +1,522 @@
+diff --git a/crates/mc-core/src/plugin_structures/settlement_builds.rs b/crates/mc-core/src/plugin_structures/settlement_builds.rs
+index 8fc212975..e5e84bdb2 100644
+--- a/crates/mc-core/src/plugin_structures/settlement_builds.rs
++++ b/crates/mc-core/src/plugin_structures/settlement_builds.rs
+@@ -1681,8 +1681,9 @@ pub(crate) fn fetch(
+     if crate::settlements::economy::worker_reserved(state, Some(id), uuid) {
+         return Err(Failure::Busy);
+     }
+-    let request = haul_request(state, id, uuid, handle)?;
+-    let Some((_, wanted)) = request.plan.iter().find(|(planned, _)| *planned == item) else {
++    let carry = inventory::load(state, &inventory::Endpoint::VillagerCarry { uuid })?;
++    let plan = haul_plan_for(state, id, uuid, handle, &carry.slots)?;
++    let Some((_, wanted)) = plan.plan.iter().find(|(planned, _)| *planned == item) else {
+         return Err(Failure::Blocked);
+     };
+     match pickup.source {
+@@ -1690,7 +1691,7 @@ pub(crate) fn fetch(
+         // body that pays.
+         PickupSource::Debtor(donor) => released_carry::take(state, id, uuid, donor, item, *wanted),
+         PickupSource::Bank => {
+-            let haul = bank_haul(state, id, &request, pickup.at, item)?;
++            let haul = bank_haul(state, id, &plan, handle, &carry.slots, pickup.at, item)?;
+             let changes: Vec<_> = haul
+                 .images
+                 .into_iter()
+@@ -1699,7 +1700,7 @@ pub(crate) fn fetch(
+                     (before.slots != after).then_some(inventory::Change { before, after })
+                 })
+                 .chain(std::iter::once(inventory::Change {
+-                    before: haul.carry,
++                    before: carry,
+                     after: haul.carry_after,
+                 }))
+                 .collect();
+@@ -1715,20 +1716,22 @@ pub(crate) fn fetch(
+ 
+ /// The bound builder's remaining bill and this trip's plan, before any stock is
+ /// touched. Shared by the real bank debit and the pre-route admissibility probe.
+-struct HaulRequest {
+-    carry: inventory::Image,
++struct HaulPlan {
+     plan: Vec<(u32, u32)>,
+     bill: Vec<(u32, u32)>,
+-    handle: String,
+ }
+ 
+-fn haul_request(
++/// The bound builder's bill and plan against `carry`. The load is handed in,
++/// never loaded back by uuid: the brain selects a builder's route while the
++/// villager is detached from its entity row, so the canonical carry load
++/// answers NotFound exactly where the route is needed.
++fn haul_plan_for(
+     state: &TickState,
+     id: SettlementId,
+     uuid: uuid::Uuid,
+     handle: &str,
+-) -> Result<HaulRequest, Failure> {
+-    let carry = inventory::load(state, &inventory::Endpoint::VillagerCarry { uuid })?;
++    carry: &[mc_data::ItemStack],
++) -> Result<HaulPlan, Failure> {
+     let ledger = ledger(state)?;
+     // Only the builder bound to this project hauls for it, and only against
+     // that project's remaining bill (S1b/S2: carry is per project).
+@@ -1755,19 +1758,14 @@ fn haul_request(
+             ))
+         })
+         .collect::<Result<Vec<_>, Failure>>()?;
+-    for stack in carry.slots.iter().filter(|stack| stack.count > 0) {
++    for stack in carry.iter().filter(|stack| stack.count > 0) {
+         if let Some((_, count)) = bill.iter_mut().find(|(item, _)| *item == stack.item_id) {
+             *count = count.saturating_sub(stack.count as u32);
+         }
+     }
+-    let mut plan = haul_plan(state, record, &carry.slots);
++    let mut plan = haul_plan(state, record, carry);
+     crate::settlements::construction::order_storage_haul(state, id, &project.blueprint, &mut plan);
+-    Ok(HaulRequest {
+-        carry,
+-        plan,
+-        bill,
+-        handle: handle.to_owned(),
+-    })
++    Ok(HaulPlan { plan, bill })
+ }
+ 
+ /// What one bank haul would move, computed without mutating anything. A route
+@@ -1776,7 +1774,6 @@ fn haul_request(
+ struct Haul {
+     images: Vec<inventory::Image>,
+     stock_after: Vec<Vec<mc_data::ItemStack>>,
+-    carry: inventory::Image,
+     carry_after: Vec<mc_data::ItemStack>,
+     crafting_delta: BTreeMap<u32, i64>,
+ }
+@@ -1784,7 +1781,9 @@ struct Haul {
+ fn bank_haul(
+     state: &TickState,
+     id: SettlementId,
+-    request: &HaulRequest,
++    plan: &HaulPlan,
++    handle: &str,
++    carry: &[mc_data::ItemStack],
+     position: [i32; 3],
+     item: u32,
+ ) -> Result<Haul, Failure> {
+@@ -1797,20 +1796,19 @@ fn bank_haul(
+     }
+     let mut stock_after: Vec<Vec<mc_data::ItemStack>> =
+         images.iter().map(|image| image.slots.clone()).collect();
+-    let mut carry_after = request.carry.slots.clone();
++    let mut carry_after = carry.to_vec();
+     let rules = state.registry.item_rules();
+     // The rest of the settlement's active bills are not this haul's to spend
+     // (D8 review SOL-3).
+-    let Some(neighbours) =
+-        crate::settlements::construction::other_active_bill(state, id, &request.handle)
++    let Some(neighbours) = crate::settlements::construction::other_active_bill(state, id, handle)
+     else {
+         // Another project's bill cannot be read, so its materials cannot be
+         // reserved: refuse the haul instead of spending them (SOL-3b).
+         return Err(Failure::Blocked);
+     };
+-    let mut remaining_bill = request.bill.clone();
++    let mut remaining_bill = plan.bill.clone();
+     let mut crafting_delta = BTreeMap::<u32, i64>::new();
+-    for (planned, wanted) in request.plan.iter().copied() {
++    for (planned, wanted) in plan.plan.iter().copied() {
+         // Craft the whole haul; on a shortfall settle for what stock can give.
+         let mut amount = wanted;
+         let mut crafted = None;
+@@ -1968,7 +1966,6 @@ fn bank_haul(
+     Ok(Haul {
+         images,
+         stock_after,
+-        carry: request.carry.clone(),
+         carry_after,
+         crafting_delta,
+     })
+@@ -2180,7 +2177,8 @@ impl Pickup {
+ 
+ /// Prefer bank stock or bank crafting only when this builder's real haul from
+ /// that bank is admissible; the one-unit craft probe ignores reservations and
+-/// the shared wood account.
++/// the shared wood account. `carry` is the builder's load as handed to the
++/// planning path (the brain holds it detached from the entity row).
+ pub(crate) fn bank_admissible(
+     state: &TickState,
+     id: SettlementId,
+@@ -2188,14 +2186,15 @@ pub(crate) fn bank_admissible(
+     handle: &str,
+     position: [i32; 3],
+     item: u32,
++    carry: &[mc_data::ItemStack],
+ ) -> bool {
+-    let Ok(request) = haul_request(state, id, uuid, handle) else {
++    let Ok(plan) = haul_plan_for(state, id, uuid, handle, carry) else {
+         return false;
+     };
+-    if !request.plan.iter().any(|(planned, _)| *planned == item) {
++    if !plan.plan.iter().any(|(planned, _)| *planned == item) {
+         return false;
+     }
+-    bank_haul(state, id, &request, position, item).is_ok()
++    bank_haul(state, id, &plan, handle, carry, position, item).is_ok()
+ }
+ 
+ /// The route this bound builder should take for `item`: an admissible bank, or
+@@ -2207,6 +2206,7 @@ pub(crate) fn pickup_point(
+     handle: &str,
+     item: u32,
+     origin: [f64; 3],
++    carry: &[mc_data::ItemStack],
+ ) -> Option<Pickup> {
+     let images = source_images(state, id);
+     let has_item = |image: &inventory::Image| {
+@@ -2231,9 +2231,17 @@ pub(crate) fn pickup_point(
+             })
+             .min_by(|(_, a), (_, b)| a.total_cmp(b))
+             .map(|(point, _)| point);
+-        if let Some(position) = bank
+-            && bank_admissible(state, id, uuid, handle, position, item)
+-        {
++        if let Some(position) = bank {
++            if bank_admissible(state, id, uuid, handle, position, item, carry) {
++                return Some(Pickup::bank(position));
++            }
++            // An inadmissible bank still names a destination when no debtor can
++            // pay: the fetch runs and records its own refusal, so a full carry
++            // or a reserve shortfall stays a named stall reason instead of
++            // "nowhere to go".
++            if let Some((donor, at)) = released_carry::pickup_point(state, id, item, origin) {
++                return Some(Pickup::debtor(donor, at));
++            }
+             return Some(Pickup::bank(position));
+         }
+     }
+diff --git a/crates/mc-core/src/settlements/construction_carry_release_tests.rs b/crates/mc-core/src/settlements/construction_carry_release_tests.rs
+index 2ffcc2668..bad0705ff 100644
+--- a/crates/mc-core/src/settlements/construction_carry_release_tests.rs
++++ b/crates/mc-core/src/settlements/construction_carry_release_tests.rs
+@@ -13,6 +13,18 @@ pub(crate) fn item(state: &TickState, name: &str) -> u32 {
+         .unwrap()
+ }
+ 
++/// The route probe reads the builder's load from its caller, never back from
++/// the entity row, so a test hands in what the row carries.
++fn carry_of(state: &TickState, builder: EntitySlot) -> [ItemStack; 8] {
++    state
++        .entities
++        .row(builder)
++        .villager
++        .as_ref()
++        .unwrap()
++        .carry_slots()
++}
++
+ /// R5's remaining storehouse work: 26 planks, then four fences already carried
+ /// by the released Weaponsmith. Every bank slot is occupied; crafting another
+ /// fence needs a new slot. The 26-plank variant exercises the earlier
+@@ -226,6 +238,7 @@ fn worksite_release_returns_26_planks_and_the_next_builder_collects_all_four_fen
+         &handle,
+         fence,
+         state.entities.pos(builder),
++        &carry_of(&state, builder),
+     )
+     .unwrap();
+     assert_eq!(pickup.at, [14, 201, 14]);
+@@ -320,7 +333,8 @@ fn physical_handoff_is_bounded_by_the_duty_and_preserves_stack_components() {
+             uuid,
+             &handle,
+             fence,
+-            state.entities.pos(builder)
++            state.entities.pos(builder),
++            &carry_of(&state, builder),
+         ),
+         None,
+         "unowed personal items are not construction sources"
+@@ -483,6 +497,7 @@ fn donor_arrival_and_handoff_share_the_exact_body_distance() {
+         &handle,
+         fence,
+         state.entities.pos(builder),
++        &carry_of(&state, builder),
+     )
+     .unwrap();
+     assert_eq!(pickup.source, executor::PickupSource::Debtor(donor_uuid));
+@@ -553,6 +568,7 @@ fn bank_crafting_is_preferred_to_a_released_resident_pickup() {
+         &handle,
+         fence,
+         state.entities.pos(builder),
++        &carry_of(&state, builder),
+     )
+     .unwrap();
+     assert_eq!(pickup.source, executor::PickupSource::Bank);
+@@ -609,7 +625,8 @@ fn bank_crafting_is_preferred_to_a_released_resident_pickup() {
+         uuid,
+         &handle,
+         [1, 201, 1],
+-        fence
++        fence,
++        &carry_of(&state, builder)
+     ));
+     state.entities.set_pos(builder, [13.5, 201.0, 14.5]);
+     let pickup = executor::pickup_point(
+@@ -619,6 +636,7 @@ fn bank_crafting_is_preferred_to_a_released_resident_pickup() {
+         &handle,
+         fence,
+         state.entities.pos(builder),
++        &carry_of(&state, builder),
+     )
+     .unwrap();
+     assert_eq!(pickup.source, executor::PickupSource::Debtor(donor_uuid));
+@@ -669,6 +687,7 @@ fn a_bank_and_a_resident_in_one_cell_debit_the_selected_body() {
+         &handle,
+         fence,
+         state.entities.pos(builder),
++        &carry_of(&state, builder),
+     )
+     .unwrap();
+     assert_eq!(pickup.source, executor::PickupSource::Debtor(donor_uuid));
+diff --git a/crates/mc-core/src/villager/building.rs b/crates/mc-core/src/villager/building.rs
+index dafe9d874..d65fb7df5 100644
+--- a/crates/mc-core/src/villager/building.rs
++++ b/crates/mc-core/src/villager/building.rs
+@@ -62,12 +62,16 @@ fn carried(v: &VillagerState, item: u32, count: u32) -> bool {
+         >= count
+ }
+ 
++/// The route to this item for the bound builder. `carry` is the builder's load
++/// as the caller holds it: `work` runs with the villager detached from its
++/// entity row, so the canonical carry image cannot be loaded here.
+ fn storage_target(
+     state: &TickState,
+     slot: EntitySlot,
+     id: SettlementId,
+     handle: &str,
+     item: u32,
++    carry: &[mc_data::ItemStack],
+ ) -> Option<executor::Pickup> {
+     executor::pickup_point(
+         state,
+@@ -76,6 +80,7 @@ fn storage_target(
+         handle,
+         item,
+         state.entities.pos(slot),
++        carry,
+     )
+ }
+ 
+@@ -426,7 +431,9 @@ pub(crate) fn work(
+     if let Some((item, count)) = executor::next_material(state, id, &project.structure).ok()?
+         && !carried(v, item, count)
+     {
+-        let pickup = storage_target(state, slot, id, &project.structure, item)?;
++        // This hook runs with `v` detached from the entity row, so its route is
++        // planned against the load it was handed.
++        let pickup = storage_target(state, slot, id, &project.structure, item, &v.carry_slots())?;
+         return Some(WorkTarget {
+             pos: block_pos(pickup.at),
+             exact: executor::needs_approach(state, id, slot, &pickup, item),
+@@ -717,8 +724,13 @@ pub(crate) fn tick(state: &mut TickState, id: SettlementId) {
+                 count,
+             )
+         {
++            let carry = {
++                let villager = state.entities.row(slot).villager.as_ref().expect("builder");
++                villager.carry_slots()
++            };
+             if step == 0
+-                && let Some(pickup) = storage_target(state, slot, id, &project.structure, item)
++                && let Some(pickup) =
++                    storage_target(state, slot, id, &project.structure, item, &carry)
+                 && executor::pickup_reached(state, id, slot, &pickup, item)
+             {
+                 let uuid = state.entities.row(slot).uuid;
+diff --git a/crates/mc-core/src/villager/mod.rs b/crates/mc-core/src/villager/mod.rs
+index 086d4e08f..94cd10892 100644
+--- a/crates/mc-core/src/villager/mod.rs
++++ b/crates/mc-core/src/villager/mod.rs
+@@ -465,6 +465,16 @@ pub struct VillagerState {
+     pub conversion_time: Option<i32>,
+     pub conversion_player: Option<Uuid>,
+ }
++impl VillagerState {
++    /// The carried stacks in the canonical inventory-image shape. The brain
++    /// picks a builder's route while this villager is detached from its entity
++    /// row, so route planning reads the load it was handed, never the row.
++    pub(crate) fn carry_slots(&self) -> [ItemStack; 8] {
++        self.inventory
++            .each_ref()
++            .map(|stack| stack.clone().unwrap_or(ItemStack::EMPTY))
++    }
++}
+ impl Default for VillagerState {
+     fn default() -> Self {
+         Self {
+diff --git a/docs/PITFALLS.md b/docs/PITFALLS.md
+index 07304ef6d..45324003e 100644
+--- a/docs/PITFALLS.md
++++ b/docs/PITFALLS.md
+@@ -337,3 +337,15 @@ undoes the mark. Check: a test that drops the packet and sees it sent again.
+ **Encoding the whole join view on the connection task starved the client.** It
+ took about 11 s in a debug build. Chunk streaming belongs to the pump, not the
+ connection task. Check: join-to-Play time on a debug server stays bounded.
++
++**A route hook that reloads the canonical carry stalls every builder.** The
++brain detaches the villager from its entity row (`villager/brain.rs`) before
++`building::work`, so `inventory::load(VillagerCarry)` answers `NotFound` there;
++F5's bank admissibility probe ran that load from the route hook and every
++builder lost its storage target once it stood away from the chest
++(2026-11-28, `spanish_blueprints_finish_through_paid_resident_construction`
++stalled at 85%). Pass the load the caller holds (`VillagerState::carry_slots`)
++into route planning and load the canonical image only where the transaction
++runs. Check: `builder_walks_to_solid_storage_then_selects_exact_site_target`
++takes the villager out of the row, calls `work`, and still expects the storage
++cell.
+diff --git a/docs/architecture/settlements.md b/docs/architecture/settlements.md
+index a53035e10..49c561296 100644
+--- a/docs/architecture/settlements.md
++++ b/docs/architecture/settlements.md
+@@ -65,7 +65,12 @@ craftable in one unit. The route carries a typed source (bank, or one debtor's
+ uuid): a cell is a destination, never an identity, so two residents in one cell
+ or a bank and a resident in one cell cannot swap the body that pays. An
+ admissible bank plan always wins; otherwise the route names the debtor that the
+-debit will reach. Owed carry is
++debit will reach, and a refused bank with no debtor to pay still names its cell
++so the tick attempts the debit and records the real refusal instead of losing
++the stall reason. The route is planned against the builder's load as the calling
++hook holds it, because the brain runs the hook with the villager detached from
++its entity row and a canonical carry load there answers `NotFound`; only the
++transaction (the tick) loads the canonical image. Owed carry is
+ a shared physical pool, not earmarked for one remaining project: the first
+ eligible bound builder to reach the resident may collect its own remaining
+ haul, even when a neighbouring project also needs that material. Both projects
+diff --git a/receipts/SpainF5/RELAND.md b/receipts/SpainF5/RELAND.md
+new file mode 100644
+index 000000000..3a15dc8f0
+--- /dev/null
++++ b/receipts/SpainF5/RELAND.md
+@@ -0,0 +1,123 @@
++# SpainInteg F5 reland — released-carry custody plus the construction-stall fix
++
++Branch `wt/F5Reland`, worktree `/run/media/kaiserroman/games/solaris-work/wt/F5Reland`.
++Base `89c90c220d4b9737ee9f31eb4ccb636e1dfbd86f` (main, already carrying the revert
++`7893475b7`).
++
++- Reland commit `c31777b9b152ee7b5e1d01b02194db428f5f9c87`:
++  `git revert 7893475b7` inside the branch, applied clean. The relanded tree is
++  byte-identical to the F5 merge `1ec664a89` for the two files the stall lives in
++  (`crates/mc-core/src/villager/building.rs`,
++  `crates/mc-core/src/plugin_structures/settlement_builds.rs`: 0 diff lines); the
++  remaining differences against `1ec664a89` are main's later work.
++- Fix commit: the commit that carries this receipt (branch head, parent
++  `c31777b9b`).
++
++## One-test control
++
++```
++tools/dev/mem-run.sh -m 12G cargo test -p mc-core --lib \
++  settlements::construction::culture_tests::spanish_blueprints_finish_through_paid_resident_construction
++```
++
++| tree | result |
++|---|---|
++| `c31777b9b` (reland, no fix) | **FAILED**, 3.84 s: `construction did not finish: spanish_church · level 1 · 85% … Remaining materials … Materials ready; builder collecting and placing.` |
++| fix tree | **ok**, 1.84 s, 1 passed |
++
++## Cause: the route hook reloads a carry the caller holds detached
++
++F5 moved the bank admissibility probe into the route computation
++(`executor::pickup_point` → `bank_admissible` → `haul_request` →
++`inventory::load(VillagerCarry)`). That load reads the villager out of the
++entity row, but the builder route is computed from the brain hook, which holds
++the villager detached:
++
++- writer of the absence: `crates/mc-core/src/villager/brain.rs:1052`
++  (`state.entities.row_mut(slot).villager.take()`); re-attached at
++  `crates/mc-core/src/villager/brain.rs:1510`. `building.rs:406-407` states the
++  contract: "Brain hook only selects a navigation target while villager state is
++  detached."
++- reader: `crates/mc-core/src/settlements/inventory.rs:79-99` (`resident()`),
++  which answers `NotFound` while `row.villager` is `None`; reached from the
++  reland tree's `crates/mc-core/src/plugin_structures/settlement_builds.rs:1731`
++  (`inventory::load` inside `haul_request` at `:1725`) through
++  `settlement_builds.rs:2184` (`bank_admissible`, whose call at `:2235` is in
++  `pickup_point`) and `crates/mc-core/src/villager/building.rs:429`
++  (`storage_target` in `work`).
++
++Instrumented proof on the reland tree (`DBG` line, removed before the fix
++commit): every probe printed
++`bank_admissible: haul_request err Some(NotFound) villager_attached=false`.
++With the probe refusing, `pickup_point` fell through to the released-carry
++lookup, which has no debtor in the bank-only fixtures, so `storage_target`
++returned `None`, `work` returned `None`, and the builder never walked back to
++its chest. The tick path (row attached) could still fetch whenever the builder
++already stood at the container, which is why the church got to 85% of its
++blocks before the carry ran out.
++
++A second gate had the same shape: `pickup_point` returned `None` whenever the
++bank probe was inadmissible and no debtor existed, so a genuine `fetch` refusal
++(a full carry giving `Failure::Capacity`) never happened and its stall reason
++was lost. `settlements::construction::stall_tests::a_real_fetch_refusal_is_retained_for_the_stall_report_without_debiting_stock`
++red on the tree with only the carry fix: `left: None, right:
++Some("executor_capacity")` (`construction_stall_tests.rs:145`).
++
++## Fix (start of the cause, no fallback)
++
++Route planning takes the load from its caller instead of reloading the
++canonical carry image:
++
++- `VillagerState::carry_slots()` (`crates/mc-core/src/villager/mod.rs:468-477`)
++  exposes the carried stacks in image shape, for both the detached hook copy and
++  the attached row.
++- `haul_plan_for(state, id, uuid, handle, carry)` (`settlement_builds.rs`)
++  is the pure bill+plan computation; `fetch` loads the canonical image itself
++  (it runs with the row attached and needs the fence) and passes
++  `&carry.slots`; `bank_admissible` and `pickup_point` take the same slice.
++- `building::work` passes `v.carry_slots()`; `building::tick` passes the
++  attached row's `carry_slots()`. `HaulRequest`/`Haul::carry` are gone, so the
++  probe can no longer reach the canonical load at all.
++
++Second, the route no longer disappears when the bank probe is refused but no
++debtor can pay: `pickup_point` still returns `Pickup::bank(position)`, so the
++tick's `fetch` runs and `note_build_refusal` records the real reason (a full
++carry stays `executor_capacity`). Admissibility now only decides between a bank
++and a debtor; it never erases the destination.
++
++No fallback to the old `BlockPos`, no `unwrap_or_default`, no retry, no sleep:
++the route is planned from the load the caller holds, and a refused debit is
++still attempted and named.
++
++## Negative control
++
++Two existing tests cover the two hunk groups and red when each is reverted:
++
++- `settlements::construction::tests::builder_walks_to_solid_storage_then_selects_exact_site_target`
++  detaches the villager and asserts `work` returns the chest cell with
++  `exact == false`; without the carry threading `work` returns `None`.
++- `settlements::construction::stall_tests::a_real_fetch_refusal_is_retained_for_the_stall_report_without_debiting_stock`
++  asserts the tick records `executor_capacity`; without the bank fallback the
++  probe hides the chest and nothing is recorded.
++
++Both were run on the reverse-patched tree; see the validation table below.
++
++Control tree: `git diff HEAD > /tmp/F5Reland-tracked-fix.patch`
++(sha256 `e2a676b9004cdac85b9434b022590050eb8eb0350acb1b961dc978aa82877a15`),
++`git apply -R` on it (head `c31777b9b`, the reland), the two test runs below,
++then `git apply` to restore. Nothing else differed.
++
++## Validation
++
++| check | tree | receipt | result |
++|---|---|---|---|
++| one culture test (control) | `c31777b9b` reland, no fix | direct `cargo test` (see above) | FAILED 3.84 s (`85% … Remaining materials`) |
++| one culture test (control) | fix tree | direct `cargo test` (see above) | ok 1.84 s |
++| `settlements::construction` (module) | fix **A only** (carry threading) | `20261128T133326-test-zac9le3m` | 461/462; only `stall_tests::a_real_fetch_refusal_is_retained_for_the_stall_report_without_debiting_stock` failed (`None` vs `executor_capacity`) |
++| `settlements::construction` (module) | fix A+B, pre-rustfmt | `20261128T134011-test-p2r0qcax` | **462/462 passed** |
++| negative control (carry threading) | reverse patch on `c31777b9b` | direct `cargo test` | FAILED: `construction_tests.rs:1292` `Option::unwrap` on `None` (`work` returned `None`) |
++| negative control (bank fallback) | reverse patch on `c31777b9b` | direct `cargo test` | FAILED: `left: None, right: Some("executor_capacity")` (`construction_stall_tests.rs:145`) |
++| `run fmt` | fix tree | `20261128T135349-fmt-5wb3hwey` | passed (`--check`, exit 0) |
++| `run code-health` | fix tree | `20261128T135401-code-health-46fnmohw` | passed |
++| `settlements::construction` (module) | fix A+B, exact commit bytes | `20261128T135416-test-trefnfpq` | **462/462 passed**, exit 0 (830.7 s), includes all 66 tests the row listed |
++
