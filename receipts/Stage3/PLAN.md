@@ -17,19 +17,18 @@ in the ranked Stage3 queue. SpainInteg F3 needs an independent read-only
 persistence/custody review under the existing reviewer-vendor rule, not a
 worker assignment.
 
-Known gap: `worker-kimi2` is not visible in Main's live agent list. Neither of
-the new Kimi pool definitions has been verified by a dispatch in this session.
+Both slots were dispatched under D161 below.
 
-## D161 (2026-11-29): content cleanup and performance on two Kimi slots
+## D161 and D161b (2026-11-29): content cleanup and performance on two Kimi slots
 
-Owner: both fronts at once, one slice per session per slot, with the
-rust-anything loop adapted to Rust→Rust moves. Per slice: record the behaviour
-before touching it (test and assertion counts in a receipt), move by contract,
-byte-exact scripted spans, equal test/assert counts after, bench equivalence for
-a perf slice, shadow-equivalence where an old and a new path coexist, and the
-gate `cargo check -p <crate> --lib`, `run fmt`, `run code-health`, crate clippy
-with no new warnings, no new `unwrap`/`expect`/`panic!`, no test or expectation
-edits (a cheat guard: those retract the slice).
+Owner: both fronts at once, one slice per session per slot. For a Rust→Rust
+move, record behaviour before any edits (test and assertion counts in a
+receipt), move one contract-bound unit by byte-exact scripted spans, and
+keep test and assertion counts equal. Do not weaken tests, change expected
+values or tune a benchmark to make it pass. This is an order of work within
+`docs/RULES.md`, not a second rules file or a shadow-execution gate.
+Use `cargo check -p <crate> --lib`, `run fmt`, `run code-health` and crate clippy
+with no new warnings or new `unwrap`/`expect`/`panic!` in the moved code.
 
 - `worker-kimi` → content slices. First slice: **mc-blueprint**, using
   `wt/D128CutBlueprint` as the shape sample (that worktree already extracted
@@ -37,8 +36,9 @@ edits (a cheat guard: those retract the slice).
   370 commits behind main and is a sample, not a merge candidate).
 - `worker-kimi2` → performance. Profile a concrete run first (catalog load or a
   tick under bots), name the hotspot, the boundary, the correctness fence, the
-  effect and the removal path, and measure before/after on one tree and one
-  profile with the noise named.
+  effect and the removal path. Measure frozen base and candidate on the same
+  profile and workload in A/B/A/B order, with both sides' numbers and the
+  observed noise in the receipt.
 
 Second content slice after mc-blueprint: **the villager brain/building area**
 (`crates/mc-core/src/villager/`), chosen because it is the largest non-test
