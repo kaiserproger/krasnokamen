@@ -3,8 +3,13 @@ id = "CLIENT-HOLY-CHEST-STATIC-EFFECT-PLANES"
 title = "Holy chest battle rig draws static effect planes through the wearer"
 area = "client"
 severity = "minor"
-status = "open"
+status = "fixed"
 source = "Battle-video client commit 0b8a4350 removed the upstream animated effect bones that appeared as a static cloud of rings and crosses. The post-rename client has the same rig at assets/krasnokamen/models/entity/battle_holy_chest.json; the port needs real-client visual verification."
 repro = "client"
-regression = []
+regression = ["client:krasnokamen-client:entities::equipment::tests::holy_chest_omits_static_effect_planes_but_keeps_armor", "harness:scene-shot:native-cminor-holy-chest"]
 failing_first = "reported"
+proving_refs = ["harness:scene-shot:native-cminor-holy-chest"]
+proving_assertions = { "harness:scene-shot:native-cminor-holy-chest" = "holy_chest_layer_is_the_armour_set" }
+fix_commit = "client:b5fe4514ca246f7a717b2eaf8dc55b2f7b50957c"
+repro_check = "Pair: control client:f7d08f8b (the rig's 55d8b2c6 pre-image: 32 cubes, 1152 indices, 1.937 blocks tall around the wearer) and restore client:b5fe4514ca (= fix_commit) on the candidate core tree; scene native-cminor-holy-chest. An armour stand wearing an iron chestplate whose equippable asset is krasnokamen_battle:holy selects minecraft:battle_holy_chest#main, and the frame's largest Armor* slice is that rig: the restore reports 720 indices (20 six-face cubes) 0.995 blocks tall (min y 160.706), the control 1152 indices at 1.937 blocks (spans 1.938 x 1.937 x 0.873, min y 160.689); the proving assertion holy_chest_layer_is_the_armour_set reds on the control's index count, and the 1.4-block bound reds holy_chest_has_no_effect_cloud too. The scene needs the battle pack on the client's resource stack (KRASNOKAMEN_CLIENT_RESOURCE_PACKS=<client>/assets/battle_video), because assets/krasnokamen_battle/equipment/holy.json is not in the vanilla pack. Unit ref holy_chest_omits_static_effect_planes_but_keeps_armor is green at the restore. Real-client receipts: receipts/CMinor/CLIENT-HOLY-CHEST-STATIC-EFFECT-PLANES/restore/result.json (passed) and .../control/result.json (failed at the proving assertion); hunk map docs/bugs/promotions/CLIENT-HOLY-CHEST-STATIC-EFFECT-PLANES.hunks.md."
+promotion = "docs/bugs/promotions/CLIENT-HOLY-CHEST-STATIC-EFFECT-PLANES.json"

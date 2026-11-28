@@ -1,0 +1,65 @@
+{
+  "id": "CLIENT-HOLY-CHEST-STATIC-EFFECT-PLANES",
+  "verdict": "promoted",
+  "fix_commit": "client:b5fe4514ca246f7a717b2eaf8dc55b2f7b50957c",
+  "fix_commit_full": "b5fe4514ca246f7a717b2eaf8dc55b2f7b50957c",
+  "promoted_at": "2026-11-28T12:52:56+00:00",
+  "tree_head": "6673725f0551cc9e5fc684ac436b9822f6a895d9",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "client_fix": true,
+  "control_tree": "client",
+  "control": "client_receipt_pair",
+  "negative_control": {
+    "path": "/run/media/kaiserroman/games/solaris-work/receipts/CMinor/CLIENT-HOLY-CHEST-STATIC-EFFECT-PLANES/control/result.json",
+    "client_head": "f7d08f8b8467c430b83e7c441422c0ca37ae1904",
+    "server_binary_sha256": "114a79b856a62043baf8b4fd5b3231af297d5be34830592be8cea1fbf8e4dfa8",
+    "red": [
+      "harness:scene-shot:native-cminor-holy-chest"
+    ],
+    "states": {
+      "harness:scene-shot:native-cminor-holy-chest": "red"
+    }
+  },
+  "restored": {
+    "path": "/run/media/kaiserroman/games/solaris-work/receipts/CMinor/CLIENT-HOLY-CHEST-STATIC-EFFECT-PLANES/restore/result.json",
+    "client_head": "b5fe4514ca246f7a717b2eaf8dc55b2f7b50957c",
+    "server_binary_sha256": "114a79b856a62043baf8b4fd5b3231af297d5be34830592be8cea1fbf8e4dfa8",
+    "green": [
+      "harness:scene-shot:native-cminor-holy-chest"
+    ],
+    "states": {
+      "harness:scene-shot:native-cminor-holy-chest": "green"
+    },
+    "tree_head": "6673725f0551cc9e5fc684ac436b9822f6a895d9",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/receipts/CMinor/CLIENT-HOLY-CHEST-STATIC-EFFECT-PLANES/restore/result.json",
+    "client_head": "b5fe4514ca246f7a717b2eaf8dc55b2f7b50957c",
+    "server_binary_sha256": "114a79b856a62043baf8b4fd5b3231af297d5be34830592be8cea1fbf8e4dfa8",
+    "green": [
+      "harness:scene-shot:native-cminor-holy-chest"
+    ],
+    "states": {
+      "harness:scene-shot:native-cminor-holy-chest": "green"
+    },
+    "tree_head": "6673725f0551cc9e5fc684ac436b9822f6a895d9",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "client_control_delta": {
+    "fix_patch_id": "e79ad08f5c67f1c2c9a80029b5df7d806ff25ea8",
+    "paths": [
+      "assets/krasnokamen/models/entity/battle_holy_chest.json"
+    ]
+  },
+  "candidate_refs": {
+    "client:krasnokamen-client:entities::equipment::tests::holy_chest_omits_static_effect_planes_but_keeps_armor": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/CMinorA/.analysis/validation/20261128T124855-ledger-promote-40az3wcp"
+}

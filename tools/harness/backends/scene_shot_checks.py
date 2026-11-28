@@ -1804,7 +1804,7 @@ def check_entity_relative_trajectory(probe: ProbeSteps, artifact: Path, *,
     probe.check("relative_trajectory_returns_the_client_to_the_origin",
                 drift <= RELATIVE_TRAJECTORY_TOLERANCE)
 CMINOR_SHOTS = ("empty", "chicken", "cold-chicken", "cold-cow", "cold-calf", "warm-cow",
-                "warm-calf", "nautilus")
+                "warm-calf", "nautilus", "holy-chest")
 
 
 def _cminor_frames(probe: ProbeSteps, artifact: Path):
@@ -1873,6 +1873,72 @@ def _cminor_subject(probe: ProbeSteps, artifact: Path, shots, name: str, types: 
     if record is None:
         return None
     return record, layer, spans
+
+
+# CLIENT-HOLY-CHEST-STATIC-EFFECT-PLANES: the authored battle chest is 20 six-face cubes
+# (`battle_holy_chest.json`, one cube per bone over body/right_arm/left_arm), i.e. 120 quads =
+# 720 indices; the pre-image adds twelve effect-plane bones (32 cubes = 1152 indices) whose
+# rings and crosses reach 1.937 blocks tall around the wearer. Measured on the pair's own
+# pinned clients (armour stand, fixed pad): restore 720 indices / 0.995 blocks, control 1152 /
+# 1.937, so the 1.4-block bound sits 0.4 clear of both.
+CMINOR_HOLY_CHEST_INDICES = 720
+CMINOR_HOLY_CHEST_MAX_HEIGHT = 1.4
+
+
+def check_cminor_holy_chest(probe: ProbeSteps, artifact: Path) -> None:
+    """CLIENT-HOLY-CHEST-STATIC-EFFECT-PLANES: the battle chest draws armour, not effect planes.
+
+    `55d8b2c6` removed the twelve static effect bones (a ~2-block cloud of gold rings and white
+    crosses) from the Armor of the Ages chest rig, leaving one six-face cube on each of the
+    twenty armour bones. An armour stand wearing `krasnokamen_battle:holy` in its chest slot
+    selects `minecraft:battle_holy_chest#main` (`equipment::battle_armor_rig`, asset
+    `krasnokamen_battle:holy` + slot 4), and the armour layer's own slice reports both numbers:
+    the authored set is 720 indices 0.995 blocks tall, the pre-image 1152 indices 1.937 blocks.
+    """
+    shots = _cminor_frames(probe, artifact)
+    ref, frame = shots["empty"][0], shots["holy-chest"][0]
+
+    def armour(candidate):
+        slices = [layer for layer in candidate
+                  if str(layer.get("material") or "").startswith("Armor")
+                  and int(layer.get("indices") or 0) > 0]
+        return max(slices, key=lambda layer: int(layer.get("indices") or 0)) if slices else None
+
+    empty_layers = (ref.get("entity_extraction") or {}).get("entity_layer_geometry") or []
+    extraction = frame.get("entity_extraction") or {}
+    layers = extraction.get("entity_layer_geometry") or []
+    probe.check("empty_frame_has_no_armour", armour(empty_layers) is None)
+    dump = artifact / "cminor-holy-chest-entities.json"
+    dumped = []
+    if dump.is_file():
+        dumped = (json.loads(dump.read_text()).get("entities") or [])
+    probe.report["cminor_holy_chest_records"] = extraction.get("entities")
+    probe.report["cminor_holy_chest_unrendered"] = extraction.get("unrendered")
+    probe.report["cminor_holy_chest_dump_entities"] = [e.get("entity_type") for e in dumped]
+    probe.check("holy_chest_reached_client",
+                int(extraction.get("eligible") or 0) >= 1
+                and any(e.get("entity_type") == "minecraft:armor_stand" for e in dumped))
+    probe.check("holy_chest_cpu_path", int(extraction.get("crowd") or 0) == 0)
+    layer = armour(layers)
+    probe.report["cminor_holy_chest_layers"] = layers
+    probe.check("holy_chest_layer_present", layer is not None)
+    if layer is None:
+        probe.check("holy_chest_layer_is_the_armour_set", False)
+        return
+    indices = int(layer.get("indices") or 0)
+    spans = [round(float(layer["max"][axis]) - float(layer["min"][axis]), 4) for axis in range(3)]
+    probe.report["cminor_holy_chest_material"] = layer.get("material")
+    probe.report["cminor_holy_chest_indices"] = indices
+    probe.report["cminor_holy_chest_spans"] = spans
+    probe.report["cminor_holy_chest_min_y"] = round(float(layer["min"][1]), 4)
+    # The authored armour set is exactly 720 indices and 0.995 blocks tall; the pre-image's
+    # twelve effect planes are 1152 indices and 1.937 blocks, so both bounds separate the pair.
+    probe.check("holy_chest_layer_is_the_armour_set", indices == CMINOR_HOLY_CHEST_INDICES)
+    probe.check("holy_chest_has_no_effect_cloud", spans[1] <= CMINOR_HOLY_CHEST_MAX_HEIGHT)
+    probe.report["visual_review_required"] = [
+        "Inspect holy-chest.png: the index count and height prove the authored cube set, not "
+        "every texel of the armour art."
+    ]
 
 
 # The pad top is y=160; every subject is summoned standing on it.
