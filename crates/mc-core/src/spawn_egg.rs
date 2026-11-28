@@ -192,7 +192,7 @@ pub(crate) fn use_on(
         return configure_spawner(state, actor, hand, clicked, type_id, &stack_snapshot, false);
     }
     if state.difficulty == mc_survival::Difficulty::Peaceful
-        && blueprint.category == crate::blueprint::MobCategory::Monster
+        && blueprint.category == mc_data::entity_types::MobCategory::Monster
     {
         return true;
     }

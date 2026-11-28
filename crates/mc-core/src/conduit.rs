@@ -254,7 +254,7 @@ fn attack_target(state: &TickState, pos: BlockPos) -> Option<EntitySlot> {
                     && distance(pos, state.entities.pos(slot)) < 64.0
                     && wet(state, state.entities.pos(slot))
                     && matches!(body.kind, EntityKind::Mob { type_id } if state.registry
-                        .blueprint(type_id).is_some_and(|b| b.category == crate::blueprint::MobCategory::Monster))
+                        .blueprint(type_id).is_some_and(|b| b.category == mc_data::entity_types::MobCategory::Monster))
                     && target.is_none_or(|previous| body.id < state.entities.body(previous).id)
                 {
                     target = Some(slot);

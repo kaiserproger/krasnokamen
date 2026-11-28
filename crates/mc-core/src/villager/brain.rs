@@ -303,7 +303,7 @@ fn stand_up(state: &mut TickState, slot: EntitySlot, baby: bool) {
     let Some(blueprint) = state.registry.blueprint(type_id) else {
         return;
     };
-    let (width, height) = crate::blueprint::blueprint_dimensions(blueprint, baby, false);
+    let (width, height) = mc_blueprint::blueprint_dimensions(blueprint, baby, false);
     state.entities.set_half_width(slot, width);
     state.entities.body_mut(slot).height = height;
     let cell = at(state.entities.pos(slot));

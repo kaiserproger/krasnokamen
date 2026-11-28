@@ -195,7 +195,7 @@ fn item_frame_generation_support_and_wal_recovery() {
     assert_eq!(displayed(&restarted, slot), Some(&elytra));
     assert_eq!(
         restarted.entities.body(slot).movement,
-        crate::blueprint::MovementClass::Stationary
+        mc_blueprint::MovementClass::Stationary
     );
     let (_, chunks, _) = crate::core::checkpoint_data_for(&restarted, restarted.tick);
     let native = crate::native_checkpoint::encode_entities(

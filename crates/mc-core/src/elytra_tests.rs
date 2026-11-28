@@ -148,7 +148,7 @@ fn elytra_start_checks_airborne_equipment_fluid_riding_and_levitation() {
         if condition == "valid" {
             assert_eq!(
                 state.entities.body(slot).height,
-                crate::blueprint::PLAYER_FALL_FLYING_HEIGHT
+                mc_blueprint::PLAYER_FALL_FLYING_HEIGHT
             );
             start(&mut state);
             assert_eq!(
@@ -286,7 +286,7 @@ fn elytra_fast_glide_is_not_corrected_and_shallow_descent_resets_fall_damage() {
     assert_ne!(state.entities.row(slot).appearance.pose, 1);
     assert_eq!(
         state.entities.body(slot).height,
-        crate::blueprint::PLAYER_BODY.height
+        mc_blueprint::PLAYER_BODY.height
     );
     assert_eq!(state.players[&player].vitals.health, 20.0);
     assert!(
@@ -421,7 +421,7 @@ fn elytra_rejoin_restores_flight_pose_and_worn_equipment() {
     );
     assert_eq!(
         state.entities.body(slot).height,
-        crate::blueprint::PLAYER_FALL_FLYING_HEIGHT
+        mc_blueprint::PLAYER_FALL_FLYING_HEIGHT
     );
     assert_eq!(state.players[&restored].inventory.slots[38].damage, Some(1));
 }

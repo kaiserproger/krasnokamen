@@ -9,13 +9,13 @@ use std::sync::Arc;
 
 use mc_physics::BlockMaterial;
 
-use crate::blueprint::{GoalKind, MobBlueprint};
 use crate::boundary::ExplosionEvent;
 use crate::entities::{EntityKind, EntitySlot};
 use crate::intent::{Footprint, Intent, IntentKind};
 use crate::natural_spawn::Rng;
 use crate::target_grid::TargetGrid;
 use crate::tick::TickState;
+use mc_blueprint::{GoalKind, MobBlueprint};
 use mc_data::entity_data_value::EntityDataValue;
 use mc_domain::EntityId;
 use mc_survival::Difficulty;
@@ -148,7 +148,7 @@ pub(crate) fn refresh_targets(state: &mut TickState) {
                                 block.max(sky.saturating_sub(sky_darken)) < 8
                             })
                     })
-                || (blueprint.category == crate::blueprint::MobCategory::Monster
+                || (blueprint.category == mc_data::entity_types::MobCategory::Monster
                     && state.difficulty == Difficulty::Peaceful)
             {
                 return false;
@@ -719,7 +719,7 @@ pub(crate) fn ignite(
 /// Advance a swell fuse (vanilla `SwellGoal`): it starts within the
 /// blueprint's reach of a visible player, keeps burning while the player
 /// stays within 7 blocks in sight and loses a tick per tick otherwise. The
-/// fuse length and blast are the blueprint's [`Capabilities::explodes`](crate::blueprint::Capabilities::explodes).
+/// fuse length and blast are the blueprint's [`Capabilities::explodes`](mc_blueprint::Capabilities::explodes).
 fn swell(
     state: &mut TickState,
     intents: &mut Vec<Intent>,
@@ -758,7 +758,7 @@ fn swell(
     } else {
         fuse.saturating_sub(1)
     };
-    if Some(crate::blueprint::wire_type_id(type_id)) == *CREEPER_WIRE_TYPE {
+    if Some(mc_blueprint::wire_type_id(type_id)) == *CREEPER_WIRE_TYPE {
         set_extra(
             state,
             slot,

@@ -20,12 +20,11 @@ use std::collections::HashMap;
 use mc_data::ItemStack;
 use uuid::Uuid;
 
-use crate::blueprint::{
-    Goal, GoalKind, MobBlueprint, MobCategory, MobParams, MovementClass, Sensors,
-};
 use crate::entities::EntitySlot;
 use crate::intent::{DamageSource, Footprint, Intent, IntentKind};
 use crate::tick::TickState;
+use mc_blueprint::{Goal, GoalKind, MobBlueprint, MobParams, MovementClass, Sensors};
+use mc_data::entity_types::MobCategory;
 use mc_domain::EntityId;
 use mc_survival::DamageKind;
 
@@ -647,7 +646,7 @@ pub(crate) fn extend_blueprints(
                 category: MobCategory::Misc,
                 wool: false,
                 spawn_weight: 0,
-                capabilities: crate::blueprint::Capabilities::default(),
+                capabilities: mc_blueprint::Capabilities::default(),
             },
         ));
     }

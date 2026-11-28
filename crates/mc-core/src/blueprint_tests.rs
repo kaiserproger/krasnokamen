@@ -3,11 +3,11 @@
 
 use std::sync::Arc;
 
-use crate::blueprint::{CUSTOM_TYPE_FLAG, MobBlueprintDef, MovementClass, wire_type_id};
 use crate::hostile::CREEPER_SWELL_DIR_INDEX;
 use crate::hostile_tests::setup;
 use crate::registry::CoreRegistry;
 use crate::tick::{TickState, run_tick};
+use mc_blueprint::{CUSTOM_TYPE_FLAG, MobBlueprintDef, MovementClass, wire_type_id};
 use mc_data::entity_data_value::EntityDataValue;
 use mc_domain::EntityId;
 
@@ -269,7 +269,7 @@ fn out_of_range_and_unsupported_definitions_are_load_errors() {
         .register_blueprint(definition(&sky_creeper()))
         .expect_err("duplicate id");
     assert!(duplicate.to_string().contains("already registered"));
-    for ordinal in 1..crate::blueprint::limits::MAX_CUSTOM_BLUEPRINTS {
+    for ordinal in 1..mc_blueprint::limits::MAX_CUSTOM_BLUEPRINTS {
         let mut next = sky_creeper();
         next["id"] = serde_json::json!(format!("example:sky_creeper_{ordinal}"));
         registry
@@ -311,7 +311,7 @@ fn vanilla_capability_tables_name_registered_blueprints() {
         capable("minecraft:creeper")
             .explodes
             .map(|blast| blast.fuse_ticks),
-        Some(crate::blueprint::FUSE_TICKS)
+        Some(mc_blueprint::FUSE_TICKS)
     );
     for name in [
         "minecraft:cod",
@@ -320,14 +320,20 @@ fn vanilla_capability_tables_name_registered_blueprints() {
         "minecraft:pufferfish",
         "minecraft:tadpole",
     ] {
-        assert_eq!(capable(name).aquatic, crate::species::AquaticControl::Fish);
+        assert_eq!(
+            capable(name).aquatic,
+            mc_blueprint::species::AquaticControl::Fish
+        );
     }
     for name in ["minecraft:squid", "minecraft:glow_squid"] {
-        assert_eq!(capable(name).aquatic, crate::species::AquaticControl::Squid);
+        assert_eq!(
+            capable(name).aquatic,
+            mc_blueprint::species::AquaticControl::Squid
+        );
     }
     assert_eq!(
         capable("minecraft:dolphin").aquatic,
-        crate::species::AquaticControl::Dolphin
+        mc_blueprint::species::AquaticControl::Dolphin
     );
     for name in [
         "minecraft:copper_golem",
@@ -381,7 +387,7 @@ fn a_summoned_villager_keeps_the_contract_body_through_the_appearance_refresh() 
         .entity_types
         .id_of(&mc_data::Identifier::parse("minecraft:villager").unwrap())
         .unwrap();
-    let contract = crate::blueprint::contract_dimensions("minecraft:villager");
+    let contract = mc_blueprint::contract_dimensions("minecraft:villager");
     for age in [0_i32, -200] {
         let villager = state.spawn_mob(villager_type, centre, 20.0);
         let slot = state.entities.slot_of(villager).unwrap();
@@ -422,7 +428,7 @@ fn body_sizes_come_from_the_vanilla_entity_contract() {
             .id_of(&mc_data::Identifier::parse(name).unwrap())
             .expect("vanilla type");
         let blueprint = registry.blueprint(id).expect("blueprint");
-        let dimensions = crate::blueprint::contract_dimensions(name);
+        let dimensions = mc_blueprint::contract_dimensions(name);
         assert_eq!(blueprint.half_width, dimensions.half_width(), "{name}");
         assert_eq!(blueprint.height, dimensions.height, "{name}");
         // Independent oracle: the literal f32 contract value, not a second call.
@@ -431,7 +437,7 @@ fn body_sizes_come_from_the_vanilla_entity_contract() {
             assert_eq!(blueprint.height, 1.95_f32 as f64, "{name}");
         }
     }
-    let zombie = crate::blueprint::contract_dimensions("minecraft:zombie");
+    let zombie = mc_blueprint::contract_dimensions("minecraft:zombie");
     assert_eq!(zombie.half_width(), f64::from(0.6_f32) / 2.0);
     assert_ne!(
         zombie.half_width(),
@@ -439,24 +445,15 @@ fn body_sizes_come_from_the_vanilla_entity_contract() {
         "the f64 literal is not the contract width"
     );
     assert_eq!(
-        crate::blueprint::PLAYER_BODY.half_width(),
+        mc_blueprint::PLAYER_BODY.half_width(),
         f64::from(0.6_f32) / 2.0
     );
-    assert_eq!(crate::blueprint::PLAYER_BODY.height, f64::from(1.8_f32));
+    assert_eq!(mc_blueprint::PLAYER_BODY.height, f64::from(1.8_f32));
+    assert_eq!(mc_blueprint::PLAYER_FALL_FLYING_HEIGHT, f64::from(0.6_f32));
+    assert_eq!(mc_blueprint::PLAYER_CROUCHING_HEIGHT, f64::from(1.5_f32));
     assert_eq!(
-        crate::blueprint::PLAYER_FALL_FLYING_HEIGHT,
-        f64::from(0.6_f32)
-    );
-    assert_eq!(
-        crate::blueprint::PLAYER_CROUCHING_HEIGHT,
-        f64::from(1.5_f32)
-    );
-    assert_eq!(
-        crate::blueprint::FALLING_BLOCK_BODY.half_width(),
+        mc_blueprint::FALLING_BLOCK_BODY.half_width(),
         f64::from(0.98_f32) / 2.0
     );
-    assert_eq!(
-        crate::blueprint::FALLING_BLOCK_BODY.height,
-        f64::from(0.98_f32)
-    );
+    assert_eq!(mc_blueprint::FALLING_BLOCK_BODY.height, f64::from(0.98_f32));
 }

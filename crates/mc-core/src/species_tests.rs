@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
-use crate::blueprint::{GoalKind, MovementClass};
 use crate::boundary::ChunkPos;
 use crate::entities::EntityKind;
 use crate::intent::{Footprint, Intent, IntentKind};
 use crate::registry::CoreRegistry;
 use crate::tick::{TickState, run_tick};
+use mc_blueprint::{GoalKind, MovementClass};
 use mc_domain::EntityId;
 
 const BASELINES: &[&str] = &[
@@ -277,7 +277,7 @@ fn loaded_food_tags_drive_breeding_but_not_horse_healing_food() {
             ),
         ]),
     )]));
-    crate::species::apply_food_tags(&tags, &mut registry.blueprints);
+    mc_blueprint::species::apply_food_tags(&tags, &mut registry.blueprints);
     for name in ["cow", "mooshroom"] {
         assert_eq!(
             registry

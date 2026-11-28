@@ -586,7 +586,7 @@ fn bred_calf_takes_one_parents_variant_by_coin_like_vanilla() {
             &mc_data::Identifier::parse(format!("minecraft:{variant}")).unwrap(),
         )
         .unwrap();
-        let (index, value) = crate::blueprint::variant_data(&name, id).unwrap();
+        let (index, value) = mc_blueprint::variant_data(&name, id).unwrap();
         let mut seen = [false; 2];
         for tick in 0..64u64 {
             state.tick = tick;

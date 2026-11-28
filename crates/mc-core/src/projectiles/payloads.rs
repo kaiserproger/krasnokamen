@@ -388,7 +388,7 @@ fn potion_color(stack: &ItemStack) -> i32 {
     }
 }
 
-/// Instant health/damage swap for [`Capabilities::inverted_healing`](crate::blueprint::Capabilities::inverted_healing).
+/// Instant health/damage swap for [`Capabilities::inverted_healing`](mc_blueprint::Capabilities::inverted_healing).
 fn inverted(state: &TickState, target: EntityId) -> bool {
     let Some(slot) = state.entities.slot_of(target) else {
         return false;
@@ -1181,12 +1181,12 @@ fn hatch(
             if let Some((_, value)) = appearance
                 .extra
                 .iter_mut()
-                .find(|(at, _)| *at == crate::blueprint::CHICKEN_VARIANT_DATA_INDEX)
+                .find(|(at, _)| *at == mc_blueprint::CHICKEN_VARIANT_DATA_INDEX)
             {
                 *value = mc_data::entity_data_value::EntityDataValue::ChickenVariant(data);
             } else {
                 appearance.extra.push((
-                    crate::blueprint::CHICKEN_VARIANT_DATA_INDEX,
+                    mc_blueprint::CHICKEN_VARIANT_DATA_INDEX,
                     mc_data::entity_data_value::EntityDataValue::ChickenVariant(data),
                 ));
             }
@@ -1368,7 +1368,7 @@ pub(crate) fn breaks_armor_stand(state: &TickState, target: EntityId) -> bool {
         .is_some_and(|slot| crate::armor_stand::is_stand(state, slot))
 }
 
-fn mob_capabilities(state: &TickState, target: EntityId) -> crate::blueprint::Capabilities {
+fn mob_capabilities(state: &TickState, target: EntityId) -> mc_blueprint::Capabilities {
     state
         .entities
         .slot_of(target)

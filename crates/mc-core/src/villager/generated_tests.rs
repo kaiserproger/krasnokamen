@@ -589,7 +589,7 @@ fn checkpoint_roundtrip(entity_type: &'static str) {
         assert!(restored.entities.row(slot).controls.no_ai);
         assert_eq!(
             restored.entities.body(slot).movement,
-            crate::blueprint::MovementClass::Stationary
+            mc_blueprint::MovementClass::Stationary
         );
         assert_eq!(
             restored.entities.row(slot).appearance.extra,

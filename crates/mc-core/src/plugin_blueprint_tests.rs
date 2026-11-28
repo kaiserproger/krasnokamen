@@ -112,8 +112,8 @@ fn guest_sky_creeper_spawns_flies_and_survives_checkpoint_restart() {
             .registry
             .entity_type_id("sky-creeper:sky_creeper")
             .unwrap();
-        assert_ne!(key & crate::blueprint::CUSTOM_TYPE_FLAG, 0);
-        assert_eq!(crate::blueprint::wire_type_id(key), spawned.type_id);
+        assert_ne!(key & mc_blueprint::CUSTOM_TYPE_FLAG, 0);
+        assert_eq!(mc_blueprint::wire_type_id(key), spawned.type_id);
         let record = recovered
             .dimensions
             .values()

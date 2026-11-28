@@ -11,7 +11,7 @@ use super::{
     MOTION_PHASE_SHIFT, MOTION_PLAYER, MOTION_QUIET_TIMERS, MOTION_REST, MOTION_SPECIAL,
     MOTION_TARGETLESS_WANDER_REST, MOTION_WANDER_REST, PICKUP_DELAY_NEVER,
 };
-use crate::blueprint::MovementClass;
+use mc_blueprint::MovementClass;
 
 /// Exact tick native-motion gate shared with the entity phase. Corpses move
 /// only through `tick::dying` (vanilla dead bodies run no AI).
@@ -144,7 +144,7 @@ pub(super) fn motion_flags_for(
             )
             && !crate::dolphin::is_dolphin(type_id)
         {
-            let chaser = blueprint.has_goal(crate::blueprint::GoalKind::MeleeChase)
+            let chaser = blueprint.has_goal(mc_blueprint::GoalKind::MeleeChase)
                 || matches!(
                     special,
                     Some(crate::hostile::Special::Ranged | crate::hostile::Special::Swell)

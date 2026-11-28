@@ -25,7 +25,7 @@ fn step(state: &mut TickState, mob: EntityId, player: EntityId, tick: u64) -> Ve
         state,
         &mut intents,
         mob,
-        crate::blueprint::GoalKind::SonicBoom,
+        mc_blueprint::GoalKind::SonicBoom,
         &crate::target_grid::TargetGrid::linear(&targets),
     );
     intents

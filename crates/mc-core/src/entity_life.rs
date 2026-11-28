@@ -210,21 +210,21 @@ pub(crate) fn can_breed_in(
         return false;
     };
     match blueprint.capabilities.breeding {
-        crate::blueprint::BreedingRule::TamedStanding => {
+        mc_blueprint::BreedingRule::TamedStanding => {
             row.entity_life.tamed && !row.entity_life.sitting
         }
-        crate::blueprint::BreedingRule::TamedOneStanding => {
+        mc_blueprint::BreedingRule::TamedOneStanding => {
             // Vanilla feeds a sitting cat into love; only a both-sitting
             // pair refuses the birth (checked in `breeding::valid`).
             row.entity_life.tamed
         }
-        crate::blueprint::BreedingRule::TamedHealthyUnmounted => {
+        mc_blueprint::BreedingRule::TamedHealthyUnmounted => {
             row.entity_life.tamed
                 && !crate::mounts::occupied(entities, &row.entity_life.mount)
                 && row.health >= blueprint.params.max_health
         }
-        crate::blueprint::BreedingRule::Sterile => false,
-        crate::blueprint::BreedingRule::Unrestricted => true,
+        mc_blueprint::BreedingRule::Sterile => false,
+        mc_blueprint::BreedingRule::Unrestricted => true,
     }
 }
 
@@ -245,7 +245,7 @@ pub(crate) fn can_breed_untamed(
     };
     matches!(
         blueprint.capabilities.breeding,
-        crate::blueprint::BreedingRule::Unrestricted
+        mc_blueprint::BreedingRule::Unrestricted
     )
 }
 
@@ -290,11 +290,11 @@ pub fn restore_appearance(body: &crate::entities::Body, row: &mut ColdRow) {
         return;
     };
     let Some(contract) = mc_data::entity_types::entity_type_contract_26_1_2_by_protocol_id(
-        crate::blueprint::wire_type_id(type_id),
+        mc_blueprint::wire_type_id(type_id),
     ) else {
         return;
     };
-    if crate::blueprint::ageable(contract.name) || contract.name == "minecraft:tadpole" {
+    if mc_blueprint::ageable(contract.name) || contract.name == "minecraft:tadpole" {
         crate::golden_dandelion::sync(row);
     }
     // Custom tame-health attributes were captured natively; presentation alone
@@ -302,7 +302,7 @@ pub fn restore_appearance(body: &crate::entities::Body, row: &mut ColdRow) {
     crate::taming::restore(
         row,
         contract.name,
-        type_id & crate::blueprint::CUSTOM_TYPE_FLAG == 0 && contract.name == "minecraft:wolf",
+        type_id & mc_blueprint::CUSTOM_TYPE_FLAG == 0 && contract.name == "minecraft:wolf",
     );
     if contract.name == "minecraft:frog" {
         let appearance = Arc::make_mut(&mut row.appearance);
@@ -353,7 +353,7 @@ fn inherited_variant(
     type_id: u32,
 ) -> Option<(u8, mc_data::entity_data_value::EntityDataValue)> {
     let name = &state.registry.blueprint(type_id)?.name;
-    let (index, _) = crate::blueprint::variant_data(name, 0)?;
+    let (index, _) = mc_blueprint::variant_data(name, 0)?;
     let (low, high) = if actor < partner {
         (actor, partner)
     } else {
@@ -611,7 +611,7 @@ fn harvest(
             return Some(Harvest::ShearWool);
         }
         if wool & 0x10 == 0 {
-            for (color, dye) in crate::blueprint::DYE_COLORS.iter().enumerate() {
+            for (color, dye) in mc_blueprint::DYE_COLORS.iter().enumerate() {
                 if name
                     .strip_prefix("minecraft:")
                     .and_then(|name| name.strip_suffix("_dye"))
@@ -719,7 +719,7 @@ pub fn interact(
         }
     } else if can_feed(body, row)
         && can_breed(state, body, row)
-        && blueprint.has_goal(crate::blueprint::GoalKind::Breed)
+        && blueprint.has_goal(mc_blueprint::GoalKind::Breed)
         && !held.is_empty()
         && blueprint.breed_food.contains(&held.item_id)
     {
@@ -821,7 +821,7 @@ pub fn apply(state: &mut TickState, actor: EntityId, plan: &HarvestPlan) {
             let wool = crate::tick::wool_of(&state.entities.row(slot).appearance);
             let name = format!(
                 "minecraft:{}_wool",
-                crate::blueprint::DYE_COLORS[usize::from(wool & 15)]
+                mc_blueprint::DYE_COLORS[usize::from(wool & 15)]
             );
             if let Some(id) = item(state, &name) {
                 let count =

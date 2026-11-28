@@ -10,14 +10,11 @@ use std::sync::Arc;
 
 use uuid::Uuid;
 
-use crate::{
-    blueprint::MovementClass,
-    boundary::{ChunkPos, EntityAppearance, EntityView},
-};
+use crate::boundary::{ChunkPos, EntityAppearance, EntityView};
 pub(crate) use hot::HotRow;
 #[cfg(test)]
 pub(crate) use hot::take_cold_row_reads;
-use mc_domain::EntityId;
+use {mc_blueprint::MovementClass, mc_domain::EntityId};
 
 mod hot;
 mod motion_gate;
@@ -1237,7 +1234,7 @@ impl EntityStore {
             // present as theirs (ADR 0016).
             type_id: match body.kind {
                 EntityKind::Player { .. } => player_type_id(),
-                EntityKind::Mob { type_id } => crate::blueprint::wire_type_id(type_id),
+                EntityKind::Mob { type_id } => mc_blueprint::wire_type_id(type_id),
                 EntityKind::Item { type_id } | EntityKind::ExperienceOrb { type_id } => type_id,
             },
             position: self.pos[slot],

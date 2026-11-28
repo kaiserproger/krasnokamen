@@ -1009,7 +1009,7 @@ fn expired_hostile_and_tnt_cart_each_emit_one_tombstone() {
         &mut s,
         &mut Vec::new(),
         vex,
-        crate::blueprint::GoalKind::VexLife,
+        mc_blueprint::GoalKind::VexLife,
         &crate::target_grid::TargetGrid::linear(&[]),
     );
     assert!(s.entities.slot_of_any(vex).is_none());

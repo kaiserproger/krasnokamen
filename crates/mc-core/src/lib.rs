@@ -25,7 +25,6 @@ pub mod block_ticks;
 pub(crate) mod block_tools;
 #[cfg(test)]
 mod block_tools_tests;
-pub mod blueprint;
 #[cfg(test)]
 mod blueprint_family_tests;
 mod books;
@@ -214,7 +213,6 @@ pub mod sleep;
 mod sniffer;
 mod spawn_egg;
 pub mod special_mobs;
-pub mod species;
 mod statistics;
 mod strider;
 pub mod taming;

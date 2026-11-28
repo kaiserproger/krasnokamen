@@ -893,7 +893,7 @@ fn every_production_biome_spawn_entry_has_a_selectable_native_blueprint() {
         let type_id = registry.entity_types.id_of(&entry.entity_type).unwrap();
         assert_eq!(
             registry.blueprint(type_id).unwrap().movement,
-            crate::blueprint::MovementClass::Swimmer
+            mc_blueprint::MovementClass::Swimmer
         );
     }
 }

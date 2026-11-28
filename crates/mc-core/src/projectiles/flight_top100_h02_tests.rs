@@ -682,7 +682,7 @@ fn shooter_grid_preserves_linear_target_ties_and_projectile_ownership() {
             &mut state,
             &mut Vec::new(),
             shooter,
-            crate::blueprint::GoalKind::HomingShot,
+            mc_blueprint::GoalKind::HomingShot,
             &grid,
         );
         let record = state

@@ -531,7 +531,7 @@ fn drain_one_move_per_publish(out: &TickOutput, viewer: &mut ViewerState) -> Vec
 
 #[test]
 fn changed_motion_preserves_deadline_appearance_and_credit_cadence() {
-    use mc_core::blueprint::MovementClass;
+    use mc_blueprint::MovementClass;
     use mc_core::entities::{ColdFields, EntityKind, EntityStore};
 
     let mut store = EntityStore::default();
@@ -650,7 +650,7 @@ fn changed_motion_preserves_deadline_appearance_and_credit_cadence() {
 /// would send: one per due tick, against the latest position. Once it stops, it costs one more visit.
 #[test]
 fn armed_rows_skip_intermediate_ticks_and_deliver_at_the_deadline() {
-    use mc_core::blueprint::MovementClass;
+    use mc_blueprint::MovementClass;
     use mc_core::entities::{ColdFields, EntityKind, EntityStore};
 
     let mut store = EntityStore::default();
@@ -768,7 +768,7 @@ struct Mover {
 
 impl Mover {
     fn new() -> Self {
-        use mc_core::blueprint::MovementClass;
+        use mc_blueprint::MovementClass;
         use mc_core::entities::{ColdFields, EntityKind, EntityStore};
 
         let mut store = EntityStore::default();

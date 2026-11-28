@@ -168,7 +168,7 @@ fn validate_binding(
         }
         let type_id = match target_world.entities.body(slot).kind {
             crate::entities::EntityKind::Player { .. } => crate::entities::player_type_id(),
-            crate::entities::EntityKind::Mob { type_id } => crate::blueprint::wire_type_id(type_id),
+            crate::entities::EntityKind::Mob { type_id } => mc_blueprint::wire_type_id(type_id),
             crate::entities::EntityKind::Item { type_id }
             | crate::entities::EntityKind::ExperienceOrb { type_id } => type_id,
         };

@@ -564,7 +564,7 @@ pub(crate) fn wool_of(appearance: &EntityAppearance) -> u8 {
         .iter()
         .find_map(|(index, value)| match value {
             mc_data::entity_data_value::EntityDataValue::Byte(byte)
-                if *index == crate::blueprint::SHEEP_WOOL_DATA_INDEX =>
+                if *index == mc_blueprint::SHEEP_WOOL_DATA_INDEX =>
             {
                 Some(*byte as u8)
             }
@@ -579,12 +579,12 @@ pub(crate) fn set_wool(appearance: &mut EntityAppearance, wool: u8) {
     match appearance
         .extra
         .iter_mut()
-        .find(|(index, _)| *index == crate::blueprint::SHEEP_WOOL_DATA_INDEX)
+        .find(|(index, _)| *index == mc_blueprint::SHEEP_WOOL_DATA_INDEX)
     {
         Some(entry) => entry.1 = value,
         None => appearance
             .extra
-            .push((crate::blueprint::SHEEP_WOOL_DATA_INDEX, value)),
+            .push((mc_blueprint::SHEEP_WOOL_DATA_INDEX, value)),
     }
 }
 
@@ -1011,7 +1011,7 @@ pub(crate) fn spawn_item_entity(
                 stack: Some(stack),
             }),
             appearance,
-            movement: crate::blueprint::MovementClass::Item,
+            movement: mc_blueprint::MovementClass::Item,
             half_width: 0.125,
             height: 0.25,
             speed: 0.0,

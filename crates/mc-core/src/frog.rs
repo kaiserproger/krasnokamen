@@ -76,7 +76,7 @@ fn site(state: &TickState, pos: [f64; 3]) -> Option<[i32; 3]> {
 
 pub(crate) fn run(state: &mut TickState) {
     let mut slots = std::mem::take(&mut state.serial_entity_slots);
-    slots.extend(state.entities.mob_slots(crate::blueprint::frog_type()));
+    slots.extend(state.entities.mob_slots(mc_blueprint::frog_type()));
     for &slot in &slots {
         let body = state.entities.body(slot);
         let id = body.id;
@@ -131,7 +131,7 @@ fn hunt(state: &mut TickState, frog: crate::entities::EntitySlot) {
         .filter(|(_, blueprint)| {
             matches!(
                 blueprint.capabilities.size_profile,
-                crate::blueprint::SizeProfile::Slime | crate::blueprint::SizeProfile::Armored
+                mc_blueprint::SizeProfile::Slime | mc_blueprint::SizeProfile::Armored
             )
         })
         .flat_map(|(kind, _)| state.entities.mob_slots(*kind))

@@ -58,6 +58,7 @@ pub(super) const CEILINGS: Ceilings = Ceilings {
     // D124 inventory combined with the sealed batch 2 cuts: 178 modules.
     // D128 chunk-loader combined with that batch: 176 modules.
     // D124 survival combined with inventory, placement, light and chunk-loader: 174 modules.
+    // D161 mc-blueprint leaves the cycle at 174: blueprint and species were already outside it.
     cycle_modules: 174,
     // Offline conversion/tools moved above core, 2026-11-08:
     // canonical code-health measured 2617 literals and 114 path comparisons.
@@ -194,6 +195,7 @@ pub(super) const CEILINGS: Ceilings = Ceilings {
     ],
     // Domain crates split from core keep contributing to the anti-pattern counts.
     split_crates: &[
+        "mc-blueprint",
         "mc-chunk-loader",
         "mc-inventory",
         "mc-light",

@@ -253,23 +253,20 @@ pub(super) fn push_appearance_with(
 
 // The core writes sheep wool at the protocol's own index.
 const _: () = assert!(
-    mc_core::blueprint::SHEEP_WOOL_DATA_INDEX
-        == mc_protocol::packets::play::SHEEP_ENTITY_DATA_WOOL_INDEX
+    mc_blueprint::SHEEP_WOOL_DATA_INDEX == mc_protocol::packets::play::SHEEP_ENTITY_DATA_WOOL_INDEX
 );
 const _: () = assert!(
-    mc_core::blueprint::CHICKEN_VARIANT_DATA_INDEX
+    mc_blueprint::CHICKEN_VARIANT_DATA_INDEX
         == mc_protocol::packets::play::CHICKEN_VARIANT_DATA_INDEX
 );
 const _: () = assert!(
-    mc_core::blueprint::COW_VARIANT_DATA_INDEX
-        == mc_protocol::packets::play::COW_VARIANT_DATA_INDEX
+    mc_blueprint::COW_VARIANT_DATA_INDEX == mc_protocol::packets::play::COW_VARIANT_DATA_INDEX
 );
 const _: () = assert!(
-    mc_core::blueprint::PIG_VARIANT_DATA_INDEX
-        == mc_protocol::packets::play::PIG_VARIANT_DATA_INDEX
+    mc_blueprint::PIG_VARIANT_DATA_INDEX == mc_protocol::packets::play::PIG_VARIANT_DATA_INDEX
 );
 const _: () = assert!(
-    mc_core::blueprint::ZOMBIE_NAUTILUS_VARIANT_DATA_INDEX
+    mc_blueprint::ZOMBIE_NAUTILUS_VARIANT_DATA_INDEX
         == mc_protocol::packets::play::ZOMBIE_NAUTILUS_VARIANT_DATA_INDEX
 );
 

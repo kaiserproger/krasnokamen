@@ -117,7 +117,7 @@ fn enchant(state: &TickState, stack: &mut ItemStack, factor: f64, chance: f64, r
 
 pub(crate) fn initialize(state: &mut TickState, slot: EntitySlot, type_id: u32) {
     let registry = std::sync::Arc::clone(&state.registry);
-    use crate::blueprint::EquipmentLoadout;
+    use mc_blueprint::EquipmentLoadout;
     let Some(loadout) = registry
         .blueprint(type_id)
         .map(|b| b.capabilities.equipment)
@@ -252,7 +252,7 @@ pub(crate) fn natural(state: &mut TickState, slot: EntitySlot) {
     if state
         .registry
         .blueprint(type_id)
-        .is_none_or(|b| b.capabilities.equipment != crate::blueprint::EquipmentLoadout::Aquatic)
+        .is_none_or(|b| b.capabilities.equipment != mc_blueprint::EquipmentLoadout::Aquatic)
     {
         return;
     }

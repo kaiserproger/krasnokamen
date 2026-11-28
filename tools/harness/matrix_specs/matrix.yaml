@@ -24786,7 +24786,7 @@ dimensions:
         console: true
     mobs:
       sources:
-      - crates/mc-core/src/species.rs
+      - crates/mc-blueprint/src/species.rs
       - crates/mc-core/src/entities.rs
       - crates/mc-core/src/hostile.rs
       - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -24801,7 +24801,7 @@ dimensions:
         - attack_entity
         sources:
         - crates/mc-core/src/allay.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -24842,7 +24842,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -24883,7 +24883,7 @@ dimensions:
         - attack_entity
         sources:
         - crates/mc-core/src/armor_stand.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -24926,7 +24926,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -24967,7 +24967,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -25009,7 +25009,7 @@ dimensions:
         - attack_entity
         sources:
         - crates/mc-core/src/bees.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -25054,7 +25054,7 @@ dimensions:
         - attack_entity
         sources:
         - crates/mc-core/src/special_mobs/shooters.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -25095,7 +25095,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -25134,7 +25134,7 @@ dimensions:
         - attack_entity
         sources:
         - crates/mc-core/src/special_mobs/shooters.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -25173,7 +25173,7 @@ dimensions:
         sources:
         - crates/mc-core/src/mounts.rs
         - crates/mc-core/src/taming.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -25215,7 +25215,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -25253,7 +25253,7 @@ dimensions:
         - attack_entity
         sources:
         - crates/mc-core/src/taming.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -25297,7 +25297,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -25339,7 +25339,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -25392,7 +25392,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -25435,7 +25435,7 @@ dimensions:
         - attack_entity
         sources:
         - crates/mc-core/src/copper_golem.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -25476,7 +25476,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -25586,7 +25586,7 @@ dimensions:
         - attack_entity
         sources:
         - crates/mc-core/src/creaking.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -25627,7 +25627,7 @@ dimensions:
         - attack_entity
         sources:
         - crates/mc-core/src/hostile.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
         unit_tests:
@@ -25678,7 +25678,7 @@ dimensions:
         - attack_entity
         sources:
         - crates/mc-core/src/dolphin.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -25722,7 +25722,7 @@ dimensions:
         sources:
         - crates/mc-core/src/mounts.rs
         - crates/mc-core/src/taming.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -25765,7 +25765,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -25808,7 +25808,7 @@ dimensions:
         - attack_entity
         sources:
         - crates/mc-core/src/special_mobs/shooters.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -25846,7 +25846,7 @@ dimensions:
         - attack_entity
         sources:
         - crates/mc-core/src/enderman.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -25890,7 +25890,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -25932,7 +25932,7 @@ dimensions:
         - attack_entity
         sources:
         - crates/mc-core/src/end_fight.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -25979,7 +25979,7 @@ dimensions:
         sources:
         - crates/mc-core/src/special_mobs/summons.rs
         - crates/mc-core/src/raids.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -26017,7 +26017,7 @@ dimensions:
         - attack_entity
         sources:
         - crates/mc-core/src/taming.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -26056,7 +26056,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -26096,7 +26096,7 @@ dimensions:
         - attack_entity
         sources:
         - crates/mc-core/src/special_mobs/shooters.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -26135,7 +26135,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -26176,7 +26176,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -26211,7 +26211,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -26251,7 +26251,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -26292,7 +26292,7 @@ dimensions:
         - attack_entity
         sources:
         - crates/mc-core/src/special_mobs/shooters.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -26329,7 +26329,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -26374,7 +26374,7 @@ dimensions:
         sources:
         - crates/mc-core/src/mounts.rs
         - crates/mc-core/src/taming.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -26424,7 +26424,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -26475,7 +26475,7 @@ dimensions:
         - attack_entity
         sources:
         - crates/mc-core/src/special_mobs/raiders.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -26514,7 +26514,7 @@ dimensions:
         - attack_entity
         sources:
         - crates/mc-core/src/golems.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -26562,7 +26562,7 @@ dimensions:
         sources:
         - crates/mc-core/src/mounts.rs
         - crates/mc-core/src/taming.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -26606,7 +26606,7 @@ dimensions:
         - attack_entity
         sources:
         - crates/mc-core/src/hostile.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
         unit_tests:
@@ -26649,7 +26649,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -26683,7 +26683,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -26727,7 +26727,7 @@ dimensions:
         sources:
         - crates/mc-core/src/mounts.rs
         - crates/mc-core/src/taming.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -26769,7 +26769,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -26806,7 +26806,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -26845,7 +26845,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -26883,7 +26883,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -26923,7 +26923,7 @@ dimensions:
         - attack_entity
         sources:
         - crates/mc-core/src/taming.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -26963,7 +26963,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -27004,7 +27004,7 @@ dimensions:
         - attack_entity
         sources:
         - crates/mc-core/src/mounts.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -27067,7 +27067,7 @@ dimensions:
         - attack_entity
         sources:
         - crates/mc-core/src/piglin.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -27117,7 +27117,7 @@ dimensions:
         - attack_entity
         sources:
         - crates/mc-core/src/piglin.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -27162,7 +27162,7 @@ dimensions:
         sources:
         - crates/mc-core/src/special_mobs/raiders.rs
         - crates/mc-core/src/raids.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -27203,7 +27203,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -27240,7 +27240,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -27279,7 +27279,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -27321,7 +27321,7 @@ dimensions:
         sources:
         - crates/mc-core/src/special_mobs/raiders.rs
         - crates/mc-core/src/raids.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -27360,7 +27360,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -27399,7 +27399,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -27458,7 +27458,7 @@ dimensions:
         - attack_entity
         sources:
         - crates/mc-core/src/shulker.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -27500,7 +27500,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -27540,7 +27540,7 @@ dimensions:
         - attack_entity
         sources:
         - crates/mc-core/src/hostile.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
         unit_tests:
@@ -27596,7 +27596,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -27637,7 +27637,7 @@ dimensions:
         - attack_entity
         sources:
         - crates/mc-core/src/hostile.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
         unit_tests:
@@ -27682,7 +27682,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -27723,7 +27723,7 @@ dimensions:
         - attack_entity
         sources:
         - crates/mc-core/src/golems.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -27763,7 +27763,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -27810,7 +27810,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -27851,7 +27851,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -27890,7 +27890,7 @@ dimensions:
         - attack_entity
         sources:
         - crates/mc-core/src/mounts.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -27933,7 +27933,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -27972,7 +27972,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -28014,7 +28014,7 @@ dimensions:
         - attack_entity
         sources:
         - crates/mc-core/src/mounts.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -28057,7 +28057,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -28093,7 +28093,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -28134,7 +28134,7 @@ dimensions:
         - attack_entity
         sources:
         - crates/mc-core/src/special_mobs/summons.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -28169,7 +28169,7 @@ dimensions:
         - attack_entity
         sources:
         - crates/mc-core/src/villager/mod.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -28289,7 +28289,7 @@ dimensions:
         sources:
         - crates/mc-core/src/special_mobs/raiders.rs
         - crates/mc-core/src/raids.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -28330,7 +28330,7 @@ dimensions:
         - attack_entity
         sources:
         - crates/mc-core/src/mob_lanes_trades.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -28373,7 +28373,7 @@ dimensions:
         - attack_entity
         sources:
         - crates/mc-core/src/warden.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -28415,7 +28415,7 @@ dimensions:
         sources:
         - crates/mc-core/src/special_mobs/shooters.rs
         - crates/mc-core/src/raids.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -28457,7 +28457,7 @@ dimensions:
         - attack_entity
         sources:
         - crates/mc-core/src/special_mobs/wither.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -28501,7 +28501,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -28544,7 +28544,7 @@ dimensions:
         - attack_entity
         sources:
         - crates/mc-core/src/taming.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -28586,7 +28586,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -28631,7 +28631,7 @@ dimensions:
         - attack_entity
         sources:
         - crates/mc-core/src/hostile.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
         unit_tests:
@@ -28712,7 +28712,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -28750,7 +28750,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -28789,7 +28789,7 @@ dimensions:
         - attack_entity
         sources:
         - crates/mc-core/src/villager/conversion.rs
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -28841,7 +28841,7 @@ dimensions:
         - read_world_state
         - attack_entity
         sources:
-        - crates/mc-core/src/species.rs
+        - crates/mc-blueprint/src/species.rs
         - crates/mc-core/src/entities.rs
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
@@ -30850,7 +30850,7 @@ dimensions:
       WaterCreature: spawning.natural_WaterCreature
       WaterAmbient: spawning.natural_WaterAmbient
       Misc: spawning.natural_Misc
-    ai_goal (core:blueprint.rs GoalKind):
+    ai_goal (crates/mc-blueprint/src/lib.rs GoalKind):
       FleeFire: mobs.allay
       MeleeChase: mobs.camel_husk
       MeleeAttack: mobs.camel_husk

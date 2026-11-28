@@ -339,7 +339,7 @@ fn incremental_wire_snapshots_match_full_packet_recompute_after_skips_and_remova
                 pickup_delay: 0,
                 item: None,
                 appearance: Arc::default(),
-                movement: mc_core::blueprint::MovementClass::Walker,
+                movement: mc_blueprint::MovementClass::Walker,
                 half_width: 0.3,
                 height: 1.8,
                 speed: 0.1,

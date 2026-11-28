@@ -1,5 +1,5 @@
-use crate::blueprint::MobBlueprintDef;
 use crate::tick::TickState;
+use mc_blueprint::MobBlueprintDef;
 use std::sync::Arc;
 
 fn register(

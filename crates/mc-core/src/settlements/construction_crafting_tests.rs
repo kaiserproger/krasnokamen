@@ -737,7 +737,7 @@ fn house_bed_color_probes_share_the_canonical_wood_proof_within_sixteen_entries(
         .unwrap()
         .materials;
     super::reset_scan_stats();
-    for color in crate::blueprint::DYE_COLORS {
+    for color in mc_blueprint::DYE_COLORS {
         let bed = item(&state, &format!("minecraft:{color}_bed"));
         let bill: Vec<_> = materials
             .iter()

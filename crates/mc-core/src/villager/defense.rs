@@ -55,7 +55,7 @@ pub(crate) fn targets(state: &mut TickState) -> Vec<(EntityId, [f64; 3])> {
         state.entities.mob_slots_matching_into(
             |type_id| {
                 registry.blueprint(type_id).is_some_and(|blueprint| {
-                    (blueprint.category == crate::blueprint::MobCategory::Monster
+                    (blueprint.category == mc_data::entity_types::MobCategory::Monster
                         && !blueprint.capabilities.ignored_by_monster_hunters)
                         || blueprint.capabilities.hunts_monsters
                 })
@@ -75,7 +75,7 @@ pub(crate) fn targets(state: &mut TickState) -> Vec<(EntityId, [f64; 3])> {
             continue;
         };
         if state.registry.blueprint(type_id).is_some_and(|blueprint| {
-            blueprint.category == crate::blueprint::MobCategory::Monster
+            blueprint.category == mc_data::entity_types::MobCategory::Monster
                 && !blueprint.capabilities.ignored_by_monster_hunters
         }) {
             out.push((body.id, state.entities.pos(slot)));

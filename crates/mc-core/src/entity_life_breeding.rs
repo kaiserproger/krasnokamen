@@ -74,8 +74,8 @@ pub(crate) fn valid(state: &TickState, actor: EntityId, partner: EntityId, child
     if state.registry.blueprint(first).is_some_and(|blueprint| {
         matches!(
             blueprint.capabilities.breeding,
-            crate::blueprint::BreedingRule::TamedStanding
-                | crate::blueprint::BreedingRule::TamedOneStanding
+            mc_blueprint::BreedingRule::TamedStanding
+                | mc_blueprint::BreedingRule::TamedOneStanding
         )
     }) && state.entities.row(a).entity_life.sitting
         && state.entities.row(b).entity_life.sitting

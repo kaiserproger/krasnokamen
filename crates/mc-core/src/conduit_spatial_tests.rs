@@ -40,7 +40,7 @@ fn exhaustive(state: &TickState, pos: BlockPos) -> Option<EntitySlot> {
         let body = state.entities.body(slot);
         body.alive && distance(pos,state.entities.pos(slot)) < 64.0
             && wet(state,state.entities.pos(slot))
-            && matches!(body.kind,EntityKind::Mob { type_id } if state.registry.blueprint(type_id).is_some_and(|b| b.category == crate::blueprint::MobCategory::Monster))
+            && matches!(body.kind,EntityKind::Mob { type_id } if state.registry.blueprint(type_id).is_some_and(|b| b.category == mc_data::entity_types::MobCategory::Monster))
     }).min_by_key(|&slot| state.entities.body(slot).id)
 }
 

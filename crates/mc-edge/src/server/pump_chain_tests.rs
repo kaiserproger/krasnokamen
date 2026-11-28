@@ -29,7 +29,7 @@ fn cold(pos: [f64; 3]) -> ColdFields {
         pickup_delay: 0,
         item: None,
         appearance: Arc::new(EntityAppearance::default()),
-        movement: mc_core::blueprint::MovementClass::Walker,
+        movement: mc_blueprint::MovementClass::Walker,
         half_width: 0.45,
         height: 1.4,
         speed: 0.1,

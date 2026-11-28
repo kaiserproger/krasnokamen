@@ -22,7 +22,7 @@ pub(super) fn keeps_corpse(state: &TickState, slot: EntitySlot) -> bool {
     };
     !crate::armor_stand::is_stand(state, slot)
         && mc_data::entity_types::entity_type_contract_26_1_2_by_protocol_id(
-            crate::blueprint::wire_type_id(type_id),
+            mc_blueprint::wire_type_id(type_id),
         )
         .is_some_and(|contract| {
             contract.behavior.archetype == mc_data::entity_types::EntityArchetype::Living
@@ -64,10 +64,10 @@ fn fall(state: &mut TickState, slot: EntitySlot) {
         EntityKind::Mob { type_id } => state
             .registry
             .blueprint(type_id)
-            .map_or(crate::species::AquaticControl::Other, |blueprint| {
+            .map_or(mc_blueprint::species::AquaticControl::Other, |blueprint| {
                 blueprint.capabilities.aquatic
             }),
-        _ => crate::species::AquaticControl::Other,
+        _ => mc_blueprint::species::AquaticControl::Other,
     };
     let reader = state.world.physics_reader();
     let sampler = WorkerSampler {

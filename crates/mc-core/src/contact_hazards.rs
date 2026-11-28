@@ -78,7 +78,7 @@ pub(crate) fn ignite(state: &mut TickState, entity: EntityId, ticks: u32) {
 }
 
 /// One drowning damage per tick in water or rain for every blueprint with
-/// [`Capabilities::hurt_by_water`](crate::blueprint::Capabilities::hurt_by_water)
+/// [`Capabilities::hurt_by_water`](mc_blueprint::Capabilities::hurt_by_water)
 /// (vanilla `isSensitiveToWater`): live rows in active chunks, registry then
 /// dense-slot order. Runs before the enderman pass, which teleports out.
 pub(crate) fn hurt_by_water(state: &mut TickState) {
@@ -168,7 +168,7 @@ fn eye_height(kind: crate::entities::EntityKind, pose: u8, height: f64) -> f64 {
         | crate::entities::EntityKind::Item { type_id }
         | crate::entities::EntityKind::ExperienceOrb { type_id } => {
             mc_data::entity_types::entity_type_contract_26_1_2_by_protocol_id(
-                crate::blueprint::wire_type_id(type_id),
+                mc_blueprint::wire_type_id(type_id),
             )
             .map(mc_data::entity_types::canonical_dimensions)
             .filter(|dimensions| dimensions.height > 0.0)
@@ -549,7 +549,7 @@ fn classify_contact(
     };
     // Data-defined blueprints are living through their presentation type.
     let living = LIVING_BY_TYPE
-        .get(crate::blueprint::wire_type_id(type_id) as usize)
+        .get(mc_blueprint::wire_type_id(type_id) as usize)
         .copied()
         .unwrap_or(false);
     if !row.alive || !living {
@@ -882,7 +882,7 @@ fn scan_row(state: &mut TickState, scratch: &mut Scratch, intents: &mut Vec<Inte
         true
     } else if let crate::entities::EntityKind::Mob { type_id } = kind {
         living_by_type
-            .get(crate::blueprint::wire_type_id(type_id) as usize)
+            .get(mc_blueprint::wire_type_id(type_id) as usize)
             .copied()
             .unwrap_or(false)
     } else {

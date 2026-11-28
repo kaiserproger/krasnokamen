@@ -820,7 +820,7 @@ fn using_a_bed_a_villager_sleeps_in_only_wakes_the_villager() {
     assert_eq!(rig.pose(villager), 0);
     assert_eq!(
         rig.state.entities.body(slot).height,
-        crate::blueprint::contract_dimensions("minecraft:villager").height
+        mc_blueprint::contract_dimensions("minecraft:villager").height
     );
     assert_eq!(rig.state.entities.pos(slot)[1], f64::from(head.y));
 
@@ -1067,21 +1067,21 @@ fn a_woken_player_carries_the_player_contract_body() {
     let slot = rig.state.entities.slot_of(rig.player).expect("slot");
     assert_eq!(
         rig.state.entities.body(slot).half_width,
-        crate::blueprint::SLEEPING_POSE_SIZE / 2.0
+        mc_blueprint::SLEEPING_POSE_SIZE / 2.0
     );
     assert_eq!(
         rig.state.entities.body(slot).height,
-        crate::blueprint::SLEEPING_POSE_SIZE
+        mc_blueprint::SLEEPING_POSE_SIZE
     );
     crate::sleep::wake(&mut rig.state, rig.player);
     assert_eq!(
         rig.state.entities.body(slot).half_width,
-        crate::blueprint::PLAYER_BODY.half_width(),
+        mc_blueprint::PLAYER_BODY.half_width(),
         "the woken player must carry the contract half width"
     );
     assert_eq!(
         rig.state.entities.body(slot).height,
-        crate::blueprint::PLAYER_BODY.height,
+        mc_blueprint::PLAYER_BODY.height,
         "the woken player must carry the contract height"
     );
 }
@@ -1157,7 +1157,7 @@ fn weather_gap_sleeping_fits_low_ceiling_and_wakes_at_safe_exit() {
     let slot = rig.state.entities.slot_of(rig.player).unwrap();
     assert_eq!(
         rig.state.entities.body(slot).height,
-        crate::blueprint::SLEEPING_POSE_SIZE
+        mc_blueprint::SLEEPING_POSE_SIZE
     );
     rig.run(20);
     assert!(rig.state.sleepers.contains_key(&rig.player));
@@ -1166,7 +1166,7 @@ fn weather_gap_sleeping_fits_low_ceiling_and_wakes_at_safe_exit() {
     assert_eq!(rig.state.entities.pos(slot), exit);
     assert_eq!(
         rig.state.entities.body(slot).height,
-        crate::blueprint::PLAYER_BODY.height
+        mc_blueprint::PLAYER_BODY.height
     );
 }
 

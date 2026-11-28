@@ -14,7 +14,7 @@ fn register(state: &mut TickState, id: &str, splitter: bool) -> u32 {
     Arc::get_mut(&mut state.registry)
         .unwrap()
         .register_blueprint(
-            crate::blueprint::MobBlueprintDef::from_json(&definition.to_string()).unwrap(),
+            mc_blueprint::MobBlueprintDef::from_json(&definition.to_string()).unwrap(),
         )
         .unwrap()
 }

@@ -581,7 +581,7 @@ fn bed_colors(
         } else {
             continue;
         };
-        if let Some(index) = crate::blueprint::DYE_COLORS
+        if let Some(index) = mc_blueprint::DYE_COLORS
             .iter()
             .position(|candidate| *candidate == color)
         {
@@ -633,7 +633,7 @@ fn bed_bill<'a>(
     let colored = state.registry.items.id_of(
         &mc_data::Identifier::parse(format!(
             "minecraft:{}_bed",
-            crate::blueprint::DYE_COLORS[usize::from(color)]
+            mc_blueprint::DYE_COLORS[usize::from(color)]
         ))
         .ok()?,
     )?;
@@ -1365,7 +1365,7 @@ fn apply_bed_color(
     if color == 0 {
         return Some(());
     }
-    let color = crate::blueprint::DYE_COLORS.get(usize::from(color))?;
+    let color = mc_blueprint::DYE_COLORS.get(usize::from(color))?;
     let name = mc_data::Identifier::parse(format!("minecraft:{color}_bed")).ok()?;
     for cell in cells {
         let original = state
@@ -3353,7 +3353,7 @@ pub(crate) fn wool_color(state: &TickState, id: SettlementId) -> Option<u8> {
                 .path()
                 .strip_suffix("_bed")
                 .or_else(|| name.path().strip_suffix("_wool"))?;
-            crate::blueprint::DYE_COLORS
+            mc_blueprint::DYE_COLORS
                 .iter()
                 .position(|candidate| *candidate == color)
                 .map(|index| index as u8)

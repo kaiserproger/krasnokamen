@@ -285,7 +285,7 @@ pub(super) fn work(
     let color = usize::from(wool & 15);
     let name = format!(
         "{}_wool",
-        crate::blueprint::DYE_COLORS
+        mc_blueprint::DYE_COLORS
             .get(color)
             .copied()
             .unwrap_or("white")

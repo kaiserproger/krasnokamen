@@ -452,7 +452,7 @@ fn category(state: &TickState, slot: EntitySlot) -> ScriptHostileCategory {
         ScriptHostileCategory::Player
     } else if custodian(state, row.uuid).is_some() {
         ScriptHostileCategory::OwnedNpc
-    } else if matches!(state.entities.body(slot).kind,EntityKind::Mob{type_id} if state.registry.blueprint(type_id).is_some_and(|b| b.has_goal(crate::blueprint::GoalKind::MeleeChase) || b.has_goal(crate::blueprint::GoalKind::RangedAttack) || b.has_goal(crate::blueprint::GoalKind::Swell)))
+    } else if matches!(state.entities.body(slot).kind,EntityKind::Mob{type_id} if state.registry.blueprint(type_id).is_some_and(|b| b.has_goal(mc_blueprint::GoalKind::MeleeChase) || b.has_goal(mc_blueprint::GoalKind::RangedAttack) || b.has_goal(mc_blueprint::GoalKind::Swell)))
     {
         ScriptHostileCategory::Hostile
     } else {

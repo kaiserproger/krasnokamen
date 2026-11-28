@@ -8,6 +8,7 @@ from subjects import D, domain
 
 SOL = Path(__file__).resolve().parents[3]
 CORE = SOL / "crates/mc-core/src"
+BLUEPRINT = SOL / "crates/mc-blueprint/src"
 EDGE = SOL / "crates/mc-edge/src"
 DATA = SOL / "crates/mc-data/src"
 INVENTORY = SOL / "crates/mc-inventory/src"
@@ -424,7 +425,7 @@ def build():
             for r, al in rules])
     assert set(GAMERULE_SECOND_PLAYER) <= {r for r, _ in rules}, set(GAMERULE_SECOND_PLAYER) - {r for r, _ in rules}
     living, nonliving = entity_contracts()
-    data_breeds = read(CORE / "species.rs")
+    data_breeds = read(BLUEPRINT / "species.rs")
     mobs = []
     for name, cat, sim in living:
         move, combat = mob_policies(name, sim, cat)
@@ -437,7 +438,7 @@ def build():
                         "only physics (gravity, knockback, fluid push) moves it" if name == "giant" else ""),
                      {"src": SPECIAL_SRC.get(name, []), "ai_goals": goals, "category": cat, "move_policy": move, "combat_policy": combat,
                       **({"natural_dims": dims} if dims else {}), "op": 2, "caps": ["attack_entity"]}))
-    domain("mobs", ["core:species.rs", "core:entities.rs", "core:hostile.rs", "crates/mc-data/src/mob_behavior_26_1_2.rs"], ["command_send", "read_world_state"], mobs)
+    domain("mobs", ["crates/mc-blueprint/src/species.rs", "core:entities.rs", "core:hostile.rs", "crates/mc-data/src/mob_behavior_26_1_2.rs"], ["command_send", "read_world_state"], mobs)
     D["entities_misc"]["subjects"].append((
         "cushion", "/summon minecraft:cushion; observe interaction, collision and restart",
         "26.3 cushion identity and collision persist across restart",
@@ -469,7 +470,7 @@ def build():
             "menu_kinds": enum_variants(INVENTORY / "lib.rs", "MenuKind"),
             "click_modes": enum_variants(INVENTORY / "lib.rs", "ClickMode"),
             "player_inputs": enum_variants(CORE / "boundary.rs", "PlayerInput"),
-            "goal_kinds": enum_variants(CORE / "blueprint.rs", "GoalKind"),
+            "goal_kinds": enum_variants(BLUEPRINT / "lib.rs", "GoalKind"),
             "dimensions": enum_variants(CORE / "dimensions.rs", "Dimension"),
             "game_modes": enum_variants(CORE / "commands.rs", "GameMode"),
             "difficulties": enum_variants(SURVIVAL / "lib.rs", "Difficulty"),

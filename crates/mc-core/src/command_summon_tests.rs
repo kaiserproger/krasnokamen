@@ -187,7 +187,7 @@ fn experience_orb_summon_preserves_native_value_count_kind_and_checkpoint() {
             crate::entities::EntityKind::ExperienceOrb { .. }
         ));
         assert_eq!(row.appearance.experience_orb, Some(expected));
-        assert_eq!(body.movement, crate::blueprint::MovementClass::Item);
+        assert_eq!(body.movement, mc_blueprint::MovementClass::Item);
         assert_eq!((body.half_width, body.height), (0.25, 0.5));
         let (_, chunks, _) = crate::core::checkpoint_data_for(&state, state.tick);
         let native = chunks

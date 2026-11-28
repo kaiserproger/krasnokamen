@@ -12,7 +12,7 @@ impl TickState {
         let kind = body.kind;
         let movement = body.movement;
         if self.entities.row(slot).projectile.is_some()
-            || movement == crate::blueprint::MovementClass::Projectile
+            || movement == mc_blueprint::MovementClass::Projectile
         {
             let uuid = self.entities.row(slot).uuid;
             crate::physical_attacks::drop_projectile(self, uuid);
@@ -95,7 +95,7 @@ impl TickState {
                 )
             })
             .unwrap_or((
-                crate::blueprint::MovementClass::Walker,
+                mc_blueprint::MovementClass::Walker,
                 0.3,
                 1.8,
                 2.0,
@@ -127,9 +127,9 @@ impl TickState {
             .is_some_and(|blueprint| blueprint.wool)
         {
             let roll = uuid.as_u128();
-            let color = crate::blueprint::natural_wool_color(roll as u64, (roll >> 64) as u64);
+            let color = mc_blueprint::natural_wool_color(roll as u64, (roll >> 64) as u64);
             appearance.extra.push((
-                crate::blueprint::SHEEP_WOOL_DATA_INDEX,
+                mc_blueprint::SHEEP_WOOL_DATA_INDEX,
                 mc_data::entity_data_value::EntityDataValue::Byte(color as i8),
             ));
         }

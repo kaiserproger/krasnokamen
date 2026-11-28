@@ -8,11 +8,11 @@ mod cat;
 
 use std::sync::Arc;
 
-use crate::blueprint::MobCategory;
 use crate::boundary::{BlockPos, PlayerChange};
 use crate::commands::Weather;
 use crate::tick::TickState;
 use mc_data::entity_data_value::EntityDataValue;
+use mc_data::entity_types::MobCategory;
 use mc_domain::{ConnectionId, EntityId};
 
 /// Vanilla `Pose.SLEEPING` ordinal.
@@ -120,11 +120,8 @@ fn set_lying(state: &mut TickState, entity: EntityId, bed: Option<BlockPos>) {
     };
     // Vanilla `LivingEntity#getDefaultDimensions`: the sleeping pose's square
     // body while lying, the player contract body after waking.
-    let (half_width, height) = crate::blueprint::living_dimensions(
-        crate::blueprint::PLAYER_TYPE_NAME,
-        false,
-        bed.is_some(),
-    );
+    let (half_width, height) =
+        mc_blueprint::living_dimensions(mc_blueprint::PLAYER_TYPE_NAME, false, bed.is_some());
     state.entities.set_half_width(slot, half_width);
     state.entities.body_mut(slot).height = height;
     let row = state.entities.row_mut(slot);

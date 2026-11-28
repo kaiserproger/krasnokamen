@@ -94,7 +94,7 @@ pub(crate) fn loot_entity(state: &TickState, entity: EntityId) -> Option<EntityL
     let body = state.entities.body(slot);
     let row = state.entities.row(slot);
     let name = match body.kind {
-        EntityKind::Player { .. } => crate::blueprint::PLAYER_TYPE_NAME,
+        EntityKind::Player { .. } => mc_blueprint::PLAYER_TYPE_NAME,
         EntityKind::Mob { type_id } => state.registry.blueprint(type_id)?.name.as_str(),
         _ => return None,
     };
@@ -103,7 +103,7 @@ pub(crate) fn loot_entity(state: &TickState, entity: EntityId) -> Option<EntityL
     result.flags.is_on_fire = row.appearance.shared_flags & 1 != 0;
     result.slime_size = row.loot.slime_size.map(i32::from);
     result.raider_is_captain = Some(row.loot.patrol_leader);
-    if crate::mounts::type_id(body).is_some_and(crate::blueprint::is_frog) {
+    if crate::mounts::type_id(body).is_some_and(mc_blueprint::is_frog) {
         let opaque = (!row.opaque_entity_fields.is_empty()).then(|| {
             mc_nbt::read_named(&mut row.opaque_entity_fields.as_slice())
                 .expect("validated retained entity fields")
@@ -553,10 +553,10 @@ pub fn set_size(state: &mut TickState, slot: EntitySlot, size: u8, heal: bool) {
     let Some(bp) = state.registry.blueprint(type_id) else {
         return;
     };
-    if bp.capabilities.size_profile == crate::blueprint::SizeProfile::None {
+    if bp.capabilities.size_profile == mc_blueprint::SizeProfile::None {
         return;
     }
-    let magma = bp.capabilities.size_profile == crate::blueprint::SizeProfile::Armored;
+    let magma = bp.capabilities.size_profile == mc_blueprint::SizeProfile::Armored;
     let (body, row) = state.entities.parts_mut(slot);
     row.loot.slime_size = Some(size);
     for (name, base) in [
@@ -609,9 +609,9 @@ pub(crate) fn restore(state: &mut TickState, slot: EntitySlot) {
     let speed = f64::from(bp.params.speed) / 10.0;
     let damage = f64::from(bp.params.attack_damage);
     let sight = f64::from(bp.sensors.sight_range);
-    let strider_cold = bp.capabilities.riding == crate::blueprint::RidingProfile::FungusStick
+    let strider_cold = bp.capabilities.riding == mc_blueprint::RidingProfile::FungusStick
         && crate::strider::cold(state.entities.row(slot));
-    if size_profile != crate::blueprint::SizeProfile::None {
+    if size_profile != mc_blueprint::SizeProfile::None {
         let size = state.entities.row(slot).loot.slime_size.unwrap_or(1);
         state.entities.set_half_width(slot, width * f64::from(size));
     }
@@ -625,7 +625,7 @@ pub(crate) fn restore(state: &mut TickState, slot: EntitySlot) {
     }
     row.loot.base_armor = armor;
     row.loot.base_knockback_resistance = knockback_resistance;
-    if size_profile != crate::blueprint::SizeProfile::None {
+    if size_profile != mc_blueprint::SizeProfile::None {
         let size = row.loot.slime_size.unwrap_or(1);
         row.loot.slime_size = Some(size);
         body.height = height * f64::from(size);
@@ -646,10 +646,10 @@ pub(crate) fn restore(state: &mut TickState, slot: EntitySlot) {
         row.speed *= 0.66;
     }
     row.attack_damage = effective_attribute(&rules, row, "attack_damage", damage) as f32;
-    if size_profile == crate::blueprint::SizeProfile::Armored {
+    if size_profile == mc_blueprint::SizeProfile::Armored {
         row.attack_damage += 2.0;
     }
-    if size_profile == crate::blueprint::SizeProfile::Slime && row.loot.slime_size == Some(1) {
+    if size_profile == mc_blueprint::SizeProfile::Slime && row.loot.slime_size == Some(1) {
         row.attack_damage = 0.0;
     }
     row.sight_range = effective_attribute(&rules, row, "follow_range", sight) as f32;
@@ -663,7 +663,7 @@ pub(crate) fn initialize(state: &mut TickState, slot: EntitySlot) {
         && state
             .registry
             .blueprint(type_id)
-            .is_some_and(|bp| bp.capabilities.size_profile != crate::blueprint::SizeProfile::None)
+            .is_some_and(|bp| bp.capabilities.size_profile != mc_blueprint::SizeProfile::None)
     {
         let seed = state.entities.row(slot).uuid.as_u128() as u64;
         set_size(state, slot, 1 << (mix(seed) % 3), true);
@@ -709,7 +709,7 @@ pub(crate) fn commit_death(
             .extra
             .iter()
             .find_map(|(index, value)| {
-                if *index == crate::blueprint::SHEEP_WOOL_DATA_INDEX {
+                if *index == mc_blueprint::SHEEP_WOOL_DATA_INDEX {
                     if let EntityDataValue::Byte(value) = value {
                         Some(*value as u8)
                     } else {
@@ -791,7 +791,7 @@ pub(crate) fn commit_death(
         let looting = cause.source_attacker().map_or(0, |entity| {
             entity.active_enchantments.level(&id("minecraft:looting"))
         });
-        if (!entity.flags.is_baby || bp.category == crate::blueprint::MobCategory::Monster)
+        if (!entity.flags.is_baby || bp.category == mc_data::entity_types::MobCategory::Monster)
             && let Some(table) = table.as_ref()
         {
             for stack in

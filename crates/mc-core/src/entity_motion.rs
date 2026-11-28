@@ -2,8 +2,8 @@
 //! No session state or per-tick allocation: collision uses the shared physics
 //! kernel; swimming probes require known water across the whole swept body.
 
-use crate::blueprint::MovementClass;
-use crate::species::AquaticControl;
+use mc_blueprint::MovementClass;
+use mc_blueprint::species::AquaticControl;
 use mc_physics::mth::{self, floor_i32};
 use mc_physics::{Aabb, BlockMaterial, BlockSampler, EntityBody, PhysicsConfig, Vec3};
 

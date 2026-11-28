@@ -1562,9 +1562,9 @@ fn execute(
                         Some(blueprint)
                             if !matches!(
                                 blueprint.movement,
-                                crate::blueprint::MovementClass::Item
-                                    | crate::blueprint::MovementClass::Player
-                                    | crate::blueprint::MovementClass::Projectile
+                                mc_blueprint::MovementClass::Item
+                                    | mc_blueprint::MovementClass::Player
+                                    | mc_blueprint::MovementClass::Projectile
                             ) =>
                         {
                             let health = blueprint.params.max_health;
@@ -1614,7 +1614,7 @@ fn execute(
 const MAX_CUSTOM_MOBS_PER_PLUGIN: usize = 1024;
 
 fn custom_mob_cap_reached(state: &TickState, key: u32) -> bool {
-    if key & crate::blueprint::CUSTOM_TYPE_FLAG == 0 {
+    if key & mc_blueprint::CUSTOM_TYPE_FLAG == 0 {
         return false;
     }
     let Some(owner) = state
@@ -1643,7 +1643,7 @@ fn custom_mob_cap_reached(state: &TickState, key: u32) -> bool {
             let crate::entities::EntityKind::Mob { type_id } = body.kind else {
                 continue;
             };
-            if !body.alive || type_id & crate::blueprint::CUSTOM_TYPE_FLAG == 0 {
+            if !body.alive || type_id & mc_blueprint::CUSTOM_TYPE_FLAG == 0 {
                 continue;
             }
             let Some(blueprint) = world.registry.blueprint(type_id) else {

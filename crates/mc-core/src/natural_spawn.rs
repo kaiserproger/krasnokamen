@@ -5,10 +5,10 @@
 use mc_physics::BlockMaterial;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use crate::blueprint::MobCategory;
 use crate::boundary::ChangeSet;
 use crate::entities::{EntityKind, EntitySlot};
 use crate::tick::TickState;
+use mc_data::entity_types::MobCategory;
 use mc_domain::EntityId;
 
 #[path = "natural_spawn_hostile.rs"]
@@ -1038,7 +1038,7 @@ fn valid_support(
 
 fn admitted(
     state: &TickState,
-    blueprint: &crate::blueprint::MobBlueprint,
+    blueprint: &mc_blueprint::MobBlueprint,
     pos: [f64; 3],
     rng: &mut Rng,
 ) -> bool {
@@ -1049,8 +1049,8 @@ fn admitted(
         .world
         .block_at(x, y, z)
         .is_some_and(|block| state.registry.materials.classify(block) == BlockMaterial::Water);
-    let swimmer = matches!(blueprint.movement, crate::blueprint::MovementClass::Swimmer);
-    let amphibious = blueprint.movement == crate::blueprint::MovementClass::Amphibious;
+    let swimmer = matches!(blueprint.movement, mc_blueprint::MovementClass::Swimmer);
+    let amphibious = blueprint.movement == mc_blueprint::MovementClass::Amphibious;
     let invalid_habitat = if water {
         !(swimmer || amphibious)
     } else {
@@ -1372,7 +1372,7 @@ fn mob_slots_where(
     entities: &crate::entities::EntityStore,
     registry: &crate::registry::CoreRegistry,
     audit_pass: usize,
-    accepts: impl Fn(&crate::blueprint::MobBlueprint) -> bool + Sync,
+    accepts: impl Fn(&mc_blueprint::MobBlueprint) -> bool + Sync,
     keep: impl Fn(EntitySlot) -> bool + Sync,
 ) -> Vec<EntitySlot> {
     let bodies = entities.bodies();

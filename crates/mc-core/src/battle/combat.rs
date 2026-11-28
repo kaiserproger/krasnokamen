@@ -400,7 +400,7 @@ pub(super) fn is_archer(frame: &Frame<'_>, slot: EntitySlot) -> bool {
         || matches!(frame.entities.body(slot).kind,
             crate::entities::EntityKind::Mob { type_id }
             if frame.registry.blueprint(type_id).is_some_and(|bp|
-                bp.has_goal(crate::blueprint::GoalKind::RangedAttack)))
+                bp.has_goal(mc_blueprint::GoalKind::RangedAttack)))
 }
 
 fn classify(frame: &Frame<'_>, slot: EntitySlot, fighter: &mut Fighter, ranged: bool) {

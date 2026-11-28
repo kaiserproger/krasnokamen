@@ -48,7 +48,7 @@ pub(crate) fn run(
                             && state.entities.body(victim).id != id
                             && Some(row.uuid) != owner
                             && state.entities.body(victim).movement
-                                != crate::blueprint::MovementClass::Projectile
+                                != mc_blueprint::MovementClass::Projectile
                             && !matches!(
                                 state.entities.body(victim).kind,
                                 crate::entities::EntityKind::Item { .. }

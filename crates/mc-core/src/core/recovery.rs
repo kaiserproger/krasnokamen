@@ -536,7 +536,7 @@ pub(crate) fn restore_entity(
                     .expect("retained entity type validated before recovery");
             let dimensions = mc_data::entity_types::canonical_dimensions(contract);
             (
-                crate::blueprint::MovementClass::Stationary,
+                mc_blueprint::MovementClass::Stationary,
                 dimensions.half_width(),
                 dimensions.height,
                 0.0,

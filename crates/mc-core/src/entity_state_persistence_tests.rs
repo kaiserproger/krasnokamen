@@ -475,12 +475,12 @@ fn native_falling_checkpoint_restores_block_state_and_stationary_control() {
     let body = state.entities.body(slot);
     let row = state.entities.row(slot);
     assert_eq!(row.falling, Some(falling));
-    assert_eq!(body.movement, crate::blueprint::MovementClass::Stationary);
+    assert_eq!(body.movement, mc_blueprint::MovementClass::Stationary);
     assert_eq!(
         (body.half_width, body.height),
         (
-            crate::blueprint::FALLING_BLOCK_BODY.half_width(),
-            crate::blueprint::FALLING_BLOCK_BODY.height
+            mc_blueprint::FALLING_BLOCK_BODY.half_width(),
+            mc_blueprint::FALLING_BLOCK_BODY.height
         )
     );
     assert_eq!(row.appearance.spawn_data, sand as i32);
