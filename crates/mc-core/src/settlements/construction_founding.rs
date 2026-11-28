@@ -289,7 +289,7 @@ fn lateral_offset(index: u32, per_face: u32) -> i32 {
         return -span;
     }
     if index % 2 == 1 {
-        i32::try_from((index + 1) / 2).expect("bounded ring")
+        i32::try_from(index.div_ceil(2)).expect("bounded ring")
     } else {
         -i32::try_from(index / 2).expect("bounded ring")
     }
@@ -396,7 +396,7 @@ fn admit(state: &mut TickState, parent: SettlementId) {
     // half-open side, which keeps the four corners unique within one sweep.
     let per_face = 2 * u32::try_from(distance / SITE_STEP).expect("bounded radius");
     let [dx, dz] = [[1, 0], [0, 1], [-1, 0], [0, -1]][(cursor % 4) as usize];
-    let lateral = ((cursor / 4) % per_face) as u32;
+    let lateral = (cursor / 4) % per_face;
     let offset = lateral_offset(lateral, per_face) * SITE_STEP;
     let x = anchor[0].checked_add(dx * distance - dz * offset);
     let z = anchor[2].checked_add(dz * distance + dx * offset);
