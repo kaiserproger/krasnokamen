@@ -1,0 +1,2 @@
+[harness] run scenario=native-v2-p4-damage profile=entities evidence=graphical artifact=/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261128T175407-native-v2-p4-damage-dmqr6wdq
+[harness] PASS profile=entities status=passed artifact=/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261128T175407-native-v2-p4-damage-dmqr6wdq in 400.3s

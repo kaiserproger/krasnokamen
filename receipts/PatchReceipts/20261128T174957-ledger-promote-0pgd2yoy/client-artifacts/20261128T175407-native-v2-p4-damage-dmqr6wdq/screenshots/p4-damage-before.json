@@ -1,0 +1,1588 @@
+{
+  "artifact_uri": "krasnokamen-client://artifacts/p4-damage-before.png",
+  "camera_position": [
+    192.5,
+    78.62000000476837,
+    -447.5
+  ],
+  "connection_epoch": "1",
+  "dimension_epoch": "2",
+  "display_scanout_verified": false,
+  "entity_extraction": {
+    "animated": 0,
+    "block_entities": 1,
+    "block_entity_indices": 684,
+    "crowd": 0,
+    "crowd_fallback": {},
+    "crowd_resolved": 0,
+    "dropped_over_budget": 0,
+    "eligible": 9,
+    "entities": [],
+    "entity_indices": 47940,
+    "entity_indices_by_material": {
+      "ItemCutout": 2016
+    },
+    "entity_layer_geometry": [
+      {
+        "indices": 2016,
+        "layer": 7,
+        "material": "ItemCutout",
+        "max": [
+          200.877,
+          79.404,
+          63.975
+        ],
+        "min": [
+          177.944,
+          75.904,
+          58.271
+        ],
+        "quads": 336,
+        "uv_digest": 14270000408500572225
+      }
+    ],
+    "known": 70,
+    "lighting_pending": 0,
+    "profile_textures_pending": 0,
+    "state_revision": "3356",
+    "submitted": 9,
+    "ticked": 8044,
+    "unrendered": {},
+    "vertices": 17108,
+    "waited": 3607
+  },
+  "entity_frame_counts": {
+    "extracted": 9,
+    "gpu_completed": 9,
+    "submitted": 9,
+    "visible_pixels_proven": false
+  },
+  "entity_geometry": {
+    "completion_scope": "this captured frame submission; not visible-pixel count",
+    "extracted_indices": 48624,
+    "extracted_vertices": 17108,
+    "gpu_completed_indices": 48624,
+    "submitted_indices": 48624
+  },
+  "environment": {
+    "fog_alpha": 1.0,
+    "fog_color": [
+      0.03137255,
+      0.03529412,
+      0.0627451
+    ],
+    "fog_end": 1024.0,
+    "fog_start": 0.0,
+    "moon_angle": 360.98148,
+    "rain": 0.0,
+    "render_fog_end": 64.0,
+    "render_fog_start": 57.6,
+    "sky_color": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "sky_fog_end": 64.0,
+    "sky_kind": "Overworld",
+    "star_angle": 180.98148,
+    "star_brightness": 0.5,
+    "sun_angle": 180.98148,
+    "thunder": 0.0,
+    "time_of_day": "18056"
+  },
+  "far_terrain": {
+    "generation": {
+      "error": null,
+      "in_flight": 0,
+      "loaded": false,
+      "supported": false,
+      "tiles": 0
+    },
+    "gpu_pool_bytes": 21495808,
+    "resident_tiles": 176,
+    "uploads": 5,
+    "vertices": 56364,
+    "visible_tiles": 49
+  },
+  "file_name": "p4-damage-before.png",
+  "frame_id": "105",
+  "frame_interval_sample_frame_id": "104",
+  "frame_pass_breakdown": {
+    "block_entities_extracted": 1,
+    "block_entity_geometry_indices": 684,
+    "culled_chunks": 580,
+    "draw_calls_api": 37,
+    "entity_draws": 4,
+    "entity_extracted": 9,
+    "entity_geometry_indices": 47940,
+    "entity_submitted_indices": 48624,
+    "fog_rejected_chunks": 0,
+    "frustum_rejected_chunks": 6,
+    "graph_rejected_chunks": 574,
+    "occlusion_graph_available": true,
+    "occlusion_graph_enabled": true,
+    "occlusion_graph_reached_sections": 142,
+    "other_dynamic_indices": 0,
+    "shadow_terrain_api_calls": 0,
+    "shadow_terrain_indices": 0,
+    "shadow_terrain_logical_draws": [
+      0,
+      0
+    ],
+    "submitted_indices": 231708,
+    "terrain_cutout_api_calls": 1,
+    "terrain_cutout_indices": 55176,
+    "terrain_cutout_logical_draws": 153,
+    "terrain_indirect_candidates_cutout": 153,
+    "terrain_indirect_candidates_opaque": 173,
+    "terrain_opaque_api_calls": 1,
+    "terrain_opaque_indices": 95226,
+    "terrain_opaque_logical_draws": 173,
+    "terrain_phase2_api_calls": 2,
+    "terrain_translucent_draws": 19,
+    "terrain_translucent_indices": 30660,
+    "visible_chunks": 96
+  },
+  "gait_frame": [],
+  "gpu_completion": true,
+  "gpu_timestamps": {
+    "frame_id": "104",
+    "frame_span_measurement": "first_to_last_render_or_compute_pass_includes_interpass_depth_copy_excludes_queue_wait_and_capture_copy",
+    "frame_span_ms": 161.034242,
+    "measurement": "sum_of_render_and_compute_pass_device_timestamps_excludes_queue_wait_and_capture_copy",
+    "passes_ms": {
+      "aces_tonemap": 7.882968,
+      "bloom_horizontal": null,
+      "bloom_vertical": null,
+      "cutout": 23.895678,
+      "directional_shadow": null,
+      "directional_shadow_cascade1": null,
+      "directional_shadow_cascade2": null,
+      "dynamic_geometry": 10.510325,
+      "far_terrain": 31.501463,
+      "far_terrain_generate": null,
+      "god_rays": null,
+      "hiz_pyramid_build": 8.949715,
+      "opaque": 22.290318,
+      "outline_horizontal_blur": null,
+      "outline_identity_blit": null,
+      "outline_mask": null,
+      "outline_rgb_composite": null,
+      "outline_silhouette": null,
+      "outline_vertical_blur": null,
+      "present_blit": 6.786342,
+      "sky": 24.974724,
+      "taa_resolve": null,
+      "terrain_frustum_cull": 2.157054,
+      "terrain_occlusion_cull": 1.651341,
+      "terrain_occlusion_draw": 0.333872,
+      "translucent": 4.804059,
+      "ui_overlay": 8.668513
+    },
+    "status": "measured_completed",
+    "timestamp_period_ns": 1.0,
+    "total_ms": 154.406372
+  },
+  "height": 720,
+  "lightmap_revision": "165",
+  "offscreen_only": false,
+  "origin": [
+    0.0,
+    0.0,
+    -512.0
+  ],
+  "passes": [
+    "sky",
+    "opaque",
+    "cutout",
+    "translucent",
+    "ui_overlay",
+    "present_blit",
+    "aces_tonemap",
+    "terrain_frustum_cull",
+    "hiz_pyramid_build",
+    "terrain_occlusion_cull",
+    "terrain_occlusion_draw",
+    "dynamic_geometry",
+    "far_terrain"
+  ],
+  "path": "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-dke7ve48/artifacts/p4-damage-before.png",
+  "pitch": 0.0,
+  "present_requested": true,
+  "previous_render_metrics": {
+    "adapter": {
+      "backend": "Vulkan",
+      "crowd_instancing_enabled": true,
+      "device": 0,
+      "device_type": "Cpu",
+      "driver": "llvmpipe",
+      "driver_info": "Mesa 26.0.8-1ubuntu0.3 (LLVM 21.1.8)",
+      "enabled_features": "Features { features_wgpu: FeaturesWGPU(MULTI_DRAW_INDIRECT_COUNT), features_webgpu: FeaturesWebGPU(TIMESTAMP_QUERY | INDIRECT_FIRST_INSTANCE) }",
+      "features": "Features { features_wgpu: FeaturesWGPU(SHADER_FLOAT32_ATOMIC | TEXTURE_FORMAT_16BIT_NORM | TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES | PIPELINE_STATISTICS_QUERY | TIMESTAMP_QUERY_INSIDE_ENCODERS | TIMESTAMP_QUERY_INSIDE_PASSES | MAPPABLE_PRIMARY_BUFFERS | TEXTURE_BINDING_ARRAY | BUFFER_BINDING_ARRAY | STORAGE_RESOURCE_BINDING_ARRAY | SAMPLED_TEXTURE_AND_STORAGE_BUFFER_ARRAY_NON_UNIFORM_INDEXING | STORAGE_TEXTURE_ARRAY_NON_UNIFORM_INDEXING | PARTIALLY_BOUND_BINDING_ARRAY | MULTI_DRAW_INDIRECT_COUNT | PUSH_CONSTANTS | ADDRESS_MODE_CLAMP_TO_ZERO | ADDRESS_MODE_CLAMP_TO_BORDER | POLYGON_MODE_LINE | POLYGON_MODE_POINT | VERTEX_WRITABLE_STORAGE | CLEAR_TEXTURE | MULTIVIEW | TEXTURE_ATOMIC | TEXTURE_FORMAT_NV12 | TEXTURE_FORMAT_P010 | EXPERIMENTAL_RAY_QUERY | SHADER_F64 | SHADER_I16 | SHADER_PRIMITIVE_INDEX | SHADER_EARLY_DEPTH_TEST | SHADER_INT64 | SUBGROUP | SUBGROUP_BARRIER | PIPELINE_CACHE | SHADER_INT64_ATOMIC_MIN_MAX | SHADER_INT64_ATOMIC_ALL_OPS | TEXTURE_INT64_ATOMIC | EXPERIMENTAL_MESH_SHADER | EXPERIMENTAL_RAY_HIT_VERTEX_RETURN | EXTENDED_ACCELERATION_STRUCTURE_VERTEX_FORMATS | EXPERIMENTAL_PASSTHROUGH_SHADERS), features_webgpu: FeaturesWebGPU(DEPTH_CLIP_CONTROL | DEPTH32FLOAT_STENCIL8 | TEXTURE_COMPRESSION_BC | TEXTURE_COMPRESSION_BC_SLICED_3D | TIMESTAMP_QUERY | INDIRECT_FIRST_INSTANCE | SHADER_F16 | RG11B10UFLOAT_RENDERABLE | BGRA8UNORM_STORAGE | FLOAT32_FILTERABLE | DUAL_SOURCE_BLENDING | CLIP_DISTANCES) }",
+      "hiz_occlusion_enabled": true,
+      "indirect_first_instance_available": true,
+      "limits": {
+        "max_bind_groups": 8,
+        "max_buffer_size": 2147483647,
+        "max_compute_workgroups_per_dimension": 65535,
+        "max_storage_buffer_binding_size": 134217728,
+        "max_texture_dimension_2d": 16384
+      },
+      "limits_debug": "Limits { max_texture_dimension_1d: 16384, max_texture_dimension_2d: 16384, max_texture_dimension_3d: 4096, max_texture_array_layers: 2048, max_bind_groups: 8, max_bindings_per_bind_group: 1000, max_dynamic_uniform_buffers_per_pipeline_layout: 500000, max_dynamic_storage_buffers_per_pipeline_layout: 500000, max_sampled_textures_per_shader_stage: 1000000, max_samplers_per_shader_stage: 1000000, max_storage_buffers_per_shader_stage: 1000000, max_storage_textures_per_shader_stage: 1000000, max_uniform_buffers_per_shader_stage: 1000000, max_binding_array_elements_per_shader_stage: 1000000, max_binding_array_sampler_elements_per_shader_stage: 1000000, max_uniform_buffer_binding_size: 65536, max_storage_buffer_binding_size: 134217728, max_vertex_buffers: 16, max_buffer_size: 2147483647, max_vertex_attributes: 32, max_vertex_buffer_array_stride: 2048, min_uniform_buffer_offset_alignment: 32, min_storage_buffer_offset_alignment: 32, max_inter_stage_shader_components: 128, max_color_attachments: 8, max_color_attachment_bytes_per_sample: 128, max_compute_workgroup_storage_size: 32768, max_compute_invocations_per_workgroup: 1024, max_compute_workgroup_size_x: 1024, max_compute_workgroup_size_y: 1024, max_compute_workgroup_size_z: 1024, max_compute_workgroups_per_dimension: 65535, min_subgroup_size: 8, max_subgroup_size: 8, max_push_constant_size: 256, max_non_sampler_bindings: 4294967295, max_task_workgroup_total_count: 4194304, max_task_workgroups_per_dimension: 65536, max_mesh_output_layers: 9, max_mesh_multiview_count: 1, max_blas_primitive_count: 536870911, max_blas_geometry_count: 16777215, max_tlas_instance_count: 16777215, max_acceleration_structures_per_shader_stage: 1000000 }",
+      "multi_draw_indirect_enabled": true,
+      "name": "llvmpipe (LLVM 21.1.8, 256 bits)",
+      "surface_present_modes": [
+        "Immediate",
+        "Mailbox",
+        "Fifo",
+        "FifoRelaxed"
+      ],
+      "tier": "portable_indexed",
+      "timestamp_query_available": true,
+      "timestamp_query_enabled": true,
+      "timestamp_query_nonblocking": true,
+      "vendor": 65541
+    },
+    "block_entities_extracted": 1,
+    "block_entity_geometry_indices": 684,
+    "client_publish_skipped": 0,
+    "collect_completed_ms": 0.0,
+    "cpu_client_advance_ms": 30.302456,
+    "cpu_client_drain_ms": 11.455521,
+    "cpu_client_draw_ms": 172.824404,
+    "cpu_client_publish_ms": 7.672017,
+    "cpu_client_sync_window_ms": 0.00407,
+    "cpu_client_tasks_ms": 0.0,
+    "cpu_draw_encode_ms": 0.077561,
+    "cpu_prepare_submit_ms": 8.626443999999992,
+    "cpu_session_events_ms": 0.0,
+    "cpu_session_prepare_frame_ms": 0.555493,
+    "cpu_session_tick_detail_ms": {
+      "block_effects": 0.11796999999999999,
+      "commands_effects_atlas": 7.708666999999999,
+      "entities_block_sources": 0.128672,
+      "entities_presentation": 0.26142200000000004,
+      "environment": 0.00698,
+      "events": 1.9958829999999999,
+      "player": 0.16548999999999997,
+      "player_environment_context": 0.0017000000000000001,
+      "refresh_scene": 3.638801999999999,
+      "ui_synchronize": 0.0014,
+      "world_border": 0.00042999999999999994
+    },
+    "cpu_session_tick_ms": 17.593228,
+    "cpu_upload_ms": 7.979419,
+    "cpu_visibility_sort_ms": 0.213281,
+    "crowd_draw_calls": 0,
+    "crowd_instances": 0,
+    "crowd_upload_bytes": 0,
+    "culled_chunks": 580,
+    "desired_maximum_frame_latency": 2,
+    "draw_calls": 37,
+    "dynamic_upload_bytes": 1563136,
+    "encoder_finish_ms": 0.222131,
+    "entity_draws": 4,
+    "entity_extracted": 9,
+    "entity_geometry_indices": 47940,
+    "entity_submitted_indices": 48624,
+    "first_person_upload_bytes": 2064,
+    "fog_rejected_chunks": 0,
+    "fps": 4.811397554153959,
+    "frame_id": "104",
+    "frame_wall_ms": 171.703968,
+    "frustum_rejected_chunks": 6,
+    "gpu_activated_texture_revision": "1",
+    "gpu_completed_frame_id": "104",
+    "gpu_failed": false,
+    "gpu_time_ms": 154.406372,
+    "gpu_time_status": "measured_completed",
+    "gpu_timestamps": {
+      "frame_id": "104",
+      "frame_span_measurement": "first_to_last_render_or_compute_pass_includes_interpass_depth_copy_excludes_queue_wait_and_capture_copy",
+      "frame_span_ms": 161.034242,
+      "measurement": "sum_of_render_and_compute_pass_device_timestamps_excludes_queue_wait_and_capture_copy",
+      "passes_ms": {
+        "aces_tonemap": 7.882968,
+        "bloom_horizontal": null,
+        "bloom_vertical": null,
+        "cutout": 23.895678,
+        "directional_shadow": null,
+        "directional_shadow_cascade1": null,
+        "directional_shadow_cascade2": null,
+        "dynamic_geometry": 10.510325,
+        "far_terrain": 31.501463,
+        "far_terrain_generate": null,
+        "god_rays": null,
+        "hiz_pyramid_build": 8.949715,
+        "opaque": 22.290318,
+        "outline_horizontal_blur": null,
+        "outline_identity_blit": null,
+        "outline_mask": null,
+        "outline_rgb_composite": null,
+        "outline_silhouette": null,
+        "outline_vertical_blur": null,
+        "present_blit": 6.786342,
+        "sky": 24.974724,
+        "taa_resolve": null,
+        "terrain_frustum_cull": 2.157054,
+        "terrain_occlusion_cull": 1.651341,
+        "terrain_occlusion_draw": 0.333872,
+        "translucent": 4.804059,
+        "ui_overlay": 8.668513
+      },
+      "status": "measured_completed",
+      "timestamp_period_ns": 1.0,
+      "total_ms": 154.406372
+    },
+    "graph_rejected_chunks": 574,
+    "graphics_preset": "low",
+    "height": 720,
+    "index_count": 231438,
+    "occlusion_graph_available": true,
+    "occlusion_graph_enabled": true,
+    "occlusion_graph_reached_sections": 142,
+    "offscreen_only": false,
+    "other_dynamic_indices": 0,
+    "present_call_ms": 163.059494,
+    "present_mode": "fifo",
+    "present_requested_frame_id": "104",
+    "present_thread_cpu_ms": 0.04704000000010922,
+    "queue_submit_ms": 0.039361,
+    "render_mode": "optimized",
+    "render_target": "actual_window_scene_target",
+    "render_thread_cpu_ms": 2.6192119999999264,
+    "resident": {
+      "camera_reserved_bytes": 1568,
+      "dynamic_reserved_bytes": 2359296,
+      "entity_overlay_reserved_bytes": 1024,
+      "fancy_target_active_bytes": 7372836,
+      "first_person_depth_bytes": 3686400,
+      "first_person_reserved_bytes": 2304,
+      "index_largest_free_bytes": 1544744,
+      "index_reserved_bytes": 8388608,
+      "index_used_bytes": 6376464,
+      "instance_reserved_bytes": 2097184,
+      "lightmap_reserved_bytes": 1024,
+      "lightmap_revision": "161",
+      "outline_target_active_bytes": 11059200,
+      "retired_mesh_bytes": 0,
+      "scene_target_active_bytes": 7372800,
+      "shadow_instance_reserved_bytes": 2097184,
+      "star_reserved_bytes": 56160,
+      "sunrise_reserved_bytes": 2304,
+      "terrain_index_budget_bytes": 536870912,
+      "terrain_indirect_reserved_bytes": 19579116,
+      "terrain_vertex_budget_bytes": 1073741824,
+      "texture_active_bytes": 223479808,
+      "texture_retired_bytes": 0,
+      "ui_reserved_bytes": 278528,
+      "vertex_largest_free_bytes": 11493920,
+      "vertex_reserved_bytes": 33554560,
+      "vertex_used_bytes": 20882320
+    },
+    "resident_chunks": 809,
+    "resource_activation_frame_id": "65",
+    "scene_revision": "315",
+    "shadow_indirect_reserved_bytes": 15728760,
+    "shadow_terrain_api_calls": 0,
+    "shadow_terrain_indices": 0,
+    "shadow_terrain_logical_draws": [
+      0,
+      0
+    ],
+    "submitted_frame_id": "104",
+    "submitted_frame_interval_ms": 202.78437899999997,
+    "surface_acquire_ms": 0.018029999999999997,
+    "terrain_cutout_api_calls": 1,
+    "terrain_cutout_indices": 55182,
+    "terrain_cutout_logical_draws": 153,
+    "terrain_freed_chunks": 0,
+    "terrain_gpu_culling_latest": {
+      "cutout": {
+        "drawn_draws": 150,
+        "drawn_indices": 54936,
+        "final_visible_draws": 150,
+        "final_visible_indices": 54936,
+        "frustum_visible_draws": 153,
+        "frustum_visible_indices": 55182,
+        "hiz_rejected_draws": 3,
+        "hiz_rejected_indices": 246,
+        "late_hidden_draws": 0,
+        "late_hidden_indices": 0,
+        "phase1_draws": 150,
+        "phase1_indices": 54936,
+        "phase2_draws": 0,
+        "phase2_indices": 0
+      },
+      "frame_id": "104",
+      "hiz": true,
+      "opaque": {
+        "drawn_draws": 162,
+        "drawn_indices": 88974,
+        "final_visible_draws": 162,
+        "final_visible_indices": 88974,
+        "frustum_visible_draws": 173,
+        "frustum_visible_indices": 95226,
+        "hiz_rejected_draws": 11,
+        "hiz_rejected_indices": 6252,
+        "late_hidden_draws": 0,
+        "late_hidden_indices": 0,
+        "phase1_draws": 162,
+        "phase1_indices": 88974,
+        "phase2_draws": 0,
+        "phase2_indices": 0
+      }
+    },
+    "terrain_hiz_occlusion": true,
+    "terrain_indirect_candidates": 326,
+    "terrain_indirect_candidates_cutout": 153,
+    "terrain_indirect_candidates_opaque": 173,
+    "terrain_multi_draw_indirect": true,
+    "terrain_opaque_api_calls": 1,
+    "terrain_opaque_indices": 95226,
+    "terrain_opaque_logical_draws": 173,
+    "terrain_phase2_api_calls": 2,
+    "terrain_translucent_draws": 19,
+    "terrain_translucent_indices": 30384,
+    "terrain_upload_bytes": 274456,
+    "terrain_uploaded_chunks": 5,
+    "texture_layers": 10,
+    "texture_upload_bytes": 811240,
+    "timestamp_missed_samples": 0,
+    "ui_upload_bytes": 113864,
+    "unknown_section_fade_policy_count": 0,
+    "upload_bytes": 2783928,
+    "uploaded_texture_revision": "1",
+    "visible_chunks": 96,
+    "width": 1280
+  },
+  "render_mode": "optimized",
+  "render_target": "actual_window_scene_target",
+  "resource_epoch": "1",
+  "scene_revision": "323",
+  "state_revision": "3103",
+  "submitted_frame_interval_ms": 202.78437899999997,
+  "terrain_extraction": {
+    "cancelled_jobs": 0,
+    "catalog_ready": true,
+    "completed_jobs": 1452,
+    "cpu_mesh_budget_bytes": 536870912,
+    "cpu_mesh_resident_bytes": 2890768,
+    "cpu_mesh_resident_peak_bytes": 9738160,
+    "cpu_mesh_result_awaiting_upload": false,
+    "deduplicated_invalidations": 7244,
+    "dispatched_jobs": 1452,
+    "epochs": [
+      1,
+      2,
+      1
+    ],
+    "generation": "3",
+    "geometry_ready": true,
+    "last_mesh_cpu_ms": 21.140510000000003,
+    "mesh_cpu_total_ms": 9502.171068999996,
+    "nearby_sections": [
+      {
+        "pending": false,
+        "requested_revision": "6947",
+        "running_revision": null,
+        "section": [
+          11,
+          3,
+          -29
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "6957",
+        "running_revision": null,
+        "section": [
+          11,
+          3,
+          -28
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "6897",
+        "running_revision": null,
+        "section": [
+          11,
+          3,
+          -27
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "6948",
+        "running_revision": null,
+        "section": [
+          11,
+          4,
+          -29
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "6958",
+        "running_revision": null,
+        "section": [
+          11,
+          4,
+          -28
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "6898",
+        "running_revision": null,
+        "section": [
+          11,
+          4,
+          -27
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "6949",
+        "running_revision": null,
+        "section": [
+          11,
+          5,
+          -29
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "6959",
+        "running_revision": null,
+        "section": [
+          11,
+          5,
+          -28
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "6899",
+        "running_revision": null,
+        "section": [
+          11,
+          5,
+          -27
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "6977",
+        "running_revision": null,
+        "section": [
+          12,
+          3,
+          -29
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "6987",
+        "running_revision": null,
+        "section": [
+          12,
+          3,
+          -28
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "6927",
+        "running_revision": null,
+        "section": [
+          12,
+          3,
+          -27
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "6978",
+        "running_revision": null,
+        "section": [
+          12,
+          4,
+          -29
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "7048",
+        "running_revision": null,
+        "section": [
+          12,
+          4,
+          -28
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "6928",
+        "running_revision": null,
+        "section": [
+          12,
+          4,
+          -27
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "6979",
+        "running_revision": null,
+        "section": [
+          12,
+          5,
+          -29
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "6989",
+        "running_revision": null,
+        "section": [
+          12,
+          5,
+          -28
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "6929",
+        "running_revision": null,
+        "section": [
+          12,
+          5,
+          -27
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "7007",
+        "running_revision": null,
+        "section": [
+          13,
+          3,
+          -29
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "8391",
+        "running_revision": null,
+        "section": [
+          13,
+          3,
+          -28
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "6500",
+        "running_revision": null,
+        "section": [
+          13,
+          3,
+          -27
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "7008",
+        "running_revision": null,
+        "section": [
+          13,
+          4,
+          -29
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "7018",
+        "running_revision": null,
+        "section": [
+          13,
+          4,
+          -28
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "7193",
+        "running_revision": null,
+        "section": [
+          13,
+          4,
+          -27
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "7009",
+        "running_revision": null,
+        "section": [
+          13,
+          5,
+          -29
+        ]
+      }
+    ],
+    "pending_sections": 0,
+    "queue_peak": 809,
+    "render_rules_ready": true,
+    "result_queue_bound": 36,
+    "running_jobs": 0,
+    "section_descriptor_bound": 131072,
+    "section_descriptor_count": 809,
+    "single_result_byte_bound": 8388608,
+    "source_sampling_complete": false,
+    "stale_discarded_jobs": 264,
+    "unknown_biome_samples": 27649,
+    "unknown_light_samples": 1065184,
+    "unloaded_sections": 0,
+    "worker_count": 4
+  },
+  "terrain_gpu_culling": {
+    "cutout": {
+      "drawn_draws": 150,
+      "drawn_indices": 54930,
+      "final_visible_draws": 150,
+      "final_visible_indices": 54930,
+      "frustum_visible_draws": 153,
+      "frustum_visible_indices": 55176,
+      "hiz_rejected_draws": 3,
+      "hiz_rejected_indices": 246,
+      "late_hidden_draws": 0,
+      "late_hidden_indices": 0,
+      "phase1_draws": 150,
+      "phase1_indices": 54930,
+      "phase2_draws": 0,
+      "phase2_indices": 0
+    },
+    "frame_id": "105",
+    "hiz": true,
+    "opaque": {
+      "drawn_draws": 162,
+      "drawn_indices": 88974,
+      "final_visible_draws": 162,
+      "final_visible_indices": 88974,
+      "frustum_visible_draws": 173,
+      "frustum_visible_indices": 95226,
+      "hiz_rejected_draws": 11,
+      "hiz_rejected_indices": 6252,
+      "late_hidden_draws": 0,
+      "late_hidden_indices": 0,
+      "phase1_draws": 162,
+      "phase1_indices": 88974,
+      "phase2_draws": 0,
+      "phase2_indices": 0
+    }
+  },
+  "terrain_submission": {
+    "bounded_resident_section_limit": 131072,
+    "clock_domain": "renderer_monotonic_elapsed_millis",
+    "frame_id": "105",
+    "generation": [
+      "1",
+      "2",
+      "1"
+    ],
+    "section_count": 809,
+    "section_sample_limit": 64,
+    "sections": [
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5520",
+        "section": [
+          8,
+          -4,
+          -32
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "11201"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5531",
+        "section": [
+          8,
+          -4,
+          -31
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "11201"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5150",
+        "section": [
+          8,
+          -4,
+          -30
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10949"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "3400",
+        "section": [
+          8,
+          -4,
+          -29
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10949"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "3511",
+        "section": [
+          8,
+          -4,
+          -28
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10949"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "4395",
+        "section": [
+          8,
+          -4,
+          -27
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10949"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5193",
+        "section": [
+          8,
+          -4,
+          -26
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "11201"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5262",
+        "section": [
+          8,
+          -4,
+          -25
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "11201"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5274",
+        "section": [
+          8,
+          -4,
+          -24
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "11442"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5521",
+        "section": [
+          8,
+          -3,
+          -32
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10949"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5532",
+        "section": [
+          8,
+          -3,
+          -31
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10684"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5151",
+        "section": [
+          8,
+          -3,
+          -30
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10457"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "3401",
+        "section": [
+          8,
+          -3,
+          -29
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10457"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "3512",
+        "section": [
+          8,
+          -3,
+          -28
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10457"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "4396",
+        "section": [
+          8,
+          -3,
+          -27
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10457"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5194",
+        "section": [
+          8,
+          -3,
+          -26
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10684"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5263",
+        "section": [
+          8,
+          -3,
+          -25
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10949"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5275",
+        "section": [
+          8,
+          -3,
+          -24
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "11201"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5522",
+        "section": [
+          8,
+          -2,
+          -32
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10457"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5533",
+        "section": [
+          8,
+          -2,
+          -31
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "9868"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5152",
+        "section": [
+          8,
+          -2,
+          -30
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "9868"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "3402",
+        "section": [
+          8,
+          -2,
+          -29
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "9529"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "3513",
+        "section": [
+          8,
+          -2,
+          -28
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "9529"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "4397",
+        "section": [
+          8,
+          -2,
+          -27
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "9868"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5195",
+        "section": [
+          8,
+          -2,
+          -26
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10176"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5264",
+        "section": [
+          8,
+          -2,
+          -25
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10457"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5276",
+        "section": [
+          8,
+          -2,
+          -24
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10949"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5523",
+        "section": [
+          8,
+          -1,
+          -32
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "9868"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5534",
+        "section": [
+          8,
+          -1,
+          -31
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "8718"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5153",
+        "section": [
+          8,
+          -1,
+          -30
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "8203"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "3403",
+        "section": [
+          8,
+          -1,
+          -29
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "7703"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "3514",
+        "section": [
+          8,
+          -1,
+          -28
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "7935"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "4398",
+        "section": [
+          8,
+          -1,
+          -27
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "8203"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5196",
+        "section": [
+          8,
+          -1,
+          -26
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "8985"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5265",
+        "section": [
+          8,
+          -1,
+          -25
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "9868"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5277",
+        "section": [
+          8,
+          -1,
+          -24
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10457"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5524",
+        "section": [
+          8,
+          0,
+          -32
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "8718"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5535",
+        "section": [
+          8,
+          0,
+          -31
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "7703"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5154",
+        "section": [
+          8,
+          0,
+          -30
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "7078"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "3404",
+        "section": [
+          8,
+          0,
+          -29
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "7078"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "3515",
+        "section": [
+          8,
+          0,
+          -28
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "7079"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "4399",
+        "section": [
+          8,
+          0,
+          -27
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "7079"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5197",
+        "section": [
+          8,
+          0,
+          -26
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "7703"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5266",
+        "section": [
+          8,
+          0,
+          -25
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "8458"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5278",
+        "section": [
+          8,
+          0,
+          -24
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "9868"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5525",
+        "section": [
+          8,
+          1,
+          -32
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "7703"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5536",
+        "section": [
+          8,
+          1,
+          -31
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "6843"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5155",
+        "section": [
+          8,
+          1,
+          -30
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "6587"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "3405",
+        "section": [
+          8,
+          1,
+          -29
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "6587"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "3516",
+        "section": [
+          8,
+          1,
+          -28
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "6587"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "4400",
+        "section": [
+          8,
+          1,
+          -27
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "6587"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5198",
+        "section": [
+          8,
+          1,
+          -26
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "7079"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5267",
+        "section": [
+          8,
+          1,
+          -25
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "7408"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5279",
+        "section": [
+          8,
+          1,
+          -24
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "8985"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5526",
+        "section": [
+          8,
+          2,
+          -32
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "7079"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5537",
+        "section": [
+          8,
+          2,
+          -31
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "6587"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5156",
+        "section": [
+          8,
+          2,
+          -30
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "6352"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "3406",
+        "section": [
+          8,
+          2,
+          -29
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "6064"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "3517",
+        "section": [
+          8,
+          2,
+          -28
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "6064"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "4401",
+        "section": [
+          8,
+          2,
+          -27
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "6352"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5199",
+        "section": [
+          8,
+          2,
+          -26
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "6587"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5268",
+        "section": [
+          8,
+          2,
+          -25
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "7079"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5280",
+        "section": [
+          8,
+          2,
+          -24
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "7935"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "5527",
+        "section": [
+          8,
+          3,
+          -32
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "6843"
+      }
+    ],
+    "truncated": true,
+    "upload_cause": "all_present_layer_uploads_and_resident_mapping_committed",
+    "visibility_time_ms": "14448"
+  },
+  "texture_animation_sequence": "164",
+  "texture_revision": "1",
+  "width": 1280,
+  "window": {
+    "cursor_locked": true,
+    "focused": true,
+    "height": 720,
+    "native": true,
+    "occluded": false,
+    "offscreen": false,
+    "pointer_inside": true,
+    "renderable": true,
+    "width": 1280
+  },
+  "yaw": 0.0,
+  "retained_path": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261128T175407-native-v2-p4-damage-dmqr6wdq/screenshots/p4-damage-before.png"
+}

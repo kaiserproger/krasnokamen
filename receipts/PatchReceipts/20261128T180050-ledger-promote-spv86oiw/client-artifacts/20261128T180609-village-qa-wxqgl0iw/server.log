@@ -1,0 +1,41 @@
+test_acceleration gathering_yield=1 construction_speed=1 birth_chance=1 migration_rate=1
+2026-11-28T18:06:10.536626Z  INFO mc_core::registry: Loading game registries and loot stage="registries"
+2026-11-28T18:06:10.835651Z  INFO mc_core::registry: Loading item components stage="item_components"
+2026-11-28T18:06:10.871727Z  INFO mc_core::registry: Loading registries and tags stage="tags"
+2026-11-28T18:06:10.906337Z  INFO mc_core::registry: Loading block loot stage="loot"
+2026-11-28T18:06:10.928985Z  INFO mc_core::registry: Loading crafting recipes stage="recipes"
+2026-11-28T18:06:10.967927Z  INFO mc_core::registry: Game data ready stage="game_data_ready"
+2026-11-28T18:06:12.380898Z  WARN mc_worldgen::village::closure: missing jigsaw template; using vanilla empty-template semantics template=minecraft:ancient_city/walls/intact_horizontal_wall_stairs_5 referrer=minecraft:ancient_city/walls/no_corners
+2026-11-28T18:06:18.091259Z  INFO mc_edge::translation: client version enabled release="26.1.2" protocol=775
+2026-11-28T18:06:18.724585Z  INFO mc_edge::translation: client version enabled release="26.2" protocol=776
+2026-11-28T18:06:18.728786Z  INFO krasnokamen: Krasnokamen is listening (edge v2) addr=127.0.0.1:41223 name=krasnokamen-playable
+2026-11-28T18:06:18.729527Z  WARN mc_edge::server::connection: connection closed peer=127.0.0.1:51318 connection=1 stage="handshake" error=connection closed (EOF)
+2026-11-28T18:06:28.129805Z  INFO mc_edge::server::connection: login admitted peer=127.0.0.1:60770 connection=2 name=VillageQA protocol=777 release="26.3"
+2026-11-28T18:06:28.517579Z  INFO mc_edge::server::connection: screen service started for admitted loader session connection=2 platform=Some(Native)
+2026-11-28T18:06:38.133354Z  WARN mc_edge::server::connection: connection closed peer=127.0.0.1:60784 connection=3 stage="status" error=read timed out in Status
+2026-11-28T18:07:08.225455Z  WARN mc_core::settlements::buildings: assess: perimeter cell is not solid cause="enclosure_cell" at=[204, 78, -447] block="wheat" kind=Workshop(Farmer)
+2026-11-28T18:07:08.225491Z  WARN mc_core::settlements::buildings: assess: perimeter cell is not solid cause="enclosure_cell" at=[204, 78, -446] block="wheat" kind=Workshop(Farmer)
+2026-11-28T18:07:08.225495Z  WARN mc_core::settlements::buildings: assess: perimeter cell is not solid cause="enclosure_cell" at=[204, 78, -445] block="wheat" kind=Workshop(Farmer)
+2026-11-28T18:07:11.219767Z  WARN mc_core::tick::entity_lifecycle: spawned body already overlaps a collision box tick=1141 slot=75 type_id=143 entity_type="minecraft:villager" position=[195.0, 78.0, -445.0] half_width=0.30000001192092896 height=1.9500000476837158 writer="TickState::spawn_mob"
+2026-11-28T18:07:11.918287Z  WARN mc_core::tick::entity_lifecycle: spawned body already overlaps a collision box tick=1155 slot=76 type_id=143 entity_type="minecraft:villager" position=[208.0, 78.0, -449.0] half_width=0.30000001192092896 height=1.9500000476837158 writer="TickState::spawn_mob"
+2026-11-28T18:07:12.222546Z  INFO settlement_audit: settlement_site_withdrawn settlement=1 structure=settlement-1-1 tick=1160
+2026-11-28T18:07:12.870059Z  WARN mc_core::tick::entity_lifecycle: spawned body already overlaps a collision box tick=1174 slot=77 type_id=143 entity_type="minecraft:villager" position=[208.0, 78.0, -434.0] half_width=0.30000001192092896 height=1.9500000476837158 writer="TickState::spawn_mob"
+2026-11-28T18:07:13.223789Z  INFO settlement_audit: settlement_site_withdrawn settlement=1 structure=settlement-1-3 tick=1180
+2026-11-28T18:07:14.222920Z  INFO settlement_audit: settlement_site_withdrawn settlement=1 structure=settlement-1-5 tick=1200
+2026-11-28T18:07:14.388653Z  INFO mc_core::core::journal: checkpoint committed tick=1200 total_ms=163 chunk_ms=151 entity_ms=1 db_commit_ms=7 entities_visited=149 rewritten_entities=77 entity_payload_bytes=87290 rewritten_chunks=127 chunk_payload_bytes=198725 sections_encoded=102 section_records_written=102
+2026-11-28T18:08:14.826086Z  INFO mc_core::core::journal: checkpoint committed tick=2400 total_ms=27 chunk_ms=10 entity_ms=4 db_commit_ms=10 entities_visited=72 rewritten_entities=72 entity_payload_bytes=77681 rewritten_chunks=7 chunk_payload_bytes=14081 sections_encoded=1 section_records_written=1
+2026-11-28T18:09:29.312661Z  INFO mc_core::core::journal: checkpoint committed tick=3600 total_ms=50 chunk_ms=20 entity_ms=10 db_commit_ms=16 entities_visited=71 rewritten_entities=71 entity_payload_bytes=76744 rewritten_chunks=6 chunk_payload_bytes=11678 sections_encoded=0 section_records_written=0
+2026-11-28T18:10:29.300615Z  INFO mc_core::core::journal: checkpoint committed tick=4800 total_ms=34 chunk_ms=12 entity_ms=2 db_commit_ms=17 entities_visited=67 rewritten_entities=67 entity_payload_bytes=75628 rewritten_chunks=6 chunk_payload_bytes=11678 sections_encoded=0 section_records_written=0
+2026-11-28T18:11:31.951961Z  INFO mc_core::core::journal: checkpoint committed tick=6000 total_ms=42 chunk_ms=23 entity_ms=2 db_commit_ms=14 entities_visited=65 rewritten_entities=65 entity_payload_bytes=74510 rewritten_chunks=7 chunk_payload_bytes=14084 sections_encoded=1 section_records_written=1
+2026-11-28T18:12:29.328117Z  INFO mc_core::core::journal: checkpoint committed tick=7200 total_ms=36 chunk_ms=21 entity_ms=5 db_commit_ms=7 entities_visited=65 rewritten_entities=65 entity_payload_bytes=62295 rewritten_chunks=7 chunk_payload_bytes=14087 sections_encoded=1 section_records_written=1
+2026-11-28T18:13:35.824536Z  INFO mc_core::core::journal: checkpoint committed tick=8400 total_ms=28 chunk_ms=19 entity_ms=1 db_commit_ms=5 entities_visited=59 rewritten_entities=59 entity_payload_bytes=63484 rewritten_chunks=6 chunk_payload_bytes=11685 sections_encoded=0 section_records_written=0
+2026-11-28T18:14:30.817481Z  INFO mc_core::core::journal: checkpoint committed tick=9600 total_ms=107 chunk_ms=9 entity_ms=2 db_commit_ms=93 entities_visited=56 rewritten_entities=56 entity_payload_bytes=61170 rewritten_chunks=6 chunk_payload_bytes=11682 sections_encoded=0 section_records_written=0
+2026-11-28T18:15:29.497357Z  WARN mc_edge::server::connection: connection closed peer=127.0.0.1:60770 connection=2 stage="play-read" name=VillageQA error=Connection reset by peer (os error 104)
+2026-11-28T18:15:29.497417Z  WARN mc_edge::server::connection: connection closed peer=127.0.0.1:60770 connection=2 stage="play" exit="read-frame" name=VillageQA
+2026-11-28T18:15:29.681431Z  INFO krasnokamen: shutdown requested; stopping core cause="SIGINT"
+2026-11-28T18:15:29.682857Z  INFO mc_core::core::tick_loop: core tick owner stopping tick=10551 cause="shutdown requested"
+2026-11-28T18:15:29.683057Z  INFO mc_edge::server::pump: core tick broadcast closed after shutdown request connections=0
+2026-11-28T18:15:30.088432Z  INFO mc_core::core::journal: core journal owner stopped cause="shutdown requested"
+2026-11-28T18:15:30.227569Z  INFO mc_core::core::journal: checkpoint committed tick=10551 total_ms=139 chunk_ms=128 entity_ms=2 db_commit_ms=6 entities_visited=55 rewritten_entities=55 entity_payload_bytes=63371 rewritten_chunks=90 chunk_payload_bytes=119305 sections_encoded=1 section_records_written=1
+2026-11-28T18:15:30.284903Z  INFO mc_core::core::journal: native checkpoint writer stopped cause="shutdown requested"
+2026-11-28T18:15:30.298961Z  INFO krasnokamen: shutdown requested; core stopped cause="SIGINT"
