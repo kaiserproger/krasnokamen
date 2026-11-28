@@ -825,29 +825,20 @@ fn a_deep_pocket_and_open_floor_gaps_complete_on_the_farm() {
     let site = only_lot_for(&mut state, id, "farm");
     real_start(&mut state, builder);
     open_storage_path(&mut state);
-    // The review's counterexample: the lot's floor is the door column's level,
-    // and the ground all around it, the nearest perimeter stands included, lies
-    // one row lower, so a stand there has its feet at `floor` and the open
-    // (unauthored) floor cells are real fills at `floor`. The door column keeps
-    // the higher level, so the street still derives this lot's floor.
+    // The review's counterexample: the lot's floor is the row above the ground,
+    // and the ground all around it, the door column and the nearest perimeter
+    // stands included, lies one row lower, so a stand there has its feet at
+    // `floor` and the open (unauthored) floor cells are real fills at `floor`.
     let floor = site.lot.origin[1];
     let [ox, _, oz] = site.lot.origin;
     let blueprint = blueprints::get(&state.registry, "farm").unwrap();
-    let entrance = blueprint
-        .level(1)
-        .unwrap()
-        .rotated(Rotation::from_quarter_turns(site.lot.rotation))
-        .entrance;
-    let door = [ox + i32::from(entrance[0]), oz + i32::from(entrance[2])];
     let air = state.registry.states.air;
     let stone = state.registry.states.stone;
-    let margin = 6;
+    let margin = 9;
     for x in ox - margin..ox + i32::from(site.size[0]) + margin {
         for z in oz - margin..oz + i32::from(site.size[2]) + margin {
-            if [x, z] != door {
-                state.world.set_block(x, floor - 1, z, stone);
-                state.world.set_block(x, floor, z, air);
-            }
+            state.world.set_block(x, floor - 1, z, stone);
+            state.world.set_block(x, floor, z, air);
         }
     }
     state.world.fold_overlay();
@@ -959,13 +950,24 @@ fn lots_for(state: &TickState, id: SettlementId, blueprint_name: &str) -> Vec<Si
 /// the sweep runs is asserted separately (`lot_cost`), and the test then starts
 /// the plan directly so no walled neighbour is needed to force the choice. A
 /// walled ring would remove the perimeter stands the terrain plan walks from,
-/// which is the thing under test, not the sweep's ranking.
+/// which is the thing under test, not the sweep's ranking. The farthest lot from
+/// the fixture chest keeps the chest, its corridor and the builder's start out
+/// of the lot's stand ring: no raised block there may serve a floor-row fill.
 fn only_lot_for(state: &mut TickState, id: SettlementId, blueprint_name: &str) -> Site {
     open_plan(state);
     fund(state, blueprint_name, 1);
-    lots_for(state, id, blueprint_name)
+    let sites = lots_for(state, id, blueprint_name);
+    sites
         .into_iter()
-        .find(|site| !site.within(1, 1))
+        .filter(|site| !site.within(1, 1) && !site.within(8, 8))
+        .filter(|site| {
+            let [x, _, z] = site.lot.origin;
+            (-6..=15).contains(&x) && (-6..=12).contains(&z)
+        })
+        .max_by_key(|site| {
+            let [x, _, z] = site.lot.origin;
+            (x - 1).abs() + (z - 1).abs()
+        })
         .unwrap_or_else(|| panic!("a free {blueprint_name} lot"))
 }
 
