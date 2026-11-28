@@ -148,8 +148,10 @@ is still missing and stays with Main.
   (`.analysis/validation/20261128T122532-fmt-b7tz0k_4`).
 * `python3 -m tools.harness run code-health` — PASS
   (`.analysis/validation/20261128T122551-code-health-0_vakmp2`).
-* `python3 -m tools.harness run test -p mc-core --lib settlements::construction::terrain_tests`
-  (`--test-threads=1`) — 39 passed, 0 failed.
+* `cargo test -p mc-core --lib settlements::construction::terrain_tests`
+  (`--test-threads=1`) — 39 passed, 0 failed; the harness profile on the same
+  tree also PASSes
+  (`.analysis/validation/20261128T123214-test-923yiwvh`).
 * Controls: `wt/SpainF1CtrlA` (per-cell rule + memo reverted) — farm stalls at
   `next=Some([15,200,11])`, memo test red; `wt/SpainF1CtrlD` (candidate and
   winner-recheck debits removed) — both budget tests red; `wt/SpainF1CtrlL`
