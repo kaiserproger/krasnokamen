@@ -216,6 +216,12 @@ Owner decision; supersedes the D69/D83 routing above wherever they conflict.
 - **Executors**: `worker-sol` = `openai-codex/gpt-6.2-sol`, `worker-terra` =
   `openai-codex/gpt-6.1-terra`, `worker-deepseek` =
   `opencode-go/deepseek-v4.1-flash`.
+- **Opus replacement pool (owner D159, 2026-11-29)**: `worker-kimi` and
+  `worker-kimi2`, both `kimi-code/k3.1-pro:high`, take the slices that used to
+  go to Opus — persistence, protocol and item custody design, step-by-step
+  module extraction ([procedure](refactoring-and-audits.md)) — and any task
+  whose wording the OpenAI filter refuses. `worker-opus` stays defined but gets
+  no assignments while the Anthropic account cannot be paid for.
 - **Kimi for executors**: plain `kimi-code/k3.1-pro` (1× usage cost), and for
   rows that do not need the top seat the weaker variants `kimi-code/k3` (1M),
   `kimi-code/k3-256k` (262K), `kimi-code/kimi-for-coding` (33K out),
