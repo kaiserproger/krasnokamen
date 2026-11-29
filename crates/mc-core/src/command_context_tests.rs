@@ -506,7 +506,7 @@ fn global_command_failure_reaches_the_player_as_a_translatable_key() {
     let lines = state.outbox.get(&connection).expect("failure feedback");
     assert!(
         lines.iter().any(|change| matches!(change, PlayerChange::StyledChat { content }
-            if *content == crate::command_feedback::translated("argument.entity.notfound.entity", Vec::new()))),
+            if *content == mc_command_feedback::translated("argument.entity.notfound.entity", Vec::new()))),
         "{lines:?}"
     );
     assert!(
@@ -533,9 +533,9 @@ fn defaultgamemode_sets_the_mode_new_players_join_in() {
     let lines = state.outbox.get(&connection).expect("feedback");
     assert!(lines.iter().any(
         |change| matches!(change, PlayerChange::StyledChat { content }
-        if *content == crate::command_feedback::translated(
+        if *content == mc_command_feedback::translated(
             "commands.defaultgamemode.success",
-            vec![crate::command_feedback::translated("gameMode.creative", Vec::new())]))
+            vec![mc_command_feedback::translated("gameMode.creative", Vec::new())]))
     ));
     let joined = crate::tick::run_tick(
         &mut state,

@@ -335,6 +335,16 @@ passes are retained, not repeated. This is staged L2, **not** a fresh all-green
 `receipts/CrateCuts/final-manifest.json`; timing awaits Main's frozen quiet batch.
 
 
+### Neutral command feedback components
+
+`mc_command_feedback::{text, translated, is_translation_key}`
+(`crates/mc-command-feedback/src/lib.rs:1-33`) owns literal and translated
+component construction plus translation-key classification. The pure owner
+depends only on `mc-nbt`; command parsing, player/session checks and delivery
+stay in core. Every caller uses the crate directly, with no old-path re-export.
+The four existing tests retain their `mc-core::command_feedback::tests` names
+because ledger regression references include them.
+
 ### Entity view pages are a boundary child, motion gate is an entity child
 
 The dense COW page container `entity_views` had only `boundary` as referrer

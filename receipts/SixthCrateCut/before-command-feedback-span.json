@@ -1,0 +1,16 @@
+{
+  "source": "crates/mc-core/src/command_feedback.rs",
+  "lines": [
+    1,
+    33
+  ],
+  "bytes": 1229,
+  "sha256": "8c90366cb2e15eb3ee1f5b69c18765a5c40d78786677b418e3b6e83ddaa22940",
+  "braces": [
+    7,
+    7
+  ],
+  "occurrences": 1,
+  "test_attributes": 0,
+  "assertion_macros": 0
+}

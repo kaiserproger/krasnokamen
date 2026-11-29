@@ -140,10 +140,10 @@ fn error(state: &mut TickState, context: Context, message: impl Into<String>) {
     // by `translated_error` after `ERROR_ARGS`; decoding here keeps the `/debug function` trace above
     // the single error sink (the trace records the raw key, never the separator form).
     let (key, arguments) = match message.split_once(ERROR_ARGS) {
-        Some((key, rest)) if crate::command_feedback::is_translation_key(key) => {
+        Some((key, rest)) if mc_command_feedback::is_translation_key(key) => {
             let arguments = rest
                 .split(ERROR_ARGS)
-                .map(crate::command_feedback::text)
+                .map(mc_command_feedback::text)
                 .collect();
             (Some(key), arguments)
         }
@@ -151,11 +151,11 @@ fn error(state: &mut TickState, context: Context, message: impl Into<String>) {
     };
     let change = if let Some(key) = key {
         PlayerChange::StyledChat {
-            content: crate::command_feedback::translated(key, arguments),
+            content: mc_command_feedback::translated(key, arguments),
         }
-    } else if crate::command_feedback::is_translation_key(&message) {
+    } else if mc_command_feedback::is_translation_key(&message) {
         PlayerChange::StyledChat {
-            content: crate::command_feedback::translated(message, Vec::new()),
+            content: mc_command_feedback::translated(message, Vec::new()),
         }
     } else {
         PlayerChange::Chat { message }

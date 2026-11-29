@@ -21,6 +21,9 @@ installs ([ADR 0015](decisions/0015-multiversion-protocol-translation.md)).
   `crates/mc-books` owns bounded book-content validation and replacement-stack
   encoding. It depends only on `mc-data` and `mc-nbt`; `mc-core` retains player
   session, inventory custody and authoritative publication in tick book actions.
+  `crates/mc-command-feedback` owns neutral literal/translated command component
+  construction and translation-key classification. It depends only on `mc-nbt`;
+  `mc-core` retains command parsing, session checks and player delivery.
   `crates/mc-villager` owns the serializable villager value types: kind,
   profession, activity, trade offers and gossip, together with trade-offer
   validation and pricing; runtime tick state and other owner-thread behaviour

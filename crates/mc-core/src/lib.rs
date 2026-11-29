@@ -77,6 +77,7 @@ pub(crate) use command_debug::{Profiler as DebugProfiler, Tracer as DebugTracer}
 mod command_difficulty_tests;
 pub mod command_enchant;
 mod command_execution;
+#[cfg(test)]
 mod command_feedback;
 mod command_item_replace;
 pub mod command_items;

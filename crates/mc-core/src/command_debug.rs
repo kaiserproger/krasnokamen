@@ -15,8 +15,8 @@
 //! functions, and tracing from inside a trace refuses with `noRecursion`.
 use super::command_execution::CommandResult;
 use crate::boundary::ChangeSet;
-use crate::command_feedback::text;
 use crate::tick::TickState;
+use mc_command_feedback::text;
 use mc_domain::{ConnectionId, EntityId};
 use std::time::Instant;
 
