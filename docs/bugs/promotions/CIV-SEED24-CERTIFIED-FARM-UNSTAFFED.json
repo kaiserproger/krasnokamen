@@ -1,0 +1,59 @@
+{
+  "id": "CIV-SEED24-CERTIFIED-FARM-UNSTAFFED",
+  "verdict": "promoted",
+  "fix_commit": "patch:a67ad09873fe6d10b5035ab7d96578ea956d9d16bd9a3c39812c445a2c630298",
+  "fix_commit_full": "patch:a67ad09873fe6d10b5035ab7d96578ea956d9d16bd9a3c39812c445a2c630298",
+  "promoted_at": "2026-11-29T13:36:18+00:00",
+  "tree_head": "48faa3b0388bd4a0051aa21766c28d6bfb1d0070",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "7d5020a648a3f51184cbbc4743b18f3cdffa7f65c906fb541ae6a170ca1a4244",
+  "control_tree_head": "48faa3b0388bd4a0051aa21766c28d6bfb1d0070",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "a67ad09873fe6d10b5035ab7d96578ea956d9d16bd9a3c39812c445a2c630298",
+  "reversed_files": [
+    "crates/mc-core/src/settlements/allocator.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:settlements::allocator::tests::certified_farm_gets_a_farmer_and_stocks_harvest_before_extraction": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/allocator_tests.rs",
+        "line": 1209,
+        "error": "panic",
+        "class": "assertion"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:settlements::allocator::tests::certified_farm_gets_a_farmer_and_stocks_harvest_before_extraction": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11190,
+      "after": 11190,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/MainBatchPromote/.analysis/validation/20261129T132817-ledger-promote-bfsz_6mo"
+}
