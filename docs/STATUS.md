@@ -66,6 +66,11 @@ collection into village storage, and funding the unchanged House bill. The
 same furnace can still supply active stone construction. No new live seed-24
 result is claimed.
 
+Villagers leaving a one-cell plaza basin under a low leaf crown are tested in
+process with an available worksite; the shallower exit-clearance probe is a
+deliberate vanilla deviation. Trial-4 Builder escape and construction progress
+have not yet been observed with a real client.
+
 ## Coverage by client
 
 What each client can be asked for today. `yes`: works; `part`: works with the
