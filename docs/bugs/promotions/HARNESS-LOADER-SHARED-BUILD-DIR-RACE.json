@@ -1,0 +1,87 @@
+{
+  "id": "HARNESS-LOADER-SHARED-BUILD-DIR-RACE",
+  "verdict": "promoted",
+  "fix_commit": "patch:94ce251608e4cb8d332ed8543764c21edc0614d9106b7574db7ff2d6e2cefab2",
+  "fix_commit_full": "patch:94ce251608e4cb8d332ed8543764c21edc0614d9106b7574db7ff2d6e2cefab2",
+  "promoted_at": "2026-11-29T21:27:19+00:00",
+  "tree_head": "04998c482435124f96b1e2de8baca0cddcb8b263",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "a0f459e295372f9fbcd137bb4f648d1de612988216935a404af505f924defdd1",
+  "control_tree_head": "04998c482435124f96b1e2de8baca0cddcb8b263",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "94ce251608e4cb8d332ed8543764c21edc0614d9106b7574db7ff2d6e2cefab2",
+  "reversed_files": [
+    "tools/harness/runtime.py"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "harness:loader-live:loader-fabric-mixed-version-build": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /run/media/kaiserroman/games/solaris-work/wt/LoaderReceiptFixed/tools/harness/screen_audio_graph.sh /usr/bin/python3 -m tools.harness run scenario loader-fabric-mixed-version-build --platform fabric --server-bin /run/media/kaiserroman/games/solaris-work/pins/04998c482435-a0f459e2-server-x86_64-unknown-linux-gnu-incr/krasnokamen --plugins-dir /run/media/kaiserroman/games/solaris-work/wt/LoaderReceiptFixed/.analysis/validation/20261129T212228-ledger-promote-836vf0bb/loader-live-plugins --timeout-seconds 420 exited 1; see /run/media/kaiserroman/games/solaris-work/wt/LoaderReceiptFixed/.analysis/validation/20261129T212228-ledger-promote-836vf0bb/regressions-client-4.log",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/LoaderReceiptFixed/.analysis/validation/20261129T212228-ledger-promote-836vf0bb/client-artifacts/20261129T212536-loader-fabric-mixed-version-build-vjgp6vbj/result.json",
+      "assertion": {
+        "name": "first_classes_preserved"
+      }
+    },
+    "python:tools.harness.test_java_launcher:ModdedLauncherTest.test_build_root_uses_owner_targets_or_portable_local_directory": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_runtime_profiles:ProfileTaskTests.test_every_gradle_launch_isolates_endpoint_builds_even_with_explicit_heap": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/tools/harness/test_runtime_profiles.py",
+        "line": 336,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "harness:loader-live:loader-fabric-mixed-version-build": {
+      "state": "green",
+      "detail": "",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/LoaderReceiptFixed/.analysis/validation/20261129T212228-ledger-promote-836vf0bb/client-artifacts/20261129T212633-loader-fabric-mixed-version-build-2osrv0nb/result.json"
+    },
+    "python:tools.harness.test_java_launcher:ModdedLauncherTest.test_build_root_uses_owner_targets_or_portable_local_directory": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_runtime_profiles:ProfileTaskTests.test_every_gradle_launch_isolates_endpoint_builds_even_with_explicit_heap": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/LoaderReceiptFixed/.analysis/validation/20261129T204636-loader-fabric-mixed-version-build-npl4e3hq/result.json",
+    "tree_head": "04998c482435124f96b1e2de8baca0cddcb8b263",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "f890a22c2fb84161d9cc81936fd7dd41f8b5b1dbecb4a25db5e860bd35fe02ae",
+    "covers": [
+      "harness:loader-live:loader-fabric-mixed-version-build"
+    ],
+    "profile": "loader-live"
+  },
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19676,
+      "after": 19676,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/LoaderReceiptFixed/.analysis/validation/20261129T212228-ledger-promote-836vf0bb"
+}

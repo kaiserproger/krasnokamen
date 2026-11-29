@@ -3,7 +3,7 @@ id = "HARNESS-LOADER-SHARED-BUILD-DIR-RACE"
 title = "Concurrent Java endpoints share mutable Loader classes and can lose live class files"
 area = "harness"
 severity = "major"
-status = "open"
+status = "fixed"
 source = "ScreensVoiceStart real gates 20261115T011032 and 20261115T011838 lose live Loader classes while another endpoint builds. Independent fix patch covers the runtime and prepared launch wiring from 3aca2c4ec and 495367bce, restoring the old heap-only script and shared project cache; new helpers remain only for retained API tests. endpoint-startup/result.json proves both real endpoints remain live after the second build with private project caches."
 repro = "client"
 proving_refs = ["python:tools.harness.test_runtime_profiles:ProfileTaskTests.test_every_gradle_launch_isolates_endpoint_builds_even_with_explicit_heap", "harness:loader-live:loader-fabric-mixed-version-build"]
@@ -13,9 +13,9 @@ regression = [
   "python:tools.harness.test_java_launcher:ModdedLauncherTest.test_build_root_uses_owner_targets_or_portable_local_directory",
   "harness:loader-live:loader-fabric-mixed-version-build",
 ]
-repro_check = "At 7555a1d80383 the independent same-tree candidate receipt passed: /run/media/kaiserroman/games/solaris-work/wt/LoaderReceipt/.analysis/validation/20261129T195917-loader-fabric-mixed-version-build-8slvg86d/result.json. Promotion's reversed arm selected 7555a1d80383-a0f459e2 as intended and failed first_classes_preserved, but its restored arm incorrectly selected that same reversed-tree pin instead of 7555a1d80383-server-x86_64-unknown-linux-gnu-incr. Evidence: /run/media/kaiserroman/games/solaris-work/wt/LoaderReceipt/.analysis/validation/20261129T200019-ledger-promote-imocbx_s/promote.json and client-artifacts/20261129T200603-loader-fabric-mixed-version-build-l5_c47h_/result.json beneath that artifact directory. The manifests under /run/media/kaiserroman/games/solaris-work/pins/7555a1d80383-a0f459e2-server-x86_64-unknown-linux-gnu-incr/manifest.json and /run/media/kaiserroman/games/solaris-work/pins/7555a1d80383-server-x86_64-unknown-linux-gnu-incr/manifest.json have different diff_sha256 values but identical binary SHA-256. _release_server checks the digest registration and head but does not disambiguate the manifest by diff_sha256, so sorted selection chooses the control manifest for the restored tree. The pin-selection defect invalidates the reported promoted verdict; fix the selector and rerun promotion."
-# The restored receipt records a clean tree and ledger.py runs the Python harness with cwd set to the restored control worktree. The wrong server manifest is a pin-provenance violation, not evidence that reversed Python ran; the verdict fails the requested per-arm pin acceptance.
+repro_check = "At clean 04998c482435 the independent candidate receipt passed: /run/media/kaiserroman/games/solaris-work/wt/LoaderReceiptFixed/.analysis/validation/20261129T204636-loader-fabric-mixed-version-build-npl4e3hq/result.json. The promotion reversed arm failed first_classes_preserved and the Python isolation assertion, while the restored arm passed both; the control used 04998c482435-a0f459e2-server-x86_64-unknown-linux-gnu-incr and the restore used 04998c482435-server-x86_64-unknown-linux-gnu-incr. See the promotion receipt and its client artifacts. The earlier 7555a1d80383 promotion was invalid because restore selected the reversed pin manifest; selector fix 04998c482 corrected this provenance defect."
 fix_commit = "patch:94ce251608e4cb8d332ed8543764c21edc0614d9106b7574db7ff2d6e2cefab2"
 failing_first = "reported"
 
 # The java_launcher ref calls gradle_project_cache directly and cannot observe the runtime.py change, so it stays in regression but is not a proving ref; the loader-live scene flipped red on reversal (10/263 classes changed vs 0/258 on the candidate).
+promotion = "docs/bugs/promotions/HARNESS-LOADER-SHARED-BUILD-DIR-RACE.json"
