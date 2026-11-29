@@ -57,3 +57,9 @@ Both runs used clean core `239b8ff93d4a14d7e2ff4adfad9a7434a4de5c6e`, the same s
 | Fixed | `20261129T060143-native-double-chest-lid-kytol1gt` | passed |
 
 Exploratory frames `20261129T055758-scene-shot-2dfxag80` and `20261129T055930-scene-shot-qjojijwp` had left/right/front red means 66.1/65.6/118.2 control and 160.7/158.8/118.2 fixed. Scoped scene tests listed above passed again (5 tests) on `239b8ff93d`. These are not promotion receipts: the adapted control is dirty, the historical fix bundles unrelated changes, the server was not ledger-built, and this receipt changes core HEAD. Row remains open.
+
+## MODEL-OPUS-5 and MODEL-OPUS-N2 exploratory frames
+
+The first close frontal cube fixture did not establish a row-level red assertion. Both slime frames show eyes: the control (`20261129T060617-scene-shot-3oxq6bl2/screenshots/slime-face.png`) places them lower and closer than the fixed (`20261129T060712-scene-shot-cl2kw7l_/screenshots/slime-face.png`), but the mouth is obscured by the HUD. The magma control (`20261129T060644-scene-shot-2ytjdb6x/screenshots/magma-face.png`) and the fixed (`20261129T060712-scene-shot-cl2kw7l_/screenshots/magma-face.png`) both show eyes at similar rows. The slime kill also leaves smaller slimes in the magma frame, so this is not a clean isolated magma view. No ref was registered for either row.
+
+The separate dirty control worktrees are `wt/ClientSceneAuthorSlime` (the two slime rigs restored from `4092ac53^`) and `wt/ClientSceneAuthorMagma` (the magma rig restored from the same parent); editor formatting differs. Pins are `085bbf0bceca-47111611-client-x86_64-unknown-linux-gnu-incr` and `085bbf0bceca-89105d16-client-x86_64-unknown-linux-gnu-incr` respectively. The exploratory fixture is retained in each run's `scene-shot/scenario.json`. A cleanly framed scene and a symptom-specific discriminator still have to separate each pair before those rows can get graphical refs.
