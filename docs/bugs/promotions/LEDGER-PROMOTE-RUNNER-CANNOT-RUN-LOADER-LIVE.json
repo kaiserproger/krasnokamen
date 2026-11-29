@@ -1,0 +1,58 @@
+{
+  "id": "LEDGER-PROMOTE-RUNNER-CANNOT-RUN-LOADER-LIVE",
+  "verdict": "promoted",
+  "fix_commit": "811b3e20cbb234892f40d8ec0c3a3a243d634cd8",
+  "fix_commit_full": "811b3e20cbb234892f40d8ec0c3a3a243d634cd8",
+  "promoted_at": "2026-11-29T17:22:28+00:00",
+  "tree_head": "c9b27b257235a5bc87e7ded328ffcb7fc3bd2150",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "c83e264d281372bce22ca0b67014bc0cde216e114dacd0b43745fd319ddc0b1c",
+  "control_tree_head": "c9b27b257235a5bc87e7ded328ffcb7fc3bd2150",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": null,
+  "reversed_files": [
+    "tools/harness/ledger.py"
+  ],
+  "kept_test_files": [
+    "tools/harness/test_real_client_refs.py"
+  ],
+  "negative_control": {
+    "python:tools.harness.test_real_client_refs:RealClientRefTests.test_mixed_version_ref_runs_with_canonical_cache_and_reports_assertion": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/usr/lib/python3.14/unittest/mock.py",
+        "line": 965,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.harness.test_real_client_refs:RealClientRefTests.test_mixed_version_ref_runs_with_canonical_cache_and_reports_assertion": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19676,
+      "after": 19676,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/MainRunnerPromote/.analysis/validation/20261129T171907-ledger-promote-e_xspaxx"
+}
