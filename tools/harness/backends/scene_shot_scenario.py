@@ -28,7 +28,7 @@ from .scene_shot_checks import (
     check_entity_visuals,
     check_element_emission, check_entity_relative_trajectory, check_gait_spider, check_held_tool_rest,
     check_item_bars, check_magma_eye_geometry, check_pig_saddle, check_pig_silhouette, check_pane_gui, check_entity_camel_husk,
-    check_placed_head, check_placed_head_listed, check_cape, check_player_head, check_player_head_registry, check_shade_override,
+    check_placed_head, check_placed_head_listed, check_cape, check_player_head, check_player_head_item_listed, check_player_head_registry, check_shade_override,
     check_baby_armor, check_baby_armor_shells, check_entity_bogged, check_entity_stray, check_wither_skull_selection, check_pufferfish_uv, check_item_pose, check_entity_fire, check_entity_tnt, check_entity_falling_block, check_entity_lightning,
     check_rig_allay, check_rig_guardian, check_rig_hoglin, check_rig_parity, check_rig_strider,
     check_shelf_clock, check_shield_gui, check_shulker_box_uv, check_slime_face_geometry, check_structure_box,
@@ -62,6 +62,7 @@ NAMED_FIXTURES = {
     "native-elytra": "elytra_scene.json",
     "native-cape": "cape_scene.json",
     "native-placed-head-listed": "player_head_listed_scene.json",
+    "native-player-head-item-listed": "player_head_item_listed_scene.json",
     "native-toast": "toast_scene.json",
     "native-item-bars": "item_bars_scene.json",
     "native-shield-gui": "shield_gui_scene.json",
@@ -577,6 +578,8 @@ def run(
                 check_placed_head(probe, artifact)
             elif ctx.scenario_id == "native-placed-head-listed":
                 check_placed_head_listed(probe, artifact)
+            elif ctx.scenario_id == "native-player-head-item-listed":
+                check_player_head_item_listed(probe, artifact)
             elif ctx.scenario_id == "native-cape":
                 check_cape(probe, artifact)
             elif ctx.scenario_id == "native-dynamic-context":

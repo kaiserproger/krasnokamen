@@ -1283,6 +1283,16 @@ SCENARIOS: dict[str, Scenario] = {
         limits="one profile and one camera; the hat cube is the same 12-quad rig in both frames and is transparent in"
                " parts of the published overlay, so it is not pixel-asserted here",
     ),
+    "native-player-head-item-listed": _entry(
+        id="native-player-head-item-listed", summary="A held head item uses its listed profile skin",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-player-head-item-listed", requires=("xvfb",),
+        sources=("tools/harness/player_head_item_listed_scene.json", "tools/harness/backends/scene_shot_checks.py",
+                 "tools/harness/backends/velocity_forwarder.py"),
+        fixture="native client with deadmau5's signed profile, holding an unlisted then a listed head item",
+        proves="the held item changes from the default skin to the listed profile's blue hood",
+        limits="one profile and the held-item surface; other item surfaces are not asserted",
+    ),
     "native-placed-head": _entry(
         id="native-placed-head", summary="An unresolved placed player head keeps the default skin instead of drawing nothing",
         owner="core:harness", evidence="graphical", profile="scene-shot",

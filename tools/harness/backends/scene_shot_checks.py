@@ -1391,6 +1391,32 @@ def check_cape(probe: ProbeSteps, artifact: Path) -> None:
                 and any(int(layer.get("quads") or 0) == 12 for layer in elytra_cape))
 
 
+def check_player_head_item_listed(probe: ProbeSteps, artifact: Path) -> None:
+    """A held head item uses the signed, listed profile rather than the default skin."""
+    shots = _qa._load_shots(probe, artifact,
+                            ("item-head-default", "item-head-listed", "item-head-listed-idle"))
+    default = shots["item-head-default"][1]
+    listed = shots["item-head-listed"][1]
+    idle = shots["item-head-listed-idle"][1]
+    box = (820, 640, 1250, 720)
+    changed = _changed(default, listed, box)
+    still = _changed(listed, idle, box)
+    def blue(pixel):
+        r, g, b = pixel[:3]
+        return b > 150 and b > r + 50
+    hood = sum(1 for before, after in zip(default.crop(box).getdata(), listed.crop(box).getdata())
+               if blue(after) and not blue(before))
+    probe.report["player_head_item_pixels"] = {"changed": changed, "idle": still, "blue_hood": hood}
+    ref = shots["item-head-default"][0]
+    probe.check("player_head_item_camera_unchanged", all(
+        all(abs(a - b) < 0.01 for a, b in zip(ref["camera_position"], shots[name][0]["camera_position"]))
+        and abs(ref["yaw"] - shots[name][0]["yaw"]) < 0.01
+        and abs(ref["pitch"] - shots[name][0]["pitch"]) < 0.01
+        for name in ("item-head-listed", "item-head-listed-idle")))
+    probe.check("player_head_item_listed_skin", changed > 1000 and hood > 1000)
+    probe.check("player_head_item_listed_stable", still < 100)
+
+
 def check_placed_head_listed(probe: ProbeSteps, artifact: Path) -> None:
     """MODEL-PLACED-HEAD-PROFILE: a listed, published profile skins the placed head.
 
