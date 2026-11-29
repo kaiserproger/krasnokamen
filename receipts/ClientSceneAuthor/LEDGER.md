@@ -97,3 +97,16 @@ Both runs used clean core `0286a765159b4e189fee8a9a2707e4537e719023`, the same s
 Scoped scene tests listed above passed (5 tests) on `0286a76515`. The earlier row fix `832d7145` changed silhouette, whereas `f4bd26d4` introduced the UV overrides. A clean, single-asset reland `client:0941b137f48d117777b4d0090901c7adcca4386b` restores those overrides after control `154fe6707594149c796fa774d5a4c52b8a22bc5b`; Main published the reland as an ancestor of client `origin/main`, and `git merge-base --is-ancestor` returned 0.
 
 The clean pinned pair on core `d169cb08d3f420fbf882807115222a9832383032` uses client binaries `154fe6707594-client-x86_64-unknown-linux-gnu-incr` (SHA-256 `bfe3b9ecc9c0171fbecb32fc56b6f375b8ce414328a126ee447dd3f875165264`) and `0941b137f48d-client-x86_64-unknown-linux-gnu-incr` (SHA-256 `04f2ee635cba820a1b867791ffea2a5415da91f400a0d537c576484849295a9e`). Both run receipts report the same clean core tree. Control `20261129T064004-native-bell-wall-uv-ddsdxcak` failed at `bell_wall_uv_orientation_matches`; fixed `20261129T064156-native-bell-wall-uv-92f8g8wz` passed. These are diagnostic scene runs with the pinned server, not ledger-built promotion receipts; this receipt commit also changes core HEAD. Row remains open.
+
+## MODEL-OPUS-13
+
+`harness:scene-shot:native-banner-height` captures one standing red banner, checks that its block-entity pass draws, and checks the flag cube and UV in the exact rig embedded in the pinned binary. It asserts the shipped geometry rather than claiming a pixel-level measurement or wall-banner coverage.
+
+Both runs used clean core `100fd86b9dd9053fe9e47ea014452a5fc8529829` and server pin `7d9b9efdf1da-server-x86_64-unknown-linux-gnu-incr`. Control `wt/ClientSceneAuthorBanner` adapts the `43362918` standing-banner preimage by restoring only the flag cube's height 39 and UV `[0, 1]`; its dirty pin is `085bbf0bceca-15b9c9d2-client-x86_64-unknown-linux-gnu-incr`. The fixed pin is `0941b137f48d-client-x86_64-unknown-linux-gnu-incr`.
+
+| Arm | Run under `.analysis/validation/` | Result |
+| --- | --- | --- |
+| Control | `20261129T064912-native-banner-height-7gmeoj03` | failed at `banner_flag_full_height` |
+| Fixed | `20261129T064931-native-banner-height-xr_ts60n` | passed |
+
+The five scoped scene tests described above passed on the same core tree. This is diagnostic scene evidence, not a ledger promotion pair: the client control is dirty, the original fix includes other changes, the server was not ledger-built, and this receipt commit changes core HEAD. The row remains open.
