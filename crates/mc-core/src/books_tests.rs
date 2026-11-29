@@ -314,7 +314,7 @@ fn book_replacement_preserves_unrelated_components_and_removes_old_book_componen
             });
     }
     for title in [None, Some("Title")] {
-        let replacement = crate::books::replacement(
+        let replacement = mc_books::replacement(
             &held,
             &state.registry.items,
             &["page".into()],

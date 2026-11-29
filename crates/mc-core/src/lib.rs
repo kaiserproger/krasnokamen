@@ -27,7 +27,6 @@ pub(crate) mod block_tools;
 mod block_tools_tests;
 #[cfg(test)]
 mod blueprint_family_tests;
-mod books;
 pub mod bossbar;
 mod bottles;
 pub mod boundary;

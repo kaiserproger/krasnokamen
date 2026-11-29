@@ -50,7 +50,7 @@ pub(crate) fn edit(
     } else {
         ""
     };
-    let Some(replacement) = crate::books::replacement(
+    let Some(replacement) = mc_books::replacement(
         &player.inventory.slots[slot],
         &state.registry.items,
         pages,

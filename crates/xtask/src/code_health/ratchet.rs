@@ -197,6 +197,7 @@ pub(super) const CEILINGS: Ceilings = Ceilings {
     split_crates: &[
         "mc-block-ticks",
         "mc-blueprint",
+        "mc-books",
         "mc-chunk-loader",
         "mc-inventory",
         "mc-light",

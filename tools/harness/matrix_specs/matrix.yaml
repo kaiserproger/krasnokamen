@@ -6821,7 +6821,7 @@ dimensions:
         - read_world_state
         - book_edit
         sources:
-        - crates/mc-core/src/books.rs
+        - crates/mc-books/src/lib.rs
         - crates/mc-core/src/consumables.rs
         - crates/mc-core/src/command_items.rs
         unit_tests:

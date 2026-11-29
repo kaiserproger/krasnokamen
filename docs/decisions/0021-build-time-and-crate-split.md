@@ -299,7 +299,7 @@ Build timing remains in the quiet-window batch: no speed claim.
 
 ### Pure book encoding, tick-owned inventory authority
 
-`books::replacement` is pure `mc-data`/`mc-nbt` encoding: original stack,
+`mc_books::replacement` (`crates/mc-books/src/lib.rs`) is pure `mc-data`/`mc-nbt` encoding: original stack,
 registry, pages, optional title and explicit author produce a replacement or
 refusal; UTF-16 limits/component replacement stay unchanged. `tick::book_actions`
 owns session/alive/spectator/slot checks, opening, custody-floor validation
