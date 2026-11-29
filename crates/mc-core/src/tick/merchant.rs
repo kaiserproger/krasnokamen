@@ -91,7 +91,7 @@ fn offers(
                 .saturating_sub((reputation as f32 * offer.price_multiplier).floor() as i32);
             offer.special_price = offer
                 .special_price
-                .saturating_sub(trades::hero_discount(offer.cost_a.count, hero));
+                .saturating_sub(mc_villager::hero_discount(offer.cost_a.count, hero));
             offer
         })
         .collect();

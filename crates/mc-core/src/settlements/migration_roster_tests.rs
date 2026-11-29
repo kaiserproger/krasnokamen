@@ -241,7 +241,7 @@ fn migration_roster_outside_arrival_adds_new_chunk_actors_in_the_same_frame() {
 #[test]
 fn migration_roster_certified_role_holders_wait_for_release_before_selection_and_departure() {
     use crate::settlements::buildings::{self, BuildingKind};
-    use crate::villager::VillagerProfession as Profession;
+    use mc_villager::VillagerProfession as Profession;
 
     for (kind, profession, station) in [
         (

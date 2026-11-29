@@ -1,7 +1,8 @@
 use super::*;
 use crate::boundary::BlockPos;
 use crate::entities::EntitySlot;
-use crate::villager::{Activity, smelting};
+use crate::villager::smelting;
+use mc_villager::Activity;
 
 fn step(state: &mut TickState, slot: EntitySlot) -> Option<Option<BlockPos>> {
     let mut worker = state.entities.row_mut(slot).villager.take().unwrap();

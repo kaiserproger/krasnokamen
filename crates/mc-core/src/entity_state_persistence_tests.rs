@@ -1086,7 +1086,7 @@ fn villager_clocks_survive_compact_state_vitals_and_staged_replay() {
     record.tick = 100;
     record.villager = Some(Box::new(crate::villager::VillagerState {
         age: -200,
-        activity: crate::villager::Activity::Work,
+        activity: mc_villager::Activity::Work,
         last_work: 99,
         ..Default::default()
     }));

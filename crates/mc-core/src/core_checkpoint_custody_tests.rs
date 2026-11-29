@@ -3798,8 +3798,8 @@ fn a_funded_liquid_lot_charges_once_across_a_real_checkpoint_and_root_tick() {
     let uuid = state.entities.row(slot).uuid;
     {
         let v = state.entities.row_mut(slot).villager.as_mut().unwrap();
-        v.data.profession = crate::villager::VillagerProfession::Builder;
-        v.activity = crate::villager::Activity::Work;
+        v.data.profession = mc_villager::VillagerProfession::Builder;
+        v.activity = mc_villager::Activity::Work;
     }
     state.day_time = 3000;
     let bounds = mc_script::ScriptWorldBounds::new(a, b).unwrap();
@@ -3962,8 +3962,8 @@ fn a_funded_liquid_lot_charges_once_across_a_real_checkpoint_and_root_tick() {
             .villager
             .as_mut()
             .expect("restored villager");
-        v.data.profession = crate::villager::VillagerProfession::Builder;
-        v.activity = crate::villager::Activity::Work;
+        v.data.profession = mc_villager::VillagerProfession::Builder;
+        v.activity = mc_villager::Activity::Work;
     }
     reopened.state.day_time = 3000;
     crate::settlements::construction::bind_builder(

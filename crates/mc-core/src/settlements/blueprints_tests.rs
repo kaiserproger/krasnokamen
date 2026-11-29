@@ -437,7 +437,7 @@ fn blueprint_selection_is_unique_and_culture_specific() {
             (BuildingKind::Barracks, "spanish_fortress"),
             (BuildingKind::Wall, "spanish_wall"),
             (
-                BuildingKind::Workshop(crate::villager::VillagerProfession::Cleric),
+                BuildingKind::Workshop(mc_villager::VillagerProfession::Cleric),
                 "spanish_church",
             ),
         ] {

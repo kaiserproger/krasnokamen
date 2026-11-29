@@ -2,9 +2,9 @@ use super::*;
 use crate::settlements::allocator::tests::{block, test_state, villager};
 use crate::settlements::buildings::{self, Building, BuildingId};
 use crate::settlements::{RecordImage, validate_record};
-use crate::villager::VillagerProfession as Profession;
 use mc_data::Identifier;
 use mc_script::ScriptWorldBounds;
+use mc_villager::VillagerProfession as Profession;
 use std::sync::Arc;
 
 const TABLE: [i32; 3] = [5, 201, 5];

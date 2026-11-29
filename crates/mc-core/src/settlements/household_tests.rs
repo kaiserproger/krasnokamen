@@ -564,7 +564,7 @@ fn hidden_foreign_soldier_is_discharged_on_household_reconciliation_without_repl
         Some(mc_data::ItemStack::new(sword, 1));
     let equipment = foreign.entities.row(slot).appearance.equipment.clone();
     let v = foreign.entities.row_mut(slot).villager.as_mut().unwrap();
-    v.data.profession = crate::villager::VillagerProfession::Soldier;
+    v.data.profession = mc_villager::VillagerProfession::Soldier;
     v.soldier = Some(crate::settlements::army::Soldier {
         barracks: crate::settlements::buildings::BuildingId((source.0 << 32) | 1),
         order: crate::settlements::army::Order::Patrol,
@@ -577,7 +577,7 @@ fn hidden_foreign_soldier_is_discharged_on_household_reconciliation_without_repl
     let v = villager(foreign, abroad);
     assert_eq!(v.settlement, Some(target));
     assert!(v.soldier.is_none());
-    assert_eq!(v.data.profession, crate::villager::VillagerProfession::None);
+    assert_eq!(v.data.profession, mc_villager::VillagerProfession::None);
     assert_eq!(foreign.entities.row(slot).uuid, uuid);
     assert_eq!(foreign.entities.row(slot).appearance.equipment, equipment);
 }

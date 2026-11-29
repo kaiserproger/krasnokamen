@@ -233,8 +233,7 @@ pub(super) fn worker_slot(
     if row.villager.as_ref().is_some_and(|v| {
         matches!(
             v.data.profession,
-            crate::villager::VillagerProfession::Builder
-                | crate::villager::VillagerProfession::Soldier
+            mc_villager::VillagerProfession::Builder | mc_villager::VillagerProfession::Soldier
         ) || v.soldier.is_some()
             || v.smelting.is_some()
     }) {

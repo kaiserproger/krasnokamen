@@ -1,7 +1,7 @@
 //! Outgoing-only nameplates. Native CustomName remains player-owned save data.
-use super::{Activity, VillagerProfession};
 use crate::boundary::EntityAppearance;
 use crate::entities::ColdRow;
+use mc_villager::{Activity, VillagerProfession};
 use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

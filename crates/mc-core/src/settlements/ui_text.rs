@@ -810,11 +810,8 @@ pub(crate) fn blueprint(lang: Lang, id: &str) -> &'static str {
 }
 
 /// Names shared by workshop certificates and resident cards.
-pub(crate) fn profession(
-    lang: Lang,
-    profession: crate::villager::VillagerProfession,
-) -> &'static str {
-    use crate::villager::VillagerProfession as P;
+pub(crate) fn profession(lang: Lang, profession: mc_villager::VillagerProfession) -> &'static str {
+    use mc_villager::VillagerProfession as P;
     let (en, ru) = match profession {
         P::None => ("Unemployed", "Безработный"),
         P::Nitwit => ("Nitwit", "Бездельник"),

@@ -1,12 +1,13 @@
 //! Barracks residents use ordinary villager pathfinding and native melee hits.
 //! Sensing is local (16 blocks, bounded candidate budget) and never loads chunks.
-use super::{Activity, VillagerState};
+use super::VillagerState;
 use crate::boundary::{BlockPos, ChangeSet, EntityEvent};
 use crate::entities::{EntityKind, EntitySlot};
 use crate::intent::{Footprint, Intent, IntentKind};
 use crate::settlements::army::Order;
 use crate::tick::TickState;
 use mc_domain::{Hand, SwingKind};
+use mc_villager::Activity;
 
 const GUARD_ENGAGEMENT_RADIUS: f64 = 12.0;
 const MELEE_RANGE_SQUARED: f64 = 4.0;
@@ -167,7 +168,7 @@ pub(crate) fn attacks(state: &mut TickState, intents: &mut Vec<Intent>, changes:
                 !crate::battle::battle_row(state.entities.body(slot).faction)
                     && crate::settlements::allocator::active(state, slot)
                     && state.entities.row(slot).villager.as_ref().is_some_and(|v| {
-                        v.data.profession == super::VillagerProfession::Soldier
+                        v.data.profession == mc_villager::VillagerProfession::Soldier
                             && v.soldier
                                 .as_ref()
                                 .is_some_and(|soldier| state.tick >= soldier.next_attack)

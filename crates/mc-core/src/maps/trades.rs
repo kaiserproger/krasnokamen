@@ -1,9 +1,9 @@
 //! Cartographer offers resolve through the same bounded locate worker as loot.
 use crate::boundary::PlayerInput;
 use crate::tick::TickState;
-use crate::villager::{VillagerData, VillagerProfession, VillagerTradeOffer};
 use mc_data::{Identifier, ItemStack};
 use mc_domain::{ConnectionId, EntityId, Hand};
+use mc_villager::{VillagerData, VillagerProfession, VillagerTradeOffer};
 
 #[derive(Debug, Clone, Copy)]
 struct Spec {

@@ -7,7 +7,6 @@ use mc_core::config::CoreConfig;
 use mc_core::player::PlayerState;
 use mc_core::registry::CoreRegistry;
 use mc_core::tick::{TickState, run_tick};
-use mc_core::villager::{VillagerProfession, VillagerTradeOffer};
 use mc_core::world::ChunkWorld;
 use mc_data::recipes::CookingKind;
 use mc_data::{Identifier, ItemStack};
@@ -18,6 +17,7 @@ use mc_protocol::packets::Packet;
 use mc_protocol::packets::play::{
     ClientboundContainerSetContent, ContainerInput, HashedStack, ServerboundContainerClick,
 };
+use mc_villager::{VillagerProfession, VillagerTradeOffer};
 use mc_world::{BlockStateId, Chunk, ChunkGenerator, ChunkPos};
 use std::sync::{Arc, LazyLock};
 

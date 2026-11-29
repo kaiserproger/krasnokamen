@@ -554,7 +554,7 @@ fn trade_generation_covers_every_old_profession_at_each_level() {
     }
     let mut baby = VillagerState {
         age: -1,
-        data: super::super::VillagerData {
+        data: mc_villager::VillagerData {
             profession: VillagerProfession::Farmer,
             ..Default::default()
         },

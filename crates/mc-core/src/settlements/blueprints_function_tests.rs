@@ -83,13 +83,10 @@ fn every_house_level_gives_each_resident_a_bed() {
 fn staffed_buildings_hand_out_exactly_their_job_slots() {
     let mut failures = Vec::new();
     for (id, profession) in [
-        ("farm", crate::villager::VillagerProfession::Farmer),
-        ("mason", crate::villager::VillagerProfession::Builder),
-        ("mine", crate::villager::VillagerProfession::Miner),
-        (
-            "lumber_camp",
-            crate::villager::VillagerProfession::Lumberjack,
-        ),
+        ("farm", mc_villager::VillagerProfession::Farmer),
+        ("mason", mc_villager::VillagerProfession::Builder),
+        ("mine", mc_villager::VillagerProfession::Miner),
+        ("lumber_camp", mc_villager::VillagerProfession::Lumberjack),
     ] {
         let registry = test_state().registry.clone();
         let blueprint = get(&registry, id).unwrap();

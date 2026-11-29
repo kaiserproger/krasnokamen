@@ -182,7 +182,7 @@ pub(super) fn catalog(
                 | BuildingKind::Storage
                 | BuildingKind::Barracks
                 | BuildingKind::Wall
-                | BuildingKind::Workshop(crate::villager::VillagerProfession::Cleric)
+                | BuildingKind::Workshop(mc_villager::VillagerProfession::Cleric)
         );
         spanish(&blueprint.id) == (spanish_style && styled_kind)
     })

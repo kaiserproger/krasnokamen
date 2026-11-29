@@ -158,7 +158,7 @@ fn upgrade_authorizes_home_owner_from_anywhere_and_resolves_globally() {
     assert_eq!(
         BuildingKind::parse("farmer"),
         Some(BuildingKind::Workshop(
-            crate::villager::VillagerProfession::Farmer
+            mc_villager::VillagerProfession::Farmer
         ))
     );
 }

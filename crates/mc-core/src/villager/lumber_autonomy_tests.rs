@@ -1,8 +1,9 @@
 //! Resource targets must recover through the real allocator and brain.
-use super::{VillagerProfession, brain, mining_tests};
+use super::{brain, mining_tests};
 use crate::boundary::ChangeSet;
 use crate::settlements::buildings::BuildingKind;
 use crate::tick::TickState;
+use mc_villager::VillagerProfession;
 
 fn tree(state: &mut TickState, x: i32, y: i32, z: i32) {
     let dirt = mining_tests::block(state, "dirt");

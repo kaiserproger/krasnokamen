@@ -991,7 +991,7 @@ fn mob_effects_survive_entity_region_and_journal_recovery() {
 fn villager_recovery_fixture(
     items: &mc_data::items::ItemRegistry,
 ) -> crate::villager::VillagerState {
-    use crate::villager::{Gossip, VillagerTradeOffer};
+    use mc_villager::{Gossip, VillagerTradeOffer};
     let emerald = items
         .id_of(&mc_data::Identifier::parse("minecraft:emerald").unwrap())
         .unwrap();

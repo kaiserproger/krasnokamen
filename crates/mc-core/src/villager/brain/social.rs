@@ -852,7 +852,7 @@ pub(crate) fn courtship(state: &mut TickState, cache: &mut PoiCache, changes: &m
                     parents.sort_unstable();
                     let baby = VillagerState {
                         age: -24_000,
-                        data: crate::villager::VillagerData {
+                        data: mc_villager::VillagerData {
                             kind,
                             ..Default::default()
                         },

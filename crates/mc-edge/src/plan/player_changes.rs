@@ -880,7 +880,7 @@ fn plan_merchant_offers(
     out: &mut Vec<PlannedPacket>,
     conn: mc_domain::ConnectionId,
     window: u8,
-    offers: &[mc_core::villager::VillagerTradeOffer],
+    offers: &[mc_villager::VillagerTradeOffer],
     level: u8,
     xp: i32,
     can_restock: bool,

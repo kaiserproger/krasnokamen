@@ -1,13 +1,14 @@
 //! Settlement residents shear adult sheep with a real tool and carry wool to storage.
 //! Eligible adults share the same bounded sheep search after their own job.
 //! Shears are taken from settlement storage or crafted from two iron ingots.
+use super::VillagerState;
 use super::mining;
-use super::{Activity, VillagerProfession, VillagerState};
 use crate::boundary::{BlockPos, ChangeSet, ChunkPos};
 use crate::entities::{EntityKind, EntitySlot};
 use crate::settlements::{buildings, inventory};
 use crate::tick::TickState;
 use mc_data::ItemStack;
+use mc_villager::{Activity, VillagerProfession};
 
 /// Ticks between shear attempts of one working shepherd.
 const PERIOD: u64 = 100;

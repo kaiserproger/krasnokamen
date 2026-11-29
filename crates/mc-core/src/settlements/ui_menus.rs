@@ -39,10 +39,10 @@ use crate::settlements::buildings::{self, Building, BuildingId, BuildingKind};
 use crate::settlements::inventory;
 use crate::settlements::ui_text::{self, Key, Lang};
 use crate::tick::TickState;
-use crate::villager::VillagerProfession as Profession;
 use mc_domain::{ConnectionId, EntityId};
 use mc_inventory::ClickMode;
 use mc_inventory::MenuKind;
+use mc_villager::VillagerProfession as Profession;
 
 const ROWS: u8 = 6;
 const SLOTS: usize = 54;

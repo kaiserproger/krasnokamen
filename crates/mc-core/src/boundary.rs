@@ -1109,7 +1109,7 @@ pub enum PlayerChange {
     },
     MerchantOffers {
         window: u8,
-        offers: Vec<crate::villager::VillagerTradeOffer>,
+        offers: Vec<mc_villager::VillagerTradeOffer>,
         level: u8,
         xp: i32,
         can_restock: bool,

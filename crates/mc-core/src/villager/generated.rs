@@ -1,10 +1,10 @@
 //! Once-only structure template inhabitants. Claims outlive entity death and
 //! share the entity's journal/checkpoint transaction, so reload cannot duplicate.
-use super::{VillagerKind, VillagerProfession};
 use crate::{
     boundary::{ChangeSet, ChunkPos},
     tick::TickState,
 };
+use mc_villager::{VillagerKind, VillagerProfession};
 
 pub(crate) fn load(state: &mut TickState, chunks: &[ChunkPos], changes: &mut ChangeSet) {
     let initial;

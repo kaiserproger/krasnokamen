@@ -1572,7 +1572,7 @@ fn villager_summon_keeps_its_authored_profession_and_rejects_bad_data() {
     );
     let slot = state.entities.slot_of(id).unwrap();
     let data = &state.entities.row(slot).villager.as_ref().unwrap().data;
-    assert_eq!(data.profession, crate::villager::VillagerProfession::Farmer);
+    assert_eq!(data.profession, mc_villager::VillagerProfession::Farmer);
     assert_eq!(data.level, 2);
     rejected_tag_reaches_sender("villager", "VillagerData", "{profession:'minecraft:bogus'}");
     // `VillagerData` is the villager row's own; a cow does not read it, so the key

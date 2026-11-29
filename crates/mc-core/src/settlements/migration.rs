@@ -440,7 +440,7 @@ fn eligible(
         if !super::construction::founding::member_unreserved(state, source, member)
             || v.wandering
             || v.smelting.is_some()
-            || v.data.profession == crate::villager::VillagerProfession::Builder
+            || v.data.profession == mc_villager::VillagerProfession::Builder
             // A certified native work point is an economic role too, even
             // without a commercial employment contract. Release it before
             // automatic migration rather than silently dismantling production.

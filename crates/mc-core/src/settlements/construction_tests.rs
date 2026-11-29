@@ -2,8 +2,9 @@ use super::*;
 use crate::boundary::{BlockPos, ChangeSet};
 use crate::entities::EntitySlot;
 use crate::settlements::allocator::tests::{block, test_state, villager};
-use crate::villager::{Activity, building};
+use crate::villager::building;
 use mc_data::ItemStack;
+use mc_villager::Activity;
 
 pub(crate) fn fixture() -> (TickState, SettlementId, EntitySlot) {
     fixture_in(test_state())

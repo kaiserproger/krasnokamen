@@ -9,7 +9,7 @@ use crate::entities::EntitySlot;
 use crate::settlements::SettlementId;
 use crate::settlements::buildings::{BuildingKind, certify};
 use crate::tick::TickState;
-use crate::villager::VillagerProfession as Profession;
+use mc_villager::VillagerProfession as Profession;
 
 fn step(state: &mut TickState) {
     state.tick_budget.reset(state.tick);

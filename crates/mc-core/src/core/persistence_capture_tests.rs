@@ -129,7 +129,7 @@ fn cursors(state: &mut TickState, slot: crate::entities::EntitySlot, town: Settl
     let v = state.entities.row_mut(slot).villager.as_mut().unwrap();
     v.settlement = Some(town);
     v.household = Some(format!("{}-1", town.0));
-    v.data.profession = crate::villager::VillagerProfession::Soldier;
+    v.data.profession = mc_villager::VillagerProfession::Soldier;
     v.mining_progress.lane = 7;
     v.mining_progress.cell = 3;
     v.lumber_progress.cursor = 19;

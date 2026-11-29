@@ -224,7 +224,7 @@ fn raids_bad_omen_village_waves_victory_hero_discount_and_gift() {
         .items
         .id_of(&Identifier::parse("minecraft:bread").unwrap())
         .unwrap();
-    let offer = crate::villager::VillagerTradeOffer {
+    let offer = mc_villager::VillagerTradeOffer {
         cost_a: ItemStack::new(emerald, 20),
         cost_b: None,
         result: ItemStack::new(bread, 1),

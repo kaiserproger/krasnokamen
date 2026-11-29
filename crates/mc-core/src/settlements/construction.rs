@@ -8,8 +8,8 @@ use super::decision_log;
 use super::{SettlementId, SettlementRecord, layout};
 use crate::plugin_structures::settlement_builds as executor;
 use crate::tick::TickState;
-use crate::villager::VillagerProfession as Profession;
 use mc_script::{ScriptStructureState, ScriptWorldBounds};
+use mc_villager::VillagerProfession as Profession;
 
 #[path = "construction_availability.rs"]
 mod availability;

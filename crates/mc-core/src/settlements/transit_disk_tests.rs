@@ -10,7 +10,7 @@ use crate::boundary::ChunkPos;
 use crate::journal::JournalWriter;
 use crate::settlements::households::{HouseholdOrigin, form};
 use crate::settlements::persistence;
-use crate::villager::VillagerProfession as Profession;
+use mc_villager::VillagerProfession as Profession;
 use std::path::Path;
 
 /// Standable cells on the test floor.

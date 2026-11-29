@@ -877,8 +877,8 @@ fn sigkill_child_reopen_keeps_identical_records_and_high_water() {
                 home: Some(home),
                 job_site: Some(job),
                 meeting_point: Some(meeting),
-                data: crate::villager::VillagerData {
-                    profession: crate::villager::VillagerProfession::Farmer,
+                data: mc_villager::VillagerData {
+                    profession: mc_villager::VillagerProfession::Farmer,
                     ..Default::default()
                 },
                 ..Default::default()
@@ -891,7 +891,7 @@ fn sigkill_child_reopen_keeps_identical_records_and_high_water() {
             &mut live,
             settlement,
             crate::settlements::buildings::BuildingKind::Workshop(
-                crate::villager::VillagerProfession::Farmer,
+                mc_villager::VillagerProfession::Farmer,
             ),
             mc_script::ScriptWorldBounds::new([3, 79, 3], [5, 82, 5]).unwrap(),
         )
@@ -1137,7 +1137,7 @@ fn sigkill_child_reopen_keeps_identical_records_and_high_water() {
             Some(records[0].id),
             crate::boundary::BlockPos { x: 4, y: 80, z: 4 },
         ),
-        Some(crate::villager::VillagerProfession::Farmer),
+        Some(mc_villager::VillagerProfession::Farmer),
     );
     assert_eq!(records[0].name, "killtown");
     assert_eq!(records[1].name, "secondtown");
@@ -1209,10 +1209,7 @@ fn sigkill_child_reopen_keeps_identical_records_and_high_water() {
         assert_eq!(v.household.as_deref(), Some(family.as_str()));
         assert!(records[0].households.contains_key(&family));
         assert_eq!(reopened.settlements.household_count(settlement, &family), 1);
-        assert_eq!(
-            v.data.profession,
-            crate::villager::VillagerProfession::Farmer
-        );
+        assert_eq!(v.data.profession, mc_villager::VillagerProfession::Farmer);
         assert!(!v.wandering);
         assert_eq!(v.conversion_time, None);
     }

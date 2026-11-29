@@ -1,6 +1,6 @@
 //! Demand-bounded smelting through owned, physically tended furnaces.
 //! The native furnace tick alone cooks; this worker only moves real stacks.
-use super::{Activity, VillagerProfession, VillagerState, mining};
+use super::{VillagerState, mining};
 use crate::boundary::BlockPos;
 use crate::entities::EntitySlot;
 use crate::settlements::{SettlementId, construction, inventory};
@@ -8,6 +8,7 @@ use crate::tick::TickState;
 use mc_data::ItemStack;
 use mc_data::recipes::CookingKind;
 use mc_inventory::furnace::{FUEL, INPUT, OUTPUT};
+use mc_villager::{Activity, VillagerProfession};
 use serde::{Deserialize, Serialize};
 
 #[path = "smelting_cache.rs"]

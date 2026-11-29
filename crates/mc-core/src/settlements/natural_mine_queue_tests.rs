@@ -19,7 +19,7 @@
 use super::*;
 use crate::config::CoreConfig;
 use crate::dimensions::Dimension;
-use crate::villager::VillagerProfession;
+use mc_villager::VillagerProfession;
 
 const ANCHOR: [i32; 3] = [131, 78, -217];
 

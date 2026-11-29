@@ -1,4 +1,4 @@
-use super::VillagerProfession;
+use mc_villager::VillagerProfession;
 
 #[test]
 fn builder_profession_has_native_identity_and_mason_appearance() {

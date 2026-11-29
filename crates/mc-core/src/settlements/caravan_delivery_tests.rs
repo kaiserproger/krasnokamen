@@ -6,7 +6,7 @@ fn workshop(f: &mut Fixture) -> mc_script::ScriptSettlementBuildingRef {
     f.state.world.set_block(8, 201, 20, table);
     f.state.world.fold_overlay();
     let bid = buildings::BuildingId((f.settlement.0 << 32) | 99);
-    let kind = buildings::BuildingKind::Workshop(crate::villager::VillagerProfession::Farmer);
+    let kind = buildings::BuildingKind::Workshop(mc_villager::VillagerProfession::Farmer);
     f.state
         .settlements
         .get_mut(f.settlement)
@@ -203,8 +203,8 @@ fn paused_output_blocks_direct_caravan_admission_and_actual_load_unload() {
 #[test]
 fn builder_and_soldier_cannot_be_admitted_as_native_caravan_carriers() {
     for profession in [
-        crate::villager::VillagerProfession::Builder,
-        crate::villager::VillagerProfession::Soldier,
+        mc_villager::VillagerProfession::Builder,
+        mc_villager::VillagerProfession::Soldier,
     ] {
         let mut f = fixture();
         stock(&mut f.state, SRC_CHEST, "minecraft:bread", 3);

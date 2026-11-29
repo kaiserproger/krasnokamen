@@ -1,7 +1,7 @@
 use super::return_tests::{fixture, house, resident, shelter, step, town};
 use super::*;
 use crate::boundary::ChunkPos;
-use crate::villager::VillagerProfession;
+use mc_villager::VillagerProfession;
 
 fn observe(state: &mut TickState, id: SettlementId) {
     for _ in 0..10 {
@@ -40,7 +40,7 @@ fn a_house_and_its_workshop_on_one_footprint_count_as_one_building() {
             id,
             settlement: destination,
             kind: crate::settlements::buildings::BuildingKind::Workshop(
-                crate::villager::VillagerProfession::Mason,
+                mc_villager::VillagerProfession::Mason,
             ),
             level: 1,
             bounds,

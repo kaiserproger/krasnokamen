@@ -1,7 +1,7 @@
 //! Actual production admissions and derived reservation lifecycle.
 use super::*;
 use crate::settlements::economy;
-use crate::villager::VillagerProfession as Profession;
+use mc_villager::VillagerProfession as Profession;
 
 fn publish_policy(world: &mut TickState, town: SettlementId, policy: State) {
     let revision = world

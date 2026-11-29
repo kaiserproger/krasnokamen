@@ -36,9 +36,9 @@ use crate::settlements::buildings::BuildingKind;
 use crate::settlements::inventory::Image;
 use crate::settlements::{SettlementId, SettlementRecord};
 use crate::tick::TickState;
-use crate::villager::VillagerProfession;
 use mc_blueprint::DYE_COLORS;
 use mc_data::recipes::{Ingredient, Recipe, RecipeKind};
+use mc_villager::VillagerProfession;
 
 /// Deepest allowed recipe chain, mirroring the crafting planner.
 const MAX_DEPTH: usize = 8;

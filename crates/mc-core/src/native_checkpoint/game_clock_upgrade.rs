@@ -50,7 +50,7 @@ fn normalize_villager(
         .ok_or_else(|| storage("hold at tick zero"))?;
     let lower = game.saturating_sub(1);
     let work = i64::try_from(running.saturating_sub(1)).map_err(storage)?;
-    if state.activity == crate::villager::Activity::Work {
+    if state.activity == mc_villager::Activity::Work {
         if state.last_work >= 0 && state.last_work as u64 > running {
             return Err(storage(
                 "eligible last_work exceeds the final persisted running boundary",

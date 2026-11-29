@@ -11,7 +11,8 @@ use super::{Registry, SettlementId, SettlementRecord};
 use crate::boundary::{BlockPos, ChunkPos};
 use crate::registry::CoreRegistry;
 use crate::tick::TickState;
-use crate::villager::{VillagerProfession as Profession, VillagerState};
+use crate::villager::VillagerState;
+use mc_villager::VillagerProfession as Profession;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]

@@ -37,7 +37,7 @@ use crate::settlements::blueprints::{Rotation, all as all_blueprints};
 use crate::settlements::buildings::{Building, BuildingId, BuildingKind, job_slots};
 use crate::settlements::construction::tests as site;
 use crate::tick::TickState;
-use crate::villager::VillagerProfession;
+use mc_villager::VillagerProfession;
 
 /// Canonical construction site used by the shared fixture helpers.
 const ORIGIN: [i32; 3] = [3, 200, 3];

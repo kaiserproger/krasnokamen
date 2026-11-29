@@ -414,8 +414,8 @@ fn statistics_snapshot_matches_local_javap_and_viewer_ownership() {
 
 #[test]
 fn merchant_packets_match_local_vanilla_javap_layout_and_viewer_ownership() {
-    use mc_core::villager::VillagerTradeOffer;
     use mc_protocol::packets::play::ClientboundMerchantOffers;
+    use mc_villager::VillagerTradeOffer;
     let offer = VillagerTradeOffer {
         cost_a: mc_data::ItemStack::new(1, 2),
         cost_b: Some(mc_data::ItemStack::new(2, 3)),

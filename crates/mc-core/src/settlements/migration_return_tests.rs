@@ -229,7 +229,7 @@ fn homeless_edge_entry_inside_large_sphere_still_approaches_remote_bed() {
 fn real_daughter_handover_and_outside_builder_preserve_native_work_and_people() {
     use crate::settlements::construction::tests::{complete, fixture as builders, fund, start};
     use crate::settlements::construction::{self, FoundingExpedition};
-    use crate::villager::{Activity, VillagerProfession};
+    use mc_villager::{Activity, VillagerProfession};
     let (mut state, parent, builder) = builders();
     let wanted = (-1..=14)
         .flat_map(|x| (-1..=3).map(move |z| (ChunkPos { x, z }, 0)))

@@ -214,8 +214,8 @@ pub(crate) fn remove(state: &mut TickState, id: SettlementId) -> bool {
                 v.settlement = None;
                 v.household = None;
                 v.soldier = None;
-                if v.data.profession == crate::villager::VillagerProfession::Soldier {
-                    v.data.profession = crate::villager::VillagerProfession::None;
+                if v.data.profession == mc_villager::VillagerProfession::Soldier {
+                    v.data.profession = mc_villager::VillagerProfession::None;
                 }
                 if v.data.profession != profession {
                     crate::villager::sync_appearance(world, slot);
@@ -309,8 +309,8 @@ pub(crate) fn finish(state: &mut TickState) {
                 v.settlement = None;
                 v.household = None;
                 v.soldier = None;
-                if v.data.profession == crate::villager::VillagerProfession::Soldier {
-                    v.data.profession = crate::villager::VillagerProfession::None;
+                if v.data.profession == mc_villager::VillagerProfession::Soldier {
+                    v.data.profession = mc_villager::VillagerProfession::None;
                 }
                 if v.data.profession != profession {
                     crate::villager::sync_appearance(world, slot);

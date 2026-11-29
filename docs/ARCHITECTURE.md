@@ -15,6 +15,10 @@ installs ([ADR 0015](decisions/0015-multiversion-protocol-translation.md)).
   `crates/mc-blueprint` owns the mob species/blueprint data contract: movement
   classes, goals, sensors, parameters, capabilities and vanilla tables; it names
   no core type and the core executes that data during its entity phase.
+  `crates/mc-villager` owns the serializable villager value types: kind,
+  profession, activity, trade offers and gossip, together with trade-offer
+  validation and pricing; runtime tick state and other owner-thread behaviour
+  stay in `mc-core`.
   Domain crates below it own rules that name no core type: `mc-inventory`
   (player inventory, menus, crafting and station rules) and `mc-survival`
   (health, hunger, air, fall, damage reduction, experience and player melee);

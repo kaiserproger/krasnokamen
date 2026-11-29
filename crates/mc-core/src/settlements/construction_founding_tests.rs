@@ -114,7 +114,7 @@ fn prepared_at(
         // allocation, as fixture() does for the initial paid project.
         let villager = state.entities.row_mut(builder).villager.as_mut().unwrap();
         villager.data.profession = Profession::Builder;
-        villager.activity = crate::villager::Activity::Work;
+        villager.activity = mc_villager::Activity::Work;
         complete(&mut state, parent, builder);
     }
     state.entities.row_mut(builder).controls.no_ai = true;
@@ -174,7 +174,7 @@ fn an_outpost_builder_outside_the_civil_radius_still_places_paid_cells() {
     state.entities.row_mut(builder).controls.no_ai = false;
     let v = state.entities.row_mut(builder).villager.as_mut().unwrap();
     v.data.profession = Profession::Builder;
-    v.activity = crate::villager::Activity::Work;
+    v.activity = mc_villager::Activity::Work;
     fund(&mut state, "spanish_house", 1);
     assert!(plan(&mut state, parent));
     let project = state
@@ -1208,7 +1208,7 @@ fn review_cancelled_history_does_not_poison_a_rebuilt_outpost_handover() {
         fund(&mut state, name, 1);
         let v = state.entities.row_mut(builder).villager.as_mut().unwrap();
         v.data.profession = Profession::Builder;
-        v.activity = crate::villager::Activity::Work;
+        v.activity = mc_villager::Activity::Work;
         complete(&mut state, parent, builder);
     }
     assert!(

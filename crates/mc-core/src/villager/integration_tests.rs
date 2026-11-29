@@ -1,6 +1,7 @@
-use super::{Gossip, conversion_tests::state, defense};
+use super::{conversion_tests::state, defense};
 use crate::{boundary::PlayerInput, core::journal_entries_for_tick, tick::run_tick};
 use mc_domain::ConnectionId;
+use mc_villager::Gossip;
 fn type_id(state: &crate::tick::TickState, name: &str) -> u32 {
     state
         .registry

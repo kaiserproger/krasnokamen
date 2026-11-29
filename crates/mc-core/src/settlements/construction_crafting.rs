@@ -102,7 +102,7 @@ enum ProbeKind {
 #[derive(Clone)]
 enum MemoResult {
     Boolean(bool),
-    ReservedWood(Result<BTreeMap<u32, i32>, Option<crate::villager::VillagerProfession>>),
+    ReservedWood(Result<BTreeMap<u32, i32>, Option<mc_villager::VillagerProfession>>),
 }
 
 impl MemoResult {
@@ -626,7 +626,7 @@ impl SlotTotals {
 struct Work<'a> {
     count: usize,
     trace: bool,
-    missing_gatherer: Option<crate::villager::VillagerProfession>,
+    missing_gatherer: Option<mc_villager::VillagerProfession>,
     reserved: Option<&'a BTreeMap<u32, i32>>,
     undo: Vec<(usize, usize, ItemStack)>,
     totals: SlotTotals,
@@ -830,7 +830,7 @@ pub(crate) fn needed_gatherer(
     state: &TickState,
     requirements: &[(u32, u32)],
     images: &[inventory::Image],
-) -> Option<crate::villager::VillagerProfession> {
+) -> Option<mc_villager::VillagerProfession> {
     funding(state, requirements, images, true).1
 }
 
@@ -839,7 +839,7 @@ fn funding(
     requirements: &[(u32, u32)],
     images: &[inventory::Image],
     trace: bool,
-) -> (bool, Option<crate::villager::VillagerProfession>) {
+) -> (bool, Option<mc_villager::VillagerProfession>) {
     let mut post: Vec<_> = images.iter().map(|image| image.slots.clone()).collect();
     let result = simulate_bill(state, requirements, &mut post, trace, true);
     #[cfg(test)]
@@ -853,7 +853,7 @@ fn simulate_bill(
     post: &mut Vec<Vec<ItemStack>>,
     trace: bool,
     protect: bool,
-) -> (bool, Option<crate::villager::VillagerProfession>) {
+) -> (bool, Option<mc_villager::VillagerProfession>) {
     if requirements
         .iter()
         .map(|(_, count)| u64::from(*count))
@@ -920,7 +920,7 @@ pub(crate) fn reserve_wood(
     state: &TickState,
     requirements: &[(u32, u32)],
     post: &[Vec<ItemStack>],
-) -> Result<BTreeMap<u32, i32>, Option<crate::villager::VillagerProfession>> {
+) -> Result<BTreeMap<u32, i32>, Option<mc_villager::VillagerProfession>> {
     let strict: Vec<_> = requirements
         .iter()
         .copied()
@@ -936,7 +936,7 @@ fn reserve_strict_wood(
     state: &TickState,
     strict: &[(u32, u32)],
     post: &[Vec<ItemStack>],
-) -> Result<BTreeMap<u32, i32>, Option<crate::villager::VillagerProfession>> {
+) -> Result<BTreeMap<u32, i32>, Option<mc_villager::VillagerProfession>> {
     let index = &state.registry.construction_crafting;
     let cached = state
         .settlements
@@ -976,7 +976,7 @@ fn reserve_strict_wood_uncached(
     state: &TickState,
     strict: &[(u32, u32)],
     post: &[Vec<ItemStack>],
-) -> Result<BTreeMap<u32, i32>, Option<crate::villager::VillagerProfession>> {
+) -> Result<BTreeMap<u32, i32>, Option<mc_villager::VillagerProfession>> {
     let mut after = post.to_vec();
     let (funded, missing) = simulate_bill(state, strict, &mut after, true, false);
     if !funded {

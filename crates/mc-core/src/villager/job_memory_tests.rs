@@ -46,9 +46,7 @@ fn job_survives_distant_sleep_unload_across_three_days() {
     for _ in 0..600 {
         step(&mut state);
         let v = state.entities.row(slot).villager.as_ref().unwrap();
-        if v.job_site == Some(job)
-            && v.data.profession == crate::villager::VillagerProfession::Farmer
-        {
+        if v.job_site == Some(job) && v.data.profession == mc_villager::VillagerProfession::Farmer {
             acquired = true;
             break;
         }
@@ -78,7 +76,7 @@ fn job_survives_distant_sleep_unload_across_three_days() {
             );
             assert_eq!(
                 v.data.profession,
-                crate::villager::VillagerProfession::Farmer,
+                mc_villager::VillagerProfession::Farmer,
                 "night {night}: untraded profession must survive with its site"
             );
             if v.sleeping {
@@ -118,7 +116,7 @@ fn job_survives_distant_sleep_unload_across_three_days() {
             );
             assert_eq!(
                 v.data.profession,
-                crate::villager::VillagerProfession::Farmer,
+                mc_villager::VillagerProfession::Farmer,
                 "night {night}: profession must survive the unloaded site"
             );
         }
@@ -157,7 +155,7 @@ fn job_survives_distant_sleep_unload_across_three_days() {
             );
             assert_eq!(
                 v.data.profession,
-                crate::villager::VillagerProfession::Farmer,
+                mc_villager::VillagerProfession::Farmer,
                 "day {night}: profession must survive the return to work"
             );
             if arrived_at.is_none()
@@ -230,7 +228,7 @@ fn job_survives_site_unload_reload_but_not_destruction() {
         home: Some(home),
         meeting_point: Some(meeting),
         job_site: Some(job),
-        data: crate::villager::VillagerData {
+        data: mc_villager::VillagerData {
             profession: Profession::Farmer,
             ..Default::default()
         },
@@ -293,7 +291,7 @@ fn job_survives_site_unload_reload_but_not_destruction() {
     assert_eq!(v.job_site, None, "destroyed station must release the claim");
     assert_eq!(
         v.data.profession,
-        crate::villager::VillagerProfession::None,
+        mc_villager::VillagerProfession::None,
         "untraded profession goes with its destroyed site"
     );
 
@@ -301,7 +299,7 @@ fn job_survives_site_unload_reload_but_not_destruction() {
     state.world.set_block(job.x, job.y, job.z, composter);
     state.world.fold_overlay();
     v.job_site = Some(job);
-    v.data.profession = crate::villager::VillagerProfession::Farmer;
+    v.data.profession = mc_villager::VillagerProfession::Farmer;
     v.xp = 1;
     crate::settlements::allocator::validate_pois(&state, &cache, owner, &mut v);
     assert_eq!(
@@ -320,7 +318,7 @@ fn job_survives_site_unload_reload_but_not_destruction() {
     );
     assert_eq!(
         v.data.profession,
-        crate::villager::VillagerProfession::Farmer,
+        mc_villager::VillagerProfession::Farmer,
         "traded profession survives its destroyed site"
     );
 }

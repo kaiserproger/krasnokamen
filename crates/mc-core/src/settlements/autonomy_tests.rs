@@ -336,7 +336,7 @@ fn an_adopted_house_piece_that_holds_a_workstation_certifies_both() {
     );
     adopt(&mut state, &chunks);
     let id = state.settlements.records().next().expect("adopted").id;
-    let butcher = BuildingKind::Workshop(crate::villager::VillagerProfession::Butcher);
+    let butcher = BuildingKind::Workshop(mc_villager::VillagerProfession::Butcher);
     for _ in 0..512 {
         if has_kind(&state, id, BuildingKind::House) && has_kind(&state, id, butcher) {
             break;
@@ -392,7 +392,7 @@ fn the_pair_rule_is_only_for_the_generated_caller() {
         .find(|building| building.kind == BuildingKind::House)
         .expect("the piece's House")
         .bounds;
-    let mason = BuildingKind::Workshop(crate::villager::VillagerProfession::Mason);
+    let mason = BuildingKind::Workshop(mc_villager::VillagerProfession::Mason);
     let error = super::super::buildings::certify(&mut state, id, mason, house)
         .expect_err("a strict caller may not add a workshop on a house's bounds");
     assert!(
@@ -426,7 +426,7 @@ fn a_generated_pair_is_reused_and_nothing_else_shares_its_bounds() {
         .find(|building| building.kind == BuildingKind::House)
         .expect("the piece's House")
         .bounds;
-    let mason = BuildingKind::Workshop(crate::villager::VillagerProfession::Mason);
+    let mason = BuildingKind::Workshop(mc_villager::VillagerProfession::Mason);
     let workshop = buildings
         .values()
         .find(|building| building.kind == mason)
@@ -437,7 +437,7 @@ fn a_generated_pair_is_reused_and_nothing_else_shares_its_bounds() {
         workshop.id,
         "a re-certification returns the existing record instead of a third one"
     );
-    let armorer = BuildingKind::Workshop(crate::villager::VillagerProfession::Armorer);
+    let armorer = BuildingKind::Workshop(mc_villager::VillagerProfession::Armorer);
     assert!(
         super::super::buildings::certify_generated(&mut state, id, armorer, house).is_err(),
         "a third certificate may not share the pair's bounds"
@@ -492,7 +492,7 @@ fn piece_kinds_separates_the_house_the_workstation_and_neither() {
     assert!(
         kinds.contains(&BuildingKind::House)
             && kinds.contains(&BuildingKind::Workshop(
-                crate::villager::VillagerProfession::Butcher
+                mc_villager::VillagerProfession::Butcher
             )),
         "a house that holds its own workstation certifies both: {kinds:?}"
     );
@@ -1125,7 +1125,7 @@ fn seed_100_lumberjack_deposits_real_logs() {
         if state.tick.is_multiple_of(2000) {
             for slot in state.entities.slots() {
                 if let Some(v) = state.entities.row(slot).villager.as_ref()
-                    && v.data.profession == crate::villager::VillagerProfession::Lumberjack
+                    && v.data.profession == mc_villager::VillagerProfession::Lumberjack
                 {
                     eprintln!(
                         "tick={} pos={:?} job={:?} activity={:?} navigation={:?} progress={:?} inventory={:?}",
@@ -2184,7 +2184,7 @@ fn an_unloaded_generated_house_does_not_starve_a_loaded_farm_certificate() {
     adopt(&mut state, &chunks);
     let record = state.settlements.records().next().unwrap();
     assert!(record.buildings.values().any(|building| building.kind
-        == BuildingKind::Workshop(crate::villager::VillagerProfession::Farmer,)));
+        == BuildingKind::Workshop(mc_villager::VillagerProfession::Farmer,)));
 }
 
 #[test]
@@ -2247,7 +2247,7 @@ fn seed_100_natural_miner_deposits_cobblestone() {
             }
             for slot in state.entities.slots() {
                 if let Some(v) = state.entities.row(slot).villager.as_ref()
-                    && v.data.profession == crate::villager::VillagerProfession::Miner
+                    && v.data.profession == mc_villager::VillagerProfession::Miner
                 {
                     eprintln!(
                         "tick={} pos={:?} progress={:?} inventory={:?}",
@@ -2277,7 +2277,7 @@ fn seed_100_natural_miner_deposits_cobblestone() {
 
 #[test]
 fn busy_gatherer_can_prove_the_other_natural_source() {
-    use crate::villager::VillagerProfession;
+    use mc_villager::VillagerProfession;
     let (mut state, chunks) = fixture(
         vec![BELL],
         vec![(

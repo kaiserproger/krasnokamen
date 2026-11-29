@@ -354,8 +354,8 @@ fn reconcile(world: &mut TickState, owner: SettlementId, household: &str, size: 
             // A sibling dimension can be outside command admission's view.
             // Retire foreign barracks custody without deleting its equipment.
             v.soldier = None;
-            if v.data.profession == crate::villager::VillagerProfession::Soldier {
-                v.data.profession = crate::villager::VillagerProfession::None;
+            if v.data.profession == mc_villager::VillagerProfession::Soldier {
+                v.data.profession = mc_villager::VillagerProfession::None;
             }
             if v.data.profession != profession {
                 crate::villager::sync_appearance(world, slot);

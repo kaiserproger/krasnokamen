@@ -31,4 +31,5 @@ rustix = { version = "1.1", features = ["fs"] }
 tempfile = "3"
 mc-inventory = { path = "../mc-inventory" }
 mc-survival = { path = "../mc-survival" }
+mc-villager = { path = "../mc-villager" }
 tokio.workspace = true

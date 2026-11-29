@@ -506,7 +506,7 @@ fn impossible_raw_bill_is_rejected_before_recursive_boolean_proof() {
     assert_eq!(super::scan_stats().recipes_scanned, 0);
     assert_eq!(
         super::needed_gatherer(&state, &bill, &images),
-        Some(crate::villager::VillagerProfession::Lumberjack)
+        Some(mc_villager::VillagerProfession::Lumberjack)
     );
     assert!(can_fund(
         &state,
@@ -625,7 +625,7 @@ fn funding_memo_is_bounded_and_keeps_traced_proofs() {
     for _ in 0..2 {
         assert_eq!(
             super::needed_gatherer(&state, &[(log, 3)], &images),
-            Some(crate::villager::VillagerProfession::Lumberjack)
+            Some(mc_villager::VillagerProfession::Lumberjack)
         );
     }
     assert_eq!(super::scan_stats().funding_calls, 2);
@@ -657,7 +657,7 @@ fn wood_reservation_memo_preserves_exact_results_and_all_key_classes() {
     super::reset_scan_stats();
     assert_eq!(
         super::reserve_wood(&state, &bill, &post),
-        Err(Some(crate::villager::VillagerProfession::Lumberjack))
+        Err(Some(mc_villager::VillagerProfession::Lumberjack))
     );
     assert_eq!(super::scan_stats().wood_memo_misses, 1);
     assert_eq!(
@@ -668,7 +668,7 @@ fn wood_reservation_memo_preserves_exact_results_and_all_key_classes() {
     super::reset_scan_stats();
     assert_eq!(
         super::reserve_wood(&state, &bill, &post),
-        Err(Some(crate::villager::VillagerProfession::Lumberjack))
+        Err(Some(mc_villager::VillagerProfession::Lumberjack))
     );
     assert_eq!(
         super::scan_stats().wood_memo_hits,
