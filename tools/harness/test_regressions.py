@@ -2973,6 +2973,7 @@ class ReleasePinTests(unittest.TestCase):
         for argv in (['init', '-q'], ['add', '.'], ['commit', '-qm', 'base']):
             if argv[0] == 'add':
                 (self.root / 'source').write_text('candidate\n')
+                (self.root / '.gitignore').write_text('.analysis/\n')
             subprocess.run(['git', '-C', str(self.root), *argv], check=True,
                            capture_output=True, env={**os.environ, **GIT_ENV})
         self.fingerprint = ledger.tree_fingerprint(self.root)
@@ -2988,7 +2989,8 @@ class ReleasePinTests(unittest.TestCase):
                                   side_effect=AssertionError('must never build a release server')).start()
 
     def pin(self, *, register=True, name='candidate-server', binary_name='krasnokamen',
-            target='x86_64-unknown-linux-gnu', drop=()):
+            target='x86_64-unknown-linux-gnu', drop=(), fingerprint=None, diff_sha256=None):
+        fingerprint = fingerprint or self.fingerprint
         directory = self.pins / name
         directory.mkdir()
         binary = directory / binary_name
@@ -2996,8 +2998,8 @@ class ReleasePinTests(unittest.TestCase):
         binary.chmod(0o555)
         digest = hashlib.sha256(binary.read_bytes()).hexdigest()
         manifest = {
-            'repo': 'core', 'kind': 'server', 'head': self.fingerprint['head'], 'target': target,
-            'diff_sha256': 'e' * 64, 'inputs_sha256': 'i' * 64, 'env_deps': {},
+            'repo': 'core', 'kind': 'server', 'head': fingerprint['head'], 'target': target,
+            'diff_sha256': diff_sha256 or fingerprint['sha256'], 'inputs_sha256': 'i' * 64, 'env_deps': {},
             'binary': str(binary), 'binary_sha256': digest,
         }
         for key in drop:
@@ -3006,10 +3008,9 @@ class ReleasePinTests(unittest.TestCase):
         if register:
             registry = self.root / '.analysis/ledger-builds'
             registry.mkdir(parents=True, exist_ok=True)
-            (registry / f'{digest}.json').write_text(json.dumps({
-                'sha256': digest,
-                'tree': {key: self.fingerprint[key] for key in ('head', 'sha256')},
-            }))
+            tree = {key: fingerprint[key] for key in ('head', 'sha256')}
+            (registry / f'{digest}-{tree["head"]}-{tree["sha256"]}.json').write_text(
+                json.dumps({'sha256': digest, 'tree': tree}))
         return binary
 
     def test_pin_is_accepted_for_its_registered_tree_without_building(self):
@@ -3031,6 +3032,36 @@ class ReleasePinTests(unittest.TestCase):
         self.pin(name='a-server-x86_64-pc-windows-gnu', binary_name='krasnokamen.exe', target='x86_64-pc-windows-gnu')
         linux = self.pin(name='b-server-x86_64-unknown-linux-gnu')
         self.assertEqual(regressions._release_server(self.ctx, profiles), linux)
+
+    def test_same_binary_pin_tracks_control_and_restore_tree(self):
+        # LoaderReceipt: only harness Python is reversed, so the binaries are identical.
+        # The dirty pin sorts first (the diff suffix precedes "-server").
+        source = self.root / 'source'
+        source.write_text('reverted control\n')
+        control = self.pin(name='a-reverted-server', fingerprint=ledger.tree_fingerprint(self.root))
+        candidate = self.pin(name='b-candidate-server')
+        self.assertEqual(regressions._release_server(self.ctx, profiles), control)
+        source.write_text('candidate\n')
+        self.assertEqual(regressions._release_server(self.ctx, profiles), candidate)
+        self.assertEqual(Path(self.ctx.client_evidence['regressions_server']['manifest']),
+                         candidate.parent / 'manifest.json')
+        with patch.dict(os.environ, {'KRASNOKAMEN_SERVER_BINARY': str(control)}):
+            with self.assertRaisesRegex(RuntimeError, 'different tree.*pin-release'):
+                regressions._release_server(self.ctx, profiles)
+
+    def test_pin_with_untracked_source_uses_the_manifest_diff_not_the_ledger_hash(self):
+        source = self.root / 'untracked.py'
+        source.write_text('print("untracked")\n')
+        fingerprint = ledger.tree_fingerprint(self.root)
+        # The manifest includes the file as a Git addition; the ledger hashes its name and bytes.
+        subprocess.run(['git', '-C', str(self.root), 'add', source.name], check=True)
+        diff = subprocess.check_output(['git', '-C', str(self.root), 'diff', '--cached', '--binary',
+                                        '--no-ext-diff', '--no-textconv', '--no-color'])
+        subprocess.run(['git', '-C', str(self.root), 'rm', '--cached', '--quiet', source.name], check=True)
+        diff_sha256 = hashlib.sha256(diff).hexdigest()
+        self.assertNotEqual(diff_sha256, fingerprint['sha256'])
+        binary = self.pin(fingerprint=fingerprint, diff_sha256=diff_sha256)
+        self.assertEqual(regressions._release_server(self.ctx, profiles), binary)
 
     def test_explicit_pin_for_another_target_is_refused(self):
         windows = self.pin(binary_name='krasnokamen.exe', target='x86_64-pc-windows-gnu')
@@ -3065,7 +3096,7 @@ class ReleasePinTests(unittest.TestCase):
     def test_pin_reused_from_the_same_working_state_is_accepted(self):
         (self.pins / 'source-pin').mkdir()
         (self.pins / 'source-pin' / 'manifest.json').write_text(json.dumps(
-            {'head': self.fingerprint['head'], 'diff_sha256': 'e' * 64}))
+            {'head': self.fingerprint['head'], 'diff_sha256': self.fingerprint['sha256']}))
         binary = self.pin()
         manifest = binary.parent / 'manifest.json'
         manifest.write_text(json.dumps({**json.loads(manifest.read_text()), 'reused_from': 'source-pin'}))

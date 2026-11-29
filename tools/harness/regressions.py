@@ -509,10 +509,14 @@ def _host_target():
 
 def _release_server(ctx, profiles, tree=None):
     """Select a registered pin of the exact tree; never build or relabel a server."""
+    from ..dev import wtlib
     from . import ledger
 
     built = Path(tree or REPO_ROOT).resolve()
     fingerprint = ledger.tree_fingerprint(built)
+    # The ledger hash appends untracked names/bytes; the manifest hashes a Git tree diff.
+    working_tree, _ = wtlib.working_state(built)
+    pin_diff_sha256 = wtlib.sha256_bytes(wtlib.pin_diff(built, fingerprint['head'], working_tree))
     registry = Path(os.environ.get('KRASNOKAMEN_LEDGER_ROOT') or built) / '.analysis/ledger-builds'
     command = shlex.join([str(MEM_RUN.with_name('pin-release')), str(built)])
     explicit = os.environ.get('KRASNOKAMEN_SERVER_BINARY')
@@ -542,9 +546,10 @@ def _release_server(ctx, profiles, tree=None):
                 origin = json.loads((manifest.parent.parent / str(source) / 'manifest.json').read_text())
                 if (origin.get('head'), origin.get('diff_sha256')) != (info['head'], info['diff_sha256']):
                     raise ValueError(f'{manifest} is a relabelled pin of {source}')
-            registration = ledger._registration(registry, digest, fingerprint)
-            if info.get('head') != fingerprint['head'] or registration is None:
-                raise ValueError(f'{manifest} pins a different tree (not {fingerprint["head"][:12]}/{fingerprint["sha256"][:12]})')
+            if (info['head'], info['diff_sha256']) != (fingerprint['head'], pin_diff_sha256):
+                raise ValueError(f'{manifest} pins a different tree (not {fingerprint["head"][:12]}/{pin_diff_sha256[:12]})')
+            if ledger._registration(registry, digest, fingerprint) is None:
+                raise ValueError(f'{manifest} has no ledger registration for the tested tree')
             if not os.access(binary, os.X_OK):
                 raise ValueError(f'pin is not executable: {binary}')
             with binary.open('rb') as file:
