@@ -11,4 +11,4 @@ proving_refs = ["harness:scene-shot:native-decorated-pot-neck"]
 proving_assertions = { "harness:scene-shot:native-decorated-pot-neck" = "pot_neck_above_body" }
 failing_first = "reported"
 fix_commit = "client:f4bd26d4"
-repro_check = "candidate-unit: real asset revert (decorated_pot_base.json from f4bd26d4^) reds the ref on the body/cap/neck dimensions, receipts/XClientBlocks/10-negative-control.log; repro=client, the native-vs-Java body/neck frames are stage 3"
+repro_check = "2026-11-29 frozen core 42275d17e: historical client f4bd26d4^ and f4bd26d4 both fail the fixture's earlier pot_side_pattern_changed assertion, before pot_neck_above_body; this is a scene/fixture ordering blocker, not a neck verdict. Receipts: wt/ClientSceneFrozen/.analysis/validation/20261129T084625-native-decorated-pot-neck-djkqfl45/result.json and 20261129T084732-native-decorated-pot-neck-0zh4e8w8/result.json."
