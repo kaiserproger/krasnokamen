@@ -1,0 +1,109 @@
+{
+  "id": "HARNESS-EXCLUSIVE-WINDOW-SCENE-SLOT-DEADLOCK",
+  "verdict": "promoted",
+  "fix_commit": "patch:2128a2f69e10b9a435c8b693c5a6e47323180c3fa639b939f92583e722690781",
+  "fix_commit_full": "patch:2128a2f69e10b9a435c8b693c5a6e47323180c3fa639b939f92583e722690781",
+  "promoted_at": "2026-11-29T20:54:53+00:00",
+  "tree_head": "b650243dfc552d889eaf1b524fde21034e1719f3",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "2eb983626daf882c8c58e0e136641d52415578b46d0db1e705bada4cca87d16a",
+  "control_tree_head": "b650243dfc552d889eaf1b524fde21034e1719f3",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "2128a2f69e10b9a435c8b693c5a6e47323180c3fa639b939f92583e722690781",
+  "reversed_files": [
+    "tools/dev/mem-run.sh",
+    "tools/dev/scene-slot.sh"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "python:tools.dev.test_scene_slot:ExclusiveWindowSceneSlot.test_exclusive_window_refuses_new_slot": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p2-candidate/tools/dev/test_scene_slot.py",
+        "line": 148,
+        "error": "AssertionError"
+      }
+    },
+    "python:tools.dev.test_scene_slot:ExclusiveWindowSceneSlot.test_exclusive_window_reuses_outer_slot": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p2-candidate/tools/dev/test_scene_slot.py",
+        "line": 165,
+        "error": "AssertionError"
+      }
+    },
+    "python:tools.dev.test_scene_slot:ExclusiveWindowSceneSlot.test_nested_runner_preserves_window_marker": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p2-candidate/tools/dev/test_scene_slot.py",
+        "line": 148,
+        "error": "AssertionError"
+      }
+    },
+    "python:tools.dev.test_scene_slot:SceneSlot.test_refuses_to_take_a_slot_inside_an_exclusive_window": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p2-candidate/tools/dev/test_scene_slot.py",
+        "line": 103,
+        "error": "AssertionError"
+      }
+    },
+    "python:tools.dev.test_scene_slot:SceneSlot.test_window_inside_a_held_slot_reuses_it": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p2-candidate/tools/dev/test_scene_slot.py",
+        "line": 115,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.dev.test_scene_slot:ExclusiveWindowSceneSlot.test_exclusive_window_refuses_new_slot": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.dev.test_scene_slot:ExclusiveWindowSceneSlot.test_exclusive_window_reuses_outer_slot": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.dev.test_scene_slot:ExclusiveWindowSceneSlot.test_nested_runner_preserves_window_marker": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.dev.test_scene_slot:SceneSlot.test_refuses_to_take_a_slot_inside_an_exclusive_window": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.dev.test_scene_slot:SceneSlot.test_window_inside_a_held_slot_reuses_it": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19676,
+      "after": 19676,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/MainRunnerPromote/.analysis/validation/20261129T205157-ledger-promote-9azpq8mr"
+}

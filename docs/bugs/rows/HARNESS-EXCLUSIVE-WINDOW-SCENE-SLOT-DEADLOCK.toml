@@ -3,7 +3,7 @@ id = "HARNESS-EXCLUSIVE-WINDOW-SCENE-SLOT-DEADLOCK"
 title = "A mem-run -x window waiting for a scene slot deadlocks every build and gate on the host"
 area = "harness"
 severity = "major"
-status = "open"
+status = "fixed"
 repro_check = """The host incident lasted about 50 minutes until the exclusive window
 was killed (work-root receipts/BvItemCache/g2x/window-V2-killed.neighbours:265).
 Do not reenact it on the shared host locks. On 7555a1d80383,
@@ -19,7 +19,7 @@ historical script announced that it was waiting without running the command
 (work-root receipts/CrashHandoffBatch/scene-slot-private-saturation.log).
 The guard works; promotion depends on LEDGER-NO-PROOF-KIND-FOR-SCRIPT-TOOLING."""
 source = "Owner host 2026-11-14 18:53-19:48: receipts/BvItemCache/g2x/chain-V2.sh held /tmp/solaris-mem-slots/exclusive.lock under mem-run -x while replay-van.sh waited for a scene slot. All six slots were held by tasks waiting for the shared exclusive lock or a build token; killing the window broke the cycle. Fix c7fc3ab52: mem-run exports KRASNOKAMEN_EXCLUSIVE_WINDOW; scene-slot.sh reuses only an ancestor's slot and otherwise refuses with exit 75 while the window holds the lock."
-repro = "manual"
+repro = "script"
 regression = ["python:tools.dev.test_scene_slot:ExclusiveWindowSceneSlot.test_exclusive_window_refuses_new_slot", "python:tools.dev.test_scene_slot:ExclusiveWindowSceneSlot.test_nested_runner_preserves_window_marker", "python:tools.dev.test_scene_slot:ExclusiveWindowSceneSlot.test_exclusive_window_reuses_outer_slot", "python:tools.dev.test_scene_slot:SceneSlot.test_refuses_to_take_a_slot_inside_an_exclusive_window", "python:tools.dev.test_scene_slot:SceneSlot.test_window_inside_a_held_slot_reuses_it"]
 failing_first = "reported"
 fix_commit = "patch:2128a2f69e10b9a435c8b693c5a6e47323180c3fa639b939f92583e722690781"
@@ -28,3 +28,4 @@ fix_commit = "patch:2128a2f69e10b9a435c8b693c5a6e47323180c3fa639b939f92583e72269
 # fixed command row without a `cargo:` ref through the same command path, and this row's
 # proof is python unit tests of the shell scripts. Kept open; see
 # LEDGER-NO-PROOF-KIND-FOR-SCRIPT-TOOLING for the gap.
+promotion = "docs/bugs/promotions/HARNESS-EXCLUSIVE-WINDOW-SCENE-SLOT-DEADLOCK.json"
