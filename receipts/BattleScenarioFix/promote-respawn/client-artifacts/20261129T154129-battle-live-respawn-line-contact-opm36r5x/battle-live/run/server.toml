@@ -1,0 +1,26 @@
+[server]
+name = "battle-6bcfbb1822dd4815afd4990c08e137b6"
+view_distance = 12
+simulation_distance = 12
+pause_when_empty_seconds = 0
+[network]
+bind_address = "127.0.0.1"
+port = 35155
+[auth]
+online_mode = false
+[dashboard]
+enabled = true
+bind_address = "127.0.0.1"
+port = 41921
+[recorder]
+players = ["BattleRecorder"]
+world_queue_bytes = 16777216
+[data]
+world_dir = "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T154129-battle-live-respawn-line-contact-opm36r5x/battle-live/run/world"
+vanilla_data_dir = "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/data/vanilla"
+seed = 935
+checkpoint_every_ticks = 1200
+backup_dir = "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T154129-battle-live-respawn-line-contact-opm36r5x/battle-live/run/backups"
+
+[plugins]
+directory = "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T154129-battle-live-respawn-line-contact-opm36r5x/battle-live/run/empty-plugins"

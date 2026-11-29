@@ -1,0 +1,85 @@
+mem-run: scope -p MemoryMax=12G -p MemorySwapMax=1G -p CPUQuota=800% -p CPUWeight=500 nice=19 exclusive=0 perf=0 cpus=all slice=solaris-heavy.slice target=/run/media/kaiserroman/games/solaris-work/targets/slot-g expect=796MiB key='cargo nextest run -p mc-core -E (package(mc-core) & test(=battle::live_players::tests::a_respawn_after_his_infantry_broke_takes_a_standing_line_with_the_same_kit)) | (package(mc-core) & test(=battle::live_players::tests::a_respawn_after_his_regiment_is_gone_takes_the_sides_contact_nearest_where_he_fell)) | (package(mc-core) & test(=battle::live_players::tests::a_respawn_goes_to_his_broken_regiments_file_in_contact)) | (package(mc-core) & test(=battle::live_players::tests::a_respawn_goes_to_the_file_of_his_line_in_contact_nearest_where_he_fell)) | (package(mc-core) & test(=battle::live_players::tests::a_respawn_with_no_contact_in_his_regiment_takes_its_file_nearest_where_he_fell)) --ignore-default-filter --no-fail-fast --no-tests=fail --status-level pass'
+warning: function `nearest_file` is never used
+   --> crates/mc-core/src/battle/live_players.rs:609:4
+    |
+609 | fn nearest_file(
+    |    ^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `mc-core` (lib) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.22s
+────────────
+ Nextest run ID 92c7e6be-e8e7-4fb9-99dc-05622d0d1043 with nextest profile: default
+    Starting 5 tests across 2 binaries (5590 tests skipped)
+        FAIL [   4.203s] (1/5) mc-core battle::live_players::tests::a_respawn_goes_to_his_broken_regiments_file_in_contact
+  stdout ───
+
+    running 1 test
+    test battle::live_players::tests::a_respawn_goes_to_his_broken_regiments_file_in_contact ... FAILED
+
+    failures:
+
+    failures:
+        battle::live_players::tests::a_respawn_goes_to_his_broken_regiments_file_in_contact
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5591 filtered out; finished in 4.18s
+
+  stderr ───
+
+    thread 'battle::live_players::tests::a_respawn_goes_to_his_broken_regiments_file_in_contact' (692040) panicked at crates/mc-core/src/battle/live_players_tests.rs:1361:5:
+    assertion `left == right` failed
+      left: (2, 0)
+     right: (1, 18)
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+        FAIL [   4.226s] (2/5) mc-core battle::live_players::tests::a_respawn_after_his_regiment_is_gone_takes_the_sides_contact_nearest_where_he_fell
+  stdout ───
+
+    running 1 test
+    test battle::live_players::tests::a_respawn_after_his_regiment_is_gone_takes_the_sides_contact_nearest_where_he_fell ... FAILED
+
+    failures:
+
+    failures:
+        battle::live_players::tests::a_respawn_after_his_regiment_is_gone_takes_the_sides_contact_nearest_where_he_fell
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5591 filtered out; finished in 4.19s
+
+  stderr ───
+
+    thread 'battle::live_players::tests::a_respawn_after_his_regiment_is_gone_takes_the_sides_contact_nearest_where_he_fell' (692042) panicked at crates/mc-core/src/battle/live_players_tests.rs:1402:5:
+    assertion `left == right` failed
+      left: (2, 0)
+     right: (2, 19)
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+        PASS [   4.236s] (3/5) mc-core battle::live_players::tests::a_respawn_goes_to_the_file_of_his_line_in_contact_nearest_where_he_fell
+        FAIL [   4.237s] (4/5) mc-core battle::live_players::tests::a_respawn_with_no_contact_in_his_regiment_takes_its_file_nearest_where_he_fell
+  stdout ───
+
+    running 1 test
+    test battle::live_players::tests::a_respawn_with_no_contact_in_his_regiment_takes_its_file_nearest_where_he_fell ... FAILED
+
+    failures:
+
+    failures:
+        battle::live_players::tests::a_respawn_with_no_contact_in_his_regiment_takes_its_file_nearest_where_he_fell
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5591 filtered out; finished in 4.20s
+
+  stderr ───
+
+    thread 'battle::live_players::tests::a_respawn_with_no_contact_in_his_regiment_takes_its_file_nearest_where_he_fell' (692044) panicked at crates/mc-core/src/battle/live_players_tests.rs:1343:5:
+    assertion `left == right` failed
+      left: (1, 35)
+     right: (1, 18)
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+        PASS [   4.266s] (5/5) mc-core battle::live_players::tests::a_respawn_after_his_infantry_broke_takes_a_standing_line_with_the_same_kit
+────────────
+     Summary [   4.273s] 5 tests run: 2 passed, 3 failed, 5590 skipped
+        FAIL [   4.203s] (1/5) mc-core battle::live_players::tests::a_respawn_goes_to_his_broken_regiments_file_in_contact
+        FAIL [   4.226s] (2/5) mc-core battle::live_players::tests::a_respawn_after_his_regiment_is_gone_takes_the_sides_contact_nearest_where_he_fell
+        FAIL [   4.237s] (4/5) mc-core battle::live_players::tests::a_respawn_with_no_contact_in_his_regiment_takes_its_file_nearest_where_he_fell
+error: test run failed

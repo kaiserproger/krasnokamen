@@ -1,0 +1,19 @@
+{"tool": "connect", "args": {"address": "127.0.0.1:35155", "name": "PovRed"}, "error": false}
+{"tool": "wait_for", "args": {"condition": "loaded", "timeout": 400}, "error": false}
+{"tool": "wait_ready", "args": {"seconds": 400}, "error": false}
+{"tool": "state", "args": {}, "error": false}
+{"tool": "inventory", "args": {}, "error": false}
+{"tool": "screenshot", "args": {"path": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T154129-battle-live-respawn-line-contact-opm36r5x/battle-live/run/PovRed/before-death.png"}, "error": false}
+{"tool": "wait_for", "args": {"condition": "screen", "value": "dead", "timeout": 300}, "error": false}
+{"tool": "wait_for", "args": {"condition": "screen", "value": "dead", "timeout": 300}, "error": false}
+{"tool": "state", "args": {}, "error": false}
+{"tool": "inventory", "args": {}, "error": false}
+{"tool": "screenshot", "args": {"path": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T154129-battle-live-respawn-line-contact-opm36r5x/battle-live/run/PovRed/dead.png"}, "error": false}
+{"tool": "respawn", "args": {}, "error": false}
+{"tool": "wait_for", "args": {"condition": "screen", "value": "playing", "timeout": 300}, "error": false}
+{"tool": "events", "args": {}, "error": false}
+{"tool": "wait_for", "args": {"condition": "chat", "value": "A11RespawnPlacementSent", "since": 17, "timeout": 30}, "error": false}
+{"tool": "state", "args": {}, "error": false}
+{"tool": "inventory", "args": {}, "error": false}
+{"tool": "screenshot", "args": {"path": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T154129-battle-live-respawn-line-contact-opm36r5x/battle-live/run/PovRed/after-respawn.png"}, "error": false}
+{"tool": "quit", "args": {}, "error": false}

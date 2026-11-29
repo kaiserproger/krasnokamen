@@ -1,0 +1,3 @@
+[harness] run scenario=battle-live-respawn-line-contact profile=battle-live evidence=graphical artifact=/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T154129-battle-live-respawn-line-contact-opm36r5x
+[harness] FAIL profile=battle-live status=failed artifact=/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T154129-battle-live-respawn-line-contact-opm36r5x in 37.1s
+[harness] error: battle-live-respawn-line-contact assertion failed: holder_sees_an_enemy_after_respawn: {'archive_exists': True, 'images': 111, 'holder': 'PovRed', 'holder_at': [-145.0, 99.0, 109.0], 'enemy_fighters': 200, 'min_enemy_distance': 71.53}

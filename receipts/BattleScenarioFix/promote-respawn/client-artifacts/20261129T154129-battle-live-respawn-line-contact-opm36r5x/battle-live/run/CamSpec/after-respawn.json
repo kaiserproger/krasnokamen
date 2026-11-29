@@ -1,0 +1,295 @@
+{
+  "state": {
+    "busy": null,
+    "camera": {
+      "entity": {
+        "eye_height": 1.6200000047683716,
+        "pitch": 0.0,
+        "position": [
+          -144.11598145462307,
+          99.0,
+          109.50229475095854
+        ],
+        "yaw": 0.0
+      },
+      "entity_id": 1
+    },
+    "dialog": {
+      "open": null,
+      "screen": null
+    },
+    "dimension": "minecraft:overworld",
+    "gamemode": "spectator",
+    "held": null,
+    "input": {
+      "counts": {
+        "agent": 2,
+        "game": 0,
+        "user": 0
+      },
+      "events": 2,
+      "last_origin": "agent",
+      "last_user_age_s": null,
+      "recording": null,
+      "replay": null,
+      "user_since_agent": 0
+    },
+    "looking_at": {
+      "block": null,
+      "entity": null,
+      "kind": "none"
+    },
+    "menu": null,
+    "mining": null,
+    "paused": false,
+    "player": {
+      "absorption": 0.0,
+      "air": 300,
+      "block_pos": [
+        -157,
+        96,
+        135
+      ],
+      "death_time": null,
+      "effects": [],
+      "eye": [
+        -156.5,
+        97.62000000476836,
+        135.5
+      ],
+      "fall_flying": false,
+      "flying": true,
+      "food": 20,
+      "fov_modifier": 1.0000488758087158,
+      "health": 20.0,
+      "horizontal_collision": false,
+      "hurt_time": 0,
+      "on_ground": false,
+      "pitch": 0.0,
+      "portal_effect": 0.0,
+      "position": [
+        -156.5,
+        96.0,
+        135.5
+      ],
+      "saturation": 5.0,
+      "shield_cooldown": 0,
+      "shield_cooldown_shown": 0.0,
+      "sneaking": false,
+      "sprinting": false,
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "xp": {
+        "level": 0,
+        "progress": 0.0,
+        "total": 0
+      },
+      "yaw": 0.0
+    },
+    "pointer_grabbed": true,
+    "screen": "playing",
+    "selected": 1,
+    "server_packs": {
+      "active": [],
+      "failed": false,
+      "reloading": false
+    },
+    "sleeping": null,
+    "swings": 0,
+    "ticks": 478,
+    "time": {
+      "day": 0,
+      "day_time": 3000,
+      "time_of_day": 3000
+    },
+    "using": null,
+    "weather": {
+      "raining": false,
+      "thundering": false
+    },
+    "world": ""
+  },
+  "inventory": {
+    "armor": [
+      {
+        "item": null,
+        "part": "head",
+        "slot": 500
+      },
+      {
+        "item": null,
+        "part": "chest",
+        "slot": 501
+      },
+      {
+        "item": null,
+        "part": "legs",
+        "slot": 502
+      },
+      {
+        "item": null,
+        "part": "feet",
+        "slot": 503
+      }
+    ],
+    "carried": null,
+    "counts": {},
+    "held": null,
+    "hotbar": [
+      {
+        "item": null,
+        "slot": 0
+      },
+      {
+        "item": null,
+        "slot": 1
+      },
+      {
+        "item": null,
+        "slot": 2
+      },
+      {
+        "item": null,
+        "slot": 3
+      },
+      {
+        "item": null,
+        "slot": 4
+      },
+      {
+        "item": null,
+        "slot": 5
+      },
+      {
+        "item": null,
+        "slot": 6
+      },
+      {
+        "item": null,
+        "slot": 7
+      },
+      {
+        "item": null,
+        "slot": 8
+      }
+    ],
+    "main": [
+      {
+        "item": null,
+        "slot": 9
+      },
+      {
+        "item": null,
+        "slot": 10
+      },
+      {
+        "item": null,
+        "slot": 11
+      },
+      {
+        "item": null,
+        "slot": 12
+      },
+      {
+        "item": null,
+        "slot": 13
+      },
+      {
+        "item": null,
+        "slot": 14
+      },
+      {
+        "item": null,
+        "slot": 15
+      },
+      {
+        "item": null,
+        "slot": 16
+      },
+      {
+        "item": null,
+        "slot": 17
+      },
+      {
+        "item": null,
+        "slot": 18
+      },
+      {
+        "item": null,
+        "slot": 19
+      },
+      {
+        "item": null,
+        "slot": 20
+      },
+      {
+        "item": null,
+        "slot": 21
+      },
+      {
+        "item": null,
+        "slot": 22
+      },
+      {
+        "item": null,
+        "slot": 23
+      },
+      {
+        "item": null,
+        "slot": 24
+      },
+      {
+        "item": null,
+        "slot": 25
+      },
+      {
+        "item": null,
+        "slot": 26
+      },
+      {
+        "item": null,
+        "slot": 27
+      },
+      {
+        "item": null,
+        "slot": 28
+      },
+      {
+        "item": null,
+        "slot": 29
+      },
+      {
+        "item": null,
+        "slot": 30
+      },
+      {
+        "item": null,
+        "slot": 31
+      },
+      {
+        "item": null,
+        "slot": 32
+      },
+      {
+        "item": null,
+        "slot": 33
+      },
+      {
+        "item": null,
+        "slot": 34
+      },
+      {
+        "item": null,
+        "slot": 35
+      }
+    ],
+    "offhand": {
+      "item": null,
+      "slot": 504
+    },
+    "selected": 1
+  }
+}

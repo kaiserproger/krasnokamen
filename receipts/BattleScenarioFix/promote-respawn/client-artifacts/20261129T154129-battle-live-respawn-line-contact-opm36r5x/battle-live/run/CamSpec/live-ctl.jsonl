@@ -1,0 +1,10 @@
+{"tool": "connect", "args": {"address": "127.0.0.1:35155", "name": "CamSpec"}, "error": false}
+{"tool": "wait_for", "args": {"condition": "loaded", "timeout": 400}, "error": false}
+{"tool": "wait_ready", "args": {"seconds": 400}, "error": false}
+{"tool": "state", "args": {}, "error": false}
+{"tool": "inventory", "args": {}, "error": false}
+{"tool": "screenshot", "args": {"path": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T154129-battle-live-respawn-line-contact-opm36r5x/battle-live/run/CamSpec/before-death.png"}, "error": false}
+{"tool": "state", "args": {}, "error": false}
+{"tool": "inventory", "args": {}, "error": false}
+{"tool": "screenshot", "args": {"path": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T154129-battle-live-respawn-line-contact-opm36r5x/battle-live/run/CamSpec/after-respawn.png"}, "error": false}
+{"tool": "quit", "args": {}, "error": false}

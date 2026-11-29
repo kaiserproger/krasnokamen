@@ -1,0 +1,379 @@
+{
+  "client": "java",
+  "client_binary": null,
+  "commands": [
+    [
+      "/usr/bin/python3",
+      "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/tools/battle/run-battle.py",
+      "--pin",
+      "/run/media/kaiserroman/games/solaris-work/pins/4e2ab7850026-e5abc123-server-x86_64-unknown-linux-gnu",
+      "--client",
+      "/run/media/kaiserroman/games/solaris-work/pins/c879f0ae38b7-client-x86_64-unknown-linux-gnu-incr/krasnokamen-client",
+      "--client-data",
+      "/run/media/kaiserroman/games/solaris-work/receipts/G2/host-kit/client-data",
+      "--cache",
+      "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/data/vanilla",
+      "--run-dir",
+      "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T154129-battle-live-respawn-line-contact-opm36r5x/battle-live/run",
+      "--world",
+      "/run/media/kaiserroman/games/solaris-work/receipts/BattleYawLive/natural-site-935/world",
+      "--world-seed",
+      "935",
+      "--seed",
+      "42",
+      "--scenario",
+      "field-1k",
+      "--count",
+      "200",
+      "--duration",
+      "900",
+      "--view-distance",
+      "12",
+      "--pre-stage-ticks",
+      "120",
+      "--port",
+      "35155",
+      "--dashboard-port",
+      "41921",
+      "--live-player",
+      "PovRed:red",
+      "--live-spectator",
+      "CamSpec",
+      "--live-timeout",
+      "600",
+      "--console-fifo",
+      "--allow-marker-gaps",
+      "--no-phase-log",
+      "--crash-handoff"
+    ],
+    [
+      "/run/media/kaiserroman/games/solaris-work/receipts/HzBattlePrep/client-pin/horizon-client",
+      "--resources",
+      "/run/media/kaiserroman/games/solaris-work/targets/hzbattleprep-hz/.local/horizon-client/26.3",
+      "--offscreen",
+      "--control-socket",
+      "/tmp/battle-recovery-7887fe4a619a4c6c8d050d061057143d.sock"
+    ],
+    [
+      "/run/media/kaiserroman/games/solaris-work/receipts/HzBattlePrep/client-pin/horizon-client",
+      "--resources",
+      "/run/media/kaiserroman/games/solaris-work/targets/hzbattleprep-hz/.local/horizon-client/26.3",
+      "--offscreen",
+      "--control-socket",
+      "/tmp/battle-recovery-34c47292d0d64ed1a44a8ddda1195059.sock"
+    ]
+  ],
+  "details": {
+    "battle_inputs": {
+      "KRASNOKAMEN_BATTLE_HORIZON_CLIENT": {
+        "path": "/run/media/kaiserroman/games/solaris-work/receipts/HzBattlePrep/client-pin/horizon-client",
+        "sha256": "ac184266f83a910d2455da8ee75c23d66a227bc4cb3aee707492dea60094abf3"
+      },
+      "KRASNOKAMEN_BATTLE_HORIZON_CTL": {
+        "path": "/run/media/kaiserroman/games/solaris-work/receipts/HzBattlePrep/client-pin/horizon-ctl",
+        "sha256": "fd8645c539d39ac615c0553614fa59b7a985f9633ad437b940b356e016279e05"
+      },
+      "KRASNOKAMEN_BATTLE_HORIZON_RESOURCES": {
+        "path": "/run/media/kaiserroman/games/solaris-work/targets/hzbattleprep-hz/.local/horizon-client/26.3"
+      },
+      "KRASNOKAMEN_BATTLE_RECORDER_DATA": {
+        "path": "/run/media/kaiserroman/games/solaris-work/receipts/G2/host-kit/client-data"
+      },
+      "KRASNOKAMEN_BATTLE_WORLD": {
+        "path": "/run/media/kaiserroman/games/solaris-work/receipts/BattleYawLive/natural-site-935/world"
+      },
+      "KRASNOKAMEN_BATTLE_WORLD_SEED": 935,
+      "KRASNOKAMEN_CLIENT_BINARY": {
+        "path": "/run/media/kaiserroman/games/solaris-work/pins/c879f0ae38b7-client-x86_64-unknown-linux-gnu-incr/krasnokamen-client",
+        "sha256": "b9acdc363f2176e8ec64005249786814d06f908ddb16d0184b4577b6584b60a2"
+      },
+      "KRASNOKAMEN_SERVER_BINARY": {
+        "path": "/run/media/kaiserroman/games/solaris-work/pins/4e2ab7850026-e5abc123-server-x86_64-unknown-linux-gnu/krasnokamen",
+        "sha256": "b5d3282bb703421f7d2c4ad1c20f15ad3b1ad2dace7883c7690d8bef3aeb5916"
+      }
+    },
+    "failure": {
+      "client_binary": {
+        "path": null,
+        "sha256": null
+      },
+      "exit_code": null,
+      "logs": [
+        "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T154129-battle-live-respawn-line-contact-opm36r5x/battle-live-runner.log",
+        "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T154129-battle-live-respawn-line-contact-opm36r5x/battle-live/run/PovRed/live-client.log",
+        "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T154129-battle-live-respawn-line-contact-opm36r5x/battle-live/run/CamSpec/live-client.log"
+      ],
+      "phase": "unknown",
+      "server_binary": {
+        "path": "/run/media/kaiserroman/games/solaris-work/pins/4e2ab7850026-e5abc123-server-x86_64-unknown-linux-gnu/krasnokamen",
+        "sha256": "b5d3282bb703421f7d2c4ad1c20f15ad3b1ad2dace7883c7690d8bef3aeb5916"
+      },
+      "signal": null
+    },
+    "named_scenario": {
+      "commands_cwd": [
+        "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate",
+        "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T154129-battle-live-respawn-line-contact-opm36r5x/battle-live/run/PovRed",
+        "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T154129-battle-live-respawn-line-contact-opm36r5x/battle-live/run/CamSpec"
+      ],
+      "does_not_prove": "one holder and one regiment-gone fallback on the configured battle world",
+      "evidence": "graphical",
+      "expected_tests": [],
+      "fixture": "field-1k with 200 a side; freeze the opening, remove PovRed's original line and stage one living red file beside a blue melee opponent before the real client respawns",
+      "id": "battle-live-respawn-line-contact",
+      "manifest": null,
+      "prerequisites": [
+        "xvfb"
+      ],
+      "profile": "battle-live",
+      "proves": "the holder is back in play, near where he fell and within 20 blocks of an enemy, measured from his client position against the published battle image",
+      "repo_revisions": {
+        "krasnokamen": "4e2ab7850026bc6a517799ee62a3b7913d571541",
+        "krasnokamen-default-plugins": "635a05dc93552df3e0e69c96970cf3402c94caf7",
+        "krasnokamen-loader": "d508697926173402fb8b52ca4a2d90492127c675"
+      },
+      "scenario_id": "battle-live-respawn-line-contact",
+      "seed": null,
+      "selector": [],
+      "sources": [
+        "tools/harness/backends/battle_live.py",
+        "tools/harness/backends/battle_recovery.py",
+        "tools/harness/backends/battle_fixture.py",
+        "tools/battle/run-battle.py"
+      ]
+    },
+    "scenario": {
+      "assertions": {
+        "clients_reached_play": true,
+        "holder_back_in_play_after_respawn": true,
+        "holder_is_the_survival_front_rank": true,
+        "holder_respawned": true,
+        "holder_sees_an_enemy_after_respawn": false,
+        "respawn_is_in_contact": false,
+        "respawn_is_not_the_side_centre": false,
+        "respawn_near_where_he_fell": false,
+        "spectator_camera_bound_before_death": true,
+        "spectator_camera_followed_the_respawn": true
+      },
+      "observations": {
+        "camera_after": 1,
+        "camera_before": 1,
+        "camera_gap_blocks": 1.6200000047683574,
+        "clients_reached_play": [
+          "playing",
+          "playing"
+        ],
+        "died_at": [
+          -176.0,
+          103.0,
+          176.0
+        ],
+        "died_line": "Battle live died: PovRed",
+        "fall_distance_blocks": 73.85515824910269,
+        "fallback_fixture": {
+          "contact_at": [
+            -175.421,
+            104.0,
+            178.5
+          ],
+          "contact_enemy": 261,
+          "contact_file": 35,
+          "contact_member": 159,
+          "contact_regiment": 2,
+          "contact_separation_blocks": 2.0153490814406827,
+          "elapsed": 1,
+          "holder_at": [
+            -175.421,
+            104.0,
+            176.5
+          ],
+          "own_regiment": 1,
+          "remove": [
+            24,
+            25,
+            26,
+            27,
+            28,
+            29,
+            30,
+            31,
+            32,
+            33,
+            34,
+            35,
+            36,
+            37,
+            38,
+            39,
+            40,
+            41,
+            42,
+            43,
+            44,
+            45,
+            46,
+            47,
+            48,
+            49,
+            50,
+            51,
+            52,
+            53,
+            54,
+            55,
+            56,
+            57,
+            58,
+            59,
+            60,
+            61,
+            62,
+            63,
+            64,
+            65,
+            66,
+            67,
+            68,
+            69,
+            70,
+            71,
+            72,
+            73,
+            74,
+            75,
+            76,
+            77,
+            78,
+            79,
+            80,
+            81,
+            82,
+            83,
+            84,
+            85,
+            86,
+            87,
+            88,
+            89,
+            90,
+            91,
+            92,
+            93,
+            94,
+            95,
+            96,
+            97,
+            98,
+            99,
+            100,
+            101,
+            102,
+            103,
+            104,
+            105,
+            106,
+            107,
+            108,
+            109,
+            110,
+            111,
+            112,
+            113,
+            114,
+            115,
+            116,
+            117,
+            118,
+            119,
+            120,
+            121,
+            122,
+            123
+          ],
+          "wal_tick": 2939
+        },
+        "holder_back_in_play_after_respawn": "playing",
+        "holder_is_the_survival_front_rank": "survival",
+        "holder_respawned": "Battle live respawned: PovRed side=1 regiment=2 file=0 rank=0 at=-144.12,99.00,109.50 yaw=-0.0 kit_slots=5 kit_from=72ba4705-b338-4e9c-8aa0-fbd9fd228141 deaths=1 contact=false regiment_changed=1->2 rule=centre",
+        "holder_sees_an_enemy_after_respawn": {
+          "archive_exists": true,
+          "enemy_fighters": 200,
+          "holder": "PovRed",
+          "holder_at": [
+            -145.0,
+            99.0,
+            109.0
+          ],
+          "images": 111,
+          "min_enemy_distance": 71.53
+        },
+        "recorder_roster": {
+          "phase": "play",
+          "pose_known": true,
+          "presentation": false,
+          "received_entities": 442,
+          "recording": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T154129-battle-live-respawn-line-contact-opm36r5x/battle-live/run/take.solrec",
+          "required_entities": 440,
+          "stage": "roster",
+          "tick": 2811,
+          "tick_marker_received": true
+        },
+        "respawn_at": [
+          -144.12,
+          99.0,
+          109.5
+        ],
+        "respawn_enemy_witness": {
+          "archive_exists": true,
+          "enemy_fighters": 200,
+          "holder": "PovRed",
+          "holder_at": [
+            -145.0,
+            99.0,
+            109.0
+          ],
+          "images": 111,
+          "min_enemy_distance": 71.53
+        },
+        "respawn_is_in_contact": "Battle live respawned: PovRed side=1 regiment=2 file=0 rank=0 at=-144.12,99.00,109.50 yaw=-0.0 kit_slots=5 kit_from=72ba4705-b338-4e9c-8aa0-fbd9fd228141 deaths=1 contact=false regiment_changed=1->2 rule=centre",
+        "respawn_is_not_the_side_centre": "Battle live respawned: PovRed side=1 regiment=2 file=0 rank=0 at=-144.12,99.00,109.50 yaw=-0.0 kit_slots=5 kit_from=72ba4705-b338-4e9c-8aa0-fbd9fd228141 deaths=1 contact=false regiment_changed=1->2 rule=centre",
+        "respawn_line": "Battle live respawned: PovRed side=1 regiment=2 file=0 rank=0 at=-144.12,99.00,109.50 yaw=-0.0 kit_slots=5 kit_from=72ba4705-b338-4e9c-8aa0-fbd9fd228141 deaths=1 contact=false regiment_changed=1->2 rule=centre",
+        "respawn_near_where_he_fell": 73.85515824910269,
+        "spectator_camera_bound_before_death": {
+          "camera": 1,
+          "holder": 1
+        },
+        "spectator_camera_followed_the_respawn": {
+          "camera": 1,
+          "gap": 1.6200000047683574
+        }
+      },
+      "passed": false,
+      "scenario": "battle-live-respawn-line-contact"
+    },
+    "server_binary_path": "/run/media/kaiserroman/games/solaris-work/pins/4e2ab7850026-e5abc123-server-x86_64-unknown-linux-gnu/krasnokamen",
+    "server_binary_sha256": "b5d3282bb703421f7d2c4ad1c20f15ad3b1ad2dace7883c7690d8bef3aeb5916"
+  },
+  "duration_seconds": 37.116,
+  "ended_at": "2026-11-29T15:42:06+00:00",
+  "error": "battle-live-respawn-line-contact assertion failed: holder_sees_an_enemy_after_respawn: {'archive_exists': True, 'images': 111, 'holder': 'PovRed', 'holder_at': [-145.0, 99.0, 109.0], 'enemy_fighters': 200, 'min_enemy_distance': 71.53}",
+  "exits": [
+    null,
+    0,
+    0
+  ],
+  "logs": [
+    "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T154129-battle-live-respawn-line-contact-opm36r5x/battle-live-runner.log",
+    "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T154129-battle-live-respawn-line-contact-opm36r5x/battle-live/run/PovRed/live-client.log",
+    "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T154129-battle-live-respawn-line-contact-opm36r5x/battle-live/run/CamSpec/live-client.log"
+  ],
+  "profile": "battle-live",
+  "scope": "real-client",
+  "started_at": "2026-11-29T15:41:29+00:00",
+  "status": "failed",
+  "tree": {
+    "dirty": true,
+    "head": "4e2ab7850026bc6a517799ee62a3b7913d571541",
+    "sha256": "b7762d22e326eac11926e009cdb23ebd5ebb377dfeae7324398cd3cb818eb721"
+  }
+}

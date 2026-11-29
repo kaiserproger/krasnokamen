@@ -1,0 +1,33 @@
+{
+  "players": [
+    [
+      "PovRed",
+      "red"
+    ]
+  ],
+  "spectators": [
+    [
+      "CamSpec",
+      "PovRed"
+    ]
+  ],
+  "names": [
+    "CamSpec",
+    "PovRed"
+  ],
+  "barrier_passed": "2026-11-29T15:41:42.029+00:00",
+  "events": [
+    {
+      "event": "player_online",
+      "name": "PovRed",
+      "utc": "2026-11-29T15:41:39.303+00:00",
+      "line": "2026-11-29T15:41:39.303204Z  INFO mc_core::battle::live_players: Battle player online: PovRed entity=1"
+    },
+    {
+      "event": "player_online",
+      "name": "CamSpec",
+      "utc": "2026-11-29T15:41:42.028+00:00",
+      "line": "2026-11-29T15:41:42.028867Z  INFO mc_core::battle::live_players: Battle player online: CamSpec entity=2"
+    }
+  ]
+}

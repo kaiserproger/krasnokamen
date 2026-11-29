@@ -1,0 +1,2 @@
+[harness] run scenario=battle-live-respawn-line-contact profile=battle-live evidence=graphical artifact=/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T154251-battle-live-respawn-line-contact-z38hh5_m
+[harness] PASS profile=battle-live status=passed artifact=/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T154251-battle-live-respawn-line-contact-z38hh5_m in 36.8s

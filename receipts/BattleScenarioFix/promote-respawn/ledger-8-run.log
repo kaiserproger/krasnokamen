@@ -1,0 +1,12 @@
+mem-run: scope -p MemoryMax=12G -p MemorySwapMax=1G -p CPUQuota=800% -p CPUWeight=500 nice=19 exclusive=0 perf=0 cpus=all slice=solaris-heavy.slice target=/run/media/kaiserroman/games/solaris-work/targets/slot-g expect=796MiB key='cargo nextest run -p mc-core -E (package(mc-core) & test(=battle::live_players::tests::a_respawn_after_his_infantry_broke_takes_a_standing_line_with_the_same_kit)) | (package(mc-core) & test(=battle::live_players::tests::a_respawn_after_his_regiment_is_gone_takes_the_sides_contact_nearest_where_he_fell)) | (package(mc-core) & test(=battle::live_players::tests::a_respawn_goes_to_his_broken_regiments_file_in_contact)) | (package(mc-core) & test(=battle::live_players::tests::a_respawn_goes_to_the_file_of_his_line_in_contact_nearest_where_he_fell)) | (package(mc-core) & test(=battle::live_players::tests::a_respawn_with_no_contact_in_his_regiment_takes_its_file_nearest_where_he_fell)) --ignore-default-filter --no-fail-fast --no-tests=fail --status-level pass'
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.22s
+────────────
+ Nextest run ID d938f642-23c9-4323-abf1-0d6790da828f with nextest profile: default
+    Starting 5 tests across 2 binaries (5590 tests skipped)
+        PASS [   4.238s] (1/5) mc-core battle::live_players::tests::a_respawn_with_no_contact_in_his_regiment_takes_its_file_nearest_where_he_fell
+        PASS [   4.256s] (2/5) mc-core battle::live_players::tests::a_respawn_goes_to_the_file_of_his_line_in_contact_nearest_where_he_fell
+        PASS [   4.258s] (3/5) mc-core battle::live_players::tests::a_respawn_after_his_regiment_is_gone_takes_the_sides_contact_nearest_where_he_fell
+        PASS [   4.274s] (4/5) mc-core battle::live_players::tests::a_respawn_goes_to_his_broken_regiments_file_in_contact
+        PASS [   4.324s] (5/5) mc-core battle::live_players::tests::a_respawn_after_his_infantry_broke_takes_a_standing_line_with_the_same_kit
+────────────
+     Summary [   4.330s] 5 tests run: 5 passed, 5590 skipped

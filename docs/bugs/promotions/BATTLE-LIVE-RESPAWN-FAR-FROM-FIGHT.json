@@ -1,0 +1,126 @@
+{
+  "id": "BATTLE-LIVE-RESPAWN-FAR-FROM-FIGHT",
+  "verdict": "promoted",
+  "fix_commit": "patch:0cf17053a18f903a5e067a51671ebf4322e659e6a0b639c558d268ec5e6a48a8",
+  "fix_commit_full": "patch:0cf17053a18f903a5e067a51671ebf4322e659e6a0b639c558d268ec5e6a48a8",
+  "promoted_at": "2026-11-29T15:43:30+00:00",
+  "tree_head": "4e2ab7850026bc6a517799ee62a3b7913d571541",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "b7762d22e326eac11926e009cdb23ebd5ebb377dfeae7324398cd3cb818eb721",
+  "control_tree_head": "4e2ab7850026bc6a517799ee62a3b7913d571541",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "0cf17053a18f903a5e067a51671ebf4322e659e6a0b639c558d268ec5e6a48a8",
+  "reversed_files": [
+    "crates/mc-core/src/battle/live_players.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:battle::live_players::tests::a_respawn_goes_to_his_broken_regiments_file_in_contact": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/battle/live_players_tests.rs",
+        "line": 1361,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "cargo:mc-core:battle::live_players::tests::a_respawn_with_no_contact_in_his_regiment_takes_its_file_nearest_where_he_fell": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/battle/live_players_tests.rs",
+        "line": 1343,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "cargo:mc-core:battle::live_players::tests::a_respawn_goes_to_the_file_of_his_line_in_contact_nearest_where_he_fell": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:battle::live_players::tests::a_respawn_after_his_regiment_is_gone_takes_the_sides_contact_nearest_where_he_fell": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/battle/live_players_tests.rs",
+        "line": 1402,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "cargo:mc-core:battle::live_players::tests::a_respawn_after_his_infantry_broke_takes_a_standing_line_with_the_same_kit": {
+      "state": "green",
+      "detail": ""
+    },
+    "harness:battle-live:battle-live-respawn-line-contact": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario battle-live-respawn-line-contact --client java exited 1; see /run/media/kaiserroman/games/solaris-work/wt/BattleScenarioFix/.analysis/validation/20261129T153659-ledger-promote-yju5y9qb/regressions-client-6.log",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/BattleScenarioFix/.analysis/validation/20261129T153659-ledger-promote-yju5y9qb/client-artifacts/20261129T154129-battle-live-respawn-line-contact-opm36r5x/result.json",
+      "assertion": {
+        "name": "holder_sees_an_enemy_after_respawn"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:battle::live_players::tests::a_respawn_goes_to_his_broken_regiments_file_in_contact": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:battle::live_players::tests::a_respawn_with_no_contact_in_his_regiment_takes_its_file_nearest_where_he_fell": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:battle::live_players::tests::a_respawn_goes_to_the_file_of_his_line_in_contact_nearest_where_he_fell": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:battle::live_players::tests::a_respawn_after_his_regiment_is_gone_takes_the_sides_contact_nearest_where_he_fell": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:battle::live_players::tests::a_respawn_after_his_infantry_broke_takes_a_standing_line_with_the_same_kit": {
+      "state": "green",
+      "detail": ""
+    },
+    "harness:battle-live:battle-live-respawn-line-contact": {
+      "state": "green",
+      "detail": "",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/BattleScenarioFix/.analysis/validation/20261129T153659-ledger-promote-yju5y9qb/client-artifacts/20261129T154251-battle-live-respawn-line-contact-z38hh5_m/result.json"
+    }
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/BattleScenarioFix/.analysis/validation/20261129T153354-battle-live-respawn-line-contact-7vqj7_8k/result.json",
+    "tree_head": "4e2ab7850026bc6a517799ee62a3b7913d571541",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "ebd129f4fcff99053990f94583a4462ae83bac3a069108799a42219358a6068b",
+    "covers": [
+      "harness:battle-live:battle-live-respawn-line-contact"
+    ],
+    "profile": "battle-live"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11190,
+      "after": 11190,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/BattleScenarioFix/.analysis/validation/20261129T153659-ledger-promote-yju5y9qb"
+}
