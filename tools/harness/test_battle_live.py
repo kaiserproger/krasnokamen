@@ -5,6 +5,7 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
+from tools.harness import ledger
 from tools.harness.backends import battle_live
 from tools.harness.profiles import PROFILES, ProfileContext
 
@@ -84,6 +85,27 @@ class MarkerTest(unittest.TestCase):
         battle_live.check(report, "b", False, detail=3)
         self.assertFalse(all(report["assertions"].values()))
         self.assertEqual(report["observations"]["b"], 3)
+
+
+    def test_a_measured_respawn_witness_is_named_singularly(self) -> None:
+        report = {"assertions": {"holder_sees_an_enemy_after_respawn": False,
+                                 "respawn_is_in_contact": True},
+                  "observations": {"respawn_enemy_witness": {"min_enemy_distance": 71.53}}}
+        with self.assertRaises(RuntimeError) as caught:
+            battle_live.judge(report)
+        self.assertIn("assertion failed: holder_sees_an_enemy_after_respawn", str(caught.exception))
+        self.assertEqual(ledger._assertion_failure(
+            {"error": str(caught.exception), "details": {}}), "holder_sees_an_enemy_after_respawn")
+
+    def test_an_incomplete_report_never_takes_the_singular_path(self) -> None:
+        report = {"assertions": {"holder_sees_an_enemy_after_respawn": False},
+                  "incomplete": ["no client position"],
+                  "observations": {"respawn_enemy_witness": {"min_enemy_distance": 71.53}}}
+        with self.assertRaises(RuntimeError) as caught:
+            battle_live.judge(report)
+        self.assertIn("assertions failed:", str(caught.exception))
+        self.assertIsNone(ledger._assertion_failure(
+            {"error": str(caught.exception), "details": {}}))
 
 
 if __name__ == "__main__":

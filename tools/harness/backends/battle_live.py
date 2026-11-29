@@ -72,6 +72,14 @@ def judge(report: dict[str, Any]) -> None:
         and not report.get("incomplete")
     if not report["passed"]:
         failed = [name for name, ok in report["assertions"].items() if not ok]
+        # A *measured* respawn witness gets the singular form the ledger's proving_assertions
+        # parser reads. An incomplete report, or one with no numeric enemy distance, never takes
+        # this path: it must stay an unrunnable checklist, not a red control.
+        witness = report.get("observations", {}).get("respawn_enemy_witness") or {}
+        if (not report.get("incomplete") and "holder_sees_an_enemy_after_respawn" in failed
+                and isinstance(witness.get("min_enemy_distance"), (int, float))):
+            raise RuntimeError("battle-live-respawn-line-contact assertion failed: "
+                               f"holder_sees_an_enemy_after_respawn: {witness}")
         raise RuntimeError(f"battle-live assertions failed: {failed or 'incomplete checklist'}")
 
 
