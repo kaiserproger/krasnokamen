@@ -2450,12 +2450,10 @@ fn summon_rejects_malformed_unsupported_and_duplicate_identity_before_spawn() {
     let (mut state, actor, _) = fixture();
     let baseline = state.entities.len();
     for raw in [
-        "summon cow 2 80 3 {Color:1b}",
         "summon cow 2 80 3 {Health:NaNf}",
         "summon cow 2 80 3 {Motion:[0d,0d]}",
         "summon cow 2 80 3 {Motion:[NaNd,0d,0d]}",
         "summon cow 2 80 3 {NoAI:'bad'}",
-        "summon cow 2 80 3 {Unknown:1}",
         "summon wolf 2 80 3 {Owner:[I;1,2]}",
         "summon horse 2 80 3 {equipment:{unknown:{id:'minecraft:iron_horse_armor',count:1}}}",
     ] {
@@ -2479,6 +2477,27 @@ fn summon_rejects_malformed_unsupported_and_duplicate_identity_before_spawn() {
         .is_empty()
     );
     assert!(parse("summon cow 2 80 3 {NoAI:1b,NoAI:0b}", true).is_err());
+
+    // Vanilla spawns the cow and ignores both sheep-only and unknown fields.
+    for (raw, key) in [
+        ("summon cow 2 80 3 {Color:1b}", "Color"),
+        ("summon cow 2 80 3 {Unknown:1}", "Unknown"),
+    ] {
+        let before = state.entities.len();
+        let changes = command(&mut state, actor, raw);
+        assert_eq!(changes.entities_spawned.len(), 1, "{raw}");
+        assert_eq!(state.entities.len(), before + 1, "{raw}");
+        let fields =
+            crate::command_data::entity_image(&state, changes.entities_spawned[0]).unwrap();
+        assert!(
+            matches!(mc_data::item_nbt::field(&fields, "id"), Some(Tag::String(id)) if id == "minecraft:cow"),
+            "{raw}: expected a cow",
+        );
+        assert!(
+            mc_data::item_nbt::field(&fields, key).is_none(),
+            "{raw}: retained unread field {key}",
+        );
+    }
 }
 
 #[test]
