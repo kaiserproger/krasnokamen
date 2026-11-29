@@ -1,0 +1,19 @@
+[package]
+name = "mc-target-grid"
+description = "Non-authoritative nearest-target spatial index (Krasnokamen)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+test-helpers = []
+
+[dependencies]
+mc-domain = { path = "../mc-domain" }
+rustc-hash.workspace = true

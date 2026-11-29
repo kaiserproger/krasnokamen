@@ -138,7 +138,7 @@ fn choose_target(
     id: EntityId,
     slot: EntitySlot,
     held: Option<HeldTarget>,
-    targets: &crate::target_grid::TargetGrid,
+    targets: &mc_target_grid::TargetGrid,
     range: f64,
 ) -> (Option<(EntityId, [f64; 3])>, Option<HeldTarget>) {
     if let Some(held) = held {
@@ -206,7 +206,7 @@ pub(crate) fn run(state: &mut TickState, intents: &mut Vec<Intent>) {
         .filter(|&s| candidate(state, s))
         .map(|s| (state.entities.body(s).id, state.entities.pos(s)))
         .collect();
-    let grid = crate::target_grid::TargetGrid::for_consumers(&targets, ids.len());
+    let grid = mc_target_grid::TargetGrid::for_consumers(&targets, ids.len());
     for id in ids {
         let Some(slot) = state.entities.slot_of(id) else {
             continue;

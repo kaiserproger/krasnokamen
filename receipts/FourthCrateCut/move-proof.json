@@ -1,0 +1,26 @@
+{
+  "source": "crates/mc-core/src/target_grid.rs",
+  "destination": "crates/mc-target-grid/src/lib.rs",
+  "source_span": [
+    1,
+    314
+  ],
+  "destination_span": [
+    1,
+    314
+  ],
+  "source_bytes": 11633,
+  "source_sha256": "58d6b9a2069f328b124c46e2c5b1981caa71a5d54c114f1f2f61d2a76abc56a0",
+  "destination_sha256": "22cd51975812bcb08fe9e23600e917c531ca6dc5df6c455237245f03580beedd",
+  "brace_counts_before": [
+    55,
+    55
+  ],
+  "source_occurrences_before": 1,
+  "normalized_byte_exact": true,
+  "public_visibility_replacements": 16,
+  "debug_cfg_replacements": 5,
+  "test_cfg_replacements": 1,
+  "old_path_occurrences": 0,
+  "new_unwrap_expect_panic": 0
+}

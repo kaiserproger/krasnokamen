@@ -1,7 +1,7 @@
 //! TargetGrid must return exactly what the linear scans it replaced returned.
 
-use crate::target_grid::{Nearest, Target, TargetGrid, distance};
 use mc_domain::EntityId;
+use mc_target_grid::{Nearest, Target, TargetGrid, distance};
 
 /// splitmix64: seeded, dependency-free.
 struct Rng(u64);
@@ -194,7 +194,7 @@ fn consumer_gate_only_changes_cost_never_results() {
     let mut rng = Rng(0x5EED_0004);
     let targets = layout(&mut rng, 1, 2000, 256, 2);
     let lazy = TargetGrid::for_consumers(&targets, 0);
-    let built = TargetGrid::for_consumers(&targets, crate::target_grid::MIN_CONSUMERS);
+    let built = TargetGrid::for_consumers(&targets, mc_target_grid::MIN_CONSUMERS);
     for _ in 0..500 {
         let from = [rng.coord(256, 1) + 0.5, 1.0, rng.coord(256, 1) + 0.5];
         let range = [16.0, 35.0, 64.0][rng.below(3) as usize];

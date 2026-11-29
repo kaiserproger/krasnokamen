@@ -316,7 +316,7 @@ pub(crate) fn run(
     intents: &mut Vec<Intent>,
     id: EntityId,
     kind: GoalKind,
-    targets: &crate::target_grid::TargetGrid<'_>,
+    targets: &mc_target_grid::TargetGrid<'_>,
 ) {
     let Some(slot) = state.entities.slot_of(id) else {
         return;
@@ -485,12 +485,12 @@ pub(crate) fn target(
         .min_by(|a, b| distance_sq(pos, a.1).total_cmp(&distance_sq(pos, b.1)))
         .copied()
 }
-/// [`target`] over a per-tick [`crate::target_grid::TargetGrid`]: same
+/// [`target`] over a per-tick [`mc_target_grid::TargetGrid`]: same
 /// nearest visible target (lowest table index among equal distances).
 pub(crate) fn target_in(
     state: &TickState,
     slot: EntitySlot,
-    targets: &crate::target_grid::TargetGrid,
+    targets: &mc_target_grid::TargetGrid,
     range: f64,
 ) -> Option<(EntityId, [f64; 3])> {
     let pos = state.entities.pos(slot);

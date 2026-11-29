@@ -19,6 +19,7 @@ mc-villager = { path = "../mc-villager" }
 mc-domain = { path = "../mc-domain" }
 mc-inventory = { path = "../mc-inventory" }
 mc-survival = { path = "../mc-survival" }
+mc-target-grid = { path = "../mc-target-grid" }
 mc-world = { path = "../mc-world" }
 mc-worldgen = { path = "../mc-worldgen" }
 mc-physics = { path = "../mc-physics" }
@@ -54,6 +55,9 @@ rustix = { version = "1.1", features = ["fs", "time"] }
 # The ChunkWorld light tests assert that tick admission never rebakes a chunk;
 # the counter behind that assertion only exists in this test build.
 mc-light = { path = "../mc-light", features = ["light-counters"] }
+# Core's sensor tests read the same query counters the old inline module
+# exposed under cfg(test); production mc-core does not enable them.
+mc-target-grid = { path = "../mc-target-grid", features = ["test-helpers"] }
 workspace-features.workspace = true
 tracing-subscriber.workspace = true
 tempfile = "3"

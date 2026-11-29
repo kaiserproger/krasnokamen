@@ -674,9 +674,9 @@ fn shooter_grid_preserves_linear_target_ties_and_projectile_ownership() {
             },
         );
         let grid = if indexed {
-            crate::target_grid::TargetGrid::indexed(&targets)
+            mc_target_grid::TargetGrid::indexed(&targets)
         } else {
-            crate::target_grid::TargetGrid::linear(&targets)
+            mc_target_grid::TargetGrid::linear(&targets)
         };
         crate::special_mobs::run(
             &mut state,

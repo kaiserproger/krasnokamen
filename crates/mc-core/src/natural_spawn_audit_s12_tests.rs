@@ -51,7 +51,7 @@ fn old_run_with(
         state.spawn_census.observer_positions = positions;
         despawn(
             state,
-            &crate::target_grid::TargetGrid::linear(&[]),
+            &mc_target_grid::TargetGrid::linear(&[]),
             &mut rng,
             changes,
             admitted,
@@ -60,7 +60,7 @@ fn old_run_with(
         return;
     }
     observers.sort_unstable_by_key(|(id, _)| id.0);
-    let grid = crate::target_grid::TargetGrid::for_consumers(&observers, state.entities.len());
+    let grid = mc_target_grid::TargetGrid::for_consumers(&observers, state.entities.len());
     despawn(state, &grid, &mut rng, changes, admitted, min_parallel);
 
     // The disabled-spawn path only needs burn/graze: keep the position

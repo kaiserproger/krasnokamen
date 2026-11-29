@@ -22,6 +22,9 @@ installs ([ADR 0015](decisions/0015-multiversion-protocol-translation.md)).
   profession, activity, trade offers and gossip, together with trade-offer
   validation and pricing; runtime tick state and other owner-thread behaviour
   stay in `mc-core`.
+  `crates/mc-target-grid` owns the non-authoritative nearest-target spatial
+  index and its linear-scan equivalence fence. It borrows ordered entity target
+  tables but names no tick state; `mc-core` builds and consumes it per tick.
   Domain crates below it own rules that name no core type: `mc-inventory`
   (player inventory, menus, crafting and station rules) and `mc-survival`
   (health, hunger, air, fall, damage reduction, experience and player melee);

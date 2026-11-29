@@ -223,7 +223,7 @@ fn opponent(
         return None;
     }
     let pos = entities.pos(slot);
-    let distance = crate::target_grid::distance(from, pos);
+    let distance = mc_target_grid::distance(from, pos);
     Some((
         slot,
         EnemyTarget {
