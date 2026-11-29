@@ -560,7 +560,7 @@ fn entry_heap(entry: &JournalEntry) -> usize {
                 + entries.iter().map(entry_heap).sum::<usize>()
         }
         E::BlockTicks { image, .. } => {
-            image.ticks.capacity() * std::mem::size_of::<crate::block_ticks::BlockTickImage>()
+            image.ticks.capacity() * std::mem::size_of::<mc_block_ticks::BlockTickImage>()
                 + image
                     .ticks
                     .iter()

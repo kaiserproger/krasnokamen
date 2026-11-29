@@ -1,0 +1,26 @@
+{
+  "source": "crates/mc-core/src/block_ticks.rs",
+  "source_lines": [
+    15,
+    59
+  ],
+  "destination": "crates/mc-block-ticks/src/lib.rs",
+  "span_bytes": 1335,
+  "span_sha256": "6afa00ff488759751e5ed8d40460e27640a80b65ebc5f0c518614aabc795077b",
+  "source_occurrences_before": 1,
+  "source_occurrences_after": 0,
+  "normalized_destination_occurrences": 1,
+  "balanced_braces": [
+    7,
+    7
+  ],
+  "visibility_only_changes": [
+    "fn from_tick -> pub fn from_tick",
+    "fn into_tick -> pub fn into_tick"
+  ],
+  "forbidden_constructs_in_span": {
+    "unwrap": 0,
+    "expect": 0,
+    "panic": 0
+  }
+}

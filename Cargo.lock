@@ -1790,6 +1790,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mc-block-ticks"
+version = "1.0.0-rc.5"
+dependencies = [
+ "mc-data",
+ "mc-world",
+ "serde",
+]
+
+[[package]]
 name = "mc-blueprint"
 version = "1.0.0-rc.5"
 dependencies = [
@@ -1819,6 +1828,7 @@ dependencies = [
  "crc32fast",
  "flate2",
  "im",
+ "mc-block-ticks",
  "mc-blueprint",
  "mc-chunk-loader",
  "mc-data",
@@ -2138,6 +2148,7 @@ version = "1.0.0-rc.5"
 dependencies = [
  "crc32fast",
  "flate2",
+ "mc-block-ticks",
  "mc-core",
  "mc-data",
  "mc-domain",

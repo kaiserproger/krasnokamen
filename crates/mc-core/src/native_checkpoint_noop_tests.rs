@@ -129,7 +129,7 @@ fn native_noop_save_twice_keeps_chunks_and_size() {
         initial.block_ticks = crate::block_ticks::BlockTicks::from_image(
             crate::block_ticks::BlockTicksImage {
                 next_sequence: 0,
-                chunks: vec![crate::block_ticks::BlockTickChunkImage {
+                chunks: vec![mc_block_ticks::BlockTickChunkImage {
                     chunk: [pos.x, pos.z],
                     ticks: Vec::new(),
                 }],

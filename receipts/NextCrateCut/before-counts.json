@@ -1,0 +1,11 @@
+{
+  "base": "8624269541eb6cc23620e04d879899968ef718fc",
+  "all_mc_core": {
+    "test_attributes": 5590,
+    "assertions": 27765
+  },
+  "block_tick_family": {
+    "test_attributes": 18,
+    "assertions": 153
+  }
+}

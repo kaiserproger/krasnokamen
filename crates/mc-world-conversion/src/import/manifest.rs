@@ -34,7 +34,7 @@ pub(super) fn ticks(
         manifest.block_ticks.next_sequence = sequence
             .checked_add(1)
             .ok_or_else(|| fail("block tick sequence overflow"))?;
-        block.push(mc_core::block_ticks::BlockTickImage {
+        block.push(mc_block_ticks::BlockTickImage {
             pos: [tick.pos.x, tick.pos.y, tick.pos.z],
             block: tick.block.clone(),
             trigger_tick: tick.trigger_tick,
@@ -52,7 +52,7 @@ pub(super) fn ticks(
     manifest
         .block_ticks
         .chunks
-        .push(mc_core::block_ticks::BlockTickChunkImage {
+        .push(mc_block_ticks::BlockTickChunkImage {
             chunk: key,
             ticks: block,
         });

@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 mc-core = { path = "../mc-core" }
+mc-block-ticks = { path = "../mc-block-ticks" }
 mc-domain = { path = "../mc-domain" }
 mc-data = { path = "../mc-data" }
 mc-nbt = { path = "../mc-nbt" }

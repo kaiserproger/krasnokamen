@@ -195,7 +195,7 @@ pub enum JournalEntry {
     },
     /// Absolute native scheduled work for one chunk, including empty clears.
     BlockTicks {
-        image: crate::block_ticks::BlockTickChunkImage,
+        image: mc_block_ticks::BlockTickChunkImage,
         next_sequence: u64,
     },
     FluidTicks {

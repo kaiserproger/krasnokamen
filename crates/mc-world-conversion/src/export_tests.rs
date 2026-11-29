@@ -1,6 +1,6 @@
 use super::{ConversionReceipt, export_anvil, files, hashes, read_nbt};
 use crate::test_support::{fixture_store, read_manifest, write_manifest};
-use mc_core::block_ticks::{BlockTickChunkImage, BlockTickImage};
+use mc_block_ticks::{BlockTickChunkImage, BlockTickImage};
 use mc_core::dimensions::Dimension;
 use mc_core::journal::{JournalEntry, JournalWriter};
 use mc_core::registry::CoreRegistry;
