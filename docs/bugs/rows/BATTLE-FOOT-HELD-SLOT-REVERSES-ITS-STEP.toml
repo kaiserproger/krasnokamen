@@ -3,7 +3,7 @@ id = "BATTLE-FOOT-HELD-SLOT-REVERSES-ITS-STEP"
 title = "A foot archer reverses successive detour steps while trying to reach its obstructed held slot"
 area = "gameplay"
 severity = "major"
-status = "open"
+status = "fixed"
 source = "Held-slot case split from BATTLE-FOOT-STEERING-REVERSALS. Production stop rule added by 7ddfcc5612 and 2f2c1baea3. Exact current-tree fix-only reversal and client-received poses: receipts/BattleYawLive/LEDGER.md."
 repro = "client"
 regression = [
@@ -20,3 +20,4 @@ failing_first = "reported"
 repro_check = [
   "Place a two-block obstruction after moving a staged archer off its nominal held slot. Native scene 20261129T054939-scene-shot-8m6lc0ua measured zero successive reversals at base; fix-only control 20261129T061035-scene-shot-fnz6ccbc measured three, with alternating X/Z steps about (-0.055908,+0.055908) and (+0.055908,-0.055908). Both advance toward the slot when the obstruction is removed.",
 ]
+promotion = "docs/bugs/promotions/BATTLE-FOOT-HELD-SLOT-REVERSES-ITS-STEP.json"

@@ -1,0 +1,193 @@
+{
+  "client": "native",
+  "client_binary": {
+    "dirty": false,
+    "head": "ff677dfca12f88f43761a906b44787ca9ebb0a51",
+    "manifest_path": "/run/media/kaiserroman/games/solaris-work/pins/ff677dfca12f-client-x86_64-unknown-linux-gnu-incr/manifest.json",
+    "path": "/run/media/kaiserroman/games/solaris-work/pins/ff677dfca12f-client-x86_64-unknown-linux-gnu-incr/krasnokamen-client",
+    "sha256": "efde6b9008b45f41d734e4089f62596f870720597c86a3b15e4e2820b3ed4b13"
+  },
+  "commands": [
+    [
+      "/run/media/kaiserroman/games/solaris-work/pins/dcbf31b4dcf7-server-x86_64-unknown-linux-gnu/krasnokamen",
+      "--config",
+      "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T064831-native-battle-held-slot-reversal-hqheuoco/scene-shot.toml",
+      "--no-console"
+    ],
+    [
+      "/run/media/kaiserroman/games/solaris-work/pins/ff677dfca12f-client-x86_64-unknown-linux-gnu-incr/krasnokamen-client",
+      "play",
+      "--profile",
+      "offline-test",
+      "--server",
+      "127.0.0.1:37259",
+      "--username",
+      "SceneShot",
+      "--automation",
+      "--mcp-http",
+      "127.0.0.1:0",
+      "--windowed",
+      "--data-dir",
+      "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data",
+      "--runtime-dir",
+      "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-of4u0c9e/runtime",
+      "--artifact-dir",
+      "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-of4u0c9e/artifacts"
+    ]
+  ],
+  "details": {
+    "artifact_dir": "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-of4u0c9e/artifacts",
+    "binary_path": "/run/media/kaiserroman/games/solaris-work/pins/ff677dfca12f-client-x86_64-unknown-linux-gnu-incr/krasnokamen-client",
+    "binary_sha256": "efde6b9008b45f41d734e4089f62596f870720597c86a3b15e4e2820b3ed4b13",
+    "binary_status": "ready",
+    "client_latency_ms": 0,
+    "command_index": 1,
+    "descriptor": {
+      "endpoint": "http://127.0.0.1:42895/mcp",
+      "instance_id": "native-3313549-1795934918916705326",
+      "pid": 3313549,
+      "profile": "offline-test",
+      "protocol_versions": [
+        "2025-11-25"
+      ],
+      "started_unix_ms": "1795934920577",
+      "token_file": "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-of4u0c9e/runtime/native-3313549-1795934918916705326.token"
+    },
+    "descriptor_path": "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-of4u0c9e/runtime/native-3313549-1795934918916705326.json",
+    "headless": false,
+    "initialized": true,
+    "launch_status": "ready",
+    "log": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T064831-native-battle-held-slot-reversal-hqheuoco/native-client.log",
+    "named_scenario": {
+      "commands_cwd": [
+        "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate",
+        "/run/media/kaiserroman/games/solaris-work/solaris-client"
+      ],
+      "does_not_prove": "received positions for one held slot only; not rig rendering or other infantry reversal classes",
+      "evidence": "graphical",
+      "expected_tests": [],
+      "fixture": "private windowed native client at a held archer; move it off its nominal slot and block the detour",
+      "id": "native-battle-held-slot-reversal",
+      "manifest": null,
+      "prerequisites": [
+        "xvfb"
+      ],
+      "profile": "scene-shot",
+      "proves": "the same archer stands still while blocked, then advances when the obstruction is removed",
+      "repo_revisions": {
+        "krasnokamen": "dcbf31b4dcf7ffc6cc8d6d3e26a5934ee21bd7fa",
+        "krasnokamen-default-plugins": "635a05dc93552df3e0e69c96970cf3402c94caf7",
+        "krasnokamen-loader": "d508697926173402fb8b52ca4a2d90492127c675"
+      },
+      "scenario_id": "native-battle-held-slot-reversal",
+      "seed": null,
+      "selector": [],
+      "sources": [
+        "tools/harness/battle_held_slot_reversal_scene.json",
+        "tools/harness/backends/rotation_scene_checks.py"
+      ]
+    },
+    "operator_fixture": [
+      {
+        "bypassesPlayerLimit": false,
+        "level": 4,
+        "name": "SceneShot",
+        "uuid": "313555a5-c3e0-3d79-b235-d5e2250f2842"
+      }
+    ],
+    "operator_fixture_path": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T064831-native-battle-held-slot-reversal-hqheuoco/ops.json",
+    "pid": 3313549,
+    "protocol_version": "2025-11-25",
+    "resource_paths": {
+      "KRASNOKAMEN_CLIENT_ASSET_INDEX": "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data/assets/asset-index.json",
+      "KRASNOKAMEN_CLIENT_ASSET_ROOT": "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data/assets",
+      "KRASNOKAMEN_CLIENT_DATA_DIR": "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data/data/vanilla",
+      "KRASNOKAMEN_CLIENT_RESOURCE_ROOT": "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data/resources"
+    },
+    "root": "/run/media/kaiserroman/games/solaris-work/solaris-client",
+    "runtime_dir": "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-of4u0c9e/runtime",
+    "scenario": {
+      "assertions": {
+        "chat_received_Battle staged: 5 per side": true,
+        "chat_received_Battle started tick=": true,
+        "held_archer_does_not_undo_step": true,
+        "in_play": true
+      },
+      "fixture_commands": [],
+      "held_slot_motion": {
+        "blocked_reversals": 0,
+        "steps_xz": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0
+          ],
+          [
+            0.67041015625,
+            0.67041015625
+          ]
+        ],
+        "uuid": "6cd818c7-dd9e-4d14-a4be-3b40e98c70e8"
+      },
+      "id": "scene-shot",
+      "passed": true
+    },
+    "screenshots": [
+      "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T064831-native-battle-held-slot-reversal-hqheuoco/screenshots/held-0.png",
+      "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T064831-native-battle-held-slot-reversal-hqheuoco/screenshots/held-3.png",
+      "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T064831-native-battle-held-slot-reversal-hqheuoco/screenshots/held-6.png",
+      "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T064831-native-battle-held-slot-reversal-hqheuoco/screenshots/held-9.png",
+      "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T064831-native-battle-held-slot-reversal-hqheuoco/screenshots/held-12.png",
+      "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T064831-native-battle-held-slot-reversal-hqheuoco/screenshots/held-open-24.png"
+    ],
+    "seed": 935,
+    "server_binary_path": "/run/media/kaiserroman/games/solaris-work/pins/dcbf31b4dcf7-server-x86_64-unknown-linux-gnu/krasnokamen",
+    "server_binary_sha256": "ed586999b4cbb3c2bb85cf8c01a20b56b5da6f70b446309a64289467af33cd4b",
+    "settings": {
+      "fov": 70,
+      "render_distance": 8
+    },
+    "settings_path": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T064831-native-battle-held-slot-reversal-hqheuoco/xdg/krasnokamen-client/client-settings.json",
+    "settings_sha256": "de1a958841b52f65cc438f073934352adb3ab7ee8013be2f81b0e5541d777f58",
+    "validation_mode": "graphical",
+    "window_focus": {
+      "display": ":113",
+      "mechanism": "XRaiseWindow+XSetInputFocus",
+      "pid": 3313549,
+      "window_id": 2097154,
+      "x_server_focus_verified": true
+    }
+  },
+  "duration_seconds": 38.799,
+  "ended_at": "2026-11-29T06:49:10+00:00",
+  "error": null,
+  "exits": [
+    0,
+    -15
+  ],
+  "logs": [
+    "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T064831-native-battle-held-slot-reversal-hqheuoco/server.log",
+    "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T064831-native-battle-held-slot-reversal-hqheuoco/xvfb.log",
+    ".analysis/validation/20261129T064831-native-battle-held-slot-reversal-hqheuoco/native-client.log"
+  ],
+  "profile": "scene-shot",
+  "scope": "real-client",
+  "started_at": "2026-11-29T06:48:31+00:00",
+  "status": "passed",
+  "tree": {
+    "dirty": false,
+    "head": "dcbf31b4dcf7ffc6cc8d6d3e26a5934ee21bd7fa",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}

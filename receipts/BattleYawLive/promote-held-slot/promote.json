@@ -1,0 +1,83 @@
+{
+  "id": "BATTLE-FOOT-HELD-SLOT-REVERSES-ITS-STEP",
+  "verdict": "promoted",
+  "fix_commit": "patch:309e8139f113fffc31642d1c81c42f93bb36c4942575180190847ca72f81654f",
+  "fix_commit_full": "patch:309e8139f113fffc31642d1c81c42f93bb36c4942575180190847ca72f81654f",
+  "promoted_at": "2026-11-29T06:49:12+00:00",
+  "tree_head": "dcbf31b4dcf7ffc6cc8d6d3e26a5934ee21bd7fa",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "3d1fc34f987854e4f8bf94a7927e0d90f9ba9a91e4032aa88267e1668b4dd49a",
+  "control_tree_head": "dcbf31b4dcf7ffc6cc8d6d3e26a5934ee21bd7fa",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "309e8139f113fffc31642d1c81c42f93bb36c4942575180190847ca72f81654f",
+  "reversed_files": [
+    "crates/mc-core/src/battle/ground.rs",
+    "crates/mc-core/src/battle/steering.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:battle::tests::held_foot_soldier_does_not_undo_each_terrain_step": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/battle/tests.rs",
+        "line": 650,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "harness:scene-shot:native-battle-held-slot-reversal": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-battle-held-slot-reversal --client native --windowed exited 1; see /run/media/kaiserroman/games/solaris-work/wt/BattleYawLive/.analysis/validation/20261129T064222-ledger-promote-m5a5luq8/regressions-client-6.log",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/BattleYawLive/.analysis/validation/20261129T064222-ledger-promote-m5a5luq8/client-artifacts/20261129T064659-native-battle-held-slot-reversal-mlnszid6/result.json",
+      "assertion": {
+        "name": "held_archer_does_not_undo_step"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:battle::tests::held_foot_soldier_does_not_undo_each_terrain_step": {
+      "state": "green",
+      "detail": ""
+    },
+    "harness:scene-shot:native-battle-held-slot-reversal": {
+      "state": "green",
+      "detail": "",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/BattleYawLive/.analysis/validation/20261129T064222-ledger-promote-m5a5luq8/client-artifacts/20261129T064831-native-battle-held-slot-reversal-hqheuoco/result.json"
+    }
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/BattleYawLive/.analysis/validation/20261129T062251-native-battle-held-slot-reversal-qbtqq5l3/result.json",
+    "tree_head": "dcbf31b4dcf7ffc6cc8d6d3e26a5934ee21bd7fa",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "ed586999b4cbb3c2bb85cf8c01a20b56b5da6f70b446309a64289467af33cd4b",
+    "covers": [
+      "harness:scene-shot:native-battle-held-slot-reversal"
+    ],
+    "profile": "scene-shot"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11166,
+      "after": 11166,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/BattleYawLive/.analysis/validation/20261129T064222-ledger-promote-m5a5luq8"
+}

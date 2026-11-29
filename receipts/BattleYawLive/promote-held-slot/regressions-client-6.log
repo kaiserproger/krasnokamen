@@ -1,0 +1,3 @@
+[harness] run scenario=native-battle-held-slot-reversal profile=scene-shot evidence=graphical artifact=/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T064659-native-battle-held-slot-reversal-mlnszid6
+[harness] FAIL profile=scene-shot status=failed artifact=/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T064659-native-battle-held-slot-reversal-mlnszid6 in 42.5s
+[harness] error: scene-shot assertion failed: held_archer_does_not_undo_step

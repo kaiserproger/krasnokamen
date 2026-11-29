@@ -1,0 +1,91 @@
+{
+  "game_time": 559,
+  "snapshot": {
+    "entities": [
+      {
+        "bounding_box": {
+          "max_x": 8.299981376093154,
+          "max_y": 72.95000004768372,
+          "max_z": 7.800018647748705,
+          "min_x": 7.699981352251295,
+          "min_y": 71.0,
+          "min_z": 7.200018623906847
+        },
+        "cached_rig": null,
+        "cached_rig_error": null,
+        "cached_rig_status": "pending",
+        "crouching": false,
+        "distance": 6.181156114148738,
+        "entity_id": 166,
+        "entity_type": "minecraft:husk",
+        "entity_uuid": "1d412f93-2a9b-4a56-91ed-ba65a4d941b9",
+        "generation": 127,
+        "health": 20.0,
+        "local_player": false,
+        "on_ground": true,
+        "passenger_ids": [],
+        "pitch": 0.0,
+        "received_baby": false,
+        "received_baby_status": "received",
+        "received_metadata": {
+          "0": {
+            "kind": "byte",
+            "value": 0
+          },
+          "10": {
+            "kind": "particles",
+            "value": []
+          },
+          "11": {
+            "kind": "bool",
+            "value": false
+          },
+          "12": {
+            "kind": "int",
+            "value": 0
+          },
+          "13": {
+            "kind": "int",
+            "value": 0
+          },
+          "16": {
+            "kind": "bool",
+            "value": false
+          },
+          "3": {
+            "kind": "bool",
+            "value": false
+          },
+          "6": {
+            "kind": "pose",
+            "value": 0
+          },
+          "9": {
+            "kind": "float",
+            "value": 20.0
+          }
+        },
+        "sprinting": false,
+        "state_origin": "received",
+        "swimming": false,
+        "velocity": {
+          "x": 0.0,
+          "y": 0.0,
+          "z": 0.0
+        },
+        "walk_position": 1.0414784,
+        "walk_speed": 0.64027154,
+        "x": 7.944091796875,
+        "y": 71.0,
+        "yaw": 43.59375,
+        "z": 7.555908203125
+      }
+    ],
+    "game_time": 559,
+    "in_play": true,
+    "next_cursor": null,
+    "radius": 24.0,
+    "truncated": false,
+    "visible_count": 1
+  }
+}
