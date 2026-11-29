@@ -9,8 +9,11 @@ veto), each with a pre-image/candidate control. The full `civilization-seed-qa` 
 - population grew 5 → 6, not 5 → 7: **no second birth event**;
 - **no new House certificate** was issued.
 
-So the remaining blocker is the settlement planner: after one birth the village neither admits a new
-House nor breeds again. That is the same symptom family as `CIVILIZATION-FUNDED-PLANNER-IDLE`,
-`SETTLEMENT-ADOPTED-VILLAGE-NO-CERTIFIED-HOUSES` and `CIV-SEED24-HOUSE-BED-IRON-NEVER-SMELTED`.
-The gate was not retried for green. Until the planner predicate is fixed, no `status: passed`
-candidate receipt exists for the twenty-odd civ rows.
+No House appeared in the sampled projects or the completion audit on this run. Related open rows
+are `CIVILIZATION-FUNDED-PLANNER-IDLE`, `SETTLEMENT-ADOPTED-VILLAGE-NO-CERTIFIED-HOUSES` and
+`CIV-SEED24-HOUSE-BED-IRON-NEVER-SMELTED`.
+
+A separate diagnostic run (`20261129T043747-civilization-seed-qa-k7n76w9i`) on the same server bytes
+observed a new House and two births, then hit a storage observation blocker: the bell observer waited
+for a newly certified Storage chunk outside its view. The candidate was not retried. No passing
+candidate receipt exists for the civ rows.

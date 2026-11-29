@@ -156,3 +156,14 @@ comparisons are pending extensions, not part of historical A2. The retained driv
 Pumpkin, Paper and Fabric+Lithium setup; verify and reuse it where applicable. No comparable
 Krasnokamen result for these extensions has been established. Keep the same pinned workloads and
 honest validity checks; no obsolete cells will be rerun merely to fill tables.
+
+## Plugin receipt cap held for a design decision
+
+`plugin-cap-pending` (`57bc3fbff`) is **reverted out of main** (`936db2485`): after 65,536 operation
+ids it permanently refused every new plugin operation, and a restart did not free the limit, while
+`docs/plugins/OPERATIONS.md:95-100` promises a different policy. A bound that bricks a long-lived
+plugin is a design change, not a perf fix, so it waits for an explicit owner decision and an
+independent review rather than a promote. The other perf work in the same batch is unaffected:
+`ENTITY-BODY-72-BYTE-STRIDE-STRADDLES-CACHE-LINES` is being promoted separately, and the three
+measured refusals (wire Arc clones, observation-walk B-tree descent, huge pages) stay as measured
+evidence in their open rows.

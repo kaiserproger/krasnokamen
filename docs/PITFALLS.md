@@ -271,6 +271,13 @@ absent); `touch crates/*/src/main.rs` to force a rebuild created empty bin
 targets (E0601) and an empty `crates/xtask/src/lib.rs`. A gate counts only for
 the binary, plugin package and content it ran. Check: the receipt names the
 server binary's path and SHA-256, and it matches the pin you meant.
+For promotions sharing a frozen candidate, finish all promotions before making
+a commit in that worktree: even a docs-only commit changes HEAD. If one
+promotion has already been committed, use a new branch at the recorded
+candidate HEAD for the next one; keep the first commit intact. If another lane
+is still running probes, promote from a separate checkout at the same candidate
+HEAD with the exact pin's `.analysis/ledger-builds` registration. Check: the
+receipt HEAD in each `result.json` matches the promotion worktree's HEAD.
 
 **A broad fix let read-only actions mutate.** A "status poll completes pending
 work" reconciliation let a pending start intent leak into a mutation path. A
