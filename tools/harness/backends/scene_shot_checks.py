@@ -732,6 +732,23 @@ def check_decorated_pot_neck(probe: ProbeSteps, artifact: Path) -> None:
     probe.check("pot_neck_above_body", pixels > 1800)
 
 
+def check_shulker_box_uv(probe: ProbeSteps, artifact: Path) -> None:
+    """The shulker base's lower shell border is darker than its central panel."""
+    frame, image = _qa._load_shots(probe, artifact, ("shulker-box",))["shulker-box"]
+    probe.check("shulker_box_camera_at_fixture", all(
+        abs(a - b) < 0.01 for a, b in zip(frame["camera_position"], (1000.5, 161.62, 1002.0))
+    ) and abs(frame["yaw"]) < 0.01 and abs(frame["pitch"] - 20.0) < 0.01)
+    border = list(image.crop((560, 505, 720, 525)).getdata())
+    center = list(image.crop((580, 470, 700, 490)).getdata())
+    border_red = sum(pixel[0] for pixel in border) / len(border)
+    center_red = sum(pixel[0] for pixel in center) / len(center)
+    purple = sum(1 for r, g, b in center if r > g + 15 and b > g + 15)
+    probe.report["shulker_box_base_red_means"] = [border_red, center_red]
+    probe.report["shulker_box_center_purple_pixels"] = purple
+    probe.check("shulker_box_base_visible", purple > 2000)
+    probe.check("shulker_box_base_lower_border", center_red - border_red > 8)
+
+
 def check_structure_box(probe: ProbeSteps, artifact: Path) -> None:
     """MODEL-BLOCK-ENTITY-DRAW: a spectator's structure block draws its received wire box.
 

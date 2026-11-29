@@ -1346,6 +1346,15 @@ SCENARIOS: dict[str, Scenario] = {
         proves="the drawn head reaches above the torso in the fixed view",
         limits="one pig and camera; exact body proportions and animation are not asserted",
     ),
+    "native-shulker-box-uv": _entry(
+        id="native-shulker-box-uv", summary="A shulker box base draws its lower shell texture",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-shulker-box-uv", requires=("xvfb",),
+        sources=("tools/harness/shulker_box_uv_scene.json", "tools/harness/backends/scene_shot_checks.py"),
+        fixture="private native client, one placed shulker box at a fixed position and camera",
+        proves="the base has its dark lower border rather than repeating the lid texture",
+        limits="one closed uncoloured shulker box and one camera; the floor UV and open lid are not asserted",
+    ),
     "native-element-emission": _entry(
         id="native-element-emission", summary="A model element's light_emission draws full-bright at night",
         owner="core:harness", evidence="graphical", profile="scene-shot",
