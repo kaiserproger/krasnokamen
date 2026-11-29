@@ -1,0 +1,70 @@
+{
+  "seed": 100,
+  "username": "SpainCulture",
+  "server_view_distance": 12,
+  "steps": [
+    {
+      "wait_play": true
+    },
+    {
+      "cmd": "gamemode creative"
+    },
+    {
+      "tp": [
+        99,
+        80,
+        70,
+        0,
+        0
+      ]
+    },
+    {
+      "cmd": "time set 3000"
+    },
+    {
+      "cmd": "data get block 79 71 76"
+    },
+    {
+      "cmd": "say f3_baseline_fence"
+    },
+    {
+      "wait_chat": "f3_baseline_fence"
+    },
+    {
+      "assert_chat": {
+        "name": "f3_empty_furnace",
+        "contains": [
+          "79, 71, 76 has the following block data: {Items: [], RecipesUsed: {}"
+        ],
+        "excludes": []
+      }
+    },
+    {
+      "cmd": "tick sprint 3000"
+    },
+    {
+      "wait_chat": "Sprint completed with"
+    },
+    {
+      "cmd": "data get block 79 71 76"
+    },
+    {
+      "cmd": "say f3_after_fence"
+    },
+    {
+      "wait_chat": "f3_after_fence"
+    },
+    {
+      "shot": "f3-furnace"
+    },
+    {
+      "assert_chat": {
+        "name": "f3_stone_smelted",
+        "contains": [
+          "RecipesUsed: {\"minecraft:stone\":"
+        ],
+        "excludes": []
+      }
+    }
+  ]
+}
