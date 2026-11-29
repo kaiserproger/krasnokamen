@@ -2762,7 +2762,7 @@ def _gradle_junit(module_dir, selector):
     return UNRUNNABLE, 'no executed test in the report', None
 
 
-def _run_loader_gradle(ctx, tests, root, repo=None):
+def _run_loader_gradle(ctx, tests, root, repo=None, client_jar=False):
     """Run loader Gradle refs {(module, selector)} -> {(module, selector): (state, detail, assertion)}.
 
     The guard of a Loader Java fix is a JUnit test, so the control has to run Gradle in the tree it
@@ -2775,11 +2775,19 @@ def _run_loader_gradle(ctx, tests, root, repo=None):
     if not gradlew.is_file():
         return {test: (UNRUNNABLE, f'no Gradle wrapper at {gradlew}', None) for test in tests}
     results = {}
-    client_jar = _loader_client_jar(repo)
+    if client_jar is False:
+        client_jar = _loader_client_jar(repo)
     for module, selector in sorted(tests):
         module_dir = repo / module
         if not module_dir.is_dir():
             results[(module, selector)] = (UNRUNNABLE, f'{module} is not in the Loader checkout', None)
+            continue
+        if module == 'java-agent' and client_jar is None:
+            version = _loader_mc_version(repo)
+            home = Path(os.environ.get('GRADLE_USER_HOME') or (main_checkout().parent / 'loader-gradle-home'))
+            expected = home / 'caches' / 'fabric-loom' / (version or '') / 'minecraft-client.jar'
+            results[(module, selector)] = (UNRUNNABLE, f'no clean Minecraft {version} client jar at {expected} '
+                                           '(or set KRASNOKAMEN_CLIENT_JAR)', None)
             continue
         argv = [str(gradlew), f':{module}:test', '--tests', selector, '--console=plain', '--no-daemon']
         if client_jar is not None:
@@ -2792,16 +2800,10 @@ def _run_loader_gradle(ctx, tests, root, repo=None):
 
 
 def _loader_client_jar(repo):
-    """The Minecraft jar `java-agent` compiles against, resolved once for this host.
-
-    The build defaults it to `<loader>/../solaris/.analysis/client-automation/versions/<v>/client.jar`
-    (a sibling checkout, and often a symlink into the loom cache); that path is missing on hosts where
-    only the decompile copy exists, so the Loader's own loom-cache merged jar is the fallback. A copy
-    of the Loader elsewhere loses the sibling path, and a Java control there would be unrunnable
-    rather than red. Resolved here and passed as the build's own `-Pkrasnokamen.clientJar` override."""
+    """Resolve a clean Minecraft jar for java-agent on the host, not a remapped merged jar."""
     given = os.environ.get('KRASNOKAMEN_CLIENT_JAR')
     if given and Path(given).is_file():
-        return given
+        return str(Path(given).resolve())
     repo = Path(repo).resolve()
     properties = repo / 'gradle.properties'
     try:
@@ -2812,10 +2814,11 @@ def _loader_client_jar(repo):
     if not match:
         return None
     version = match.group(1)
-    for candidate in (repo.parent / 'solaris/.analysis/client-automation/versions' / version / 'client.jar',
-                      *sorted(repo.glob(f'.gradle/loom-cache/minecraftMaven/**/{version}/minecraft-merged-*.jar'))):
+    gradle_home = Path(os.environ.get('GRADLE_USER_HOME') or (main_checkout().parent / 'loader-gradle-home'))
+    for candidate in (gradle_home / 'caches' / 'fabric-loom' / version / 'minecraft-client.jar',
+                      repo.parent / 'solaris/.analysis/client-automation/versions' / version / 'client.jar'):
         if candidate.is_file():
-            return str(candidate)
+            return str(candidate.resolve())
     return None
 
 
@@ -2926,6 +2929,7 @@ def _promote_loader_fix(ident, *, row, fix, root, tree_now, dry_run, ctx, loader
     patch, reversed_files = _loader_control_patch(repo, fix_full, control_files)
     _, _, kept_tests = non_test_patch(repo, fix_full)
     control = restored = None
+    client_jar = _loader_client_jar(repo) if loader_gradle else None
     with contextlib.ExitStack() as stack:
         index = stack.enter_context(_control_lock(root))
         tree = _client_control_copy(repo, root, f'ledger-loader-control-p{index}', _LOADER_COPY_IGNORE)
@@ -2943,7 +2947,7 @@ def _promote_loader_fix(ident, *, row, fix, root, tree_now, dry_run, ctx, loader
                     ctx, {_loader_test(ref) for ref in refs if ref in loader_python}, root, tree), 'python'))
             if loader_gradle:
                 states.update(_loader_ref_states(_run_loader_gradle(
-                    ctx, {_loader_test(ref) for ref in refs if ref in loader_gradle}, root, tree), 'gradle'))
+                    ctx, {_loader_test(ref) for ref in refs if ref in loader_gradle}, root, tree, client_jar), 'gradle'))
             return states
 
         runner = loader_runner or run_refs_here

@@ -1230,6 +1230,38 @@ class LoaderFixTests(unittest.TestCase):
                          ['java-agent/src/main/java/dev/krasnokamen/agent/javaagent/Observation.java'])
 
 
+class LoaderClientJarTests(unittest.TestCase):
+    def test_prefers_clean_loom_client_over_merged_jar(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            repo = root / 'loader'
+            repo.mkdir()
+            (repo / 'gradle.properties').write_text('minecraftVersion=26.3\n')
+            clean = root / 'gradle-home/caches/fabric-loom/26.3/minecraft-client.jar'
+            clean.parent.mkdir(parents=True)
+            clean.touch()
+            merged = repo / '.gradle/loom-cache/minecraftMaven/net/minecraft/26.3/minecraft-merged-test.jar'
+            merged.parent.mkdir(parents=True)
+            merged.touch()
+            with patch.dict(os.environ, {'GRADLE_USER_HOME': str(root / 'gradle-home')}, clear=True):
+                self.assertEqual(ledger._loader_client_jar(repo), str(clean))
+
+    def test_missing_clean_jar_fails_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory) / 'loader'
+            (repo / 'java-agent').mkdir(parents=True)
+            (repo / 'gradlew').touch()
+            (repo / 'gradle.properties').write_text('minecraftVersion=26.3\n')
+            merged = repo / '.gradle/loom-cache/minecraftMaven/net/minecraft/26.3/minecraft-merged-test.jar'
+            merged.parent.mkdir(parents=True)
+            merged.touch()
+            with patch.dict(os.environ, {'GRADLE_USER_HOME': str(Path(directory) / 'home')}, clear=True):
+                self.assertIsNone(ledger._loader_client_jar(repo))
+                result = ledger._run_loader_gradle(None, {('java-agent', 'Test')}, None, repo)
+            self.assertEqual(result[('java-agent', 'Test')][0], ledger.UNRUNNABLE)
+            self.assertIn('26.3/minecraft-client.jar', result[('java-agent', 'Test')][1])
+
+
 class GradleLoaderReportTests(unittest.TestCase):
     """`_gradle_junit`: a Loader Java ref's state comes from its JUnit report, assertions only."""
 
