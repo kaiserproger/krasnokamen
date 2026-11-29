@@ -265,7 +265,10 @@ fn optional_lamps_wait_for_an_unstaffed_active_source() {
     let images = executor::source_images(&state, id);
     assert_eq!(needed_gatherer(&state, id), Some(Profession::Lumberjack));
     assert_eq!(
-        street_site(&state, record, &images).unwrap().project.blueprint,
+        street_site(&state, record, &images)
+            .unwrap()
+            .project
+            .blueprint,
         layout::LAMP,
         "the street lane has a real funded lot"
     );
@@ -275,7 +278,8 @@ fn optional_lamps_wait_for_an_unstaffed_active_source() {
     let record = state.settlements.get_mut(id).unwrap();
     assert!(
         record.projects.is_empty(),
-        "optional work took the housing supply worker: {:?}", record.projects
+        "optional work took the housing supply worker: {:?}",
+        record.projects
     );
 
     record

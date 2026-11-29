@@ -1865,9 +1865,10 @@ fn plan_pass_observed(
     if gatherer_demand(state, record, &images).is_some_and(|profession| {
         record.buildings.values().any(|building| {
             building.kind.profession() == Some(profession)
-                && building.work_points.iter().any(|[x, _, z]| {
-                    state.world.is_active(x.div_euclid(16), z.div_euclid(16))
-                })
+                && building
+                    .work_points
+                    .iter()
+                    .any(|[x, _, z]| state.world.is_active(x.div_euclid(16), z.div_euclid(16)))
         })
     }) {
         finish!("gathering", false);
