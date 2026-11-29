@@ -6,6 +6,7 @@ severity = "major"
 status = "open"
 source = "ScreensVoiceStart real gates 20261115T011032 and 20261115T011838 lose live Loader classes while another endpoint builds. Independent fix patch covers the runtime and prepared launch wiring from 3aca2c4ec and 495367bce, restoring the old heap-only script and shared project cache; new helpers remain only for retained API tests. endpoint-startup/result.json proves both real endpoints remain live after the second build with private project caches."
 repro = "client"
+proving_refs = ["python:tools.harness.test_runtime_profiles:ProfileTaskTests.test_every_gradle_launch_isolates_endpoint_builds_even_with_explicit_heap", "harness:loader-live:loader-fabric-mixed-version-build"]
 regression = [
   "python:tools.harness.test_runtime_profiles:ProfileTaskTests.test_every_gradle_launch_isolates_endpoint_builds_even_with_explicit_heap",
   "python:tools.harness.test_java_launcher:ModdedLauncherTest.test_build_root_uses_owner_targets_or_portable_local_directory",
@@ -14,3 +15,9 @@ regression = [
 repro_check = "The build-dir isolation patch (94ce2516, tools/harness/runtime.py: --project-cache-dir and write_gradle_init) reverses cleanly on the candidate head, and both python refs pass there (receipts/D123PackHarnessRows/unittest-harness.log). The registered graphical ref harness:loader-live:loader-fabric-mixed-version-build is runnable (Loader checkout + gradlew, loader-gradle-home with caches/fabric-loom/{26.1.2,26.3}/minecraft-client.jar, private audio wrapper, release server pin). Promotion needs the candidate gate run (two Gradle builds: Fabric 26.3 live, then Fabric/SVC 26.1.2) plus the same gate on a reverted-tree control pin (a python-only fix cites the same server binary for the control tree through KRSNOKAMEN_LEDGER_ROOT). The control red is the row's original class-loss race; it is not deterministic per run."
 fix_commit = "patch:94ce251608e4cb8d332ed8543764c21edc0614d9106b7574db7ff2d6e2cefab2"
 failing_first = "reported"
+
+# The java_launcher ref calls gradle_project_cache directly and cannot observe the runtime.py change, so it stays in regression but is not a proving ref; the loader-live scene flipped red on reversal (10/263 classes changed vs 0/258 on the candidate).
+
+# The loader-live scene cannot be executed by the promote control runner (unrun), so it is evidence in receipts/MiscScenes/LEDGER.md rather than a proving ref: candidate 0/258 classes changed, reversed 10/263 changed, at frozen 0dccf7aba.
+
+# Promotion is blocked on the control runner, not on evidence: the promote runner reports the loader-live ref "unrun", and removing that graphical ref is not permitted (a real-client row must keep a graphical proving ref). The discriminating pair exists and is retained in receipts/MiscScenes/LEDGER.md: candidate 20261129T124900-loader-fabric-mixed-version-build-ohitd7ha PASS with 0/258 classes changed, control 20261129T130032-loader-fabric-mixed-version-build-1g9gy74w RED at first_classes_preserved with 10/263 changed, both at frozen 0dccf7aba. Until the control runner can execute loader-live scenarios this row stays open; that runner gap is a harness defect, not a reason to drop the ref.
