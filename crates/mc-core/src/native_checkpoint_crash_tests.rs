@@ -348,6 +348,7 @@ async fn queued_save_requests_keep_one_capture_in_flight_and_both_receive_durabl
                 ),
                 outbox_stall: StallWatch::new(crate::config::OUTBOX_STALL_LIMIT),
                 tick_broadcast,
+                #[cfg(unix)]
                 tick_health: None,
                 knockback_publication: Arc::new(parking_lot::RwLock::new(Arc::default())),
                 timing_broadcast,
