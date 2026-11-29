@@ -41,7 +41,7 @@ impl Name {
         Self::Plain(text.into())
     }
 
-    /// The unformatted projection used by server-side selectors and menus.
+    /// Best-effort unformatted projection; dynamic content can have no server-side text.
     #[must_use]
     pub fn text(&self) -> &str {
         match self {
@@ -64,10 +64,9 @@ impl Name {
         }
     }
 
-    /// Read a vanilla entity `CustomName`: a plain string or a text component
-    /// (a compound, or the list form whose parts concatenate). Components with
-    /// no `text`/`translate` anywhere are not names and return `None`, which is
-    /// how vanilla treats an undecodable component.
+    /// Read a vanilla entity `CustomName`: a plain string, component compound,
+    /// or non-empty component list. Dynamic content remains intact even when
+    /// it has no server-side text projection.
     #[must_use]
     pub fn from_nbt(tag: &Tag) -> Option<Self> {
         match tag {
@@ -131,31 +130,43 @@ impl ComponentName {
     }
 }
 
-/// The display-text projection of a text component: its `text`/`translate`
-/// string, or the concatenation of a list's parts.
 fn component_text(tag: &Tag) -> Option<String> {
+    let mut text = String::new();
+    project_component(tag, &mut text).then_some(text)
+}
+
+fn project_component(tag: &Tag, out: &mut String) -> bool {
     match tag {
-        Tag::String(text) => Some(text.clone()),
+        Tag::String(text) => out.push_str(text),
+        Tag::Compound(fields) if matches!(fields.as_slice(), [(key, _)] if key.is_empty()) => {
+            return project_component(&fields[0].1, out);
+        }
         Tag::Compound(fields) => {
-            let field = |wanted: &str| {
-                fields
-                    .iter()
-                    .find_map(|(key, value)| match (key.as_str(), value) {
-                        (key, Tag::String(text)) if key == wanted => Some(text.clone()),
-                        _ => None,
-                    })
+            use crate::item_nbt::field;
+
+            let string = |key| match field(fields, key) {
+                Some(Tag::String(value)) => Some(value.as_str()),
+                _ => None,
             };
-            field("text").or_else(|| field("translate"))
-        }
-        Tag::List(list) => {
-            let mut text = String::new();
-            for element in &list.elements {
-                text.push_str(&component_text(element)?);
+            if let Some(text) = string("text")
+                .or_else(|| string("translate").map(|key| string("fallback").unwrap_or(key)))
+                .or_else(|| string("keybind"))
+            {
+                out.push_str(text);
+            } else if !(string("selector").is_some()
+                || string("nbt").is_some()
+                || string("object").is_some()
+                || matches!(field(fields, "score"), Some(Tag::Compound(_))))
+            {
+                return false;
             }
-            Some(text)
         }
-        _ => None,
+        Tag::List(list) if !list.elements.is_empty() => {
+            return list.elements.iter().all(|tag| project_component(tag, out));
+        }
+        _ => return false,
     }
+    true
 }
 
 impl<'de> Deserialize<'de> for ComponentName {
@@ -178,7 +189,7 @@ impl<'de> Deserialize<'de> for ComponentName {
             ));
         }
         let text = component_text(&tag).ok_or_else(|| {
-            serde::de::Error::custom("custom name component needs a text or translate string")
+            serde::de::Error::custom("custom name is missing valid text component content")
         })?;
         Ok(Self {
             text,
@@ -249,6 +260,24 @@ mod tests {
         let read: Name = serde_json::from_str(&json).unwrap();
         assert_eq!(read, name);
         assert_eq!(read.to_nbt(), styled());
+    }
+
+    #[test]
+    fn a_score_component_survives_without_a_server_text_projection() {
+        let tag = Tag::Compound(vec![
+            (
+                "score".into(),
+                Tag::Compound(vec![
+                    ("name".into(), Tag::String("Bessie".into())),
+                    ("objective".into(), Tag::String("points".into())),
+                ]),
+            ),
+            ("color".into(), Tag::String("red".into())),
+        ]);
+        let name = Name::from_nbt(&tag).expect("score component");
+        assert!(name.text().is_empty());
+        let read: Name = serde_json::from_str(&serde_json::to_string(&name).unwrap()).unwrap();
+        assert_eq!(read.to_nbt(), tag);
     }
 
     #[test]

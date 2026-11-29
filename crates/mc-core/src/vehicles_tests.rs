@@ -615,7 +615,20 @@ fn minecart_places_only_on_rail_and_follows_curves_and_slopes() {
     let mut s = fixture();
     let actor = player(&mut s, [-2.0, 65.0, 0.5]);
     let cart_item = item(&s, "minecart");
-    s.players.get_mut(&actor).unwrap().inventory.slots[0] = ItemStack::new(cart_item, 1);
+    let styled = mc_nbt::Tag::Compound(vec![
+        ("text".into(), mc_nbt::Tag::String("Cart".into())),
+        ("color".into(), mc_nbt::Tag::String("red".into())),
+    ]);
+    let cart = mc_data::item_nbt::stack_from_resolved_component_patch(
+        &s.registry.items,
+        cart_item,
+        vec![(
+            mc_data::item_nbt::CUSTOM_NAME_COMPONENT.into(),
+            styled.clone(),
+        )],
+    )
+    .unwrap();
+    s.players.get_mut(&actor).unwrap().inventory.slots[0] = cart;
     let mut c = ChangeSet::default();
     use_on(
         &mut s,
@@ -643,6 +656,15 @@ fn minecart_places_only_on_rail_and_follows_curves_and_slopes() {
     assert_eq!(c.entities_spawned.len(), 1);
     let cart = c.entities_spawned[0];
     let slot = s.entities.slot_of(cart).unwrap();
+    assert_eq!(
+        s.entities
+            .row(slot)
+            .appearance
+            .custom_name
+            .as_ref()
+            .map(mc_data::Name::to_nbt),
+        Some(styled)
+    );
     assert!(s.players[&actor].inventory.slots[0].is_empty());
     assert_eq!(
         s.players[&actor].statistics.get(StatType::Used, cart_item),

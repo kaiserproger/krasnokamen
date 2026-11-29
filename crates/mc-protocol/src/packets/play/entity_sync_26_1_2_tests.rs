@@ -89,29 +89,58 @@ fn living_health_metadata_matches_the_local_26_1_2_decompile() {
 
 #[test]
 fn styled_custom_name_keeps_optional_component_wire_payload() {
-    // Entity 42, CustomName accessor 2, OptionalComponent serializer 6,
-    // present=true, then the anonymous compound and metadata terminator.
-    let bytes =
-        b"\x2a\x02\x06\x01\x0a\x08\x00\x04text\x00\x06Bessie\x08\x00\x05color\x00\x03red\x00\xff";
-    let packet = decode_exact::<ClientboundSetEntityData>(bytes);
-    let [
-        EntityDataValue::OptionalComponent {
-            index: 2,
-            value: Some(name),
-        },
-    ] = packet.values.as_slice()
-    else {
-        panic!("expected CustomName metadata");
+    use mc_nbt::Tag;
+
+    // Live Mojang 26.3 payloads (frame length and packet id removed).
+    // Reproduce with receipts/StyledNames/capture-vanilla-wire.py.
+    let styled =
+        b"\x02\x02\x06\x01\x0a\x08\x00\x05color\x00\x03red\x08\x00\x04text\x00\x0aStyledWire\x00\xff";
+    let keybind =
+        b"\x02\x02\x06\x01\x0a\x08\x00\x05color\x00\x03red\x08\x00\x07keybind\x00\x0dkey.inventory\x00\xff";
+    let plain = b"\x02\x02\x06\x01\x08\x00\x09PlainWire\x05\x08\x01\x09\x03\x41\xa0\x00\x00\x0f\x00\x10\xff";
+    assert_eq!(ClientboundSetEntityData::ID, 0x65);
+    for (field, text, expected) in [
+        ("text", "StyledWire", styled.as_slice()),
+        ("keybind", "key.inventory", keybind.as_slice()),
+    ] {
+        let tag = Tag::Compound(vec![
+            ("color".into(), Tag::String("red".into())),
+            (field.into(), Tag::String(text.into())),
+        ]);
+        let packet = ClientboundSetEntityData {
+            entity_id: 2,
+            values: vec![EntityDataValue::OptionalComponent {
+                index: 2,
+                value: Some(mc_data::Name::from_nbt(&tag).unwrap()),
+            }],
+        };
+        assert_eq!(encode(&packet), expected);
+        assert_eq!(decode_exact::<ClientboundSetEntityData>(expected), packet);
+    }
+    // The first frame also published the stand's initial non-name metadata.
+    let packet = ClientboundSetEntityData {
+        entity_id: 2,
+        values: vec![
+            EntityDataValue::OptionalComponent {
+                index: 2,
+                value: Some(mc_data::Name::plain("PlainWire")),
+            },
+            EntityDataValue::Boolean {
+                index: 5,
+                value: true,
+            },
+            EntityDataValue::Float {
+                index: 9,
+                value: 20.0,
+            },
+            EntityDataValue::Byte {
+                index: 15,
+                value: 16,
+            },
+        ],
     };
-    assert_eq!(name.text(), "Bessie");
-    assert_eq!(
-        name.to_nbt(),
-        mc_nbt::Tag::Compound(vec![
-            ("text".into(), mc_nbt::Tag::String("Bessie".into())),
-            ("color".into(), mc_nbt::Tag::String("red".into())),
-        ])
-    );
-    assert_eq!(encode(&packet), bytes);
+    assert_eq!(encode(&packet), plain);
+    assert_eq!(decode_exact::<ClientboundSetEntityData>(plain), packet);
 }
 
 #[test]

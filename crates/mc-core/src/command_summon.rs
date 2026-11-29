@@ -934,7 +934,7 @@ fn decode(
     let custom_name = mc_data::item_nbt::field(&native.extra_fields, "CustomName")
         .map(|tag| {
             mc_data::Name::from_nbt(tag).ok_or_else(|| {
-                error("Unsupported CustomName text component: expected text or translate")
+                error("Unsupported CustomName text component: expected valid component content")
             })
         })
         .transpose()?;

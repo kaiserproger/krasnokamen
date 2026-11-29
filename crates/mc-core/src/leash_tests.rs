@@ -174,6 +174,15 @@ fn shared_fence_index_reuses_one_knot_and_removes_it_after_last_detach() {
 /// flatten it to the literal text. Vanilla 26.3 keeps the styled compound.
 #[test]
 fn a_styled_name_tag_keeps_its_style_on_the_named_entity() {
+    name_tag_keeps_component("text", "Bessie");
+}
+
+#[test]
+fn a_translatable_name_tag_keeps_its_component_on_the_named_entity() {
+    name_tag_keeps_component("translate", "entity.minecraft.cow");
+}
+
+fn name_tag_keeps_component(key: &str, text: &str) {
     let (mut state, actor, pos) = fixture();
     let cow = spawn(&mut state, "cow", pos);
     let tag_id = state
@@ -182,7 +191,7 @@ fn a_styled_name_tag_keeps_its_style_on_the_named_entity() {
         .id_of(&Identifier::parse("minecraft:name_tag").unwrap())
         .unwrap();
     let styled = mc_nbt::Tag::Compound(vec![
-        ("text".into(), mc_nbt::Tag::String("Bessie".into())),
+        (key.into(), mc_nbt::Tag::String(text.into())),
         ("color".into(), mc_nbt::Tag::String("red".into())),
     ]);
     let mut tag = mc_data::item_nbt::stack_from_resolved_component_patch(
@@ -199,9 +208,10 @@ fn a_styled_name_tag_keeps_its_style_on_the_named_entity() {
     run_tick(&mut state, &[use_entity(cow)]);
     let row = state.entities.row(slot(&state, cow));
     let kept = row.appearance.custom_name.as_ref().expect("named cow");
-    assert_eq!(kept.text(), "Bessie");
+    assert_eq!(kept.text(), text);
     assert!(kept.is_styled(), "the tag's style reaches the entity");
     assert_eq!(kept.to_nbt(), styled);
+    assert_eq!(state.players[&actor].inventory.slots[0].count, 1);
     let (_, chunks, _) = crate::core::checkpoint_data_for(&state, state.tick);
     let native = chunks
         .values()

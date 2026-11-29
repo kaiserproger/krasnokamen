@@ -27,7 +27,8 @@ pub(crate) fn action(
     stack: &ItemStack,
 ) -> Option<Action> {
     if held == "minecraft:name_tag" {
-        return stack.custom_name.as_ref().map(|_| Action::Name);
+        return (stack.custom_name.is_some() || stack.custom_name_value().is_some())
+            .then_some(Action::Name);
     }
     if row.entity_life.leash == Some(Holder::Entity(actor)) {
         return Some(Action::Detach);

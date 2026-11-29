@@ -455,7 +455,7 @@ fn read_text_component<B: Buf>(buf: &mut B) -> Result<mc_data::Name, CodecError>
         return Ok(mc_data::Name::plain(text));
     }
     mc_data::Name::from_nbt(&tag).ok_or(CodecError::NotSupported(
-        "entity custom name component must have a text or translate string",
+        "entity custom name is missing valid text component content",
     ))
 }
 

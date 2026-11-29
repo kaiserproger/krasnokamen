@@ -903,7 +903,7 @@ fn age_is_ignored_when_species_is_not_ageable() {
     assert_eq!(row.entity_life.child_ticks, 0);
 }
 
-/// A component with no `text`/`translate` is not a name; vanilla 26.3 logs a
+/// A style-only compound is not a name; vanilla 26.3 logs a
 /// serialization error and leaves the entity unnamed. The summon path refuses
 /// the malformed value explicitly rather than inventing a name.
 #[test]
@@ -947,6 +947,22 @@ fn summon_keeps_styled_custom_name_component() {
         .find(|(key, _)| key == "CustomName")
         .expect("CustomName persisted");
     assert_eq!(stored, &styled, "the checkpoint keeps the text component");
+}
+
+#[test]
+fn summon_keeps_keybind_custom_name_component() {
+    let (state, id) = summon("cow", "{CustomName:{keybind:'key.inventory',color:'red'}}");
+    let row = state.entities.row(state.entities.slot_of(id).unwrap());
+    assert_eq!(
+        row.appearance
+            .custom_name
+            .as_ref()
+            .map(mc_data::Name::to_nbt),
+        Some(Tag::Compound(vec![
+            ("keybind".into(), Tag::String("key.inventory".into())),
+            ("color".into(), Tag::String("red".into())),
+        ]))
+    );
 }
 
 #[test]
@@ -1033,17 +1049,36 @@ fn invalid_supported_tags_reach_sender_chat() {
 
 #[test]
 fn summon_common_state_survives_real_wal_replay_and_native_region_restart() {
+    summon_common_state_restart(
+        "{text:'Durable Sheep'}",
+        Tag::String("Durable Sheep".into()),
+    );
+}
+
+#[test]
+fn summon_styled_name_survives_real_wal_replay_and_native_region_restart() {
+    summon_common_state_restart(
+        "{text:'Durable Sheep',color:'red'}",
+        Tag::Compound(vec![
+            ("text".into(), Tag::String("Durable Sheep".into())),
+            ("color".into(), Tag::String("red".into())),
+        ]),
+    );
+}
+
+fn summon_common_state_restart(authored_name: &str, stored_name: Tag) {
     let (mut state, _, _) = crate::hostile_tests::setup(8.0);
     state.gamerules.insert("spawn_mobs".into(), "false".into());
-    let styled_name = Tag::Compound(vec![
-        ("text".into(), Tag::String("Durable Sheep".into())),
-        ("color".into(), Tag::String("red".into())),
-    ]);
-    let (output, _, _) = crate::tick::run_tick(&mut state, &[PlayerInput::Command {
-        connection: ConnectionId(1),
-        command: "summon sheep ~ ~ ~ {PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Age:-1234,Health:7f,CustomName:{text:'Durable Sheep',color:'red'},CustomNameVisible:1b,CanPickUpLoot:1b,equipment:{mainhand:{id:'minecraft:iron_sword',components:{'minecraft:damage':4}},body:{id:'minecraft:leather_horse_armor'}},drop_chances:{mainhand:2f,body:0.5f}}".into(),
-        permission_level: 2,
-    }]);
+    let (output, _, _) = crate::tick::run_tick(
+        &mut state,
+        &[PlayerInput::Command {
+            connection: ConnectionId(1),
+            command: format!(
+                "summon sheep ~ ~ ~ {{PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Age:-1234,Health:7f,CustomName:{authored_name},CustomNameVisible:1b,CanPickUpLoot:1b,equipment:{{mainhand:{{id:'minecraft:iron_sword',components:{{'minecraft:damage':4}}}},body:{{id:'minecraft:leather_horse_armor'}}}},drop_chances:{{mainhand:2f,body:0.5f}}}}"
+            ),
+            permission_level: 2,
+        }],
+    );
     assert_eq!(output.changes.entities_spawned.len(), 1);
     let id = output.changes.entities_spawned[0];
     let slot = state.entities.slot_of(id).unwrap();
@@ -1085,7 +1120,7 @@ fn summon_common_state_survives_real_wal_replay_and_native_region_restart() {
             .custom_name
             .as_ref()
             .map(mc_data::Name::to_nbt),
-        Some(styled_name.clone())
+        Some(stored_name.clone())
     );
     assert!(record.appearance.custom_name_visible);
     state.remove_entity(slot);
@@ -1117,7 +1152,7 @@ fn summon_common_state_survives_real_wal_replay_and_native_region_restart() {
     assert!(
         native
             .extra_fields
-            .contains(&("CustomName".into(), styled_name.clone()))
+            .contains(&("CustomName".into(), stored_name.clone()))
     );
     assert!(
         native
@@ -1128,7 +1163,7 @@ fn summon_common_state_survives_real_wal_replay_and_native_region_restart() {
     assert!(appearance.custom_name_visible);
     assert_eq!(
         appearance.custom_name.as_ref().map(mc_data::Name::to_nbt),
-        Some(styled_name)
+        Some(stored_name)
     );
     assert_eq!(
         crate::entity_loot::equipment_from_fields(&state.registry.items, &native.extra_fields)

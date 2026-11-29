@@ -283,7 +283,7 @@ pub(crate) fn use_on(
     if crate::tick::held_debit_below_floor(state, actor, hand, 1) {
         return true;
     }
-    let custom_name = held.custom_name.as_deref().map(mc_data::Name::plain);
+    let custom_name = held.custom_name_value();
     let item_id = held.item_id;
     let yaw = state
         .entities

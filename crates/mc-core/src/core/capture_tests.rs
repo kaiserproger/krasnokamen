@@ -37,3 +37,26 @@ fn an_imported_styled_custom_name_is_not_dropped() {
     assert!(name.is_styled(), "the colour is kept, not flattened");
     assert_eq!(name.to_nbt(), styled, "the import re-emits the component");
 }
+
+#[test]
+fn an_imported_keybind_custom_name_is_not_dropped() {
+    let keybind = mc_nbt::Tag::Compound(vec![
+        (
+            "keybind".into(),
+            mc_nbt::Tag::String("key.inventory".into()),
+        ),
+        ("color".into(), mc_nbt::Tag::String("red".into())),
+    ]);
+    let record = mc_data::entity_nbt::VanillaEntity {
+        id: "minecraft:cow".into(),
+        extra_fields: vec![("CustomName".into(), keybind.clone())],
+        ..Default::default()
+    };
+    assert_eq!(
+        appearance_from_vanilla_entity(&record)
+            .custom_name
+            .as_ref()
+            .map(mc_data::Name::to_nbt),
+        Some(keybind)
+    );
+}
