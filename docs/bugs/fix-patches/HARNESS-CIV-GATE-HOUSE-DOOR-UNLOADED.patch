@@ -1,0 +1,25 @@
+diff --git a/tools/harness/backends/civilization_seed_qa.py b/tools/harness/backends/civilization_seed_qa.py
+--- a/tools/harness/backends/civilization_seed_qa.py
++++ b/tools/harness/backends/civilization_seed_qa.py
+@@ -389,5 +389,11 @@ def _walk_to_door(probe: ProbeSteps, door: dict[str, Any]) -> None:
+     """Walk to a received house door, loading it and hopping through loaded cells."""
+     position = _door_position(door)
++    try:
++        probe.call("minecraft_wait_for_loaded_block", {
++            **position, "timeout_seconds": min(DOOR_INITIAL_LOAD_TIMEOUT, probe.remaining())})
++    except RuntimeError:
++        # A load that never lands is reported by the walk below with its own code.
++        pass
+     try:
+         probe.call("minecraft_navigate_to_block", {**position, "timeout_seconds": 120.0})
+         return
+@@ -528,6 +535,9 @@ def capture_house(probe: ProbeSteps, artifact: Path, label: str,
+         teleport(stand[0], stand[1], stand[2])
+         probe.call("minecraft_wait_ticks", {"ticks": 20})
+         teleported = True
++    probe.call("minecraft_wait_for_loaded_block", {
++        **position, "timeout_seconds": min(DOOR_LOADED_TIMEOUT, probe.remaining()),
++    })
+     current = probe.call("minecraft_read_block", position)
+     if current.get("block_id") != door["block_id"]:
+         raise RuntimeError("house entrance changed before ordinary use")

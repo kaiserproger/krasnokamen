@@ -14,8 +14,14 @@ regression = [
   "python:tools.harness.test_civilization_seed_qa:RemoteHouseDoorTests.test_a_door_no_hop_can_reach_without_a_teleport_fails_with_a_named_error",
   "harness:civilization-seed-qa:new_house",
 ]
+proving_refs = [
+  "python:tools.harness.test_civilization_seed_qa:RemoteHouseDoorTests.test_a_remote_door_loads_its_chunk_then_walks_straight_to_the_capture",
+  "python:tools.harness.test_civilization_seed_qa:RemoteHouseDoorTests.test_a_door_no_hop_can_reach_is_observed_from_the_console_teleport",
+  "harness:civilization-seed-qa:new_house",
+]
 repro_check = [
   "python3 -m unittest tools.harness.test_civilization_seed_qa.RemoteHouseDoorTests (aa2afc814: the door's chunk is loaded, then a straight walk; a refused straight walk takes a lateral hop; a door no hop reaches is observed from the console teleport; without a teleport a named error replaces the raw client refusal)",
   "Next gate run: a completed house farther than the client's loaded radius is reached by load and hops or observed from the console teleport, and without a teleport the gate reports the named error instead of aborting on the raw refusal.",
+  "Promotion control narrowed on 2026-11-30 after independent review: reverse only the initial door load and the post-approach door fence before read_block, retaining the current teleport-compatible API, lateral hops and observer_teleported field on both sides. The direct-walk ref asserts initial load→navigate order and the one-second initial event budget; the teleported-door ref refuses every waypoint load, reaches _DoorOutOfReach, and asserts teleport→fresh door fence→read order. Both fail at coverage assertions with no ERROR; the lateral-hop and named-error refs stay green and are excluded through proving_refs. Waypoint load refusals now join navigation refusals so the console teleport fallback cannot be bypassed.",
 ]
-fix_commit = "aa2afc8142c2064c4261f2621ada4c628f38f2a4"
+fix_commit = "patch:2b0350fcee378665f6c213060cd4b0ac3983a61cdb7b35f8b46fc8202558d9b3"
