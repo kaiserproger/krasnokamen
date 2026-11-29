@@ -1,0 +1,16 @@
+{
+  "source": "crates/mc-core/src/books.rs",
+  "lines": [
+    1,
+    64
+  ],
+  "bytes": 2212,
+  "sha256": "e1ee010c3d87ced21c041fdff12e55159100b5c25c704978368f1e9fddd773df",
+  "braces": [
+    9,
+    9
+  ],
+  "occurrences": 1,
+  "test_attributes": 0,
+  "assertion_macros": 0
+}

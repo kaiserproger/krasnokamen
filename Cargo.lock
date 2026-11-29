@@ -1809,6 +1809,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mc-books"
+version = "1.0.0-rc.5"
+dependencies = [
+ "mc-data",
+ "mc-nbt",
+]
+
+[[package]]
 name = "mc-chunk-loader"
 version = "1.0.0-rc.5"
 dependencies = [
@@ -1830,6 +1838,7 @@ dependencies = [
  "im",
  "mc-block-ticks",
  "mc-blueprint",
+ "mc-books",
  "mc-chunk-loader",
  "mc-data",
  "mc-domain",

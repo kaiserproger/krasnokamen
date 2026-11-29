@@ -1,0 +1,12 @@
+{
+  "mc-core/src": {
+    "files": 912,
+    "test_ignore_attributes": 5599,
+    "assertion_macros": 27794
+  },
+  "book-family": {
+    "files": 3,
+    "test_ignore_attributes": 7,
+    "assertion_macros": 33
+  }
+}

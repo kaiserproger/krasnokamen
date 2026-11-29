@@ -2,7 +2,7 @@
 use mc_data::{Identifier, ItemStack, items::ItemRegistry};
 use mc_nbt::{ListTag, Tag, tag_type};
 
-pub(crate) fn replacement(
+pub fn replacement(
     held: &ItemStack,
     items: &ItemRegistry,
     pages: &[String],

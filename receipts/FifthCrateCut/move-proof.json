@@ -1,0 +1,19 @@
+{
+  "source": "crates/mc-core/src/books.rs",
+  "destination": "crates/mc-books/src/lib.rs",
+  "source_lines": [
+    1,
+    64
+  ],
+  "destination_lines": [
+    1,
+    64
+  ],
+  "source_bytes": 2212,
+  "destination_bytes": 2205,
+  "source_sha256": "e1ee010c3d87ced21c041fdff12e55159100b5c25c704978368f1e9fddd773df",
+  "destination_sha256": "0ac1a965ab79a7c8a358f7e64c20373359f9f3c6b6d80854a8c18841f7c3f578",
+  "normalization": "pub fn replacement( -> pub(crate) fn replacement(",
+  "byte_identical_after_normalization": true,
+  "new_unwrap_expect_panic": 0
+}
