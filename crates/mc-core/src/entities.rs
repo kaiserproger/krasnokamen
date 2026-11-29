@@ -1427,7 +1427,7 @@ impl EntityStore {
             return 0.0;
         }
         if body
-            .hurt_at
+            .hurt_at()
             .is_some_and(|at| tick.saturating_sub(at) < HURT_INVULNERABLE_TICKS)
         {
             if amount <= row.last_hurt {
@@ -1437,7 +1437,7 @@ impl EntityStore {
             row.last_hurt = amount;
             return excess;
         }
-        body.hurt_at = Some(tick);
+        body.set_hurt_at(Some(tick));
         row.last_hurt = amount;
         amount
     }

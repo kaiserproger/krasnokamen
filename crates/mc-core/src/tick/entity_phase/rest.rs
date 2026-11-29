@@ -122,7 +122,7 @@ pub(in crate::tick) fn early_entity_rest(
     }
     if view.hostile.targets.contains_key(&body.id)
         || body
-            .hurt_at
+            .hurt_at()
             .is_some_and(|at| view.tick.saturating_sub(at) < 100)
     {
         return false;

@@ -708,7 +708,7 @@ fn hurt_axolotl_in_water_plays_dead_and_regenerates() {
     state.world.set_block(10, 80, 8, water);
     for _ in 0..30 {
         state.tick += 20;
-        state.entities.body_mut(slot).hurt_at = None;
+        state.entities.body_mut(slot).set_hurt_at(None);
         state.entities.row_mut(slot).health = 5.0;
         state.merge_damage.push((
             slot,

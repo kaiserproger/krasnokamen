@@ -38,6 +38,17 @@ pub(crate) struct HotRow {
     bits: u16,
 }
 
+impl Body {
+    #[must_use]
+    pub fn hurt_at(&self) -> Option<u64> {
+        self.hurt_at
+    }
+
+    pub fn set_hurt_at(&mut self, tick: Option<u64>) {
+        self.hurt_at = tick;
+    }
+}
+
 impl HotRow {
     /// Projection of one cold row. `flags` is the motion column refreshed in the
     /// same pass, so `MOTION_EFFECTS` routes an effect row to the cold row.
