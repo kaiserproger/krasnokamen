@@ -28,7 +28,7 @@ from .scene_shot_checks import (
     check_entity_visuals,
     check_element_emission, check_entity_relative_trajectory, check_gait_spider, check_held_tool_rest,
     check_item_bars, check_magma_eye_geometry, check_pig_saddle, check_pig_silhouette, check_pane_gui, check_entity_camel_husk,
-    check_placed_head, check_placed_head_listed, check_cape, check_player_head, check_player_head_item_listed, check_player_head_registry, check_shade_override,
+    check_placed_head, check_placed_head_listed, check_cape, check_player_head, check_player_head_item_listed, check_player_head_registry, check_potion_impact, check_shade_override,
     check_baby_armor, check_baby_armor_shells, check_entity_bogged, check_entity_stray, check_wither_skull_selection, check_pufferfish_uv, check_item_pose, check_entity_fire, check_entity_tnt, check_entity_falling_block, check_entity_lightning,
     check_rig_allay, check_rig_guardian, check_rig_hoglin, check_rig_parity, check_rig_strider,
     check_shelf_clock, check_shield_gui, check_shulker_box_uv, check_slime_face_geometry, check_structure_box,
@@ -63,6 +63,7 @@ NAMED_FIXTURES = {
     "native-cape": "cape_scene.json",
     "native-placed-head-listed": "player_head_listed_scene.json",
     "native-player-head-item-listed": "player_head_item_listed_scene.json",
+    "native-potion-impact": "potion_impact_scene.json",
     "native-toast": "toast_scene.json",
     "native-item-bars": "item_bars_scene.json",
     "native-shield-gui": "shield_gui_scene.json",
@@ -362,6 +363,7 @@ def run(
         raise ValueError("graphics_preset is a native-client setting; the Java client keeps its default")
     settings_path.write_text(json.dumps(base, indent=2) + "\n")
     server = client = xvfb = mcp = log = client_log = proxy = probe = None
+    potion_events: list[dict] = []
     server_index = len(ctx.commands)
     # `server_console`: the server reads operator commands from RUN_DIR/console.fifo (the battle runner's
     # mechanism, `battle_recovery.FifoConsole`), so privileged fixtures never depend on the player's own op level.
@@ -390,6 +392,16 @@ def run(
             proxy = UnloadedEyeProxy(port, artifact)
             client_port = proxy.start()
             script = unloaded_eye_script
+        elif ctx.scenario_id == "native-potion-impact":
+            from . import light_wire, potion_impact_wire
+            packet_report = json.loads((runtime.REPO_ROOT / "data/vanilla/reports/packets.json").read_text())
+            packet_id = packet_report["play"]["clientbound"]["minecraft:level_event"]["protocol_id"]
+            proxy = light_wire.LightWireProxy(
+                port, artifact,
+                lambda _wire, phase, incoming, payload: potion_impact_wire.observe(
+                    potion_events, packet_id, phase, incoming, payload),
+                decode_light=False)
+            client_port = int(proxy.address.rsplit(":", 1)[1])
         elif forwarder:
             from .velocity_forwarder import ForwardingProxy
 
@@ -463,6 +475,13 @@ def run(
                 "observed_version": before["state_version"], "timeout_seconds": probe.remaining(),
             })
             shots = script(probe, artifact, scenario["steps"], ctx.client)
+            if ctx.scenario_id == "native-potion-impact":
+                if proxy.errors:
+                    raise RuntimeError(f"potion wire observer failed: {proxy.errors}")
+                events = proxy.query(lambda _wire: list(potion_events))
+                probe.report["potion_impact_wire"] = events
+                probe.check("potion_impact_event_received", any(event["event"] == 2002 for event in events))
+                check_potion_impact(probe, artifact)
             if ctx.scenario_id == "java-matrix-system-chat":
                 from .java_system_chat import check
                 check(probe, artifact)

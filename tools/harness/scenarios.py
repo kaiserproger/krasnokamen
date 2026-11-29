@@ -1303,6 +1303,16 @@ SCENARIOS: dict[str, Scenario] = {
         proves="the held item changes from the default skin to the listed profile's blue hood",
         limits="one profile and the held-item surface; other item surfaces are not asserted",
     ),
+    "native-potion-impact": _entry(
+        id="native-potion-impact", summary="A splash potion impact produces its received particles",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-potion-impact", requires=("xvfb",),
+        sources=("tools/harness/potion_impact_scene.json", "tools/harness/backends/scene_shot_checks.py",
+                 "tools/harness/backends/potion_impact_wire.py"),
+        fixture="a summoned splash potion falls onto a stone pad in a windowed native viewer",
+        proves="the unmodified viewer wire carries a 2002 event and a blue particle burst appears at impact",
+        limits="one normal splash event and fixed camera; instant-effect 2007 and custom colors remain unit-covered",
+    ),
     "native-placed-head": _entry(
         id="native-placed-head", summary="An unresolved placed player head keeps the default skin instead of drawing nothing",
         owner="core:harness", evidence="graphical", profile="scene-shot",

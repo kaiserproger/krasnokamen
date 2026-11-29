@@ -923,6 +923,22 @@ def check_banner_height(probe: ProbeSteps, artifact: Path) -> None:
                 and cubes[0].get("uv") == [0, 0])
 
 
+def check_potion_impact(probe: ProbeSteps, artifact: Path) -> None:
+    """The received splash event produces blue potion particles at the impact site."""
+    names = ("potion-before", "potion-1", "potion-2", "potion-3", "potion-4", "potion-5")
+    shots = _qa._load_shots(probe, artifact, names)
+    box = (510, 300, 750, 500)
+    before = shots[names[0]][1].crop(box)
+    def blue(pixel):
+        r, g, b = pixel[:3]
+        return b > 45 and b > r * 1.3 and b > g * 1.2
+    counts = [sum(blue(after) and not blue(old) for old, after in
+                  zip(before.getdata(), shots[name][1].crop(box).getdata()))
+              for name in names[1:]]
+    probe.report["potion_impact_blue_pixels"] = counts
+    probe.check("potion_impact_particles_drawn", max(counts) > 500)
+
+
 def check_structure_box(probe: ProbeSteps, artifact: Path) -> None:
     """MODEL-BLOCK-ENTITY-DRAW: a spectator's structure block draws its received wire box.
 
