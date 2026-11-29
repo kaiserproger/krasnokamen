@@ -82,3 +82,16 @@ Both runs used clean core `a22a9e9d593cb0854fb7c130ebc7396adbe719e0`, the same s
 | Fixed | `20261129T061517-native-bed-shipped-assets-cgocv_p7` | passed | both absent | both present |
 
 Scoped scene tests listed above passed again (5 tests) on `a22a9e9d59`. These are not promotion receipts: the control restores the asset subset, not all of `109ec84a`; it is dirty, the server was not ledger-built, and this receipt changes core HEAD. The ledger row stays open. The asset assertion is explicitly not a pixel-parity claim.
+
+## CLIENT-BELL-AUTHORED-SILHOUETTE
+
+`harness:scene-shot:native-bell-wall-uv` captures a placed bell and reads its exact pinned embedded rig's body and rim side rectangles; the check is the wall-V contract rather than a Java pixel parity assertion. The inspected control screenshot has the body's dark edge at the top; the fixed has it at the bottom.
+
+Both runs used clean core `0286a765159b4e189fee8a9a2707e4537e719023`, the same server pin and fixed client above. Control worktree `wt/ClientSceneAuthorBell` removes only the body/rim `faces` overrides that `client:f4bd26d4` added, retaining the rest of the rig. Its client pin is `085bbf0bceca-534b1ae1-client-x86_64-unknown-linux-gnu-incr`.
+
+| Arm | Run under `.analysis/validation/` | Result |
+| --- | --- | --- |
+| Control | `20261129T062749-native-bell-wall-uv-m2nqhbhu` | failed at `bell_wall_uv_orientation_matches` |
+| Fixed | `20261129T062811-native-bell-wall-uv-0zv6ns3l` | passed |
+
+Scoped scene tests listed above passed (5 tests) on `0286a76515`. The ledger's current `fix_commit=client:832d7145` is the earlier silhouette change; `git show f4bd26d4 -- assets/solaris/models/entity/bell.json` shows the two UV face overrides the row's current symptom and this control exercise. Main was told of the mismatch. The control is dirty, `f4bd26d4` bundles other work, the server was not ledger-built, and this receipt changes core HEAD; this is not a promotion pair. Row remains open.
