@@ -1,0 +1,59 @@
+{
+  "id": "SETTLEMENT-CHARCOAL-PRODUCTION-DEMAND",
+  "verdict": "promoted",
+  "fix_commit": "patch:4898e08ae9997b64697465b0809585e6209d51856ff71adcca995bfb60cb1222",
+  "fix_commit_full": "patch:4898e08ae9997b64697465b0809585e6209d51856ff71adcca995bfb60cb1222",
+  "promoted_at": "2026-11-29T09:54:17+00:00",
+  "tree_head": "46098c115cdc914d94c32e60ecab3ce9f46511de",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "1fa2372bd38f162bfe99155b418228041bab9185e00903853448dfa6bf0b037f",
+  "control_tree_head": "46098c115cdc914d94c32e60ecab3ce9f46511de",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "4898e08ae9997b64697465b0809585e6209d51856ff71adcca995bfb60cb1222",
+  "reversed_files": [
+    "crates/mc-core/src/registry.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:settlements::construction::smelting_tests::autonomous_house_lamps_use_collected_charcoal_without_starving_stone": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/construction_smelting_tests.rs",
+        "line": 388,
+        "error": "panic",
+        "class": "assertion"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:settlements::construction::smelting_tests::autonomous_house_lamps_use_collected_charcoal_without_starving_stone": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11188,
+      "after": 11188,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/MainCharcoalPromote/.analysis/validation/20261129T094935-ledger-promote-4xyajjch"
+}

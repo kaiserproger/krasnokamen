@@ -4,7 +4,7 @@ title = "An autonomous village never makes charcoal for its House lamps: demand 
 area = "gameplay"
 repro = "cargo"
 severity = "major"
-status = "open"
+status = "fixed"
 source = "CivPlanner seed-24 trace (receipts/CivPlanner/FINDING.md): the village could not fund House lamps. Diagnosed and fixed by CharcoalSupply (receipts/CharcoalSupply/FINDING.md): `settlements/construction.rs:3199-3231` asked the grid proof for an extraction profession rather than a furnace product, and `registry.rs:35-89` admitted only raw iron and cobblestone as autonomous furnace inputs, so charcoal was only ever a preferred fuel, never a product. The missing production arm predates F3."
 regression = ["cargo:mc-core:settlements::construction::smelting_tests::autonomous_house_lamps_use_collected_charcoal_without_starving_stone"]
 fix_commit = "patch:4898e08ae9997b64697465b0809585e6209d51856ff71adcca995bfb60cb1222"
@@ -12,3 +12,4 @@ repro_check = "Pre-fix base plus the regression: exit 101, 0 charcoal where 1 wa
 failing_first = "reported"
 
 # The control patch is the single real-preimage TENDED hunk (registry.rs:43 back to [Iron, Stone]); scheduling is driven from it at villager/smelting.rs:1130, so the reversed tree schedules no charcoal while Product::Charcoal and the retained tests still compile. The landed change itself is c207b67d4 + 813fc0d939 + d6641d2592: demand derivation, native charcoal recipes, admission requiring enough heat for one cook, reserved plain-log protection. Review: receipts/CharcoalSupply/FINDING.md plus the Opus different-vendor verdict; the remaining same-id replacement custody case is filed as SETTLEMENT-FURNACE-STALE-RECEIPT-WITHDRAWS-REPLACEMENT.
+promotion = "docs/bugs/promotions/SETTLEMENT-CHARCOAL-PRODUCTION-DEMAND.json"

@@ -1,0 +1,40 @@
+mem-run: scope -p MemoryMax=12G -p MemorySwapMax=1G -p CPUQuota=800% -p CPUWeight=50 nice=19 exclusive=0 perf=0 cpus=all slice=solaris-heavy.slice target=/run/media/kaiserroman/games/solaris-work/targets/slot-a expect=4096MiB key='cargo nextest run -p mc-core -E (package(mc-core) & test(=settlements::construction::smelting_tests::autonomous_house_lamps_use_collected_charcoal_without_starving_stone)) --ignore-default-filter --no-fail-fast --no-tests=fail --status-level pass'
+warning: unused variable: `record`
+    --> crates/mc-core/src/settlements/construction.rs:1709:14
+     |
+1709 |     let Some(record) = state.settlements.get(id) else {
+     |              ^^^^^^ help: if this is intentional, prefix it with an underscore: `_record`
+     |
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `mc-core` (lib) generated 1 warning (run `cargo fix --lib -p mc-core` to apply 1 suggestion)
+warning: `mc-core` (lib test) generated 1 warning (1 duplicate)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.25s
+────────────
+ Nextest run ID bdf36662-5785-4256-a01c-713d58dddd83 with nextest profile: default
+    Starting 1 test across 2 binaries (5593 tests skipped)
+        FAIL [   5.767s] (1/1) mc-core settlements::construction::smelting_tests::autonomous_house_lamps_use_collected_charcoal_without_starving_stone
+  stdout ───
+
+    running 1 test
+    test settlements::construction::smelting_tests::autonomous_house_lamps_use_collected_charcoal_without_starving_stone ... FAILED
+
+    failures:
+
+    failures:
+        settlements::construction::smelting_tests::autonomous_house_lamps_use_collected_charcoal_without_starving_stone
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5590 filtered out; finished in 5.74s
+
+  stderr ───
+
+    thread 'settlements::construction::smelting_tests::autonomous_house_lamps_use_collected_charcoal_without_starving_stone' (3909150) panicked at crates/mc-core/src/settlements/construction_smelting_tests.rs:388:9:
+    assertion `left == right` failed: birch_log: collect the native furnace's charcoal in the town bank
+      left: 0
+     right: 1
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+────────────
+     Summary [   5.773s] 1 test run: 0 passed, 1 failed, 5593 skipped
+        FAIL [   5.767s] (1/1) mc-core settlements::construction::smelting_tests::autonomous_house_lamps_use_collected_charcoal_without_starving_stone
+error: test run failed
