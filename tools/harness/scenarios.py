@@ -534,6 +534,15 @@ SCENARIOS: dict[str, Scenario] = {
         proves="A fresh dedicated server limited to one logical CPU and 2G produces a GPU-confirmed native view with loading cleared.",
         limits="The observer uses the remaining affinity CPUs (shared on a one-CPU host); this measures startup, not sustained capacity.",
     ),
+    "native-startup-first-map": _entry(
+        id="native-startup-first-map", summary="The native title window is painted promptly after mapping",
+        owner="core:harness", evidence="graphical", profile="title-connect",
+        scenario_id="native-startup-first-map", requires=("xvfb",),
+        sources=("tools/harness/backends/title_connect.py", "tools/harness/backends/startup_map_observer.py"),
+        fixture="a private Xvfb observes the native title window at its first MapNotify",
+        proves="a varied title frame is observed within two seconds of X11 MapNotify",
+        limits="X11 under Xvfb; does not measure a physical Windows compositor",
+    ),
     "native-v2-map-frame-waypoint": _entry(
         id="native-v2-map-frame-waypoint", summary="Distant framed home waypoint remains on the traveler's held clone",
         owner="core:harness", evidence="graphical", profile="entities", scenario_id="native-v2-map-frame-waypoint",
