@@ -404,9 +404,14 @@ fn committed(
 fn source(
     state: &TickState,
     image: &inventory::Image,
+    plain: bool,
     accepts: impl Fn(usize, &ItemStack) -> bool,
 ) -> Option<(usize, u32)> {
-    let free = inventory::unreserved_stock(state, image).ok()?;
+    let free = if plain {
+        inventory::unreserved_plain_stock(state, image)
+    } else {
+        inventory::unreserved_stock(state, image).ok()?
+    };
     image.slots.iter().enumerate().find_map(|(index, stack)| {
         let amount = free
             .get(&stack.item_id)
@@ -454,6 +459,44 @@ fn fuel_budget(
     (product == Product::Iron).then_some(FuelBudget::Unrestricted)
 }
 
+type RawDebit = (usize, u32, u32);
+
+/// One fuel slot can only receive mutually stackable fuel. Look across the
+/// reachable banks if a single stack cannot finish the first cook.
+fn has_compatible_fuel(
+    state: &TickState,
+    stock: &[([i32; 3], inventory::Image)],
+    fuel: &ItemStack,
+    debit: Option<RawDebit>,
+    mut remaining: u64,
+) -> bool {
+    for (image, (_, before)) in stock.iter().enumerate() {
+        let units: u64 = before
+            .slots
+            .iter()
+            .filter(|stack| {
+                !stack.is_empty() && mc_data::inventory_semantics_26_1_2::can_stack(fuel, stack)
+            })
+            .map(|stack| stack.count as u64)
+            .sum();
+        if units == 0 {
+            continue;
+        }
+        let pending = debit
+            .filter(|&(at, item, _)| at == image && item == fuel.item_id)
+            .map_or(0, |(_, _, amount)| u64::from(amount));
+        let free = inventory::unreserved_plain_stock(state, before);
+        let available = units
+            .min(free.get(&fuel.item_id).copied().unwrap_or(0))
+            .saturating_sub(pending);
+        remaining = remaining.saturating_sub(available);
+        if remaining == 0 {
+            return true;
+        }
+    }
+    false
+}
+
 /// Keep the storage route preference within each fuel class, but prefer coal
 /// or charcoal across the whole bank before considering another fuel.
 fn fuel_source(
@@ -462,16 +505,18 @@ fn fuel_source(
     budget: &FuelBudget,
     compatible: Option<&ItemStack>,
     held: u32,
-    debit: Option<(usize, u32, u32)>,
+    debit: Option<RawDebit>,
+    minimum_ticks: u32,
 ) -> Option<(usize, usize, u32)> {
     let mut fallback = None;
     for (image, (_, before)) in stock.iter().enumerate() {
-        let Ok(free) = inventory::unreserved_stock(state, before) else {
-            continue;
-        };
+        let free = inventory::unreserved_plain_stock(state, before);
         for (index, stack) in before.slots.iter().enumerate() {
-            if stack.item_model.is_some()
-                || fuel_ticks(state, stack) == 0
+            if stack.item_model.is_some() {
+                continue;
+            }
+            let ticks = fuel_ticks(state, stack);
+            if ticks == 0
                 || compatible.is_some_and(|other| {
                     !mc_data::inventory_semantics_26_1_2::can_stack(other, stack)
                 })
@@ -495,6 +540,15 @@ fn fuel_source(
             if amount == 0 {
                 continue;
             }
+            if minimum_ticks > 0 {
+                let required = minimum_ticks.div_ceil(ticks);
+                if required > room
+                    || (u64::from(required) > amount.min(stack.count as u64)
+                        && !has_compatible_fuel(state, stock, stack, debit, u64::from(required)))
+                {
+                    continue;
+                }
+            }
             let source = (image, index, u32::try_from(amount).unwrap_or(u32::MAX));
             if state
                 .registry
@@ -514,9 +568,11 @@ fn may_fuel(
     id: SettlementId,
     product: Product,
     stock: &[([i32; 3], inventory::Image)],
+    minimum_ticks: u32,
 ) -> bool {
-    fuel_budget(state, id, product, std::iter::empty())
-        .is_some_and(|budget| fuel_source(state, stock, &budget, None, 0, None).is_some())
+    fuel_budget(state, id, product, std::iter::empty()).is_some_and(|budget| {
+        fuel_source(state, stock, &budget, None, 0, None, minimum_ticks).is_some()
+    })
 }
 
 fn failed(v: &VillagerState, at: [i32; 3]) -> bool {
@@ -861,9 +917,24 @@ fn load(
         + compatible.map_or(0, |fuel| fuel_ticks(state, fuel).saturating_mul(carry_fuel));
     if supplied < needed {
         let mut stock = storage(state, slot, v);
-        if let Some((image, index, free)) =
-            fuel_source(state, &stock, &budget, compatible, held, None)
-        {
+        let minimum_ticks = if task.product == Product::Charcoal {
+            loaded
+                .max(1)
+                .saturating_mul(cook)
+                .saturating_sub(started)
+                .saturating_sub(supplied)
+        } else {
+            0
+        };
+        if let Some((image, index, free)) = fuel_source(
+            state,
+            &stock,
+            &budget,
+            compatible,
+            held,
+            None,
+            minimum_ticks,
+        ) {
             let (source_at, before) = stock.swap_remove(image);
             let stack = &before.slots[index];
             if mining::room(state, v, stack) == 0 {
@@ -1031,7 +1102,7 @@ pub(super) fn work(
                 return None;
             }
             let before = inventory::load(state, &endpoint(state, at)).ok()?;
-            let (index, free) = source(state, &before, |index, s| {
+            let (index, free) = source(state, &before, false, |index, s| {
                 index == OUTPUT || (tender && index == FUEL && fuel_ticks(state, s) == 0)
             })?;
             (mining::room(state, v, &before.slots[index]) > 0).then_some((at, before, index, free))
@@ -1073,8 +1144,8 @@ fn return_supplies(
 
 /// Return a settlement-placed raw remainder that can no longer be cooked: the
 /// bill that needed it is gone or already over-committed, or the furnace has
-/// neither fuel nor a fundable surplus to finish it. Ownership is the town's
-/// own insertion record, so a player's furnace contents are never touched.
+/// neither fuel nor a fundable surplus to finish it. The in-memory insertion
+/// receipt bounds the count; it does not detect swaps of matching raw IDs.
 fn recover_batches(
     state: &mut TickState,
     slot: EntitySlot,
@@ -1123,7 +1194,7 @@ fn recover_batches(
         let abandoned = demand == 0 || (batch.product != Product::Iron && committed > demand);
         let stalled = !lit && !fueled && {
             let stock = storage(state, slot, v);
-            !may_fuel(state, id, batch.product, &stock)
+            !may_fuel(state, id, batch.product, &stock, 0)
         };
         if !abandoned && !stalled {
             continue;
@@ -1196,7 +1267,13 @@ fn supply(
             return Some(deliver(state, slot, v));
         }
         let stock = storage(state, slot, v);
-        if !may_fuel(state, id, product, &stock) {
+        let minimum_ticks = if product == Product::Charcoal {
+            let count = state.block_entities[&(x, y, z)].slots[INPUT].count as u32;
+            count.saturating_mul(recipe.cook_ticks)
+        } else {
+            0
+        };
+        if !may_fuel(state, id, product, &stock, minimum_ticks) {
             return None;
         }
         v.smelting = Some(Task::new(at, Phase::Load, product));
@@ -1228,13 +1305,27 @@ fn supply(
     let input_budget = if product == Product::Charcoal {
         Some(fuel_budget(state, id, product, std::iter::empty())?)
     } else {
-        if needs_fuel && !may_fuel(state, id, product, &stock) {
+        if needs_fuel && !may_fuel(state, id, product, &stock, 0) {
             return None;
         }
         None
     };
+    let charcoal_heat = input_budget.as_ref().map(|_| {
+        let furnace = &state.block_entities[&(at[0], at[1], at[2])];
+        let fuel = &furnace.slots[FUEL];
+        // Current fire is spendable only when already in loading range.
+        // Queued fuel stays put while an empty furnace waits for its input.
+        let lit = if mining::near(state, slot, pos(at), 2.5) {
+            let progress = furnace.furnace.as_ref().expect("owned furnace");
+            (progress.lit_remaining.max(0) as u32).saturating_sub(1)
+        } else {
+            0
+        };
+        let ticks = lit + fuel_ticks(state, fuel).saturating_mul(fuel.count.max(0) as u32);
+        (ticks, (!fuel.is_empty()).then_some(fuel))
+    });
     for (image, (source_at, before)) in stock.iter().enumerate() {
-        if let Some((index, free)) = source(state, before, |_, s| {
+        if let Some((index, free)) = source(state, before, true, |_, s| {
             s.item_model.is_none()
                 && accepts_input(state, s.item_id)
                 && input_budget
@@ -1249,18 +1340,30 @@ fn supply(
                 amount = amount
                     .min(budget.units(raw))
                     .min(before.slots[index].count as u32);
-                if needs_fuel
-                    && fuel_source(state, &stock, budget, None, 0, Some((image, raw, amount)))
-                        .is_none()
-                {
-                    // With logs as the only fuel, leave a real unit for the fuel slot.
-                    amount = amount.saturating_sub(1);
-                    if amount == 0
-                        || fuel_source(state, &stock, budget, None, 0, Some((image, raw, amount)))
-                            .is_none()
-                    {
+                let (heat, compatible) = charcoal_heat.expect("charcoal fuel budget");
+                let minimum = product
+                    .recipe(&state.registry, Some(raw))?
+                    .cook_ticks
+                    .saturating_sub(heat);
+                let can_finish = |amount| {
+                    minimum == 0
+                        || fuel_source(
+                            state,
+                            &stock,
+                            budget,
+                            compatible,
+                            0,
+                            Some((image, raw, amount)),
+                            minimum,
+                        )
+                        .is_some()
+                };
+                if !can_finish(amount) {
+                    // Try fewer logs so some same-species fuel remains.
+                    if amount <= 1 || !can_finish(1) {
                         continue;
                     }
+                    amount = 1;
                 }
             }
             if mining::near(state, slot, pos(*source_at), 2.5) {
