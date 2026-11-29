@@ -1,0 +1,11 @@
+[[bug]]
+id = "PERSISTENCE-NATIVE-STORE-REPAIR-AFTER-SIGKILL"
+title = "Native redb store reports a repair on reopen after SIGKILL during a chest transfer"
+area = "gameplay"
+severity = "blocker"
+status = "open"
+repro = "client"
+source = "Persistence: NativeHealthFullWave scene/20261129T185736-native-matrix-_oizzpn1/result.json, matrix row ac0095c8f169e8bb, server.log:41 and crashes/549044e07d26470d8259d6446754041d/proof.json; candidate 1ec8c55f9608. The repair report allows possible rollback; this run does not establish that a committed record was lost."
+repro_check = "Run the pinned native-matrix profile with --client native --windowed --only-id tr.dupe.kill9_between_click_and_checkpoint:containers.chest/native_linux/survival/overworld/normal/1/normal/crash_kill9_wal_replay/non_op_0. The native client transfers through a chest, the old server exits -9 (published prefix 252), and the next server opens the same world and logs ERROR mc_core::core: redb repaired the native store ... repairs=1 before its listener is ready. Inspect the retained crash copy and replay separately from the tick-health oracle."
+regression = []
+failing_first = "reported"

@@ -124,10 +124,13 @@ other incomplete outcomes. A false or absent verdict is not a pass.
 Native action intervals require a live server, a clean server log and contiguous
 raw `/load-metrics` samples with every owner tick below 50 ms. Missing, skipped
 or overwritten samples are blocked, not passed; the receipt retains the ticks.
-Clean restart, SIGKILL/WAL replay and configuration-driven restart all close
-the outgoing native health segment and open a new one on the replacement
-process. `result.json` still records the unobserved interval between the last
-metrics read and server stop. Such cells remain blocked, not passed.
+Clean restart, SIGKILL/WAL replay and configuration-driven restart use a
+per-process tick-owner stream in addition to `/load-metrics`. The harness drains
+the FIFO through outgoing process exit, matches the last HTTP sample, and
+checks every later tick for a matching start and duration below 50 ms. A lost
+sample, overflow or SIGKILL during an unfinished tick blocks the row. The
+receipt retains the raw stream, terminal tick and intervening durations; the
+replacement process opens a fresh segment.
 Health evidence never replaces the row's gameplay oracle.
 
 ## Readiness, JSON state and plugin lanes

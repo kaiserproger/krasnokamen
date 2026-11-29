@@ -45,6 +45,9 @@ mod stop;
 #[path = "core_stop_tests.rs"]
 mod stop_tests;
 
+#[cfg(unix)]
+mod tick_health;
+
 mod outbox;
 pub(crate) use outbox::*;
 
@@ -1272,6 +1275,9 @@ impl Core {
         let knockback_publication = Arc::new(parking_lot::RwLock::new(Arc::default()));
         #[cfg(test)]
         let (pause_state_tx, pause_state_rx) = tokio::sync::watch::channel(None);
+        #[cfg(unix)]
+        let tick_health = tick_health::TickHealth::open()
+            .map_err(|error| CoreError::Storage(error.to_string()))?;
         let channels = TickChannels {
             checkpoint_every: checkpoint_every.max(1),
             pause_when_empty_seconds: config.pause_when_empty_seconds,
@@ -1296,6 +1302,8 @@ impl Core {
             checkpoint_rx,
             backup_rx,
             input_log,
+            #[cfg(unix)]
+            tick_health,
             terrain: [
                 Arc::clone(&terrain[0]),
                 Arc::clone(&terrain[1]),

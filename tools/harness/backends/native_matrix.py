@@ -16,6 +16,7 @@ import time
 import uuid
 import shlex
 import sys
+import subprocess
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
@@ -24,6 +25,7 @@ from typing import Any
 
 from .. import runtime
 from . import native_client
+from .native_tick_health import TickHealthCapture
 from .probe_steps import ProbeSteps, container_slot, item_count
 from .protocol_lifecycle import ProtocolServer
 
@@ -82,6 +84,17 @@ def record_outcome(details: dict[str, Any], row: dict[str, Any], declared: dict[
             details['failed_rows'].append(entry)
 
 
+_ANSI_STYLE = re.compile(r'\x1b\[[0-9;]*m')
+_UNHEALTHY_LOG = re.compile(
+    r'(?m)^(?:(?:\S+Z[ \t]+)?ERROR(?:[ \t]|$)|(?i:(?:thread\b[^\n]*[ \t]+)?panic(?:ked)?\b)).*$')
+
+
+def _server_log_error(text: str) -> re.Match[str] | None:
+    # Tracing puts the level before the target and fields. In particular an
+    # `error=…` field on a WARN connection line is not an ERROR.
+    return _UNHEALTHY_LOG.search(_ANSI_STYLE.sub('', text))
+
+
 def _wait_client_tick(client: Any, steps: ProbeSteps) -> None:
     remaining = steps.remaining()
     previous = getattr(client, 'request_timeout_seconds', None)
@@ -99,8 +112,7 @@ def check_health(lane: Any, steps: ProbeSteps) -> None:
     """Require observed server and client health before crediting any scenario."""
     steps.check('server_alive', lane.host.running)
     log = lane.host.log_path.read_text(errors='replace')
-    steps.check('server_no_error_or_panic', not any(
-        'ERROR' in line or 'panic' in line.lower() for line in log.splitlines()))
+    steps.check('server_no_error_or_panic', _server_log_error(log) is None)
     baseline = lane.host.dashboard_full_stats()
     baseline_tick = baseline.get('simulation_tick')
     steps.check('server_tick_baseline', type(baseline_tick) is int)
@@ -132,8 +144,7 @@ def check_health(lane: Any, steps: ProbeSteps) -> None:
                 and math.isfinite(p50) and 0 <= p50 < 50000)
     steps.check('server_alive_after_health', lane.host.running)
     log = lane.host.log_path.read_text(errors='replace')
-    steps.check('server_no_error_or_panic_after_health', not any(
-        'ERROR' in line or 'panic' in line.lower() for line in log.splitlines()))
+    steps.check('server_no_error_or_panic_after_health', _server_log_error(log) is None)
 
 
 
@@ -224,10 +235,10 @@ class HealthInterval:
 
         if not self.host.running:
             raise RuntimeError('always_oracle:server_not_alive')
-        suffix = '' if after is None else f'?after_tick={after}'
+        suffix = '?wait=true' if after is None else f'?after_tick={after}&wait=true'
         try:
             with urllib.request.urlopen(
-                f'http://127.0.0.1:{self.host.dashboard_port}/load-metrics{suffix}', timeout=10
+                f'http://127.0.0.1:{self.host.dashboard_port}/load-metrics{suffix}', timeout=12
             ) as response:
                 data = json.load(response)
         except (OSError, ValueError) as error:
@@ -276,14 +287,32 @@ class HealthInterval:
                               'samples': [{'tick': sample['tick'], 'wall_us': sample['wall_us']} for sample in samples],
                               'source_skipped_ticks_total': skipped})
 
-    def verify_log(self) -> None:
-        text = self.host.log_path.read_text(errors='replace')
-        match = re.search(r'(?im)^.*(?:\bERROR\b|\bpanic(?:ked)?\b).*$', text)
+    def verify_log(self, end: int = -1) -> None:
+        with self.host.log_path.open('rb') as log:
+            text = log.read(end).decode(errors='replace')
+        match = _server_log_error(text)
         if match:
             raise RuntimeError('always_oracle:server_log_error:' + match.group(0))
 
+    def observe_exit(self, boundary: dict[str, Any], capture: TickHealthCapture | None,
+                     exit_code: int, log_end: int) -> None:
+        from ..matrix_api import MissingCapability
+
+        if capture is None:
+            raise MissingCapability('always_oracle:final_tick_to_server_stop_unobservable')
+        anchor = self.segments[-1]['samples'][-1]
+        boundary.update(exit_code=exit_code, final_http_tick=anchor['tick'], capture=str(capture.path))
+        samples = capture.tail(anchor['tick'], anchor['wall_us'])
+        boundary['shutdown_samples'] = samples
+        for sample in samples:
+            if sample['wall_us'] >= 50_000:
+                raise RuntimeError(f"always_oracle:tick_mspt_at_least_50:{sample['tick']}:{sample['wall_us']}")
+        self.verify_log(log_end)
+        boundary['terminal_tick'] = samples[-1]['tick'] if samples else anchor['tick']
+        boundary['observed_through_exit'] = True
+
     def require_complete(self) -> None:
-        if self.restart_boundaries:
+        if any(boundary.get('observed_through_exit') is not True for boundary in self.restart_boundaries):
             from ..matrix_api import MissingCapability
             raise MissingCapability('always_oracle:final_tick_to_server_stop_unobservable')
 
@@ -294,35 +323,67 @@ class _NativeServer(ProtocolServer):
     def __init__(self, lane: Lane, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self.lane = lane
+        self._tick_health: TickHealthCapture | None = None
 
-    def _before_stop(self, kind: str) -> None:
+    def _spawn_process(self, *, env: dict[str, str] | None = None) -> subprocess.Popen[Any]:
+        capture = TickHealthCapture(self.run_dir / f'tick-health-{self.lane.round}.bin')
+        try:
+            process = super()._spawn_process(env={
+                **(os.environ if env is None else env),
+                'KRASNOKAMEN_TICK_HEALTH_FIFO': str(capture.fifo),
+            })
+        except BaseException:
+            capture.close()
+            raise
+        self._tick_health = capture
+        return process
+
+    def _close_handles(self) -> None:
+        super()._close_handles()
+        if self._tick_health is not None:
+            capture, self._tick_health = self._tick_health, None
+            capture.close()
+
+    def _before_stop(self, kind: str) -> dict[str, Any] | None:
         health = self.lane.health
         if health is not None:
             health.finish()
             health.verify_log()
-            health.restart_boundaries.append({
-                'kind': kind,
-                'unobserved_shutdown_gap': 'between final metrics read and server stop',
-            })
+            boundary = {'kind': kind, 'observed_through_exit': False}
+            health.restart_boundaries.append(boundary)
+            return boundary
+        return None
 
-    def _after_start(self) -> None:
-        self.lane._record_server()
+    def _after_stop(self, boundary: dict[str, Any] | None,
+                    capture: TickHealthCapture | None, exit_code: int, log_end: int = -1) -> None:
+        if boundary is not None:
+            assert self.lane.health is not None
+            self.lane.health.observe_exit(boundary, capture, exit_code, log_end)
+
+    def _begin_health(self) -> None:
         if self.lane.health is not None:
+            runtime.wait_port(self.dashboard_port, self.startup_timeout_seconds,
+                              self._process, log_path=self.log_path)
             self.lane.health.begin()
 
     def start(self, timeout: float | None = None) -> None:
         super().start(timeout)
-        self._after_start()
+        self.lane._record_server()
+        self._begin_health()
 
     def stop(self, timeout: float | None = None) -> int:
-        self._before_stop('clean')
-        return super().stop(timeout)
+        boundary, capture = self._before_stop('clean'), self._tick_health
+        result = super().stop(timeout)
+        self._after_stop(boundary, capture, result)
+        return result
 
     def kill9_restart(self, timeout: float | None = None, *,
                       mutation_tick_bounds: tuple[int, int] | None = None) -> dict[str, Any]:
-        self._before_stop('kill9')
+        boundary, capture = self._before_stop('kill9'), self._tick_health
         proof = super().kill9_restart(timeout, mutation_tick_bounds=mutation_tick_bounds)
-        self._after_start()
+        self.lane._record_server()
+        self._after_stop(boundary, capture, proof['old_exit'], proof['log_offset_after_kill'])
+        self._begin_health()
         return proof
 
 

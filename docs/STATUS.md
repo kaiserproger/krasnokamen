@@ -114,6 +114,10 @@ admission.
 Missing or knowingly different behaviour; the rest of each area is limited only
 by its evidence above. Ledger rows track individual bugs.
 
+- **Native matrix.** Restart health can be checked through clean exit and
+  SIGKILL with a tick-owner witness. Full-wave acceptance remains open
+  (`TEST-NATIVE-HEALTH`): the canonical wave still includes Windows and native
+  network cases the Linux MCP driver cannot execute.
 - **Protocol and login.** Missing endpoint data disables only that version, and
   a missing translation step disables routes across it. Older clients render
   `/swing` kinds other than hand swings as legacy swings without duration.

@@ -24,6 +24,8 @@ pub(super) struct TickChannels {
     pub(super) tick_broadcast: broadcast::Sender<TickOutput>,
     pub(super) knockback_publication: KnockbackPublication,
     pub(super) timing_broadcast: broadcast::Sender<(u64, TickTimes)>,
+    #[cfg(unix)]
+    pub(super) tick_health: Option<super::tick_health::TickHealth>,
     #[cfg(test)]
     pub(super) pause_state: tokio::sync::watch::Sender<Option<u64>>,
     pub(super) work_tx: std::sync::mpsc::SyncSender<JournalWork>,
@@ -252,6 +254,10 @@ pub(super) fn tick_loop(mut state: TickState, mut channels: TickChannels) {
                 break;
             }
             continue;
+        }
+        #[cfg(unix)]
+        if !witness_tick(&mut state, &mut channels, pause_tick + 1, 0) {
+            break;
         }
         let tick_start = std::time::Instant::now();
         // One deadline across every dimension and repeated ensure call. Reserve
@@ -530,6 +536,10 @@ pub(super) fn tick_loop(mut state: TickState, mut channels: TickChannels) {
             send_shutdown(&mut state, &channels.work_tx);
             tick_times.owner_post_us = owner_post_start.elapsed().as_micros() as u64;
             tick_times.wall_us = wall_start.elapsed().as_micros().min(u128::from(u64::MAX)) as u64;
+            #[cfg(unix)]
+            if !witness_tick(&mut state, &mut channels, tick, tick_times.wall_us + 1) {
+                break;
+            }
             let _ = channels.timing_broadcast.send((tick, tick_times));
             break;
         }
@@ -575,6 +585,10 @@ pub(super) fn tick_loop(mut state: TickState, mut channels: TickChannels) {
             journal.record("entity_compare", build.compare);
             journal.record("after_entities", build.after_entities);
             journal.print_summary("journal build", format_args!("tick={tick}"));
+        }
+        #[cfg(unix)]
+        if !witness_tick(&mut state, &mut channels, tick, tick_times.wall_us + 1) {
+            break;
         }
         let _ = channels.timing_broadcast.send((tick, tick_times));
         // Keep the hook-free shutdown/deadline wait unchanged. A hook-enabled
@@ -718,6 +732,26 @@ pub(super) fn send_shutdown(
             "core shutdown could not flush journal"
         );
     }
+}
+
+#[cfg(unix)]
+fn witness_tick(
+    state: &mut TickState,
+    channels: &mut TickChannels,
+    tick: u64,
+    payload: u64,
+) -> bool {
+    if let Some(witness) = &mut channels.tick_health
+        && let Err(error) = witness.write(tick, payload)
+    {
+        halt_authority(
+            state,
+            channels,
+            &format!("tick health FIFO write failed: {error}"),
+        );
+        return false;
+    }
+    true
 }
 
 /// Halt on an authoritative journal or callback-delivery failure: send

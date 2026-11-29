@@ -306,6 +306,12 @@ seed = {self.seed}
     def running(self) -> bool:
         return self._process is not None and self._process.poll() is None
 
+    def _spawn_process(self, *, env: dict[str, str] | None = None) -> subprocess.Popen[Any]:
+        return runtime.start_server(
+            self._argv, cwd=runtime.REPO_ROOT, stdin=subprocess.PIPE,
+            stdout=self._log_handle, stderr=subprocess.STDOUT, start_new_session=True, env=env,
+        )
+
     def start(self, timeout: float | None = None) -> None:
         if self.running:
             raise RuntimeError("server already running")
@@ -317,14 +323,7 @@ seed = {self.seed}
         # Append: fresh run dirs start empty; restarts keep prior evidence.
         self._log_handle = self.log_path.open("ab")
         try:
-            self._process = runtime.start_server(
-                self._argv,
-                cwd=runtime.REPO_ROOT,
-                stdin=subprocess.PIPE,
-                stdout=self._log_handle,
-                stderr=subprocess.STDOUT,
-                start_new_session=True,
-            )
+            self._process = self._spawn_process()
             runtime.wait_port(self.port, limit, self._process, log_path=self.log_path)
         except BaseException:
             runtime.stop_process(self._process)
@@ -440,8 +439,7 @@ seed = {self.seed}
             returncode = proc.wait(timeout=limit)
         except subprocess.TimeoutExpired as error:
             raise RuntimeError(f"server did not exit after console stop within {limit}s") from error
-        finally:
-            self._close_handles()
+        self._close_handles()
         if returncode != 0:
             raise RuntimeError(f"server did not stop cleanly: {returncode}")
         return returncode
@@ -538,14 +536,7 @@ seed = {self.seed}
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         self._log_handle = self.log_path.open("ab")
         try:
-            self._process = runtime.start_server(
-                self._argv,
-                cwd=runtime.REPO_ROOT,
-                stdin=subprocess.PIPE,
-                stdout=self._log_handle,
-                stderr=subprocess.STDOUT,
-                start_new_session=True,
-            )
+            self._process = self._spawn_process()
             runtime.wait_port(self.port, limit, self._process, log_path=self.log_path)
         except BaseException:
             runtime.stop_process(self._process)

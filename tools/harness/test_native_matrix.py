@@ -2,6 +2,8 @@
 import hashlib
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -227,7 +229,7 @@ class NativeMatrixTests(unittest.TestCase):
                 'samples': [{'tick': 11, 'wall_us': 1000}, {'tick': 12, 'wall_us': 49999}]}
         with tempfile.TemporaryDirectory() as directory:
             log = Path(directory) / 'server.log'
-            log.write_text('INFO server started\n')
+            log.write_text('2026-11-29T18:53:17Z  WARN mc_edge::server: connection closed error=EOF\n')
             host = SimpleNamespace(running=True, _process=object(), log_path=log)
             with patch.object(native_matrix.HealthInterval, '_snapshot', return_value=baseline | {'latest_tick': None}):
                 with self.assertRaisesRegex(MissingCapability, 'missing_load_metrics_baseline'):
@@ -265,46 +267,27 @@ class NativeMatrixTests(unittest.TestCase):
             host._process = object()
             with self.assertRaisesRegex(RuntimeError, 'server_not_alive'):
                 health.finish()
-            for message in ('ERROR plugin failure', 'thread panicked at source'):
+            for message in ('ERROR plugin failure', 'thread panicked at source',
+                            '2026-11-29T18:53:17Z \x1b[31mERROR\x1b[0m mc_edge::server: halted'):
                 log.write_text(message)
                 with self.assertRaisesRegex(RuntimeError, 'server_log_error'):
                     health.verify_log()
 
-    def test_health_checks_before_and_after_restart_and_discloses_gap(self):
-        from unittest.mock import Mock, call
+    def test_bad_health_prevents_restart(self):
+        from unittest.mock import Mock
+
         lane = native_matrix.Lane(SimpleNamespace(), {'context': {'server_lifecycle': 'steady'}},
                                   Path('/unused'), Path('/unused/server'), Path('/unused/client'), 26301, 30)
-        events = Mock()
         lane.health = Mock(restart_boundaries=[])
-        kill9 = Mock(return_value={})
-        lane._record_server = Mock()
-        events.attach_mock(lane.health, 'health')
-        events.attach_mock(kill9, 'kill9')
-        lane.steps = SimpleNamespace(report={}, deadline=0)
-
-        def restart_process(host, *args, **kwargs):
-            return kill9()
-
-        with patch.object(ProtocolServer, 'kill9_restart', restart_process):
-            lane.restart(crash=True)
-        self.assertEqual(events.mock_calls, [call.health.finish(), call.health.verify_log(),
-                                            call.kill9(), call.health.begin()])
-        self.assertEqual(lane.health.restart_boundaries, [{
-            'kind': 'kill9', 'unobserved_shutdown_gap': 'between final metrics read and server stop'}])
-        health = object.__new__(native_matrix.HealthInterval)
-        health.restart_boundaries = lane.health.restart_boundaries
-        with self.assertRaisesRegex(MissingCapability, 'final_tick_to_server_stop_unobservable'):
-            health.require_complete()
-        health.restart_boundaries = []
-        health.require_complete()
         lane.health.finish.side_effect = RuntimeError('bad health')
-        kill9.reset_mock()
-        with patch.object(ProtocolServer, 'kill9_restart', restart_process):
+        with patch.object(ProtocolServer, 'kill9_restart') as restart:
             with self.assertRaisesRegex(RuntimeError, 'bad health'):
                 lane.restart(crash=True)
-        kill9.assert_not_called()
+        restart.assert_not_called()
 
-    def test_shared_domain_restarts_keep_metrics_on_both_sides_of_the_gap(self):
+    def test_shared_domain_restarts_require_complete_exit_witness(self):
+        from tools.harness import runtime
+
         def baseline(tick, instance):
             return {'latest_tick': tick, 'source_skipped_ticks_total': 0,
                     'instance_started_unix_ns': instance}
@@ -313,47 +296,92 @@ class NativeMatrixTests(unittest.TestCase):
             return dict(baseline(after + 1, instance), after_tick=after, overrun=False,
                         samples=[{'tick': after + 1, 'wall_us': 1000}])
 
-        for operation, kind in (('clean_restart', 'clean'), ('reconfigure', 'clean'),
-                                ('kill9_restart', 'kill9')):
-            with self.subTest(operation=operation), tempfile.TemporaryDirectory() as directory:
+        # Use actual process exit and SIGKILL. The fixture publishes one more
+        # tick after the HTTP anchor; dropping its sample must not hide it.
+        worker = """
+import os, struct, sys
+path = os.environ.get('KRASNOKAMEN_TICK_HEALTH_FIFO')
+stream = open(path, 'wb', buffering=0) if path else None
+if stream is not None:
+    stream.write(struct.pack('<QQQQQQ', 11, 0, 11, 1001, 12, 0))
+    if sys.argv[1] not in ('lost', 'gap'):
+        stream.write(struct.pack('<QQ', 12, 50001 if sys.argv[1] == 'slow' else 2601))
+    if sys.argv[1] == 'gap':
+        stream.write(struct.pack('<QQQQ', 13, 0, 13, 1001))
+if sys.argv[2] == 'True' and sys.argv[1] == 'successor_error':
+    print('ERROR successor recovery error', flush=True)
+print(f'witness ready {os.getpid()}', flush=True)
+sys.stdin.readline()
+"""
+
+        def ready(port, limit, process, *, log_path):
+            def reached():
+                text = log_path.read_text()
+                return f'witness ready {process.pid}' in text, text
+            runtime.wait_for_path_condition(log_path, limit, reached, process=process)
+
+        def console(host, *args, **kwargs):
+            host._process.stdin.write(b'stop\n')
+            host._process.stdin.flush()
+
+        for operation, kind, fault in (
+            ('clean_restart', 'clean', 'none'),
+            ('reconfigure', 'clean', 'none'),
+            ('kill9_restart', 'kill9', 'none'),
+            ('kill9_restart', 'kill9', 'successor_error'),
+            ('kill9_restart', 'kill9', 'lost'),
+            ('kill9_restart', 'kill9', 'gap'),
+            ('clean_restart', 'clean', 'slow'),
+        ):
+            with self.subTest(operation=operation, fault=fault), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 run = SimpleNamespace(commands=[], cwds=[], exits=[], logs=[])
                 row = {'context': {'server_lifecycle': 'steady'}}
-                lane = native_matrix.Lane(run, row, root, root/'server', root/'client', 26301, 30)
-                ctx = MatrixContext(row, lane.host, [], root)
-                ctx.server.log_path.write_text('INFO ready\n')
+                lane = native_matrix.Lane(run, row, root, Path(sys.executable), root/'client', 26301, 5)
+                host = MatrixContext(row, lane.host, [], root).server
+                host.vanilla_data = host.plugins_dir = root
+                host.dashboard_port = 26302
 
-                def start(host, timeout=None):
-                    host._process = SimpleNamespace(poll=lambda: None)
+                def spawn(argv, **kwargs):
+                    return subprocess.Popen([sys.executable, '-c', worker, fault, str(lane.round > 0)], **kwargs)
 
-                def stop(host, timeout=None):
-                    host._process = None
-                    return 0
+                def restart():
+                    if operation == 'reconfigure':
+                        host.reconfigure({'server': {'max_players': 4}})
+                    else:
+                        getattr(host, operation)()
 
-                def kill9(host, timeout=None, *, mutation_tick_bounds=None):
-                    stop(host)
-                    start(host)
-                    return {'old_exit': -9}
-
-                start(ctx.server)
-                with patch.object(ProtocolServer, 'start', start), \
-                     patch.object(ProtocolServer, 'stop', stop), \
-                     patch.object(ProtocolServer, 'kill9_restart', kill9), \
+                with patch.object(runtime, 'start_server', side_effect=spawn), \
+                     patch.object(runtime, 'wait_port', side_effect=ready), \
+                     patch.object(native_matrix.ProtocolServer, 'console', console), \
                      patch.object(native_matrix.HealthInterval, '_snapshot',
                                   side_effect=[baseline(10, 42), sample(10, 42),
-                                               baseline(11, 43), sample(11, 43)]):
-                    lane.health = native_matrix.HealthInterval(ctx.server)
-                    if operation == 'reconfigure':
-                        ctx.server.reconfigure({'server': {'max_players': 4}})
-                    else:
-                        getattr(ctx.server, operation)()
-                    self.assertEqual(lane.health.restart_boundaries, [{
-                        'kind': kind, 'unobserved_shutdown_gap': 'between final metrics read and server stop'}])
+                                               baseline(11, 43), sample(11, 43)]), host:
+                    host.start()
+                    lane.health = native_matrix.HealthInterval(host)
+                    if fault in {'lost', 'gap'}:
+                        with self.assertRaisesRegex(MissingCapability, 'missing_terminal_tick_sample:12'):
+                            restart()
+                        with self.assertRaisesRegex(MissingCapability, 'final_tick_to_server_stop_unobservable'):
+                            lane.health.require_complete()
+                        continue
+                    if fault == 'slow':
+                        with self.assertRaisesRegex(RuntimeError, 'tick_mspt_at_least_50:12:50000'):
+                            restart()
+                        continue
+                    restart()
                     lane.health.finish()
-                    self.assertEqual([segment['samples'] for segment in lane.health.segments],
-                                     [[{'tick': 11, 'wall_us': 1000}], [{'tick': 12, 'wall_us': 1000}]])
-                    with self.assertRaisesRegex(MissingCapability, 'final_tick_to_server_stop_unobservable'):
-                        lane.health.require_complete()
+                    lane.health.require_complete()
+                    boundary, = lane.health.restart_boundaries
+                    self.assertEqual(boundary['kind'], kind)
+                    self.assertEqual(boundary['exit_code'], -9 if kind == 'kill9' else 0)
+                    self.assertEqual(boundary['final_http_tick'], 11)
+                    self.assertEqual(boundary['terminal_tick'], 12)
+                    self.assertEqual(boundary['shutdown_samples'], [{'tick': 12, 'wall_us': 2600}])
+                    self.assertEqual([segment['last_tick'] for segment in lane.health.segments], [11, 12])
+                    if fault == 'successor_error':
+                        with self.assertRaisesRegex(RuntimeError, 'server_log_error:ERROR successor recovery error'):
+                            lane.health.verify_log()
 
 
     def test_native_selection_preserves_windows_as_explicit_blockers(self):

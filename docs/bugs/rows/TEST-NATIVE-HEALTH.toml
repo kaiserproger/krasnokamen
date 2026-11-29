@@ -8,13 +8,13 @@ status = "open"
 source = "/run/media/kaiserroman/games/solaris-work/BUGS.md#TEST-NATIVE-HEALTH"
 regression = [
     "python:tools.harness.test_native_matrix:NativeMatrixTests.test_health_interval_requires_live_complete_below_budget_samples_and_clean_log",
-    "python:tools.harness.test_native_matrix:NativeMatrixTests.test_health_checks_before_and_after_restart_and_discloses_gap",
+    "python:tools.harness.test_native_matrix:NativeMatrixTests.test_bad_health_prevents_restart",
     "python:tools.harness.test_native_matrix:NativeMatrixTests.test_health_rejects_frozen_server_despite_client_ticks",
     "python:tools.harness.test_native_matrix:NativeMatrixTests.test_wave_never_credits_missing_slow_or_restart_gap_health",
     "python:tools.harness.test_native_matrix:NativeMatrixTests.test_unoverridden_wave_uses_frozen_matrix_and_receipt_paths",
-    "python:tools.harness.test_native_matrix:NativeMatrixTests.test_shared_domain_restarts_keep_metrics_on_both_sides_of_the_gap",
+    "python:tools.harness.test_native_matrix:NativeMatrixTests.test_shared_domain_restarts_require_complete_exit_witness",
 ]
-repro_check = "A passed full native-matrix wave must cover the restart boundary. The canonical no-override invocation and the health checks around adapter-initiated restarts have focused controls (receipts/NativeHealthPort/red.log and green.log), but neither observes the ticks from the final HTTP metrics read to process exit. The restart receipt still records that gap; mc-edge has no terminal metrics document and SIGKILL cannot flush one. Closure needs a loss-detecting process-boundary observation and a passing full real-client wave, not just green harness tests."
+repro_check = "A passed canonical full native-matrix wave must cover restart health. The tick owner now sends admission and completion records to a harness-owned FIFO; the restart oracle cross-checks the final HTTP sample and verifies the suffix through process exit. A missing terminal sample still blocks the row. The focused process controls are not full-wave acceptance: the frozen wave still has Windows, malformed-packet and slow-reader blockers."
 fix_commit = "ef67d139e"
 failing_first = "reported"
 # REVERSAL WITHDRAWN (Main, 2026-11-28): the rebuilt patch's minus side does not exist in
