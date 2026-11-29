@@ -353,10 +353,13 @@ def scenario(probe: ProbeSteps, artifact: Path, world: Path, address: str,
     fenced("Round3bBegin")
     probe.fixture("datapack enable file/madeit")
     says_after("reload_enabled_the_created_pack", "Round3bBegin", "file/madeit", "already enabled")
-    (packs_dir / "madeit" / "pack.mcmeta").write_text('{"pack": {')
+    madeit_metadata = packs_dir / "madeit" / "pack.mcmeta"
+    original_metadata = madeit_metadata.read_bytes()
+    madeit_metadata.write_text('{"pack": {')
     fenced("Round4Begin")
     probe.fixture("datapack list enabled")
     says_after("list_keeps_a_selected_pack_that_no_longer_reads", "Round4Begin", "enabled", "file/madeit")
+    madeit_metadata.write_bytes(original_metadata)
 
     # DATAPACK-NEW-PACK-WORLDGEN-SKIP: a pack newly found on disk whose worldgen inputs this
     # server cannot prepare is skipped and named, so it stops neither a start nor a reload. The
