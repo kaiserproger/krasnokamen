@@ -1328,6 +1328,15 @@ SCENARIOS: dict[str, Scenario] = {
         proves="the pot's side band changes when the block entity carries bare-id sherds, so the renderer accepts the component shape 26.3 sends",
         limits="one pot, one camera, the block surface only; the item/pot-in-hand surface is unit-covered by decorated_pot_item_bakes_all_sides_and_received_sherds, and the exact vanilla pattern placement is not asserted",
     ),
+    "native-decorated-pot-neck": _entry(
+        id="native-decorated-pot-neck", summary="A decorated pot neck stands above its body",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-decorated-pot-neck", requires=("xvfb",),
+        sources=("tools/harness/decorated_pot_scene.json", "tools/harness/backends/scene_shot_checks.py"),
+        fixture="private native client, one decorated pot at a fixed position and camera",
+        proves="terracotta neck pixels are visible above the pot body in the captured frame",
+        limits="one placed pot and one camera; the neck's exact shape and other surfaces are not asserted",
+    ),
     "native-element-emission": _entry(
         id="native-element-emission", summary="A model element's light_emission draws full-bright at night",
         owner="core:harness", evidence="graphical", profile="scene-shot",

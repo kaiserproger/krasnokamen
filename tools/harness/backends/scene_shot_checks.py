@@ -718,6 +718,20 @@ def check_decorated_pot(probe: ProbeSteps, artifact: Path) -> None:
     probe.check("pot_side_pattern_changed", changed > 300)
 
 
+def check_decorated_pot_neck(probe: ProbeSteps, artifact: Path) -> None:
+    """A raised neck must appear above the pot body at the fixed fixture camera."""
+    check_decorated_pot(probe, artifact)
+    shots = _qa._load_shots(probe, artifact, ("pot-plain",))
+    box = (600, 250, 680, 280)
+    pixels = sum(
+        1 for r, g, b in shots["pot-plain"][1].crop(box).getdata()
+        if r > 60 and r > g + 12 and b < r
+    )
+    probe.report["decorated_pot_neck_roi"] = list(box)
+    probe.report["decorated_pot_neck_pixels"] = pixels
+    probe.check("pot_neck_above_body", pixels > 1800)
+
+
 def check_structure_box(probe: ProbeSteps, artifact: Path) -> None:
     """MODEL-BLOCK-ENTITY-DRAW: a spectator's structure block draws its received wire box.
 

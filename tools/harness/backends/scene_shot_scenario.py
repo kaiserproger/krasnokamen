@@ -24,7 +24,7 @@ from .gameplay import prepare_operator_fixture
 from .probe_steps import ProbeSteps
 from . import scene_shot as _qa
 from .scene_shot_checks import (
-    check_263_entity_rigs, check_crowd_stream, check_decorated_pot, check_dynamic_context, check_elytra,
+    check_263_entity_rigs, check_crowd_stream, check_decorated_pot, check_decorated_pot_neck, check_dynamic_context, check_elytra,
     check_entity_visuals,
     check_element_emission, check_entity_relative_trajectory, check_gait_spider, check_held_tool_rest,
     check_item_bars, check_pig_saddle, check_pane_gui, check_entity_camel_husk,
@@ -93,6 +93,7 @@ NAMED_FIXTURES = {
     "native-item-pose": "item_pose_scene.json",
     "native-shade-override": "shade_override_scene.json",
     "native-decorated-pot": "decorated_pot_scene.json",
+    "native-decorated-pot-neck": "decorated_pot_scene.json",
     "native-pig-saddle": "pig_saddle_scene.json",
     "native-element-emission": "element_emission_scene.json",
     "native-use-pose": "use_pose_scene.json",
@@ -530,6 +531,8 @@ def run(
                 check_shade_override(probe, artifact)
             elif ctx.scenario_id == "native-decorated-pot":
                 check_decorated_pot(probe, artifact)
+            elif ctx.scenario_id == "native-decorated-pot-neck":
+                check_decorated_pot_neck(probe, artifact)
             elif ctx.scenario_id == "native-pig-saddle":
                 check_pig_saddle(probe, artifact)
             elif ctx.scenario_id == "native-use-pose":
