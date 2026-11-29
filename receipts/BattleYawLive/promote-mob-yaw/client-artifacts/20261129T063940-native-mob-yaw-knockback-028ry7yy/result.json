@@ -1,0 +1,179 @@
+{
+  "client": "native",
+  "client_binary": {
+    "dirty": false,
+    "head": "ff677dfca12f88f43761a906b44787ca9ebb0a51",
+    "manifest_path": "/run/media/kaiserroman/games/solaris-work/pins/ff677dfca12f-client-x86_64-unknown-linux-gnu-incr/manifest.json",
+    "path": "/run/media/kaiserroman/games/solaris-work/pins/ff677dfca12f-client-x86_64-unknown-linux-gnu-incr/krasnokamen-client",
+    "sha256": "efde6b9008b45f41d734e4089f62596f870720597c86a3b15e4e2820b3ed4b13"
+  },
+  "commands": [
+    [
+      "/run/media/kaiserroman/games/solaris-work/pins/dcbf31b4dcf7-server-x86_64-unknown-linux-gnu/krasnokamen",
+      "--config",
+      "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T063940-native-mob-yaw-knockback-028ry7yy/scene-shot.toml",
+      "--no-console"
+    ],
+    [
+      "/run/media/kaiserroman/games/solaris-work/pins/ff677dfca12f-client-x86_64-unknown-linux-gnu-incr/krasnokamen-client",
+      "play",
+      "--profile",
+      "offline-test",
+      "--server",
+      "127.0.0.1:51707",
+      "--username",
+      "SceneShot",
+      "--automation",
+      "--mcp-http",
+      "127.0.0.1:0",
+      "--windowed",
+      "--data-dir",
+      "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data",
+      "--runtime-dir",
+      "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-i39jj3ns/runtime",
+      "--artifact-dir",
+      "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-i39jj3ns/artifacts"
+    ]
+  ],
+  "details": {
+    "artifact_dir": "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-i39jj3ns/artifacts",
+    "binary_path": "/run/media/kaiserroman/games/solaris-work/pins/ff677dfca12f-client-x86_64-unknown-linux-gnu-incr/krasnokamen-client",
+    "binary_sha256": "efde6b9008b45f41d734e4089f62596f870720597c86a3b15e4e2820b3ed4b13",
+    "binary_status": "ready",
+    "client_latency_ms": 0,
+    "command_index": 1,
+    "descriptor": {
+      "endpoint": "http://127.0.0.1:35627/mcp",
+      "instance_id": "native-3295532-1795934387650894681",
+      "pid": 3295532,
+      "profile": "offline-test",
+      "protocol_versions": [
+        "2025-11-25"
+      ],
+      "started_unix_ms": "1795934389354",
+      "token_file": "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-i39jj3ns/runtime/native-3295532-1795934387650894681.token"
+    },
+    "descriptor_path": "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-i39jj3ns/runtime/native-3295532-1795934387650894681.json",
+    "headless": false,
+    "initialized": true,
+    "launch_status": "ready",
+    "log": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T063940-native-mob-yaw-knockback-028ry7yy/native-client.log",
+    "named_scenario": {
+      "commands_cwd": [
+        "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate",
+        "/run/media/kaiserroman/games/solaris-work/solaris-client"
+      ],
+      "does_not_prove": "one no-look-target push; yaw comes from the client's entity snapshots, not a pixel comparison",
+      "evidence": "graphical",
+      "expected_tests": [],
+      "fixture": "private windowed native client and one NoAI cow; a sourced damage command knocks it east",
+      "id": "native-mob-yaw-knockback",
+      "manifest": null,
+      "prerequisites": [
+        "xvfb"
+      ],
+      "profile": "scene-shot",
+      "proves": "the same cow moves sideways without turning its received body yaw toward the knockback",
+      "repo_revisions": {
+        "krasnokamen": "dcbf31b4dcf7ffc6cc8d6d3e26a5934ee21bd7fa",
+        "krasnokamen-default-plugins": "635a05dc93552df3e0e69c96970cf3402c94caf7",
+        "krasnokamen-loader": "d508697926173402fb8b52ca4a2d90492127c675"
+      },
+      "scenario_id": "native-mob-yaw-knockback",
+      "seed": null,
+      "selector": [],
+      "sources": [
+        "tools/harness/mob_yaw_knockback_scene.json",
+        "tools/harness/backends/rotation_scene_checks.py"
+      ]
+    },
+    "operator_fixture": [
+      {
+        "bypassesPlayerLimit": false,
+        "level": 4,
+        "name": "SceneShot",
+        "uuid": "313555a5-c3e0-3d79-b235-d5e2250f2842"
+      }
+    ],
+    "operator_fixture_path": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T063940-native-mob-yaw-knockback-028ry7yy/ops.json",
+    "pid": 3295532,
+    "protocol_version": "2025-11-25",
+    "resource_paths": {
+      "KRASNOKAMEN_CLIENT_ASSET_INDEX": "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data/assets/asset-index.json",
+      "KRASNOKAMEN_CLIENT_ASSET_ROOT": "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data/assets",
+      "KRASNOKAMEN_CLIENT_DATA_DIR": "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data/data/vanilla",
+      "KRASNOKAMEN_CLIENT_RESOURCE_ROOT": "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data/resources"
+    },
+    "root": "/run/media/kaiserroman/games/solaris-work/solaris-client",
+    "runtime_dir": "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-i39jj3ns/runtime",
+    "scenario": {
+      "assertions": {
+        "in_play": true,
+        "yaw_ignores_knockback": true
+      },
+      "fixture_commands": [],
+      "id": "scene-shot",
+      "knockback_yaw": {
+        "steps_xz": [
+          [
+            1.09521484375,
+            0.0
+          ],
+          [
+            1.447265625,
+            0.0
+          ]
+        ],
+        "uuid": "8c981a7f-e990-4437-9b28-7de104b1db51",
+        "yaw_deltas": [
+          0.0,
+          0.0
+        ]
+      },
+      "passed": true
+    },
+    "screenshots": [
+      "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T063940-native-mob-yaw-knockback-028ry7yy/screenshots/cow-before.png",
+      "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T063940-native-mob-yaw-knockback-028ry7yy/screenshots/cow-after-3.png",
+      "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T063940-native-mob-yaw-knockback-028ry7yy/screenshots/cow-after-9.png"
+    ],
+    "seed": 935,
+    "server_binary_path": "/run/media/kaiserroman/games/solaris-work/pins/dcbf31b4dcf7-server-x86_64-unknown-linux-gnu/krasnokamen",
+    "server_binary_sha256": "ed586999b4cbb3c2bb85cf8c01a20b56b5da6f70b446309a64289467af33cd4b",
+    "settings": {
+      "fov": 70,
+      "render_distance": 6
+    },
+    "settings_path": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T063940-native-mob-yaw-knockback-028ry7yy/xdg/krasnokamen-client/client-settings.json",
+    "settings_sha256": "2d598b5acd8c8f3c2b6c11111c42e44cae974fd29fa526c3c839d9f12d1b9689",
+    "validation_mode": "graphical",
+    "window_focus": {
+      "display": ":113",
+      "mechanism": "XRaiseWindow+XSetInputFocus",
+      "pid": 3295532,
+      "window_id": 2097154,
+      "x_server_focus_verified": true
+    }
+  },
+  "duration_seconds": 20.892,
+  "ended_at": "2026-11-29T06:40:01+00:00",
+  "error": null,
+  "exits": [
+    0,
+    -15
+  ],
+  "logs": [
+    "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T063940-native-mob-yaw-knockback-028ry7yy/server.log",
+    "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T063940-native-mob-yaw-knockback-028ry7yy/xvfb.log",
+    ".analysis/validation/20261129T063940-native-mob-yaw-knockback-028ry7yy/native-client.log"
+  ],
+  "profile": "scene-shot",
+  "scope": "real-client",
+  "started_at": "2026-11-29T06:39:40+00:00",
+  "status": "passed",
+  "tree": {
+    "dirty": false,
+    "head": "dcbf31b4dcf7ffc6cc8d6d3e26a5934ee21bd7fa",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}

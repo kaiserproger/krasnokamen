@@ -1,0 +1,180 @@
+{
+  "id": "MOB-YAW-FACES-POST-COLLISION-VELOCITY",
+  "verdict": "promoted",
+  "fix_commit": "patch:181d57deb145b3b3ba396058e200e9fa48c70a36d7ad35500fa8080e151b42e4",
+  "fix_commit_full": "patch:181d57deb145b3b3ba396058e200e9fa48c70a36d7ad35500fa8080e151b42e4",
+  "promoted_at": "2026-11-29T06:40:03+00:00",
+  "tree_head": "dcbf31b4dcf7ffc6cc8d6d3e26a5934ee21bd7fa",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "469a8fc0a4bbc58e44450f79d98b9302631cf9e4b5427163feaf3346d60bdb31",
+  "control_tree_head": "dcbf31b4dcf7ffc6cc8d6d3e26a5934ee21bd7fa",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "181d57deb145b3b3ba396058e200e9fa48c70a36d7ad35500fa8080e151b42e4",
+  "reversed_files": [
+    "crates/mc-core/src/entity_motion.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:entity_motion_tests::move_facing_head_follows_the_body_at_the_vanilla_rate": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/entity_motion_tests.rs",
+        "line": 894,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "cargo:mc-core:entities::tests::apply_motion_result_keeps_the_head_separate_from_the_body": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:entity_motion_tests::move_facing_steady_walk_keeps_the_old_yaw_and_pitch": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:entity_motion_tests::move_facing_holds_below_the_vanilla_dead_zone": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/entity_motion_tests.rs",
+        "line": 724,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "cargo:mc-core:tick::entity_phase::entity_phase_tests::standing_battle_row_keeps_the_legacy_facing_on_an_impulse": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:entity_motion_tests::stationary_body_holds_its_facing_while_the_head_settles": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:entity_motion_tests::move_facing_faces_the_wanted_direction_not_the_resolved_step": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/entity_motion_tests.rs",
+        "line": 703,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "cargo:mc-core:entity_motion_tests::move_facing_ignores_a_knockback": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/entity_motion_tests.rs",
+        "line": 747,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "cargo:mc-core:entity_motion_tests::standing_battle_row_keeps_the_legacy_facing_on_an_impulse": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:entity_motion_tests::move_facing_follows_the_swim_detour_around_a_wall": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:entity_motion_tests::unloaded_column_settles_the_head_on_the_body": {
+      "state": "green",
+      "detail": ""
+    },
+    "harness:scene-shot:native-mob-yaw-knockback": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-mob-yaw-knockback --client native --windowed exited 1; see /run/media/kaiserroman/games/solaris-work/wt/BattleYawLive/.analysis/validation/20261129T063220-ledger-promote-wfbj0v78/regressions-client-6.log",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/BattleYawLive/.analysis/validation/20261129T063220-ledger-promote-wfbj0v78/client-artifacts/20261129T063845-native-mob-yaw-knockback-g0uw3xg5/result.json",
+      "assertion": {
+        "name": "yaw_ignores_knockback"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:entity_motion_tests::move_facing_head_follows_the_body_at_the_vanilla_rate": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:entities::tests::apply_motion_result_keeps_the_head_separate_from_the_body": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:entity_motion_tests::move_facing_steady_walk_keeps_the_old_yaw_and_pitch": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:entity_motion_tests::move_facing_holds_below_the_vanilla_dead_zone": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:tick::entity_phase::entity_phase_tests::standing_battle_row_keeps_the_legacy_facing_on_an_impulse": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:entity_motion_tests::stationary_body_holds_its_facing_while_the_head_settles": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:entity_motion_tests::move_facing_faces_the_wanted_direction_not_the_resolved_step": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:entity_motion_tests::move_facing_ignores_a_knockback": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:entity_motion_tests::standing_battle_row_keeps_the_legacy_facing_on_an_impulse": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:entity_motion_tests::move_facing_follows_the_swim_detour_around_a_wall": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:entity_motion_tests::unloaded_column_settles_the_head_on_the_body": {
+      "state": "green",
+      "detail": ""
+    },
+    "harness:scene-shot:native-mob-yaw-knockback": {
+      "state": "green",
+      "detail": "",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/BattleYawLive/.analysis/validation/20261129T063220-ledger-promote-wfbj0v78/client-artifacts/20261129T063940-native-mob-yaw-knockback-028ry7yy/result.json"
+    }
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/BattleYawLive/.analysis/validation/20261129T062207-native-mob-yaw-knockback-nvoemqee/result.json",
+    "tree_head": "dcbf31b4dcf7ffc6cc8d6d3e26a5934ee21bd7fa",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "ed586999b4cbb3c2bb85cf8c01a20b56b5da6f70b446309a64289467af33cd4b",
+    "covers": [
+      "harness:scene-shot:native-mob-yaw-knockback"
+    ],
+    "profile": "scene-shot"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11166,
+      "after": 11166,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/BattleYawLive/.analysis/validation/20261129T063220-ledger-promote-wfbj0v78"
+}

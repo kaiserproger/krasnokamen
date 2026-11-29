@@ -1,0 +1,3 @@
+[harness] run scenario=native-mob-yaw-knockback profile=scene-shot evidence=graphical artifact=/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T063845-native-mob-yaw-knockback-g0uw3xg5
+[harness] FAIL profile=scene-shot status=failed artifact=/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T063845-native-mob-yaw-knockback-g0uw3xg5 in 26.4s
+[harness] error: scene-shot assertion failed: yaw_ignores_knockback

@@ -1,0 +1,27 @@
+{
+  "id": "scene-shot",
+  "passed": false,
+  "assertions": {
+    "in_play": true,
+    "yaw_ignores_knockback": false
+  },
+  "fixture_commands": [],
+  "knockback_yaw": {
+    "uuid": "7a26dcff-1d39-42f9-b6dd-ac9ff655288d",
+    "steps_xz": [
+      [
+        1.09521484375,
+        0.0
+      ],
+      [
+        1.447265625,
+        0.0
+      ]
+    ],
+    "yaw_deltas": [
+      -90.0,
+      -90.0
+    ]
+  },
+  "error": "RuntimeError: scene-shot assertion failed: yaw_ignores_knockback"
+}
