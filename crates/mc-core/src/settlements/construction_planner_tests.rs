@@ -162,8 +162,7 @@ fn partial_birch_house_bill_drives_the_same_family_as_funded_construction() {
     }));
 }
 
-#[test]
-fn optional_lamps_do_not_borrow_the_worker_funding_the_next_house() {
+fn lamp_with_housing_demand() -> (TickState, SettlementId, crate::entities::EntitySlot) {
     use crate::settlements::allocator::tests::block;
     let (mut state, id, worker) = fixture();
     open_plan(&mut state);
@@ -191,10 +190,6 @@ fn optional_lamps_do_not_borrow_the_worker_funding_the_next_house() {
         [2, 201, 8],
     )
     .unwrap();
-    let v = state.entities.row_mut(worker).villager.as_mut().unwrap();
-    v.data.profession = Profession::Lumberjack;
-    v.job_site = Some(crate::boundary::BlockPos { x: 2, y: 201, z: 8 });
-    v.job_site_dimension = state.dimension.name().into();
     let stock: Vec<_> = [
         ("birch_log", 10),
         ("cobblestone", 64),
@@ -222,6 +217,16 @@ fn optional_lamps_do_not_borrow_the_worker_funding_the_next_house() {
     for stack in slots.iter_mut().filter(|stack| stack.count > 0) {
         stack.count = (stack.count * 2).min(64);
     }
+    (state, id, worker)
+}
+
+#[test]
+fn optional_lamps_do_not_borrow_the_worker_funding_the_next_house() {
+    let (mut state, id, worker) = lamp_with_housing_demand();
+    let v = state.entities.row_mut(worker).villager.as_mut().unwrap();
+    v.data.profession = Profession::Lumberjack;
+    v.job_site = Some(crate::boundary::BlockPos { x: 2, y: 201, z: 8 });
+    v.job_site_dimension = state.dimension.name().into();
     let images = executor::source_images(&state, id);
     assert_eq!(needed_gatherer(&state, id), Some(Profession::Lumberjack));
     assert_eq!(
@@ -247,6 +252,40 @@ fn optional_lamps_do_not_borrow_the_worker_funding_the_next_house() {
             .data
             .profession,
         Profession::Lumberjack
+    );
+}
+
+#[test]
+fn optional_lamps_wait_for_an_unstaffed_active_source() {
+    let (mut state, id, worker) = lamp_with_housing_demand();
+    let v = state.entities.row_mut(worker).villager.as_mut().unwrap();
+    v.data.profession = Profession::None;
+    v.job_site = None;
+    let record = state.settlements.get(id).unwrap();
+    let images = executor::source_images(&state, id);
+    assert_eq!(needed_gatherer(&state, id), Some(Profession::Lumberjack));
+    assert_eq!(
+        street_site(&state, record, &images).unwrap().project.blueprint,
+        layout::LAMP,
+        "the street lane has a real funded lot"
+    );
+    // The construction pass must not use the only worker while the active
+    // source has yet to claim them (for example, after a denied route probe).
+    plan(&mut state, id);
+    let record = state.settlements.get_mut(id).unwrap();
+    assert!(
+        record.projects.is_empty(),
+        "optional work took the housing supply worker: {:?}", record.projects
+    );
+
+    record
+        .buildings
+        .retain(|_, building| building.kind != BuildingKind::LumberCamp);
+    plan(&mut state, id);
+    assert_eq!(
+        state.settlements.get(id).unwrap().projects[0].blueprint,
+        layout::LAMP,
+        "a demand with no source must not hold street work"
     );
 }
 

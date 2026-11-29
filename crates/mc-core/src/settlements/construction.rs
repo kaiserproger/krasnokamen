@@ -1726,10 +1726,6 @@ fn plan_pass_observed(
     if residents == 0 {
         finish!("no_residents", false);
     }
-    // Keep the priority material worker out of optional street work, not out
-    // of the entire planner: another resident can build a funded later kind.
-    let gathering = gatherer_demand(state, record, &images)
-        .is_some_and(|profession| has_staffed_gatherer(state, id, profession));
     // Housing gets its own bounded scan. If it has no site, ordinary funded
     // candidates still get their shared scan in this same planning pass. Both
     // read and extend the same runtime-only sweep scratch.
@@ -1853,8 +1849,8 @@ fn plan_pass_observed(
     }
     // The wall, its gates and the well come before street work: the streets
     // reach every standing building in the radius and owe work without end,
-    // the fortification is a bounded list that the world itself shortens. A
-    // staffed gatherer holds back the streets only, never the fortification:
+    // the fortification is a bounded list that the world itself shortens.
+    // Extraction demand holds back streets only, never the fortification:
     // that list is bounded and funded, and another resident can build it. The
     // 2026-11-24 perimeter gate stood still for 1580 s with a staffed Miner (a
     // certified natural Mine) while 768 cobblestone waited in storage.
@@ -1864,7 +1860,16 @@ fn plan_pass_observed(
             begin_cells(state, site.project, site.bounds, site.cells)
         );
     }
-    if gathering {
+    // An active source may need another staffing pass. Starting an optional
+    // street in that gap can bind the available recruit as a Builder instead.
+    if gatherer_demand(state, record, &images).is_some_and(|profession| {
+        record.buildings.values().any(|building| {
+            building.kind.profession() == Some(profession)
+                && building.work_points.iter().any(|[x, _, z]| {
+                    state.world.is_active(x.div_euclid(16), z.div_euclid(16))
+                })
+        })
+    }) {
         finish!("gathering", false);
     }
     let Some(site) = street_site(state, record, &images) else {
