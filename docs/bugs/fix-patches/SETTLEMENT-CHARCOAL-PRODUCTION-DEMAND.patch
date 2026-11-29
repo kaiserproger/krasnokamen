@@ -6,8 +6,8 @@ index a7e89e0ba..458d62fd3 100644
  }
  
  impl Product {
--    pub(crate) const TENDED: [Self; 3] = [Self::Iron, Self::Charcoal, Self::Stone];
-+    pub(crate) const TENDED: [Self; 2] = [Self::Iron, Self::Stone];
+-    pub(crate) const TENDED: [Self; 2] = [Self::Iron, Self::Stone];
++    pub(crate) const TENDED: [Self; 3] = [Self::Iron, Self::Charcoal, Self::Stone];
  
      pub(crate) fn recipe(
          self,
