@@ -1,9 +1,11 @@
 //! Construction demand and the shared reservation for tended furnaces.
 use super::{BuildingKind, access, catalog, needed_kinds};
 use crate::plugin_structures::settlement_builds as executor;
+use crate::registry::Product;
 use crate::settlements::SettlementId;
 use crate::settlements::inventory;
 use crate::tick::TickState;
+use mc_data::recipes::{CookingKind, furnace_fuel_ticks};
 
 fn units(bill: &[(u32, u32)], item: u32) -> u32 {
     bill.iter()
@@ -89,9 +91,26 @@ fn free_build_stock(state: &TickState, id: SettlementId) -> std::collections::BT
 pub(crate) fn furnace_fuel_surplus(
     state: &TickState,
     id: SettlementId,
+    product: Product,
     carried_fuel: impl Iterator<Item = (u32, u32)>,
 ) -> Option<std::collections::BTreeMap<u32, u64>> {
     let mut bill = super::joint_active_bill(state, id)?;
+    let mut stock = free_build_stock(state, id);
+    let mut masonry_burn = if product == Product::Charcoal && !bill.is_empty() {
+        Product::Stone
+            .recipe(&state.registry, None)
+            .map_or(0, |stone| {
+                let demand =
+                    state
+                        .registry
+                        .construction_crafting
+                        .stone_demand(stone.output, &bill, || &stock);
+                let banked = stock.get(&stone.output).copied().unwrap_or(0);
+                u64::from(demand).saturating_sub(banked) * u64::from(stone.cook_ticks)
+            })
+    } else {
+        0
+    };
     if let Some(fuel) = state.registry.construction_crafting.torch_fuel {
         let need = house_torches(state, id, fuel.torch);
         if let Some((_, active)) = bill.iter_mut().find(|(item, _)| *item == fuel.torch) {
@@ -100,7 +119,6 @@ pub(crate) fn furnace_fuel_surplus(
             bill.push((fuel.torch, need));
         }
     }
-    let mut stock = free_build_stock(state, id);
     for (item, count) in carried_fuel {
         *stock.entry(item).or_default() += u64::from(count);
     }
@@ -108,5 +126,25 @@ pub(crate) fn furnace_fuel_surplus(
         .registry
         .construction_crafting
         .reserve_fuel_inputs(&bill, &mut stock);
+    // Charcoal spends the same stock twice, as input and as fuel. Keep enough
+    // whole fuel items in the bank for active masonry before either debit.
+    // Do not credit heat already burning: it decays while the tender walks.
+    for (&item, units) in &mut stock {
+        if masonry_burn == 0 {
+            break;
+        }
+        if *units == 0 {
+            continue;
+        }
+        let Some(ticks) = furnace_fuel_ticks(&state.registry.tags, CookingKind::Furnace, item)
+            .filter(|&ticks| ticks > 0)
+        else {
+            continue;
+        };
+        let ticks = ticks as u64;
+        let reserved = (*units).min(masonry_burn.div_ceil(ticks));
+        *units -= reserved;
+        masonry_burn = masonry_burn.saturating_sub(reserved * ticks);
+    }
     Some(stock)
 }

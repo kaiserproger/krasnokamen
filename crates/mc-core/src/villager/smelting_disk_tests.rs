@@ -109,6 +109,109 @@ fn disk_setup(config: &CoreConfig) -> (TickState, EntityId, EntityId) {
 }
 
 #[test]
+fn charcoal_review_short_fuel_cannot_strand_a_reopened_furnace() {
+    use crate::settlements::construction::{cancel_pending, smelting_tests::start_bill};
+    use mc_inventory::furnace::INPUT;
+    let directory = tempfile::tempdir().unwrap();
+    let config = CoreConfig::new(directory.path().to_path_buf(), 42);
+    let (mut state, worker, _) = disk_setup(&config);
+    let slot = state.entities.slot_of(worker).unwrap();
+    let uuid = state.entities.row(slot).uuid;
+    state.day_time = 3_000;
+    let id = state
+        .entities
+        .row(slot)
+        .villager
+        .as_ref()
+        .unwrap()
+        .settlement
+        .unwrap();
+    cancel_pending(&mut state, id).unwrap();
+    let item = |name| mining::item_id(&state, name).unwrap();
+    let (log, stick, cobble, torch, stone, coal) = (
+        item("oak_log"),
+        item("stick"),
+        item("cobblestone"),
+        item("torch"),
+        item("stone"),
+        item("coal"),
+    );
+    let slots = &mut state.block_entities.get_mut(&CHEST).unwrap().slots;
+    slots[..3].clone_from_slice(&[
+        ItemStack::new(log, 1),
+        ItemStack::new(stick, 2),
+        ItemStack::EMPTY,
+    ]);
+    let mut writes = Vec::new();
+    let mut loaded = false;
+    for _ in 0..20 {
+        if !loaded && let Some(at) = tend(&mut state, slot) {
+            arrive(&mut state, slot, [at.x, at.y, at.z]);
+        }
+        // After insertion only the furnace clock runs out, without a tender.
+        loaded |= !state.block_entities[&FURNACE].slots[INPUT].is_empty();
+        crate::tick::tick_furnaces(
+            &mut state,
+            &mut writes,
+            Some((mc_world::ChunkPos { x: 0, z: 0 }, 20)),
+        );
+        for (at, block) in writes.drain(..) {
+            state.world.set_block(at.x, at.y, at.z, block);
+        }
+        state.world.fold_overlay();
+        state.tick += 20;
+    }
+    let registry = std::sync::Arc::clone(&state.registry);
+    checkpoint(&mut state, &config);
+    drop(state);
+    let mut state = crate::core::recover_dimension_state(&config, Dimension::Overworld).unwrap();
+    state.registry = registry;
+    activate(&mut state);
+    crate::tick::sync_chunk_block_entities(&mut state);
+    let stranded = !state.block_entities[&FURNACE].slots[INPUT].is_empty();
+    let slots = &mut state.block_entities.get_mut(&CHEST).unwrap().slots;
+    slots[3] = ItemStack::new(torch, 3);
+    slots[4] = ItemStack::new(cobble, 1);
+    slots[5] = ItemStack::new(coal, 1);
+    let slot = state.entities.slot_of_uuid(uuid).unwrap();
+    state
+        .entities
+        .row_mut(slot)
+        .villager
+        .as_mut()
+        .unwrap()
+        .activity = mc_villager::Activity::Work;
+    state.day_time = 3_000;
+    start_bill(&mut state, id, &[("minecraft:stone", 1)]);
+    for _ in 0..50 {
+        if let Some(at) = tend(&mut state, slot) {
+            arrive(&mut state, slot, [at.x, at.y, at.z]);
+        }
+        crate::tick::tick_furnaces(
+            &mut state,
+            &mut writes,
+            Some((mc_world::ChunkPos { x: 0, z: 0 }, 20)),
+        );
+        for (at, block) in writes.drain(..) {
+            state.world.set_block(at.x, at.y, at.z, block);
+        }
+        state.world.fold_overlay();
+        state.tick += 20;
+    }
+    assert!(
+        state.block_entities[&CHEST]
+            .slots
+            .iter()
+            .any(|s| s.item_id == stone && s.count == 1),
+        "after torches arrive, the reopened furnace remains available to active stone (stranded={stranded})"
+    );
+    assert!(
+        !stranded,
+        "a lone spare stick cannot safely insert charcoal input across restart"
+    );
+}
+
+#[test]
 fn checkpoint_reopen_preserves_ore_mid_cook_and_ingots_in_delivery_carry() {
     for in_carry in [false, true] {
         let directory = tempfile::tempdir().unwrap();

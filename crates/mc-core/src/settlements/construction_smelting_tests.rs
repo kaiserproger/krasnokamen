@@ -115,6 +115,65 @@ fn produce_until(
 }
 
 #[test]
+fn charcoal_review_two_logs_leave_a_complete_active_stone_cook() {
+    let (mut state, worker, _) = setup();
+    let worker = state.entities.slot_of(worker).unwrap();
+    let id = state
+        .entities
+        .row(worker)
+        .villager
+        .as_ref()
+        .unwrap()
+        .settlement
+        .unwrap();
+    cancel_pending(&mut state, id).unwrap();
+    let (log, stick, cobble, stone, charcoal) = (
+        item(&state, "oak_log"),
+        item(&state, "stick"),
+        item(&state, "cobblestone"),
+        item(&state, "stone"),
+        item(&state, "charcoal"),
+    );
+    let slots = &mut state.block_entities.get_mut(&CHEST).unwrap().slots;
+    slots[..3].clone_from_slice(&[
+        ItemStack::new(log, 2),
+        ItemStack::new(stick, 1),
+        ItemStack::new(cobble, 1),
+    ]);
+    start_bill(&mut state, id, &[("minecraft:stone", 1)]);
+    produce_stone(&mut state, id, &[worker], 1);
+    assert_eq!(
+        bank(&state, id, stone),
+        1,
+        "active masonry must get a full cook"
+    );
+    assert_eq!(
+        bank(&state, id, stick),
+        1,
+        "the lamp stick is not furnace fuel"
+    );
+    assert_eq!(
+        bank(&state, id, log),
+        1,
+        "one log remains after supplying masonry"
+    );
+    assert_eq!(
+        bank(&state, id, charcoal),
+        0,
+        "charcoal waits for more burn time"
+    );
+    state.block_entities.get_mut(&CHEST).unwrap().slots[4] = ItemStack::new(log, 2);
+    produce_until(&mut state, id, &[worker], |state| {
+        bank(state, id, charcoal) == 1
+    });
+    assert_eq!(
+        bank(&state, id, charcoal),
+        1,
+        "lamps use new surplus without waiting for the stone to be placed"
+    );
+}
+
+#[test]
 fn autonomous_house_lamps_use_collected_charcoal_without_starving_stone() {
     for (wood, masonry) in [("birch_log", false), ("oak_log", true)] {
         let (mut state, worker, _) = setup();

@@ -15,6 +15,7 @@ use crate::tick::TickState;
 use mc_data::ItemStack;
 use mc_data::recipes::{Ingredient, Recipe, RecipeKind};
 use rustc_hash::FxHashMap;
+use std::borrow::Borrow;
 use std::collections::BTreeMap;
 
 /// Deepest allowed craft chain (log -> planks -> door is depth 2).
@@ -243,11 +244,11 @@ struct IngredientPlan {
 impl Index {
     /// Subtract stocked derivatives before expanding whole grid batches.
     /// Reverse order combines all demands on an intermediate before rounding.
-    pub(super) fn stone_demand(
+    pub(super) fn stone_demand<S: Borrow<BTreeMap<u32, u64>>>(
         &self,
         stone: u32,
         bill: &[(u32, u32)],
-        stock: impl FnOnce() -> BTreeMap<u32, u64>,
+        stock: impl FnOnce() -> S,
     ) -> u32 {
         let units = |item| {
             bill.iter()
@@ -263,6 +264,7 @@ impl Index {
             return stone;
         }
         let stock = stock();
+        let stock = stock.borrow();
         let mut demand: Vec<_> = self
             .stone_recipes
             .iter()

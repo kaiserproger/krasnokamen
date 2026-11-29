@@ -331,13 +331,21 @@ fn committed(
 ) -> u32 {
     let id = v.settlement.expect("bound worker");
     let SmeltingRecipe { raw, output, .. } = recipe;
+    let accepts_output = |stack: &ItemStack| {
+        stack.item_id == output && (product != Product::Charcoal || stack.item_model.is_none())
+    };
     let carried = |v: &VillagerState| {
         // Stone demand already subtracts the bound Builder's own applicable carry.
         let output =
             if product == Product::Stone && v.data.profession == VillagerProfession::Builder {
                 0
             } else {
-                count(v, output)
+                v.inventory
+                    .iter()
+                    .flatten()
+                    .filter(|stack| accepts_output(stack))
+                    .map(|stack| stack.count.max(0) as u32)
+                    .sum()
             };
         let input = if product == Product::Charcoal {
             v.smelting.as_ref().and_then(Task::input_item)
@@ -385,7 +393,7 @@ fn committed(
         {
             total = total.saturating_add(input.count as u32);
         }
-        if slots[OUTPUT].item_id == output {
+        if accepts_output(&slots[OUTPUT]) {
             total = total.saturating_add(slots[OUTPUT].count.max(0) as u32);
         }
     }
@@ -439,7 +447,7 @@ fn fuel_budget(
     product: Product,
     carry: impl Iterator<Item = (u32, u32)>,
 ) -> Option<FuelBudget> {
-    if let Some(stock) = construction::furnace_fuel_surplus(state, id, carry) {
+    if let Some(stock) = construction::furnace_fuel_surplus(state, id, product, carry) {
         return Some(FuelBudget::Surplus(stock));
     }
     cache::warn_unreadable_fuel_bill(state, id);
@@ -758,7 +766,10 @@ fn load(
     let furnace = &state.block_entities[&(at[0], at[1], at[2])];
     let input = &furnace.slots[INPUT];
     if (!input.is_empty() && input.item_id != raw)
-        || (!furnace.slots[OUTPUT].is_empty() && furnace.slots[OUTPUT].item_id != output)
+        || (!furnace.slots[OUTPUT].is_empty()
+            && (furnace.slots[OUTPUT].item_id != output
+                || (task.product == Product::Charcoal
+                    && furnace.slots[OUTPUT].item_model.is_some())))
     {
         v.smelting.as_mut().expect("active load").phase = Phase::Deliver;
         return deliver(state, slot, v);
@@ -806,15 +817,15 @@ fn load(
                 (budget.units(item) > 0).then_some(stack.as_ref().expect("held fuel"))
             })
     });
-    let ore = carried_raw.min(maximum)
-        + if input.item_id == raw {
-            input.count.max(0) as u32
-        } else {
-            0
-        };
-    let needed = ore
+    let loaded = if input.item_id == raw {
+        input.count.max(0) as u32
+    } else {
+        0
+    };
+    let started = progress.cook_progress.max(0) as u32;
+    let needed = (carried_raw.min(maximum) + loaded)
         .saturating_mul(cook)
-        .saturating_sub(progress.cook_progress.max(0) as u32);
+        .saturating_sub(started);
     let held = compatible.map_or(0, |fuel| {
         held_fuel
             .iter()
@@ -826,8 +837,25 @@ fn load(
             })
             .sum::<u32>()
     });
-    let carry_fuel = compatible.map_or(0, |fuel| held.min(budget.units(fuel.item_id)));
-    let supplied = progress.lit_remaining.max(0) as u32
+    let carry_fuel = compatible.map_or(0, |fuel| {
+        let available = held.min(budget.units(fuel.item_id));
+        if task.product == Product::Charcoal {
+            let room = state.registry.item_rules().max_stack(fuel).min(99)
+                - furnace.slots[FUEL].count.max(0);
+            available.min(room.max(0) as u32)
+        } else {
+            available
+        }
+    });
+    // An already burning furnace decrements before cooking; its last tick
+    // needs a queued fuel item or it cannot finish the recipe.
+    let lit = progress.lit_remaining.max(0) as u32;
+    let lit = if task.product == Product::Charcoal {
+        lit.saturating_sub(1)
+    } else {
+        lit
+    };
+    let supplied = lit
         + fuel_ticks(state, &furnace.slots[FUEL])
             .saturating_mul(furnace.slots[FUEL].count.max(0) as u32)
         + compatible.map_or(0, |fuel| fuel_ticks(state, fuel).saturating_mul(carry_fuel));
@@ -877,6 +905,19 @@ fn load(
         }
         if supplied == 0 {
             return return_supplies(state, slot, v);
+        }
+        if task.product == Product::Charcoal {
+            // There is no durable proof that a later worker may remove raw
+            // input after a restart. Insert only the portion that can finish
+            // with the burn time physically in this furnace transaction.
+            let existing = loaded.saturating_mul(cook).saturating_sub(started);
+            if supplied < existing {
+                return return_supplies(state, slot, v);
+            }
+            maximum = maximum.min((supplied - existing) / cook);
+            if maximum == 0 && carried_raw > 0 {
+                return return_supplies(state, slot, v);
+            }
         }
     }
     let fuel_template = compatible.cloned();
@@ -1241,4 +1282,55 @@ fn supply(
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn charcoal_review_custom_carrier_is_not_a_torch_commitment() {
+        use mc_data::item_components::{CustomItemDefinition, ItemFacts};
+        let (mut state, worker, _) = super::super::smelting_tests::setup();
+        let mut registry = (*state.registry).clone();
+        let custom = mc_data::Identifier::parse("test:charcoal_carrier").unwrap();
+        registry.item_facts = registry
+            .item_facts
+            .clone()
+            .with_custom_items(
+                [CustomItemDefinition {
+                    id: custom.clone(),
+                    carrier: mc_data::Identifier::parse("charcoal").unwrap(),
+                    name: "Charcoal carrier".into(),
+                    crafting_ingredient: None,
+                    facts: ItemFacts {
+                        max_stack_size: Some(64),
+                        ..Default::default()
+                    },
+                }],
+                &registry.items,
+            )
+            .unwrap();
+        state.registry = std::sync::Arc::new(registry);
+        let recipe = Product::Charcoal.recipe(&state.registry, None).unwrap();
+        let mut carrier = ItemStack::new(recipe.output, 1);
+        carrier.item_model = Some(custom.into());
+        assert!(
+            state
+                .registry
+                .item_facts
+                .custom_for_stack(&carrier, &state.registry.items)
+                .is_some()
+        );
+        let slot = state.entities.slot_of(worker).unwrap();
+        let mut worker = state.entities.row_mut(slot).villager.take().unwrap();
+        worker.inventory[0] = Some(carrier.clone());
+        let furnace = super::super::smelting_tests::FURNACE;
+        state.block_entities.get_mut(&furnace).unwrap().slots[OUTPUT] = carrier;
+        assert_eq!(
+            committed(&state, &worker, Product::Charcoal, recipe),
+            0,
+            "registered charcoal carriers in hand and furnace output cannot fund torch crafting"
+        );
+    }
 }
