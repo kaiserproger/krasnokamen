@@ -939,6 +939,33 @@ def check_potion_impact(probe: ProbeSteps, artifact: Path) -> None:
     probe.check("potion_impact_particles_drawn", max(counts) > 500)
 
 
+def check_battle_pack_push(probe: ProbeSteps, artifact: Path) -> None:
+    """Require the offered pack's full status sequence and both visible equipment surfaces."""
+    shots = _qa._load_shots(probe, artifact,
+                            ("battle-pack-empty", "battle-pack-weapon", "battle-pack-armour"))
+    wire = probe.report["battle_pack_wire"]
+    statuses = wire.get("statuses", [])
+    identity = wire.get("offer_id")
+    sequence = [wire.get("offer_sequence"), *(s.get("sequence") for s in statuses),
+                wire.get("play_sequence")]
+    ordered = (len(sequence) == 5 and all(type(n) is int for n in sequence)
+               and all(a < b for a, b in zip(sequence, sequence[1:])))
+    accepted = (bool(identity) and wire.get("offer_required") is False
+                and [s.get("action") for s in statuses] == [3, 4, 0]
+                and all(s.get("id") == identity for s in statuses)
+                and ordered and probe.report["battle_pack_http_requests"] == ["/battle-pack.zip"])
+    box = (790, 180, 950, 350)
+    empty = shots["battle-pack-empty"][1].crop(box)
+    weapon = shots["battle-pack-weapon"][1].crop(box)
+    blade = sum(1 for a, b in zip(empty.getdata(), weapon.getdata())
+                if max(abs(x - y) for x, y in zip(a, b)) > 25
+                and max(b) - min(b) < 25 and 50 < sum(b) / 3 < 220)
+    extraction = shots["battle-pack-armour"][0].get("entity_extraction") or {}
+    armour = (extraction.get("entity_indices_by_material") or {}).get("ArmorCutoutNoCull", 0)
+    probe.report["battle_pack_visible"] = {"blade_pixels": blade, "armour_indices": armour}
+    probe.check("battle_pack_applied_and_visible", accepted and blade > 1000 and armour >= 720)
+
+
 def check_structure_box(probe: ProbeSteps, artifact: Path) -> None:
     """MODEL-BLOCK-ENTITY-DRAW: a spectator's structure block draws its received wire box.
 

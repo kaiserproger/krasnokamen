@@ -1303,6 +1303,16 @@ SCENARIOS: dict[str, Scenario] = {
         proves="the held item changes from the default skin to the listed profile's blue hood",
         limits="one profile and the held-item surface; other item surfaces are not asserted",
     ),
+    "native-battle-pack-push": _entry(
+        id="native-battle-pack-push", summary="A server-offered battle pack is applied by the native client",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-battle-pack-push", requires=("xvfb",),
+        sources=("tools/harness/battle_pack_push_scene.json", "tools/harness/backends/battle_pack_fixture.py",
+                 "tools/harness/backends/native_promotion_custody.py"),
+        fixture="a private server offers the checked-in battle pack over loopback HTTP without a local pack folder",
+        proves="the client applies the offered pack and shows its weapon and armour",
+        limits="one configuration-phase offer",
+    ),
     "native-potion-impact": _entry(
         id="native-potion-impact", summary="A splash potion impact produces its received particles",
         owner="core:harness", evidence="graphical", profile="scene-shot",

@@ -1,0 +1,85 @@
+{
+  "seed": 100,
+  "client_settings": {
+    "render_distance": 8,
+    "graphics_preset": "low",
+    "fov": 70
+  },
+  "steps": [
+    {
+      "wait_play": true
+    },
+    {
+      "cmd": "gamerule send_command_feedback false"
+    },
+    {
+      "cmd": "gamemode creative"
+    },
+    {
+      "cmd": "effect give @s minecraft:slow_falling 600 0 true"
+    },
+    {
+      "cmd": "gamerule spawn_mobs false"
+    },
+    {
+      "cmd": "gamerule advance_time false"
+    },
+    {
+      "cmd": "time set 6000"
+    },
+    {
+      "tp": [
+        1000.5,
+        160,
+        1000.5,
+        0,
+        0
+      ]
+    },
+    {
+      "wait_play": true
+    },
+    {
+      "cmd": "fill 995 159 995 1005 159 1010 minecraft:stone"
+    },
+    {
+      "cmd": "fill 995 160 995 1005 165 1010 minecraft:air"
+    },
+    {
+      "tp": [
+        1000.5,
+        160,
+        1001.5,
+        0,
+        0
+      ]
+    },
+    {
+      "cmd": "clear @s"
+    },
+    {
+      "wait_ticks": 60
+    },
+    {
+      "shot": "battle-pack-empty"
+    },
+    {
+      "cmd": "item replace entity @s hotbar.0 with minecraft:iron_sword[item_model=\"krasnokamen_battle:iron_longsword\"]"
+    },
+    {
+      "wait_ticks": 30
+    },
+    {
+      "shot": "battle-pack-weapon"
+    },
+    {
+      "cmd": "summon minecraft:armor_stand 1000.5 160 1004.5 {ShowArms:1b,NoGravity:1b,Invulnerable:1b,Rotation:[0f,0f],equipment:{chest:{id:'minecraft:iron_chestplate',components:{'minecraft:equippable':{slot:'chest',asset_id:'krasnokamen_battle:holy'}}}}}"
+    },
+    {
+      "wait_ticks": 30
+    },
+    {
+      "shot": "battle-pack-armour"
+    }
+  ]
+}

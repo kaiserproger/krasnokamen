@@ -28,7 +28,7 @@ from .scene_shot_checks import (
     check_entity_visuals,
     check_element_emission, check_entity_relative_trajectory, check_gait_spider, check_held_tool_rest,
     check_item_bars, check_magma_eye_geometry, check_pig_saddle, check_pig_silhouette, check_pane_gui, check_entity_camel_husk,
-    check_placed_head, check_placed_head_listed, check_cape, check_player_head, check_player_head_item_listed, check_player_head_registry, check_potion_impact, check_shade_override,
+    check_placed_head, check_placed_head_listed, check_cape, check_player_head, check_player_head_item_listed, check_player_head_registry, check_potion_impact, check_battle_pack_push, check_shade_override,
     check_baby_armor, check_baby_armor_shells, check_entity_bogged, check_entity_stray, check_wither_skull_selection, check_pufferfish_uv, check_item_pose, check_entity_fire, check_entity_tnt, check_entity_falling_block, check_entity_lightning,
     check_rig_allay, check_rig_guardian, check_rig_hoglin, check_rig_parity, check_rig_strider,
     check_shelf_clock, check_shield_gui, check_shulker_box_uv, check_slime_face_geometry, check_structure_box,
@@ -64,6 +64,7 @@ NAMED_FIXTURES = {
     "native-placed-head-listed": "player_head_listed_scene.json",
     "native-player-head-item-listed": "player_head_item_listed_scene.json",
     "native-potion-impact": "potion_impact_scene.json",
+    "native-battle-pack-push": "battle_pack_push_scene.json",
     "native-toast": "toast_scene.json",
     "native-item-bars": "item_bars_scene.json",
     "native-shield-gui": "shield_gui_scene.json",
@@ -364,6 +365,7 @@ def run(
     settings_path.write_text(json.dumps(base, indent=2) + "\n")
     server = client = xvfb = mcp = log = client_log = proxy = probe = None
     potion_events: list[dict] = []
+    pack_server = pack_receipt = None
     server_index = len(ctx.commands)
     # `server_console`: the server reads operator commands from RUN_DIR/console.fifo (the battle runner's
     # mechanism, `battle_recovery.FifoConsole`), so privileged fixtures never depend on the player's own op level.
@@ -376,6 +378,12 @@ def run(
     ctx.cwds.append(str(runtime.REPO_ROOT))
     ctx.exits.append(None)
     try:
+        if ctx.scenario_id == "native-battle-pack-push":
+            from .battle_pack_fixture import BattlePackServer
+            pack_server = BattlePackServer(runtime.sibling_root("client") / "assets/battle_video", artifact)
+            with config.open("a") as output:
+                output.write(f'\n[resource_pack]\nurl = {json.dumps(pack_server.url)}\n'
+                             f'sha1 = {json.dumps(pack_server.sha1)}\nrequired = false\n')
         (artifact / "lifecycle-progress.json").write_text(json.dumps({"phase": "server_start", "timeout_seconds": timeout, "started_unix": time.time()}) + "\n")
         log = (artifact / "server.log").open("wb")
         ctx.logs.append(str(artifact / "server.log"))
@@ -402,6 +410,13 @@ def run(
                     potion_events, packet_id, phase, incoming, payload),
                 decode_light=False)
             client_port = int(proxy.address.rsplit(":", 1)[1])
+        elif ctx.scenario_id == "native-battle-pack-push":
+            from . import light_wire
+            from .native_promotion_custody import PackWireReceipt
+            pack_receipt = PackWireReceipt(runtime.REPO_ROOT / "data/vanilla/reports/packets.json", artifact)
+            proxy = light_wire.LightWireProxy(port, artifact, pack_receipt.server_packet,
+                                               pack_receipt.client_packet, decode_light=False)
+            client_port = int(proxy.address.rsplit(":", 1)[1])
         elif forwarder:
             from .velocity_forwarder import ForwardingProxy
 
@@ -426,6 +441,8 @@ def run(
             os.environ["XDG_DATA_HOME"] = str(xdg)
             for key, value in client_env.items():
                 os.environ[key] = value
+            if ctx.scenario_id == "native-battle-pack-push":
+                os.environ.pop("KRASNOKAMEN_CLIENT_RESOURCE_PACKS", None)
             if ctx.client != "java" and "language" in settings:
                 os.environ["KRASNOKAMEN_CLIENT_LANGUAGE"] = settings["language"]
             if ctx.scenario_id in ("native-player-head", "native-placed-head"):
@@ -482,6 +499,12 @@ def run(
                 probe.report["potion_impact_wire"] = events
                 probe.check("potion_impact_event_received", any(event["event"] == 2002 for event in events))
                 check_potion_impact(probe, artifact)
+            if ctx.scenario_id == "native-battle-pack-push":
+                if proxy.errors:
+                    raise RuntimeError(f"battle pack wire observer failed: {proxy.errors}")
+                probe.report["battle_pack_wire"] = proxy.query(lambda _wire: pack_receipt.receipt())
+                probe.report["battle_pack_http_requests"] = list(pack_server.requests)
+                check_battle_pack_push(probe, artifact)
             if ctx.scenario_id == "java-matrix-system-chat":
                 from .java_system_chat import check
                 check(probe, artifact)
@@ -628,6 +651,8 @@ def run(
         (artifact / "teardown-progress.json").write_text(json.dumps({"component": "proxy", "timeout_seconds": 8, "started_unix": time.time()}) + "\n")
         if proxy is not None:
             proxy.close()
+        if pack_server is not None:
+            pack_server.close()
         (artifact / "teardown-progress.json").write_text(json.dumps({"component": "server", "timeout_seconds": 13, "started_unix": time.time()}) + "\n")
         runtime.stop_process(server, interrupt=True)
         if server is not None:
