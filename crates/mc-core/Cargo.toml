@@ -15,6 +15,7 @@ workspace = true
 mc-data = { path = "../mc-data" }
 mc-blueprint = { path = "../mc-blueprint" }
 mc-books = { path = "../mc-books" }
+mc-command-feedback = { path = "../mc-command-feedback" }
 mc-block-ticks = { path = "../mc-block-ticks" }
 mc-villager = { path = "../mc-villager" }
 mc-domain = { path = "../mc-domain" }

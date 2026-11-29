@@ -1,4 +1,4 @@
-use super::{is_translation_key, text, translated};
+use mc_command_feedback::{is_translation_key, text, translated};
 use mc_nbt::{Tag, tag_type};
 
 #[test]

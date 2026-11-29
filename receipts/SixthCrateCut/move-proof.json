@@ -1,0 +1,19 @@
+{
+  "source": "crates/mc-core/src/command_feedback.rs",
+  "destination": "crates/mc-command-feedback/src/lib.rs",
+  "source_lines": [
+    1,
+    33
+  ],
+  "destination_lines": [
+    1,
+    33
+  ],
+  "source_bytes": 1229,
+  "destination_bytes": 1208,
+  "source_sha256": "8c90366cb2e15eb3ee1f5b69c18765a5c40d78786677b418e3b6e83ddaa22940",
+  "destination_sha256": "27a0d79b6fa37eb4feac98fd132ee54f3c0c22808c41d223331bfa49e6c99d18",
+  "normalization": "pub fn -> pub(crate) fn; test-only module declaration stays in mc-core",
+  "byte_identical_after_normalization": true,
+  "new_unwrap_expect_panic": 0
+}

@@ -323,11 +323,11 @@ fn execute_if_predicate_binds_the_datapack_predicate_to_the_command_origin() {
             change,
             crate::boundary::PlayerChange::StyledChat { content }
                 if *content
-                    == crate::command_feedback::translated(
+                    == mc_command_feedback::translated(
                         "argument.resource_or_id.no_such_element",
                         vec![
-                            crate::command_feedback::text("test:missing"),
-                            crate::command_feedback::text("minecraft:predicate"),
+                            mc_command_feedback::text("test:missing"),
+                            mc_command_feedback::text("minecraft:predicate"),
                         ],
                     )
         )),

@@ -1,0 +1,12 @@
+{
+  "mc-core/src": {
+    "files": 911,
+    "test_ignore_attributes": 5602,
+    "assertion_macros": 27854
+  },
+  "command-feedback-family": {
+    "files": 2,
+    "test_ignore_attributes": 4,
+    "assertion_macros": 7
+  }
+}

@@ -1,0 +1,26 @@
+ M Cargo.lock
+RM crates/mc-core/src/command_feedback.rs -> crates/mc-command-feedback/src/lib.rs
+ M crates/mc-core/Cargo.toml
+ M crates/mc-core/src/command_context.rs
+ M crates/mc-core/src/command_context_tests.rs
+ M crates/mc-core/src/command_debug.rs
+ M crates/mc-core/src/command_enchant.rs
+ M crates/mc-core/src/command_enchant_execution_tests.rs
+ M crates/mc-core/src/command_execution.rs
+ M crates/mc-core/src/command_feedback_tests.rs
+ M crates/mc-core/src/command_locate.rs
+ M crates/mc-core/src/command_selector_predicate_tests.rs
+ M crates/mc-core/src/command_tick.rs
+ M crates/mc-core/src/command_world.rs
+ M crates/mc-core/src/datapack_management.rs
+ M crates/mc-core/src/datapacks.rs
+ M crates/mc-core/src/lib.rs
+ M crates/mc-core/src/tick/input/social.rs
+ M crates/mc-core/src/tick_control.rs
+ M crates/mc-core/src/tick_control_tests.rs
+ M crates/xtask/src/code_health/ratchet.rs
+ M docs/ARCHITECTURE.md
+ M docs/decisions/0021-build-time-and-crate-split.md
+?? crates/mc-command-feedback/Cargo.toml
+?? crates/mc-core/src/command_feedback.rs
+?? receipts/SixthCrateCut/

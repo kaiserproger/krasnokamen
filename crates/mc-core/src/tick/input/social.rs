@@ -80,7 +80,7 @@ pub(in crate::tick) fn chat(
     // hides chat cannot send it; it is told so, in red, and nothing goes out.
     if state.connections.chat_visibility_of(*connection) == mc_domain::ChatVisibility::Hidden {
         let Tag::Compound(mut disabled) =
-            crate::command_feedback::translated("chat.disabled.options", Vec::new())
+            mc_command_feedback::translated("chat.disabled.options", Vec::new())
         else {
             unreachable!("translated builds a compound");
         };

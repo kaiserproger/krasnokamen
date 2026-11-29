@@ -11,8 +11,8 @@
 //! [`activated`]).
 use super::{Action, Failure, Job, ListScope, Listing, Selection};
 use crate::command_execution::CommandResult;
-use crate::command_feedback::{text, translated};
 use crate::tick::TickState;
+use mc_command_feedback::{text, translated};
 use mc_domain::ConnectionId;
 use mc_nbt::{ListTag, Tag, tag_type};
 

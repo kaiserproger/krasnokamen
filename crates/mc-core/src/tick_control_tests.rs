@@ -396,9 +396,9 @@ fn frozen_frame_time_query_matches_published_game_age() {
                 permission_level: 4,
             }],
         );
-        let expected = crate::command_feedback::translated(
+        let expected = mc_command_feedback::translated(
             "commands.time.query",
-            vec![crate::command_feedback::text(output.snapshot.game_time)],
+            vec![mc_command_feedback::text(output.snapshot.game_time)],
         );
         assert!(
             drains.iter().any(|(connection, changes)| {
