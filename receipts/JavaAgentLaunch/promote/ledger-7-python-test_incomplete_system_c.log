@@ -1,0 +1,59 @@
+FFFFFF
+======================================================================
+FAIL: test_incomplete_system_chat_journal_fails_closed (tools.harness.test_java_matrix_client.JavaMatrixClientTest.test_incomplete_system_chat_journal_fails_closed) (messages=['old'], dropped=1)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/tools/harness/test_java_matrix_client.py", line 33, in test_incomplete_system_chat_journal_fails_closed
+    with self.assertRaisesRegex(MissingCapability, "system_chat"):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: MissingCapability not raised
+
+======================================================================
+FAIL: test_incomplete_system_chat_journal_fails_closed (tools.harness.test_java_matrix_client.JavaMatrixClientTest.test_incomplete_system_chat_journal_fails_closed) (messages=[], dropped=-1)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/tools/harness/test_java_matrix_client.py", line 33, in test_incomplete_system_chat_journal_fails_closed
+    with self.assertRaisesRegex(MissingCapability, "system_chat"):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: MissingCapability not raised
+
+======================================================================
+FAIL: test_incomplete_system_chat_journal_fails_closed (tools.harness.test_java_matrix_client.JavaMatrixClientTest.test_incomplete_system_chat_journal_fails_closed) (messages=None, dropped=0)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/tools/harness/test_java_matrix_client.py", line 33, in test_incomplete_system_chat_journal_fails_closed
+    with self.assertRaisesRegex(MissingCapability, "system_chat"):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: MissingCapability not raised
+
+======================================================================
+FAIL: test_incomplete_system_chat_journal_fails_closed (tools.harness.test_java_matrix_client.JavaMatrixClientTest.test_incomplete_system_chat_journal_fails_closed) (messages=[], dropped=None)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/tools/harness/test_java_matrix_client.py", line 33, in test_incomplete_system_chat_journal_fails_closed
+    with self.assertRaisesRegex(MissingCapability, "system_chat"):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: MissingCapability not raised
+
+======================================================================
+FAIL: test_incomplete_system_chat_journal_fails_closed (tools.harness.test_java_matrix_client.JavaMatrixClientTest.test_incomplete_system_chat_journal_fails_closed) (messages=['ok', 1], dropped=0)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/tools/harness/test_java_matrix_client.py", line 33, in test_incomplete_system_chat_journal_fails_closed
+    with self.assertRaisesRegex(MissingCapability, "system_chat"):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: MissingCapability not raised
+
+======================================================================
+FAIL: test_incomplete_system_chat_journal_fails_closed (tools.harness.test_java_matrix_client.JavaMatrixClientTest.test_incomplete_system_chat_journal_fails_closed) (messages=[], dropped=False)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/tools/harness/test_java_matrix_client.py", line 33, in test_incomplete_system_chat_journal_fails_closed
+    with self.assertRaisesRegex(MissingCapability, "system_chat"):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: MissingCapability not raised
+
+----------------------------------------------------------------------
+Ran 1 test in 0.001s
+
+FAILED (failures=6)

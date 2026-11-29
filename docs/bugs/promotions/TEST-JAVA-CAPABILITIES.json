@@ -1,0 +1,95 @@
+{
+  "id": "TEST-JAVA-CAPABILITIES",
+  "verdict": "promoted",
+  "fix_commit": "patch:27496b8944131e3b86385de3ab13027df0766e6bcda7b71adafdf5205728a047",
+  "fix_commit_full": "patch:27496b8944131e3b86385de3ab13027df0766e6bcda7b71adafdf5205728a047",
+  "promoted_at": "2026-11-29T13:14:17+00:00",
+  "tree_head": "0dccf7aba5f90a8c810eba5d54974fb4b09c7878",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "edc0db5d7fe62d02bfbd7ea2c08ee6c7ef92661f9b6992ac5fa90bafebd90569",
+  "control_tree_head": "0dccf7aba5f90a8c810eba5d54974fb4b09c7878",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "27496b8944131e3b86385de3ab13027df0766e6bcda7b71adafdf5205728a047",
+  "reversed_files": [
+    "tools/harness/java_matrix_client.py"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "harness:scene-shot:java-matrix-system-chat": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario java-matrix-system-chat --client java --windowed exited 1; see /run/media/kaiserroman/games/solaris-work/wt/MainBatchPromote/.analysis/validation/20261129T131025-ledger-promote-mci2gdvw/regressions-client-4.log",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/MainBatchPromote/.analysis/validation/20261129T131025-ledger-promote-mci2gdvw/client-artifacts/20261129T131327-java-matrix-system-chat-4kz5az2b/result.json",
+      "assertion": {
+        "name": "system_chat_producer_reaches_matrix_events"
+      }
+    },
+    "python:tools.harness.test_java_matrix_client:JavaMatrixClientTest.test_cumulative_system_chat_requires_lossless_ordered_receipts": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/tools/harness/test_java_matrix_client.py",
+        "line": 46,
+        "error": "AssertionError"
+      }
+    },
+    "python:tools.harness.test_java_matrix_client:JavaMatrixClientTest.test_events_use_applied_system_chat_not_gui_history": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/tools/harness/test_java_matrix_client.py",
+        "line": 27,
+        "error": "AssertionError"
+      }
+    },
+    "python:tools.harness.test_java_matrix_client:JavaMatrixClientTest.test_incomplete_system_chat_journal_fails_closed": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/tools/harness/test_java_matrix_client.py",
+        "line": 33,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "harness:scene-shot:java-matrix-system-chat": {
+      "state": "green",
+      "detail": "",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/MainBatchPromote/.analysis/validation/20261129T131025-ledger-promote-mci2gdvw/client-artifacts/20261129T131352-java-matrix-system-chat-2kx55qqf/result.json"
+    },
+    "python:tools.harness.test_java_matrix_client:JavaMatrixClientTest.test_cumulative_system_chat_requires_lossless_ordered_receipts": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_java_matrix_client:JavaMatrixClientTest.test_events_use_applied_system_chat_not_gui_history": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_java_matrix_client:JavaMatrixClientTest.test_incomplete_system_chat_journal_fails_closed": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19674,
+      "after": 19674,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/MainBatchPromote/.analysis/validation/20261129T131025-ledger-promote-mci2gdvw"
+}

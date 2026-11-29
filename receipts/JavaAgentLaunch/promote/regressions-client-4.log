@@ -1,0 +1,3 @@
+[harness] run scenario=java-matrix-system-chat profile=scene-shot evidence=graphical artifact=/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T131327-java-matrix-system-chat-4kz5az2b
+[harness] FAIL profile=scene-shot status=failed artifact=/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T131327-java-matrix-system-chat-4kz5az2b in 23.9s
+[harness] error: scene-shot assertion failed: system_chat_producer_reaches_matrix_events
