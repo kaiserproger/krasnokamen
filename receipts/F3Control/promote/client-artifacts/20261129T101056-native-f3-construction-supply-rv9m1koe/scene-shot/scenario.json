@@ -1,0 +1,20 @@
+{
+  "id": "scene-shot",
+  "passed": false,
+  "assertions": {
+    "in_play": true,
+    "teleport_arrived": true,
+    "projects_menu_open": true,
+    "project_status_page": true,
+    "project_status_dialog_open": true,
+    "f3_active_fortress_bill": true,
+    "chat_received_f3_baseline_fence": true,
+    "f3_empty_furnace_contains_0": true,
+    "chat_received_Sprint completed with": true,
+    "chat_received_f3_after_fence": true,
+    "f3_stone_smelted_contains_0": false
+  },
+  "fixture_commands": [],
+  "f3_project_dialog": "Active projects: 3/8\nPending orders: 0/8\nHead: none\nSpanish fortress L1 \u00b7 Building\n261/426\n91 71 76\nBuilder: \u0414\u0430\u0440\u044c\u044f\nRoad L1 \u00b7 Prepared\n0/15\n105 63 4\nBuilder: \u041f\u0430\u0432\u0435\u043b\nRoad L1 \u00b7 Prepared\n0/4\n95 62 4\nBuilder: \u0421\u043e\u0444\u044c\u044f",
+  "error": "RuntimeError: scene-shot assertion failed: f3_stone_smelted_contains_0"
+}

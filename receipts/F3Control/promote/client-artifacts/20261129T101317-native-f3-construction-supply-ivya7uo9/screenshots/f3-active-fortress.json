@@ -1,0 +1,2395 @@
+{
+  "artifact_uri": "krasnokamen-client://artifacts/f3-active-fortress.png",
+  "camera_position": [
+    99.0,
+    81.62000000476837,
+    70.0
+  ],
+  "connection_epoch": "1",
+  "dimension_epoch": "2",
+  "display_scanout_verified": false,
+  "entity_extraction": {
+    "animated": 20,
+    "block_entities": 48,
+    "block_entity_indices": 5148,
+    "crowd": 0,
+    "crowd_fallback": {},
+    "crowd_resolved": 0,
+    "dropped_over_budget": 0,
+    "eligible": 31,
+    "entities": [
+      {
+        "entity_id": 11,
+        "entity_type": "minecraft:sheep",
+        "rig": "minecraft:sheep#renderer_main",
+        "texture": "minecraft:textures/entity/sheep/sheep.png",
+        "texture_layer": 6
+      },
+      {
+        "entity_id": 264,
+        "entity_type": "minecraft:llama",
+        "rig": "minecraft:llama#renderer_main",
+        "texture": "minecraft:textures/entity/llama/llama_creamy.png",
+        "texture_layer": 5
+      },
+      {
+        "entity_id": 12,
+        "entity_type": "minecraft:sheep",
+        "rig": "minecraft:sheep#renderer_main",
+        "texture": "minecraft:textures/entity/sheep/sheep.png",
+        "texture_layer": 6
+      },
+      {
+        "entity_id": 7,
+        "entity_type": "minecraft:villager",
+        "rig": "minecraft:villager#renderer_main",
+        "texture": "minecraft:textures/entity/villager/villager.png",
+        "texture_layer": 5
+      },
+      {
+        "entity_id": 1217,
+        "entity_type": "minecraft:iron_golem",
+        "rig": "minecraft:iron_golem#renderer_main",
+        "texture": "minecraft:textures/entity/iron_golem/iron_golem.png",
+        "texture_layer": 4
+      },
+      {
+        "entity_id": 90,
+        "entity_type": "minecraft:pig",
+        "rig": "minecraft:pig#renderer_main",
+        "texture": "minecraft:entity/pig/pig_temperate",
+        "texture_layer": 5
+      },
+      {
+        "entity_id": 1464,
+        "entity_type": "minecraft:villager",
+        "rig": "minecraft:villager#renderer_main",
+        "texture": "minecraft:textures/entity/villager/villager.png",
+        "texture_layer": 5
+      },
+      {
+        "entity_id": 2749,
+        "entity_type": "minecraft:iron_golem",
+        "rig": "minecraft:iron_golem#renderer_main",
+        "texture": "minecraft:textures/entity/iron_golem/iron_golem.png",
+        "texture_layer": 4
+      },
+      {
+        "entity_id": 1750,
+        "entity_type": "minecraft:villager",
+        "rig": "minecraft:villager#renderer_main",
+        "texture": "minecraft:textures/entity/villager/villager.png",
+        "texture_layer": 5
+      },
+      {
+        "entity_id": 1909,
+        "entity_type": "minecraft:villager",
+        "rig": "minecraft:villager#renderer_main",
+        "texture": "minecraft:textures/entity/villager/villager.png",
+        "texture_layer": 5
+      },
+      {
+        "entity_id": 3470,
+        "entity_type": "minecraft:iron_golem",
+        "rig": "minecraft:iron_golem#renderer_main",
+        "texture": "minecraft:textures/entity/iron_golem/iron_golem.png",
+        "texture_layer": 4
+      },
+      {
+        "entity_id": 46,
+        "entity_type": "minecraft:villager",
+        "rig": "minecraft:villager#renderer_main",
+        "texture": "minecraft:textures/entity/villager/villager.png",
+        "texture_layer": 5
+      },
+      {
+        "entity_id": 109,
+        "entity_type": "minecraft:armadillo",
+        "rig": "minecraft:armadillo#renderer_main",
+        "texture": "minecraft:textures/entity/armadillo/armadillo.png",
+        "texture_layer": 5
+      },
+      {
+        "entity_id": 1718,
+        "entity_type": "minecraft:villager",
+        "rig": "minecraft:villager#renderer_main",
+        "texture": "minecraft:textures/entity/villager/villager.png",
+        "texture_layer": 5
+      },
+      {
+        "entity_id": 1451,
+        "entity_type": "minecraft:villager",
+        "rig": "minecraft:villager#renderer_main",
+        "texture": "minecraft:textures/entity/villager/villager.png",
+        "texture_layer": 5
+      },
+      {
+        "entity_id": 1917,
+        "entity_type": "minecraft:villager",
+        "rig": "minecraft:villager#renderer_main",
+        "texture": "minecraft:textures/entity/villager/villager.png",
+        "texture_layer": 5
+      },
+      {
+        "entity_id": 81,
+        "entity_type": "minecraft:sheep",
+        "rig": "minecraft:sheep#renderer_main",
+        "texture": "minecraft:textures/entity/sheep/sheep.png",
+        "texture_layer": 6
+      },
+      {
+        "entity_id": 1465,
+        "entity_type": "minecraft:villager",
+        "rig": "minecraft:villager#renderer_main",
+        "texture": "minecraft:textures/entity/villager/villager.png",
+        "texture_layer": 5
+      },
+      {
+        "entity_id": 28,
+        "entity_type": "minecraft:pig",
+        "rig": "minecraft:pig#renderer_main",
+        "texture": "minecraft:entity/pig/pig_temperate",
+        "texture_layer": 5
+      },
+      {
+        "entity_id": 29,
+        "entity_type": "minecraft:pig",
+        "rig": "minecraft:pig#renderer_main",
+        "texture": "minecraft:entity/pig/pig_temperate",
+        "texture_layer": 5
+      }
+    ],
+    "entity_indices": 64812,
+    "entity_indices_by_material": {
+      "EntityCutout": 16200,
+      "EntityShadow": 60
+    },
+    "entity_layer_geometry": [
+      {
+        "indices": 864,
+        "layer": 4,
+        "material": "EntityCutout",
+        "max": [
+          104.059,
+          78.694,
+          64.479
+        ],
+        "min": [
+          91.36,
+          56.994,
+          15.554
+        ],
+        "quads": 144,
+        "uv_digest": 14924556958157035426
+      },
+      {
+        "indices": 14040,
+        "layer": 5,
+        "material": "EntityCutout",
+        "max": [
+          140.916,
+          78.172,
+          120.861
+        ],
+        "min": [
+          59.082,
+          56.42,
+          15.817
+        ],
+        "quads": 2340,
+        "uv_digest": 12276316017652544127
+      },
+      {
+        "indices": 1296,
+        "layer": 6,
+        "material": "EntityCutout",
+        "max": [
+          122.885,
+          69.398,
+          121.964
+        ],
+        "min": [
+          60.785,
+          61.618,
+          14.565
+        ],
+        "quads": 216,
+        "uv_digest": 7790845654080771418
+      },
+      {
+        "indices": 60,
+        "layer": 5,
+        "material": "EntityShadow",
+        "max": [
+          106.242,
+          76.0,
+          64.453
+        ],
+        "min": [
+          99.0,
+          75.0,
+          55.874
+        ],
+        "quads": 10,
+        "uv_digest": 11830188044317157919
+      }
+    ],
+    "known": 78,
+    "lighting_pending": 0,
+    "profile_textures_pending": 0,
+    "state_revision": "2525",
+    "submitted": 20,
+    "ticked": 4033,
+    "unrendered": {},
+    "vertices": 33168,
+    "waited": 5639
+  },
+  "entity_frame_counts": {
+    "extracted": 20,
+    "gpu_completed": 20,
+    "submitted": 20,
+    "visible_pixels_proven": false
+  },
+  "entity_geometry": {
+    "completion_scope": "this captured frame submission; not visible-pixel count",
+    "extracted_indices": 74256,
+    "extracted_vertices": 33320,
+    "gpu_completed_indices": 74256,
+    "submitted_indices": 74256
+  },
+  "environment": {
+    "fog_alpha": 1.0,
+    "fog_color": [
+      0.32941177,
+      0.37254903,
+      0.53333336
+    ],
+    "fog_end": 896.0,
+    "fog_start": -79.99999,
+    "moon_angle": 506.38562,
+    "rain": 1.0,
+    "render_fog_end": 64.0,
+    "render_fog_start": 57.6,
+    "sky_color": [
+      0.39607844,
+      0.4627451,
+      0.5411765
+    ],
+    "sky_fog_end": 64.0,
+    "sky_kind": "Overworld",
+    "star_angle": 326.38562,
+    "star_brightness": 0.0,
+    "sun_angle": 326.38562,
+    "thunder": 0.0,
+    "time_of_day": "3077"
+  },
+  "far_terrain": {
+    "generation": {
+      "error": null,
+      "in_flight": 0,
+      "loaded": false,
+      "supported": false,
+      "tiles": 0
+    },
+    "gpu_pool_bytes": 21495808,
+    "resident_tiles": 206,
+    "uploads": 4,
+    "vertices": 155058,
+    "visible_tiles": 62
+  },
+  "file_name": "f3-active-fortress.png",
+  "frame_id": "200",
+  "frame_interval_sample_frame_id": "199",
+  "frame_pass_breakdown": {
+    "block_entities_extracted": 48,
+    "block_entity_geometry_indices": 5148,
+    "culled_chunks": 591,
+    "draw_calls_api": 422,
+    "entity_draws": 386,
+    "entity_extracted": 20,
+    "entity_geometry_indices": 64812,
+    "entity_submitted_indices": 74256,
+    "fog_rejected_chunks": 0,
+    "frustum_rejected_chunks": 8,
+    "graph_rejected_chunks": 583,
+    "occlusion_graph_available": true,
+    "occlusion_graph_enabled": true,
+    "occlusion_graph_reached_sections": 133,
+    "other_dynamic_indices": 4296,
+    "shadow_terrain_api_calls": 0,
+    "shadow_terrain_indices": 0,
+    "shadow_terrain_logical_draws": [
+      0,
+      0
+    ],
+    "submitted_indices": 225072,
+    "terrain_cutout_api_calls": 1,
+    "terrain_cutout_indices": 26490,
+    "terrain_cutout_logical_draws": 118,
+    "terrain_indirect_candidates_cutout": 118,
+    "terrain_indirect_candidates_opaque": 148,
+    "terrain_opaque_api_calls": 1,
+    "terrain_opaque_indices": 113238,
+    "terrain_opaque_logical_draws": 148,
+    "terrain_phase2_api_calls": 2,
+    "terrain_translucent_draws": 24,
+    "terrain_translucent_indices": 9096,
+    "visible_chunks": 82
+  },
+  "gait_frame": [
+    {
+      "entity_type": "minecraft:pig",
+      "entity_uuid": "9ffd2a25-2c07-aff2-1874-44da785d608b",
+      "position": [
+        140.4764225830576,
+        59.86645729980188,
+        42.50811207674703
+      ],
+      "walk_position": 4.141342,
+      "walk_speed": 0.050730694
+    },
+    {
+      "entity_type": "minecraft:chicken",
+      "entity_uuid": "26d772fa-4741-9ff2-a38b-efee62b265ab",
+      "position": [
+        135.9717097354477,
+        61.24936857883717,
+        42.79999667033519
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:pig",
+      "entity_uuid": "9ffd2b25-2c07-b1a5-1874-43da785d5ed8",
+      "position": [
+        139.55732423067093,
+        60.26936857883597,
+        42.57109373807907
+      ],
+      "walk_position": 4.00014,
+      "walk_speed": 1.15506955e-17
+    },
+    {
+      "entity_type": "minecraft:chicken",
+      "entity_uuid": "26d770fa-4741-9c8c-a38b-f1ee62b26911",
+      "position": [
+        138.6255338819232,
+        51.86013665318438,
+        45.601801151037044
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:chicken",
+      "entity_uuid": "26d771fa-4741-9e3f-a38b-f0ee62b2675e",
+      "position": [
+        145.80005262978375,
+        50.0,
+        44.19993433961645
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:chicken",
+      "entity_uuid": "26d773fa-4741-a1a5-a38b-eeee62b263f8",
+      "position": [
+        137.65904930367765,
+        47.636537111664396,
+        45.96963957507008
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:chicken",
+      "entity_uuid": "a2e58b23-a30c-4075-09f0-c99cbaf446ec",
+      "position": [
+        142.10010407865053,
+        47.17635959472155,
+        45.00384393706914
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:drowned",
+      "entity_uuid": "943397a3-660a-4c75-ab83-e2abf97c7f57",
+      "position": [
+        86.92015629833098,
+        17.614206320311432,
+        57.93207469723744
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:zombie",
+      "entity_uuid": "d6e8b3d6-fd78-4f2a-8de5-96db0f0c05e5",
+      "position": [
+        140.30000001192093,
+        48.0,
+        29.69999998807907
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:zombie",
+      "entity_uuid": "abc4a946-6442-498e-851a-6d6e61bb3dc4",
+      "position": [
+        140.30000001192093,
+        47.0,
+        28.69999998807907
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:glow_squid",
+      "entity_uuid": "fb0b80c3-e9b3-443f-a8e0-13ca280eaae0",
+      "position": [
+        132.98520182675412,
+        46.79798690732327,
+        22.405465696880402
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:pig",
+      "entity_uuid": "9ffd2825-2c07-ac8c-1874-46da785d63f1",
+      "position": [
+        87.78733047841483,
+        53.0,
+        14.687419753709534
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:villager",
+      "entity_uuid": "734bf6f8-c9d0-4291-9b53-b6c0e08ad7d2",
+      "position": [
+        123.5,
+        74.0,
+        42.5
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:bat",
+      "entity_uuid": "38eaa339-972d-4354-9bac-71cd85fc29b2",
+      "position": [
+        56.023193359375,
+        0.17609170380478367,
+        13.619717111625143
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:villager",
+      "entity_uuid": "1deaf2cc-dd75-47bf-89eb-5e660597dac0",
+      "position": [
+        99.49368954235433,
+        76.0,
+        56.37427011181322
+      ],
+      "walk_position": 38.980442,
+      "walk_speed": 0.6398492
+    },
+    {
+      "entity_type": "minecraft:iron_golem",
+      "entity_uuid": "06747204-d80d-4518-a857-b1b5368736d2",
+      "position": [
+        103.27037570031715,
+        68.94236862207659,
+        17.209371614842148
+      ],
+      "walk_position": 5.2114444,
+      "walk_speed": 0.09538859
+    },
+    {
+      "entity_type": "minecraft:horse",
+      "entity_uuid": "66e6489b-55f6-7083-14c5-ea763848be9e",
+      "position": [
+        82.929443359375,
+        61.0,
+        7.301685020327568
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:villager",
+      "entity_uuid": "7db6bca5-aa5d-c3b0-465a-7529fa63650d",
+      "position": [
+        89.49856094194307,
+        63.0,
+        16.331347354488628
+      ],
+      "walk_position": 41.513508,
+      "walk_speed": 0.6418999
+    },
+    {
+      "entity_type": "minecraft:cow",
+      "entity_uuid": "7fe8cf27-2eb2-2656-8824-1e206b92c9b7",
+      "position": [
+        90.01850525766628,
+        54.0,
+        12.042701725006129
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:villager",
+      "entity_uuid": "69950b05-7f5e-4af0-aebb-3bdcbffaa0ee",
+      "position": [
+        112.49951171875,
+        71.9375,
+        89.4541015625
+      ],
+      "walk_position": 45.79597,
+      "walk_speed": 0.6081126
+    },
+    {
+      "entity_type": "minecraft:iron_golem",
+      "entity_uuid": "5572b1d8-0ef0-4d7a-9f65-3ba8cdc6783f",
+      "position": [
+        101.82094236456032,
+        76.0,
+        63.752973944327096
+      ],
+      "walk_position": 5.4995093,
+      "walk_speed": 0.09912051
+    },
+    {
+      "entity_type": "minecraft:villager",
+      "entity_uuid": "8eb1b034-07d0-480e-8a6e-4071fa5bd2b5",
+      "position": [
+        105.7419218076318,
+        76.01331263849067,
+        59.5
+      ],
+      "walk_position": 49.492374,
+      "walk_speed": 0.59790707
+    },
+    {
+      "entity_type": "minecraft:villager",
+      "entity_uuid": "a3b4912d-61e7-fa3d-6977-9ce63bb3b4f2",
+      "position": [
+        96.5,
+        69.0,
+        92.69205041895937
+      ],
+      "walk_position": 47.41593,
+      "walk_speed": 0.6260733
+    },
+    {
+      "entity_type": "minecraft:zombie",
+      "entity_uuid": "89d33341-5434-4194-ad5d-4223f0f2361a",
+      "position": [
+        136.84021144713728,
+        32.0,
+        45.02003946914572
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:cow",
+      "entity_uuid": "5f632ece-a58c-ca8e-eb94-8af1b96bbb0f",
+      "position": [
+        88.44993302297655,
+        50.516379215382365,
+        9.495460304021778
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:squid",
+      "entity_uuid": "cea28122-3067-4bb0-930e-341b9e30649c",
+      "position": [
+        89.53824213371571,
+        54.04707838114356,
+        13.155071413396382
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:iron_golem",
+      "entity_uuid": "9ea64d77-933c-4da8-8cb0-a3dc733a1d55",
+      "position": [
+        92.18606336939168,
+        57.0,
+        16.131507024051604
+      ],
+      "walk_position": 1.5324084,
+      "walk_speed": 0.070610106
+    },
+    {
+      "entity_type": "minecraft:cat",
+      "entity_uuid": "0373c0ed-5a7b-b6e4-0087-0a89f92c12ed",
+      "position": [
+        86.20521609206358,
+        53.99991212129538,
+        20.656288826230018
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:armadillo",
+      "entity_uuid": "4ebafdba-d65b-fb2a-e2eb-eec98b61c1eb",
+      "position": [
+        102.2860917765642,
+        71.0,
+        87.69536524693459
+      ],
+      "walk_position": 1.4684846,
+      "walk_speed": 0.053509764
+    },
+    {
+      "entity_type": "minecraft:zombie",
+      "entity_uuid": "cf51b586-1cd7-4c31-a8a0-9e98847bbf8a",
+      "position": [
+        105.30009764432907,
+        3.0,
+        84.27983397245407
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:sheep",
+      "entity_uuid": "4017a7fb-bbb9-51de-83d8-d8f360c11d17",
+      "position": [
+        88.27706125705868,
+        63.0,
+        14.92494270692227
+      ],
+      "walk_position": 3.5594287,
+      "walk_speed": 9.139323e-13
+    },
+    {
+      "entity_type": "minecraft:sheep",
+      "entity_uuid": "4017a8fb-bbb9-5391-83d8-d7f360c11b64",
+      "position": [
+        90.33635558056096,
+        59.121059225704656,
+        9.787404390484564
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:villager",
+      "entity_uuid": "177119ad-2242-468b-965e-b7a0d2426267",
+      "position": [
+        88.352783203125,
+        72.0,
+        77.529541015625
+      ],
+      "walk_position": 30.877638,
+      "walk_speed": 0.6031126
+    },
+    {
+      "entity_type": "minecraft:chicken",
+      "entity_uuid": "db59d219-d079-91be-2b62-3aeeba713d97",
+      "position": [
+        76.5036570515907,
+        56.0,
+        64.79999999701977
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:chicken",
+      "entity_uuid": "db59d019-d079-8e58-2b62-3ceeba7140fd",
+      "position": [
+        71.69904008806947,
+        60.14937783126827,
+        53.476177760516805
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:chicken",
+      "entity_uuid": "db59d119-d079-900b-2b62-3beeba713f4a",
+      "position": [
+        80.46974731495378,
+        56.37655440091941,
+        40.94355081817511
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:villager",
+      "entity_uuid": "43c76c3c-6968-4856-9b05-9564ba576508",
+      "position": [
+        102.01702901851968,
+        68.0,
+        114.482658269495
+      ],
+      "walk_position": 37.00415,
+      "walk_speed": 0.47632998
+    },
+    {
+      "entity_type": "minecraft:armadillo",
+      "entity_uuid": "4ebafbba-d65b-f7c4-e2eb-f0c98b61c551",
+      "position": [
+        91.18089219766625,
+        66.0,
+        110.76074241781481
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:cat",
+      "entity_uuid": "9575e2d3-2dd1-0232-2d19-dc7d7b222741",
+      "position": [
+        82.31219583737891,
+        58.949882746934655,
+        36.04379624028695
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:pig",
+      "entity_uuid": "015928bc-f061-7344-9820-41de12e51513",
+      "position": [
+        80.3361956637966,
+        56.419433528183276,
+        32.38629359192844
+      ],
+      "walk_position": 3.8866804,
+      "walk_speed": 9.178137e-09
+    },
+    {
+      "entity_type": "minecraft:bat",
+      "entity_uuid": "19f296d8-14fa-4b7d-bc54-a5016434a95a",
+      "position": [
+        81.00478292331091,
+        9.91409955818629,
+        9.049668670445586
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:creeper",
+      "entity_uuid": "3b8baccc-e511-4b84-a0d8-17581e607562",
+      "position": [
+        62.91705803353619,
+        -10.0,
+        44.85049819233717
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:villager",
+      "entity_uuid": "1a2ac414-919d-9624-d623-3626b68cb8b9",
+      "position": [
+        59.4429722205532,
+        73.0,
+        7.879897018579261
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:villager",
+      "entity_uuid": "94651c8e-13d3-4241-92f3-411478eeb028",
+      "position": [
+        119.3947343675148,
+        66.0,
+        128.81319498708763
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:sheep",
+      "entity_uuid": "4017a5fb-bbb9-4e78-83d8-daf360c1207d",
+      "position": [
+        61.30878907442093,
+        61.6165175553809,
+        86.69208050665853
+      ],
+      "walk_position": 3.311641,
+      "walk_speed": 9.981914e-11
+    },
+    {
+      "entity_type": "minecraft:salmon",
+      "entity_uuid": "5b14b131-26b4-4c10-8dde-cda21a8f8cd9",
+      "position": [
+        60.36057422262772,
+        55.03599390871321,
+        77.61220232117977
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:llama",
+      "entity_uuid": "8e3a0d85-94fb-ed85-93ff-e402a64176f0",
+      "position": [
+        59.96137696504593,
+        59.0,
+        86.0053183749186
+      ],
+      "walk_position": 2.5204365,
+      "walk_speed": 4.4594872e-10
+    },
+    {
+      "entity_type": "minecraft:skeleton",
+      "entity_uuid": "828929e8-0673-4bf2-927b-b8c371ecdf85",
+      "position": [
+        62.47431192130196,
+        -8.0,
+        61.37535064653781
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:witch",
+      "entity_uuid": "a76b693f-4861-4b9f-9cbd-96d4a2d66833",
+      "position": [
+        56.59062082134187,
+        -8.0,
+        51.120553478598595
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:creeper",
+      "entity_uuid": "f3b851a0-4b0d-4bb2-87a1-12a7b832c17b",
+      "position": [
+        53.46919902809361,
+        -10.999993987960567,
+        53.35874579995024
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:salmon",
+      "entity_uuid": "4bdde5e0-425e-4d43-8445-6602833f8c74",
+      "position": [
+        75.82071961965087,
+        57.038474199582645,
+        122.89551544240702
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:creeper",
+      "entity_uuid": "b8f4664c-1009-43e4-80d6-7ef896fd2c1f",
+      "position": [
+        74.62422733573683,
+        18.0,
+        100.15832312324171
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:llama",
+      "entity_uuid": "dcd88c80-5d9f-69ff-2959-7518e649cdd8",
+      "position": [
+        65.88744810345321,
+        34.0,
+        115.50796806804836
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:skeleton",
+      "entity_uuid": "b4a841d0-f887-4eed-8ed9-9c3d812f90ea",
+      "position": [
+        76.70501367929641,
+        -10.0,
+        28.52931665511444
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:pig",
+      "entity_uuid": "527c0135-9a3f-ce4a-84f8-f447519ebcbb",
+      "position": [
+        58.44999998807907,
+        -17.952798845430284,
+        97.67470576909126
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:sheep",
+      "entity_uuid": "f4d5222f-fcc8-0ef3-ec02-3d1391c1e30a",
+      "position": [
+        122.01393138517099,
+        68.0,
+        121.36560998072329
+      ],
+      "walk_position": 1.6099883,
+      "walk_speed": 2.5680067e-17
+    },
+    {
+      "entity_type": "minecraft:villager",
+      "entity_uuid": "61026b77-9618-441c-aef3-72113333d7bb",
+      "position": [
+        122.71248399434528,
+        68.0,
+        120.1837301933397
+      ],
+      "walk_position": 38.113274,
+      "walk_speed": 0.5765762
+    },
+    {
+      "entity_type": "minecraft:bat",
+      "entity_uuid": "5523b661-410d-4dc8-b4c2-ad9e541ba05a",
+      "position": [
+        74.24528769254684,
+        34.08098641301282,
+        15.802953016012918
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:skeleton",
+      "entity_uuid": "33e33fb4-1b58-4ad0-84dd-d89c353ceaed",
+      "position": [
+        45.07680712239774,
+        -9.0,
+        65.19594714904663
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:creeper",
+      "entity_uuid": "00d03bf6-fdab-4993-ba5e-109d4038e450",
+      "position": [
+        35.69999998807907,
+        -8.0,
+        71.8380918051306
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:drowned",
+      "entity_uuid": "5110bc0b-33ae-4463-84af-058885e0bcbb",
+      "position": [
+        56.39980422945001,
+        -11.0,
+        19.49212364973696
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:villager",
+      "entity_uuid": "c5a1cf11-5f4b-4712-9cc8-867e09a90562",
+      "position": [
+        113.48963009297933,
+        66.0,
+        130.71167245556322
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    },
+    {
+      "entity_type": "minecraft:villager",
+      "entity_uuid": "becf206e-f613-7f05-4dec-bd90bd1f69be",
+      "position": [
+        72.17299668374181,
+        64.1636272542801,
+        11.488935857129764
+      ],
+      "walk_position": 0.0,
+      "walk_speed": 0.0
+    }
+  ],
+  "gpu_completion": true,
+  "gpu_timestamps": {
+    "frame_id": "199",
+    "frame_span_measurement": "first_to_last_render_or_compute_pass_includes_interpass_depth_copy_excludes_queue_wait_and_capture_copy",
+    "frame_span_ms": 94.060871,
+    "measurement": "sum_of_render_and_compute_pass_device_timestamps_excludes_queue_wait_and_capture_copy",
+    "passes_ms": {
+      "aces_tonemap": 4.087555,
+      "bloom_horizontal": null,
+      "bloom_vertical": null,
+      "cutout": 7.050053,
+      "directional_shadow": null,
+      "directional_shadow_cascade1": null,
+      "directional_shadow_cascade2": null,
+      "dynamic_geometry": 6.329609,
+      "far_terrain": 24.762623,
+      "far_terrain_generate": null,
+      "god_rays": null,
+      "hiz_pyramid_build": 2.302314,
+      "opaque": 17.552109,
+      "outline_horizontal_blur": null,
+      "outline_identity_blit": null,
+      "outline_mask": null,
+      "outline_rgb_composite": null,
+      "outline_silhouette": null,
+      "outline_vertical_blur": null,
+      "present_blit": 7.023583,
+      "sky": 7.913109,
+      "taa_resolve": null,
+      "terrain_frustum_cull": 3.750684,
+      "terrain_occlusion_cull": 1.425779,
+      "terrain_occlusion_draw": 0.267232,
+      "translucent": 2.691017,
+      "ui_overlay": 4.85633
+    },
+    "status": "measured_completed",
+    "timestamp_period_ns": 1.0,
+    "total_ms": 90.01199700000001
+  },
+  "height": 720,
+  "lightmap_revision": "137",
+  "offscreen_only": false,
+  "origin": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "passes": [
+    "sky",
+    "opaque",
+    "cutout",
+    "translucent",
+    "ui_overlay",
+    "present_blit",
+    "aces_tonemap",
+    "terrain_frustum_cull",
+    "hiz_pyramid_build",
+    "terrain_occlusion_cull",
+    "terrain_occlusion_draw",
+    "dynamic_geometry",
+    "far_terrain"
+  ],
+  "path": "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-hm1x1sje/artifacts/f3-active-fortress.png",
+  "pitch": 0.0,
+  "present_requested": true,
+  "previous_render_metrics": {
+    "adapter": {
+      "backend": "Vulkan",
+      "crowd_instancing_enabled": true,
+      "device": 0,
+      "device_type": "Cpu",
+      "driver": "llvmpipe",
+      "driver_info": "Mesa 26.0.8-1ubuntu0.3 (LLVM 21.1.8)",
+      "enabled_features": "Features { features_wgpu: FeaturesWGPU(MULTI_DRAW_INDIRECT_COUNT), features_webgpu: FeaturesWebGPU(TIMESTAMP_QUERY | INDIRECT_FIRST_INSTANCE) }",
+      "features": "Features { features_wgpu: FeaturesWGPU(SHADER_FLOAT32_ATOMIC | TEXTURE_FORMAT_16BIT_NORM | TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES | PIPELINE_STATISTICS_QUERY | TIMESTAMP_QUERY_INSIDE_ENCODERS | TIMESTAMP_QUERY_INSIDE_PASSES | MAPPABLE_PRIMARY_BUFFERS | TEXTURE_BINDING_ARRAY | BUFFER_BINDING_ARRAY | STORAGE_RESOURCE_BINDING_ARRAY | SAMPLED_TEXTURE_AND_STORAGE_BUFFER_ARRAY_NON_UNIFORM_INDEXING | STORAGE_TEXTURE_ARRAY_NON_UNIFORM_INDEXING | PARTIALLY_BOUND_BINDING_ARRAY | MULTI_DRAW_INDIRECT_COUNT | PUSH_CONSTANTS | ADDRESS_MODE_CLAMP_TO_ZERO | ADDRESS_MODE_CLAMP_TO_BORDER | POLYGON_MODE_LINE | POLYGON_MODE_POINT | VERTEX_WRITABLE_STORAGE | CLEAR_TEXTURE | MULTIVIEW | TEXTURE_ATOMIC | TEXTURE_FORMAT_NV12 | TEXTURE_FORMAT_P010 | EXPERIMENTAL_RAY_QUERY | SHADER_F64 | SHADER_I16 | SHADER_PRIMITIVE_INDEX | SHADER_EARLY_DEPTH_TEST | SHADER_INT64 | SUBGROUP | SUBGROUP_BARRIER | PIPELINE_CACHE | SHADER_INT64_ATOMIC_MIN_MAX | SHADER_INT64_ATOMIC_ALL_OPS | TEXTURE_INT64_ATOMIC | EXPERIMENTAL_MESH_SHADER | EXPERIMENTAL_RAY_HIT_VERTEX_RETURN | EXTENDED_ACCELERATION_STRUCTURE_VERTEX_FORMATS | EXPERIMENTAL_PASSTHROUGH_SHADERS), features_webgpu: FeaturesWebGPU(DEPTH_CLIP_CONTROL | DEPTH32FLOAT_STENCIL8 | TEXTURE_COMPRESSION_BC | TEXTURE_COMPRESSION_BC_SLICED_3D | TIMESTAMP_QUERY | INDIRECT_FIRST_INSTANCE | SHADER_F16 | RG11B10UFLOAT_RENDERABLE | BGRA8UNORM_STORAGE | FLOAT32_FILTERABLE | DUAL_SOURCE_BLENDING | CLIP_DISTANCES) }",
+      "hiz_occlusion_enabled": true,
+      "indirect_first_instance_available": true,
+      "limits": {
+        "max_bind_groups": 8,
+        "max_buffer_size": 2147483647,
+        "max_compute_workgroups_per_dimension": 65535,
+        "max_storage_buffer_binding_size": 134217728,
+        "max_texture_dimension_2d": 16384
+      },
+      "limits_debug": "Limits { max_texture_dimension_1d: 16384, max_texture_dimension_2d: 16384, max_texture_dimension_3d: 4096, max_texture_array_layers: 2048, max_bind_groups: 8, max_bindings_per_bind_group: 1000, max_dynamic_uniform_buffers_per_pipeline_layout: 500000, max_dynamic_storage_buffers_per_pipeline_layout: 500000, max_sampled_textures_per_shader_stage: 1000000, max_samplers_per_shader_stage: 1000000, max_storage_buffers_per_shader_stage: 1000000, max_storage_textures_per_shader_stage: 1000000, max_uniform_buffers_per_shader_stage: 1000000, max_binding_array_elements_per_shader_stage: 1000000, max_binding_array_sampler_elements_per_shader_stage: 1000000, max_uniform_buffer_binding_size: 65536, max_storage_buffer_binding_size: 134217728, max_vertex_buffers: 16, max_buffer_size: 2147483647, max_vertex_attributes: 32, max_vertex_buffer_array_stride: 2048, min_uniform_buffer_offset_alignment: 32, min_storage_buffer_offset_alignment: 32, max_inter_stage_shader_components: 128, max_color_attachments: 8, max_color_attachment_bytes_per_sample: 128, max_compute_workgroup_storage_size: 32768, max_compute_invocations_per_workgroup: 1024, max_compute_workgroup_size_x: 1024, max_compute_workgroup_size_y: 1024, max_compute_workgroup_size_z: 1024, max_compute_workgroups_per_dimension: 65535, min_subgroup_size: 8, max_subgroup_size: 8, max_push_constant_size: 256, max_non_sampler_bindings: 4294967295, max_task_workgroup_total_count: 4194304, max_task_workgroups_per_dimension: 65536, max_mesh_output_layers: 9, max_mesh_multiview_count: 1, max_blas_primitive_count: 536870911, max_blas_geometry_count: 16777215, max_tlas_instance_count: 16777215, max_acceleration_structures_per_shader_stage: 1000000 }",
+      "multi_draw_indirect_enabled": true,
+      "name": "llvmpipe (LLVM 21.1.8, 256 bits)",
+      "surface_present_modes": [
+        "Immediate",
+        "Mailbox",
+        "Fifo",
+        "FifoRelaxed"
+      ],
+      "tier": "portable_indexed",
+      "timestamp_query_available": true,
+      "timestamp_query_enabled": true,
+      "timestamp_query_nonblocking": true,
+      "vendor": 65541
+    },
+    "block_entities_extracted": 48,
+    "block_entity_geometry_indices": 5148,
+    "client_publish_skipped": 1,
+    "collect_completed_ms": 0.0,
+    "cpu_client_advance_ms": 7.921139000000001,
+    "cpu_client_drain_ms": 4.580548,
+    "cpu_client_draw_ms": 100.96398400000001,
+    "cpu_client_publish_ms": 4.105225999999999,
+    "cpu_client_sync_window_ms": 0.00347,
+    "cpu_client_tasks_ms": 0.0,
+    "cpu_draw_encode_ms": 0.087081,
+    "cpu_prepare_submit_ms": 2.1368440000000106,
+    "cpu_session_events_ms": 0.0,
+    "cpu_session_prepare_frame_ms": 1.332898,
+    "cpu_session_tick_detail_ms": {
+      "block_effects": 0.05875999999999999,
+      "commands_effects_atlas": 1.216078,
+      "entities_block_sources": 0.08178,
+      "entities_presentation": 0.184662,
+      "environment": 0.00287,
+      "events": 0.734895,
+      "player": 0.09003,
+      "player_environment_context": 0.0006399999999999999,
+      "refresh_scene": 0.634093,
+      "ui_synchronize": 0.00059,
+      "world_border": 0.00048
+    },
+    "cpu_session_tick_ms": 3.078418,
+    "cpu_upload_ms": 1.479529,
+    "cpu_visibility_sort_ms": 0.166701,
+    "crowd_draw_calls": 0,
+    "crowd_instances": 0,
+    "crowd_upload_bytes": 0,
+    "culled_chunks": 591,
+    "desired_maximum_frame_latency": 2,
+    "draw_calls": 428,
+    "dynamic_upload_bytes": 2961936,
+    "encoder_finish_ms": 0.25499099999999997,
+    "entity_draws": 392,
+    "entity_extracted": 20,
+    "entity_geometry_indices": 64800,
+    "entity_submitted_indices": 74244,
+    "first_person_upload_bytes": 2064,
+    "fog_rejected_chunks": 0,
+    "fps": 9.319233497070774,
+    "frame_id": "199",
+    "frame_wall_ms": 99.504705,
+    "frustum_rejected_chunks": 8,
+    "gpu_activated_texture_revision": "1",
+    "gpu_completed_frame_id": "199",
+    "gpu_failed": false,
+    "gpu_time_ms": 90.01199700000001,
+    "gpu_time_status": "measured_completed",
+    "gpu_timestamps": {
+      "frame_id": "199",
+      "frame_span_measurement": "first_to_last_render_or_compute_pass_includes_interpass_depth_copy_excludes_queue_wait_and_capture_copy",
+      "frame_span_ms": 94.060871,
+      "measurement": "sum_of_render_and_compute_pass_device_timestamps_excludes_queue_wait_and_capture_copy",
+      "passes_ms": {
+        "aces_tonemap": 4.087555,
+        "bloom_horizontal": null,
+        "bloom_vertical": null,
+        "cutout": 7.050053,
+        "directional_shadow": null,
+        "directional_shadow_cascade1": null,
+        "directional_shadow_cascade2": null,
+        "dynamic_geometry": 6.329609,
+        "far_terrain": 24.762623,
+        "far_terrain_generate": null,
+        "god_rays": null,
+        "hiz_pyramid_build": 2.302314,
+        "opaque": 17.552109,
+        "outline_horizontal_blur": null,
+        "outline_identity_blit": null,
+        "outline_mask": null,
+        "outline_rgb_composite": null,
+        "outline_silhouette": null,
+        "outline_vertical_blur": null,
+        "present_blit": 7.023583,
+        "sky": 7.913109,
+        "taa_resolve": null,
+        "terrain_frustum_cull": 3.750684,
+        "terrain_occlusion_cull": 1.425779,
+        "terrain_occlusion_draw": 0.267232,
+        "translucent": 2.691017,
+        "ui_overlay": 4.85633
+      },
+      "status": "measured_completed",
+      "timestamp_period_ns": 1.0,
+      "total_ms": 90.01199700000001
+    },
+    "graph_rejected_chunks": 583,
+    "graphics_preset": "low",
+    "height": 720,
+    "index_count": 225060,
+    "occlusion_graph_available": true,
+    "occlusion_graph_enabled": true,
+    "occlusion_graph_reached_sections": 133,
+    "offscreen_only": false,
+    "other_dynamic_indices": 4296,
+    "present_call_ms": 97.35300099999999,
+    "present_mode": "fifo",
+    "present_requested_frame_id": "199",
+    "present_thread_cpu_ms": 0.05833999999982353,
+    "queue_submit_ms": 0.036141,
+    "render_mode": "optimized",
+    "render_target": "actual_window_scene_target",
+    "render_thread_cpu_ms": 2.208262999999988,
+    "resident": {
+      "camera_reserved_bytes": 1568,
+      "dynamic_reserved_bytes": 4718592,
+      "entity_overlay_reserved_bytes": 1024,
+      "fancy_target_active_bytes": 7372836,
+      "first_person_depth_bytes": 3686400,
+      "first_person_reserved_bytes": 2304,
+      "index_largest_free_bytes": 1104680,
+      "index_reserved_bytes": 8388608,
+      "index_used_bytes": 6979272,
+      "instance_reserved_bytes": 2097184,
+      "lightmap_reserved_bytes": 1024,
+      "lightmap_revision": "135",
+      "outline_target_active_bytes": 11059200,
+      "retired_mesh_bytes": 0,
+      "scene_target_active_bytes": 7372800,
+      "shadow_instance_reserved_bytes": 2097184,
+      "star_reserved_bytes": 56160,
+      "sunrise_reserved_bytes": 8,
+      "terrain_index_budget_bytes": 536870912,
+      "terrain_indirect_reserved_bytes": 19579116,
+      "terrain_vertex_budget_bytes": 1073741824,
+      "texture_active_bytes": 223479808,
+      "texture_retired_bytes": 0,
+      "ui_reserved_bytes": 557056,
+      "vertex_largest_free_bytes": 9526480,
+      "vertex_reserved_bytes": 33554560,
+      "vertex_used_bytes": 23060000
+    },
+    "resident_chunks": 798,
+    "resource_activation_frame_id": "147",
+    "scene_revision": "275",
+    "shadow_indirect_reserved_bytes": 15728760,
+    "shadow_terrain_api_calls": 0,
+    "shadow_terrain_indices": 0,
+    "shadow_terrain_logical_draws": [
+      0,
+      0
+    ],
+    "submitted_frame_id": "199",
+    "submitted_frame_interval_ms": 109.07671300000001,
+    "surface_acquire_ms": 0.01486,
+    "terrain_cutout_api_calls": 1,
+    "terrain_cutout_indices": 26490,
+    "terrain_cutout_logical_draws": 118,
+    "terrain_freed_chunks": 0,
+    "terrain_gpu_culling_latest": {
+      "cutout": {
+        "drawn_draws": 109,
+        "drawn_indices": 24114,
+        "final_visible_draws": 109,
+        "final_visible_indices": 24114,
+        "frustum_visible_draws": 118,
+        "frustum_visible_indices": 26490,
+        "hiz_rejected_draws": 9,
+        "hiz_rejected_indices": 2376,
+        "late_hidden_draws": 0,
+        "late_hidden_indices": 0,
+        "phase1_draws": 109,
+        "phase1_indices": 24114,
+        "phase2_draws": 0,
+        "phase2_indices": 0
+      },
+      "frame_id": "199",
+      "hiz": true,
+      "opaque": {
+        "drawn_draws": 127,
+        "drawn_indices": 101718,
+        "final_visible_draws": 127,
+        "final_visible_indices": 101718,
+        "frustum_visible_draws": 148,
+        "frustum_visible_indices": 113238,
+        "hiz_rejected_draws": 21,
+        "hiz_rejected_indices": 11520,
+        "late_hidden_draws": 0,
+        "late_hidden_indices": 0,
+        "phase1_draws": 127,
+        "phase1_indices": 101718,
+        "phase2_draws": 0,
+        "phase2_indices": 0
+      }
+    },
+    "terrain_hiz_occlusion": true,
+    "terrain_indirect_candidates": 266,
+    "terrain_indirect_candidates_cutout": 118,
+    "terrain_indirect_candidates_opaque": 148,
+    "terrain_multi_draw_indirect": true,
+    "terrain_opaque_api_calls": 1,
+    "terrain_opaque_indices": 113238,
+    "terrain_opaque_logical_draws": 148,
+    "terrain_phase2_api_calls": 2,
+    "terrain_translucent_draws": 24,
+    "terrain_translucent_indices": 9096,
+    "terrain_upload_bytes": 0,
+    "terrain_uploaded_chunks": 0,
+    "texture_layers": 10,
+    "texture_upload_bytes": 819424,
+    "timestamp_missed_samples": 0,
+    "ui_upload_bytes": 112144,
+    "unknown_section_fade_policy_count": 0,
+    "upload_bytes": 3911632,
+    "uploaded_texture_revision": "1",
+    "visible_chunks": 82,
+    "width": 1280
+  },
+  "render_mode": "optimized",
+  "render_target": "actual_window_scene_target",
+  "resource_epoch": "1",
+  "scene_revision": "279",
+  "state_revision": "3119",
+  "submitted_frame_interval_ms": 109.07671300000001,
+  "terrain_extraction": {
+    "cancelled_jobs": 0,
+    "catalog_ready": true,
+    "completed_jobs": 1477,
+    "cpu_mesh_budget_bytes": 536870912,
+    "cpu_mesh_resident_bytes": 0,
+    "cpu_mesh_resident_peak_bytes": 8584352,
+    "cpu_mesh_result_awaiting_upload": false,
+    "deduplicated_invalidations": 18733,
+    "dispatched_jobs": 1477,
+    "epochs": [
+      1,
+      2,
+      1
+    ],
+    "generation": "3",
+    "geometry_ready": true,
+    "last_mesh_cpu_ms": 6.310479,
+    "mesh_cpu_total_ms": 4791.719501000001,
+    "nearby_sections": [
+      {
+        "pending": false,
+        "requested_revision": "20330",
+        "running_revision": null,
+        "section": [
+          5,
+          4,
+          3
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "20356",
+        "running_revision": null,
+        "section": [
+          5,
+          4,
+          4
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "20357",
+        "running_revision": null,
+        "section": [
+          5,
+          4,
+          5
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "14469",
+        "running_revision": null,
+        "section": [
+          5,
+          5,
+          3
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "20331",
+        "running_revision": null,
+        "section": [
+          6,
+          4,
+          3
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "20269",
+        "running_revision": null,
+        "section": [
+          6,
+          4,
+          4
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "20327",
+        "running_revision": null,
+        "section": [
+          6,
+          4,
+          5
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "10630",
+        "running_revision": null,
+        "section": [
+          6,
+          5,
+          3
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "11148",
+        "running_revision": null,
+        "section": [
+          6,
+          5,
+          4
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "7468",
+        "running_revision": null,
+        "section": [
+          7,
+          4,
+          3
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "9984",
+        "running_revision": null,
+        "section": [
+          7,
+          4,
+          4
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "11559",
+        "running_revision": null,
+        "section": [
+          7,
+          4,
+          5
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "7469",
+        "running_revision": null,
+        "section": [
+          7,
+          5,
+          3
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "9985",
+        "running_revision": null,
+        "section": [
+          7,
+          5,
+          4
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "11560",
+        "running_revision": null,
+        "section": [
+          7,
+          5,
+          5
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "9986",
+        "running_revision": null,
+        "section": [
+          7,
+          6,
+          4
+        ]
+      },
+      {
+        "pending": false,
+        "requested_revision": "11561",
+        "running_revision": null,
+        "section": [
+          7,
+          6,
+          5
+        ]
+      }
+    ],
+    "pending_sections": 0,
+    "queue_peak": 855,
+    "render_rules_ready": true,
+    "result_queue_bound": 36,
+    "running_jobs": 0,
+    "section_descriptor_bound": 131072,
+    "section_descriptor_count": 798,
+    "single_result_byte_bound": 8388608,
+    "source_sampling_complete": false,
+    "stale_discarded_jobs": 247,
+    "unknown_biome_samples": 40186,
+    "unknown_light_samples": 1005400,
+    "unloaded_sections": 420,
+    "worker_count": 4
+  },
+  "terrain_gpu_culling": {
+    "cutout": {
+      "drawn_draws": 109,
+      "drawn_indices": 24114,
+      "final_visible_draws": 109,
+      "final_visible_indices": 24114,
+      "frustum_visible_draws": 118,
+      "frustum_visible_indices": 26490,
+      "hiz_rejected_draws": 9,
+      "hiz_rejected_indices": 2376,
+      "late_hidden_draws": 0,
+      "late_hidden_indices": 0,
+      "phase1_draws": 109,
+      "phase1_indices": 24114,
+      "phase2_draws": 0,
+      "phase2_indices": 0
+    },
+    "frame_id": "200",
+    "hiz": true,
+    "opaque": {
+      "drawn_draws": 127,
+      "drawn_indices": 101718,
+      "final_visible_draws": 127,
+      "final_visible_indices": 101718,
+      "frustum_visible_draws": 148,
+      "frustum_visible_indices": 113238,
+      "hiz_rejected_draws": 21,
+      "hiz_rejected_indices": 11520,
+      "late_hidden_draws": 0,
+      "late_hidden_indices": 0,
+      "phase1_draws": 127,
+      "phase1_indices": 101718,
+      "phase2_draws": 0,
+      "phase2_indices": 0
+    }
+  },
+  "terrain_submission": {
+    "bounded_resident_section_limit": 131072,
+    "clock_domain": "renderer_monotonic_elapsed_millis",
+    "frame_id": "200",
+    "generation": [
+      "1",
+      "2",
+      "1"
+    ],
+    "section_count": 798,
+    "section_sample_limit": 64,
+    "sections": [
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "19840",
+        "section": [
+          2,
+          -4,
+          0
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10417"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "19850",
+        "section": [
+          2,
+          -4,
+          1
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10417"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "19653",
+        "section": [
+          2,
+          -4,
+          2
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10282"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "18742",
+        "section": [
+          2,
+          -4,
+          3
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10282"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "18178",
+        "section": [
+          2,
+          -4,
+          4
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10282"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "19069",
+        "section": [
+          2,
+          -4,
+          5
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10282"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "19689",
+        "section": [
+          2,
+          -4,
+          6
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10282"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "20156",
+        "section": [
+          2,
+          -4,
+          7
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10417"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "20165",
+        "section": [
+          2,
+          -4,
+          8
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10417"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "19841",
+        "section": [
+          2,
+          -3,
+          0
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10417"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "19851",
+        "section": [
+          2,
+          -3,
+          1
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10282"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "19654",
+        "section": [
+          2,
+          -3,
+          2
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10144"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "18743",
+        "section": [
+          2,
+          -3,
+          3
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10144"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "18179",
+        "section": [
+          2,
+          -3,
+          4
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10144"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "19070",
+        "section": [
+          2,
+          -3,
+          5
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10144"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "19690",
+        "section": [
+          2,
+          -3,
+          6
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10282"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "20157",
+        "section": [
+          2,
+          -3,
+          7
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10282"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "20166",
+        "section": [
+          2,
+          -3,
+          8
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10417"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "19842",
+        "section": [
+          2,
+          -2,
+          0
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10417"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "19852",
+        "section": [
+          2,
+          -2,
+          1
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10144"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "19655",
+        "section": [
+          2,
+          -2,
+          2
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10030"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "18744",
+        "section": [
+          2,
+          -2,
+          3
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10030"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "18180",
+        "section": [
+          2,
+          -2,
+          4
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10030"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "19071",
+        "section": [
+          2,
+          -2,
+          5
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10030"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "19691",
+        "section": [
+          2,
+          -2,
+          6
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10030"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "20158",
+        "section": [
+          2,
+          -2,
+          7
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10282"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "20167",
+        "section": [
+          2,
+          -2,
+          8
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10417"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "19843",
+        "section": [
+          2,
+          -1,
+          0
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10282"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "19853",
+        "section": [
+          2,
+          -1,
+          1
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10031"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "19656",
+        "section": [
+          2,
+          -1,
+          2
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "9892"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "18745",
+        "section": [
+          2,
+          -1,
+          3
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "9892"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "18181",
+        "section": [
+          2,
+          -1,
+          4
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "9892"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "19072",
+        "section": [
+          2,
+          -1,
+          5
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "9892"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "19692",
+        "section": [
+          2,
+          -1,
+          6
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "9892"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "20159",
+        "section": [
+          2,
+          -1,
+          7
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10145"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "20168",
+        "section": [
+          2,
+          -1,
+          8
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10282"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "19844",
+        "section": [
+          2,
+          0,
+          0
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10145"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "19854",
+        "section": [
+          2,
+          0,
+          1
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "9892"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "19657",
+        "section": [
+          2,
+          0,
+          2
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "9773"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "18746",
+        "section": [
+          2,
+          0,
+          3
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "9773"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "18182",
+        "section": [
+          2,
+          0,
+          4
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "9773"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "19073",
+        "section": [
+          2,
+          0,
+          5
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "9773"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "19693",
+        "section": [
+          2,
+          0,
+          6
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "9773"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "20160",
+        "section": [
+          2,
+          0,
+          7
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10031"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "20169",
+        "section": [
+          2,
+          0,
+          8
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10282"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "19845",
+        "section": [
+          2,
+          1,
+          0
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10031"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "19855",
+        "section": [
+          2,
+          1,
+          1
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "9773"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "19658",
+        "section": [
+          2,
+          1,
+          2
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "9638"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "18747",
+        "section": [
+          2,
+          1,
+          3
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "9528"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "18183",
+        "section": [
+          2,
+          1,
+          4
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "9528"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "19074",
+        "section": [
+          2,
+          1,
+          5
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "9638"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "19694",
+        "section": [
+          2,
+          1,
+          6
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "9638"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "20161",
+        "section": [
+          2,
+          1,
+          7
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "9892"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "20170",
+        "section": [
+          2,
+          1,
+          8
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10145"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "19846",
+        "section": [
+          2,
+          2,
+          0
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "9892"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "19856",
+        "section": [
+          2,
+          2,
+          1
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "9773"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "19659",
+        "section": [
+          2,
+          2,
+          2
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "9528"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "18748",
+        "section": [
+          2,
+          2,
+          3
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "9528"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "18184",
+        "section": [
+          2,
+          2,
+          4
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "9390"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "19075",
+        "section": [
+          2,
+          2,
+          5
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "9528"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "19695",
+        "section": [
+          2,
+          2,
+          6
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "9528"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "20162",
+        "section": [
+          2,
+          2,
+          7
+        ],
+        "selected_for_draw": true,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "9773"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "20171",
+        "section": [
+          2,
+          2,
+          8
+        ],
+        "selected_for_draw": true,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "10031"
+      },
+      {
+        "fade_duration_ms": 750,
+        "mesh_revision": "19847",
+        "section": [
+          2,
+          3,
+          0
+        ],
+        "selected_for_draw": false,
+        "source_visibility": 1.0,
+        "uploaded_time_ms": "9892"
+      }
+    ],
+    "truncated": true,
+    "upload_cause": "all_present_layer_uploads_and_resident_mapping_committed",
+    "visibility_time_ms": "12393"
+  },
+  "texture_animation_sequence": "138",
+  "texture_revision": "1",
+  "width": 1280,
+  "window": {
+    "cursor_locked": false,
+    "focused": true,
+    "height": 720,
+    "native": true,
+    "occluded": false,
+    "offscreen": false,
+    "pointer_inside": true,
+    "renderable": true,
+    "width": 1280
+  },
+  "yaw": 0.0,
+  "retained_path": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T101317-native-f3-construction-supply-ivya7uo9/screenshots/f3-active-fortress.png"
+}

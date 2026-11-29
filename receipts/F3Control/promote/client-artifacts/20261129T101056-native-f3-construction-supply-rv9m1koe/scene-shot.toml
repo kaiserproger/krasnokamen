@@ -1,0 +1,28 @@
+[server]
+spawn_protection = 0
+name = "krasnokamen-playable"
+motd = "Krasnokamen playable spike"
+# Playable spike profile: keep the real-client join loop fast. This is not
+# the view-distance-8 replacement-readiness profile.
+view_distance = 12
+simulation_distance = 4
+
+[network]
+# Local manual-gate listener. Change the TCP port here and connect to host:port;
+# do not expose this offline profile to an untrusted network.
+bind_address = "127.0.0.1"
+port = 59415
+
+[auth]
+# Offline loopback profile for local real-client testing only.
+online_mode = false
+
+[plugins]
+directory = "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T101056-native-f3-construction-supply-rv9m1koe/plugins"
+
+[data]
+# Native world for local play; preserve older worlds separately.
+world_dir = "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T101056-native-f3-construction-supply-rv9m1koe/world"
+vanilla_data_dir = "data/vanilla"
+seed = 100
+

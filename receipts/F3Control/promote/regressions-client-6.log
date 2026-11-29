@@ -1,0 +1,3 @@
+[harness] run scenario=native-f3-construction-supply profile=scene-shot evidence=graphical artifact=/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T101056-native-f3-construction-supply-rv9m1koe
+[harness] FAIL profile=scene-shot status=failed artifact=/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T101056-native-f3-construction-supply-rv9m1koe in 53.0s
+[harness] error: scene-shot assertion failed: f3_stone_smelted_contains_0

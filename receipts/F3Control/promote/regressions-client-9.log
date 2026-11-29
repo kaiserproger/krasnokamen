@@ -1,0 +1,2 @@
+[harness] run scenario=native-f3-construction-supply profile=scene-shot evidence=graphical artifact=/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T101317-native-f3-construction-supply-ivya7uo9
+[harness] PASS profile=scene-shot status=passed artifact=/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T101317-native-f3-construction-supply-ivya7uo9 in 50.9s
