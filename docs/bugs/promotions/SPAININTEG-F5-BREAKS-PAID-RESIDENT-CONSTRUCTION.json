@@ -1,0 +1,59 @@
+{
+  "id": "SPAININTEG-F5-BREAKS-PAID-RESIDENT-CONSTRUCTION",
+  "verdict": "promoted",
+  "fix_commit": "patch:45ce85fd02c4d8ad63bf6d61715b4d5e936b6348bf0c2a55eb094cedf1eddd47",
+  "fix_commit_full": "patch:45ce85fd02c4d8ad63bf6d61715b4d5e936b6348bf0c2a55eb094cedf1eddd47",
+  "promoted_at": "2026-11-29T10:39:31+00:00",
+  "tree_head": "76fcd3c0f7cf12693c7473cb64dd2ae35777a58e",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "277ff1ddee7ddf85da43f4956ef9b2513cee5a9d58a737ad5947dd77d16946a5",
+  "control_tree_head": "76fcd3c0f7cf12693c7473cb64dd2ae35777a58e",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "45ce85fd02c4d8ad63bf6d61715b4d5e936b6348bf0c2a55eb094cedf1eddd47",
+  "reversed_files": [
+    "crates/mc-core/src/plugin_structures/settlement_builds.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:settlements::construction::culture_tests::spanish_blueprints_finish_through_paid_resident_construction": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/construction_tests.rs",
+        "line": 448,
+        "error": "panic",
+        "class": "unknown"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:settlements::construction::culture_tests::spanish_blueprints_finish_through_paid_resident_construction": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11188,
+      "after": 11188,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/MainF5Promote/.analysis/validation/20261129T103447-ledger-promote-ih7i3ok8"
+}
