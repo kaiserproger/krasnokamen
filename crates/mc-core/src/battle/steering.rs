@@ -316,7 +316,12 @@ pub(crate) enum Mover<'a> {
     HeldFoot,
     /// A mounted body and its bounded way out of a terrain pocket
     /// ([`super::ground::deflect_mounted`]).
-    Mounted(&'a mut Option<super::ground::Escape>),
+    Mounted {
+        escape: &'a mut Option<super::ground::Escape>,
+        /// Withdrawal keeps the original escape heading so riders can climb
+        /// out of narrow gullies instead of committing to each side step.
+        keep_bypass: bool,
+    },
 }
 
 /// Terrain turn for a final physics velocity; `heading` is where the body is
@@ -341,8 +346,20 @@ pub(crate) fn around_obstacles(
         Mover::HeldFoot => {
             super::ground::deflect_held_foot(world, registry, pos, half_width, drive, heading)
         }
-        Mover::Mounted(escape) => super::ground::deflect_mounted(
-            world, registry, pos, half_width, drive, heading, 1.0, escape, frame.tick,
+        Mover::Mounted {
+            escape,
+            keep_bypass,
+        } => super::ground::deflect_mounted(
+            world,
+            registry,
+            pos,
+            half_width,
+            drive,
+            heading,
+            1.0,
+            escape,
+            frame.tick,
+            keep_bypass,
         ),
     };
     if turned == drive {
