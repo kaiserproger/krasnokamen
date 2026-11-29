@@ -1,0 +1,12 @@
+{
+  "source_lines": 65,
+  "source_bytes": 1679,
+  "source_sha256": "d44b793fb55e8780052e46ca8b5bb850a2ede98c0dcdb9e6397dd11cac0b21b9",
+  "braces": [
+    16,
+    16
+  ],
+  "command_args_test_attributes": 0,
+  "command_args_assertion_macros": 0,
+  "moved_unwrap_expect_panic": 0
+}

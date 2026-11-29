@@ -6,9 +6,9 @@
 use mc_nbt::Tag;
 
 use crate::boundary::PlayerChange;
-use crate::command_args::CommandError;
 use crate::tick::TickState;
 use crate::tick_control::{announce_state, announce_step};
+use mc_command_args::CommandError;
 use mc_command_feedback::{text, translated};
 use mc_domain::ConnectionId;
 

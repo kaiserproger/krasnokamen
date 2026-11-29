@@ -1,0 +1,16 @@
+{
+  "before": "/tmp/SeventhCrateCut-command_args.rs",
+  "after": "/run/media/kaiserroman/games/solaris-work/wt/SeventhCrateCut/crates/mc-command-args/src/lib.rs",
+  "before_span": "crates/mc-core/src/command_args.rs:1-65",
+  "after_span": "crates/mc-command-args/src/lib.rs:1-65",
+  "before_bytes": 1679,
+  "after_bytes": 1672,
+  "before_sha256": "d44b793fb55e8780052e46ca8b5bb850a2ede98c0dcdb9e6397dd11cac0b21b9",
+  "after_sha256": "f2f139a65cb0f4bc7bd5aab16eda8c6c301ab5e68069374d136afbd6815b3660",
+  "normalized_sha256": "d44b793fb55e8780052e46ca8b5bb850a2ede98c0dcdb9e6397dd11cac0b21b9",
+  "normalized_byte_exact": true,
+  "visibility_changes": [
+    "pub(crate) fn coord -> pub fn coord"
+  ],
+  "new_unwrap_expect_panic": 0
+}

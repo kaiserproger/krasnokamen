@@ -525,9 +525,9 @@ impl crate::player::PlayerState {
 
 pub(crate) fn parse_command(
     args: &[&str],
-) -> Result<crate::commands::Command, crate::command_args::CommandError> {
-    use crate::command_args::CommandError;
+) -> Result<crate::commands::Command, mc_command_args::CommandError> {
     use crate::commands::{Command, Target, target_of};
+    use mc_command_args::CommandError;
     let usage = CommandError::Usage(
         "effect give <targets> <effect> [<seconds>|infinite] [<amplifier>] [<hideParticles>] | effect clear [<targets>] [<effect>]",
     );

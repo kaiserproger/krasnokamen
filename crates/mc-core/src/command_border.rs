@@ -5,7 +5,7 @@
 //! `MovingBorderExtent` (from size, target size, remaining ticks) that the
 //! native tick advances once per tick. Damage/warning fields ride the same
 //! struct so checkpoints and the init packet observe one owner.
-use crate::command_args::{CommandError, Coord, coord};
+use mc_command_args::{CommandError, Coord, coord};
 use serde::{Deserialize, Serialize};
 
 pub const MAX_SIZE: f64 = 59_999_968.0;

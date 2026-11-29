@@ -6,7 +6,7 @@
 use mc_data::{Identifier, ItemStack};
 use mc_physics::mth;
 
-use crate::command_args::{CommandError, Coord, coord};
+use mc_command_args::{CommandError, Coord, coord};
 use mc_inventory::{ItemRules, PlayerInventory};
 use mc_survival::{Difficulty, Experience};
 

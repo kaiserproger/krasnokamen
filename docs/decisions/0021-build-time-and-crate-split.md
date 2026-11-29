@@ -345,6 +345,16 @@ stay in core. Every caller uses the crate directly, with no old-path re-export.
 The four existing tests retain their `mc-core::command_feedback::tests` names
 because ledger regression references include them.
 
+### Shared command coordinates and errors
+
+`mc_command_args::{Coord, CommandError, coord}`
+(`crates/mc-command-args/src/lib.rs:1-65`) owns absolute/relative/local
+coordinate parsing and resolution plus the shared command error vocabulary.
+The owner has no dependencies and names no core runtime state. Command-specific
+grammar, coordinate frames, session checks and execution stay in core; every
+caller uses the crate directly, with no old-path re-export. Existing command
+tests retain their `mc-core` registration.
+
 ### Entity view pages are a boundary child, motion gate is an entity child
 
 The dense COW page container `entity_views` had only `boundary` as referrer

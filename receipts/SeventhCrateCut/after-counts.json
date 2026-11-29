@@ -1,0 +1,8 @@
+{
+  "core_test_ignore_attributes": 5602,
+  "core_assertion_macros": 27854,
+  "core_rust_files": 910,
+  "command_args_test_attributes": 0,
+  "command_args_assertion_macros": 0,
+  "moved_unwrap_expect_panic": 0
+}

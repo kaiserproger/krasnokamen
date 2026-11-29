@@ -55,7 +55,6 @@ pub(crate) mod chunk_tickets;
 mod combat {
     mod tests;
 }
-pub mod command_args;
 pub mod command_attribute;
 mod command_block_entity;
 mod command_blocks;

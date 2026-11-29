@@ -1,10 +1,10 @@
 //! Vanilla `/damage` syntax feeding the existing native damage merge.
 use crate::boundary::ChangeSet;
-use crate::command_args::{CommandError, Coord};
 use crate::commands::{SelectorKind, Target};
 use crate::entities::EntityKind;
 use crate::intent::DamageSource;
 use crate::tick::{DamagePiece, TickState};
+use mc_command_args::{CommandError, Coord};
 use mc_domain::{ConnectionId, EntityId};
 use mc_survival::DamageKind;
 

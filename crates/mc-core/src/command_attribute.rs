@@ -1,9 +1,9 @@
 //! Operator attribute commands over retained mob attribute state.
-use crate::command_args::CommandError;
 use crate::commands::Target;
 use crate::entities::EntityKind;
 use crate::entity_loot::{EntityAttribute, EntityAttributeModifier};
 use crate::tick::TickState;
+use mc_command_args::CommandError;
 use mc_data::Identifier;
 use mc_domain::{ConnectionId, EntityId};
 use mc_nbt::Tag;
