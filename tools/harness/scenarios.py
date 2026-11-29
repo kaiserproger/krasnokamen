@@ -1328,6 +1328,15 @@ SCENARIOS: dict[str, Scenario] = {
         proves="the pot's side band changes when the block entity carries bare-id sherds, so the renderer accepts the component shape 26.3 sends",
         limits="one pot, one camera, the block surface only; the item/pot-in-hand surface is unit-covered by decorated_pot_item_bakes_all_sides_and_received_sherds, and the exact vanilla pattern placement is not asserted",
     ),
+    "native-banner-height": _entry(
+        id="native-banner-height", summary="A standing banner uses the full-height flag rig",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-banner-height", requires=("xvfb",),
+        sources=("tools/harness/banner_height_scene.json", "tools/harness/backends/scene_shot_checks.py"),
+        fixture="private native client with one standing banner, its embedded rig and a fixed camera",
+        proves="the banner block entity draws and the pinned flag cube has the full 40-pixel height and UV origin",
+        limits="one standing banner; this is an embedded-rig check, not pixel parity or a wall-banner assertion",
+    ),
     "native-decorated-pot-neck": _entry(
         id="native-decorated-pot-neck", summary="A decorated pot neck stands above its body",
         owner="core:harness", evidence="graphical", profile="scene-shot",

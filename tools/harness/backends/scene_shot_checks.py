@@ -901,6 +901,28 @@ def check_bell_wall_uv(probe: ProbeSteps, artifact: Path) -> None:
     probe.check("bell_wall_uv_orientation_matches", valid)
 
 
+def check_banner_height(probe: ProbeSteps, artifact: Path) -> None:
+    """Observe a drawn standing banner and the flag geometry in its actual pinned rig."""
+    frame, _ = _qa._load_shots(probe, artifact, ("banner-height",))["banner-height"]
+    probe.check("banner_block_entity_drawn",
+                (frame.get("entity_extraction") or {}).get("block_entities", 0) >= 1)
+    root_env = os.environ.get("KRASNOKAMEN_CLIENT_ROOT")
+    binary_env = os.environ.get("KRASNOKAMEN_CLIENT_BINARY")
+    probe.check("banner_geometry_inputs_available", bool(root_env and binary_env))
+    path = Path(root_env).expanduser().resolve() / "assets/krasnokamen/models/entity/standing_banner.json"
+    raw = path.read_bytes()
+    with Path(binary_env).expanduser().resolve().open("rb") as source, \
+            mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        embedded = data.find(raw) >= 0
+    probe.check("banner_geometry_file_matches_running_pin", embedded)
+    flags = [bone for bone in json.loads(raw)["bones"] if bone.get("name") == "flag"]
+    cubes = flags[0].get("cubes", []) if len(flags) == 1 else []
+    probe.report["banner_flag_cubes"] = cubes
+    probe.check("banner_flag_full_height",
+                len(cubes) == 1 and cubes[0].get("size") == [20, 40, 1]
+                and cubes[0].get("uv") == [0, 0])
+
+
 def check_structure_box(probe: ProbeSteps, artifact: Path) -> None:
     """MODEL-BLOCK-ENTITY-DRAW: a spectator's structure block draws its received wire box.
 
