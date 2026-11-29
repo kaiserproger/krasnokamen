@@ -88,3 +88,33 @@ docs/bugs/promotions/HARNESS-BATTLE-CRASH-HANDOFF-LOST-ON-EARLY-SIGKILL.preimage
 promote runs the python ref and the graphical ref on the reversed control tree itself
 (`_run_harness` pins that tree), so the graphical red is recorded as the negative control; no
 backfill is needed. State at the end of this session: scene code implemented, not yet run.
+
+## Focused custody scenario
+
+`battle-crash-handoff-stalled` runs the same exporter-first path as the full
+`battle-crash-handoff` drill. The full drill still checks the plain pre-stage
+and staged crashes, including client roles and resumed strikes. The focused
+ref isolates the custody assertion from those later checks; the 2026-11-29
+MiscScenes candidate failed the staged camera assertion before reaching the
+stalled cut.
+
+The exporter long-polls in 100-tick batches. Its 15 s request timeout can fire
+roughly 10 s after SIGSTOP if the request was already in flight for five seconds.
+The old 20 s fixture deadline therefore overlapped the end of the runner's 10 s
+reap wait. The focused ref uses the 16 s deadline from `8c8a8bd54`, requires a
+real read timeout after the exporter's own deadline, and kills the stopped
+server even if the read fails unexpectedly.
+
+The proving assertion is `crash_handoff_preserved_stalled`. It requires a
+zero runner exit, a SIGKILL handoff, a clean WAL archive and the crash copy
+before reopening the world. The fixed candidate also has to reopen and stop it
+cleanly. The fix patch still reverses only the runner's original `wait` change.
+
+On base `7555a1d80383` with the focused fixture, the Python suite passed 19/19.
+The retained Python regression went red on the exact runner reversal at its
+recognition-helper existence assertion; that alone is not proof that custody
+was lost. See work-root `receipts/CrashHandoffBatch/battle-custody-python*.log`.
+The live batch did not acquire a scene slot. `battle-crash-handoff-stalled`
+still needs a real-client pass, assertion-red reversal, and green restore.
+The non-incremental candidate and control pins are recorded in
+`receipts/CrashHandoffBatch/final-pin-registrations.log`.

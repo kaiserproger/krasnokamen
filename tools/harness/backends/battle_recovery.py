@@ -1321,21 +1321,23 @@ class RunnerSession:
         the exit: the crash watcher thread is inside `waitpid`, so a reversed tree's `poll()`
         samples `None` and drops the handoff. A plain SIGKILL only races that window. `SIGSTOP`
         holds it: the watcher's `waitpid` cannot return while the child is stopped, and the
-        runner's dashboard read times out exactly as it does when the socket closes. This scene
-        blocks on its own read of the same dashboard -- past the exporter's own deadline -- and
-        then SIGKILLs, so the reversed tree is inside `poll()` while the fix inside its wait.
+        runner's dashboard read times out as it does when the socket closes. The in-flight
+        long-poll is already up to about five seconds old, so using a 20 s deadline for our
+        read can outlast the runner's 10 s wait after its own 15 s timeout. Use 16 s instead:
+        past the exporter's deadline, with time left in the crash decision.
         """
         server_pid = json.loads((self.root / "server-pid.json").read_text())["pid"]
         os.kill(server_pid, signal.SIGSTOP)
         started = time.monotonic()
         stalled = None
         try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{self.dashboard}/stats", timeout=20) as response:
+            with urllib.request.urlopen(f"http://127.0.0.1:{self.dashboard}/stats", timeout=16) as response:
                 response.read()
-        except Exception as error:  # noqa: BLE001 - the deadline is the fixture, not a failure path
+        except TimeoutError as error:
             stalled = repr(error)
+        finally:
+            os.kill(server_pid, signal.SIGKILL)
         waited = time.monotonic() - started
-        os.kill(server_pid, signal.SIGKILL)
         code = self.runner.wait(timeout=300)
         _record_exit(self.ctx, self.runner_index, self.runner)
         handoff_path = self.root / "crash-handoff.json"
@@ -1348,7 +1350,7 @@ class RunnerSession:
         # The fixture is only this cut when the stopped server really was silent past the
         # exporter's own 15 s deadline; an early connect refusal would leave the reversed tree
         # green for the wrong reason, so it is incomplete rather than a pass.
-        check(report, "stalled_telemetry_read_timed_out", stalled is not None and waited >= 10.0, detail)
+        check(report, "stalled_telemetry_read_timed_out", stalled is not None and waited >= 15.0, detail)
         check(report, name, code == 0 and handoff is not None and handoff.get("exit") == -signal.SIGKILL
               and archive_errors == [] and detail["crash_copy_world"], detail)
         for client in self.clients:
@@ -1691,7 +1693,10 @@ def kit_census(ctx: ProfileContext, inputs: dict[str, Any], report: dict[str, An
 
 
 def crash_handoff(ctx: ProfileContext, inputs: dict[str, Any], report: dict[str, Any], display: str) -> None:
-    for cut in ("prestage", "staged", "stalled"):
+    # Keep the full recovery drill, but let the custody regression exercise the exact
+    # exporter-first cut independently of the staged battle's camera and combat checks.
+    cuts = ("stalled",) if ctx.scenario_id == "battle-crash-handoff-stalled" else ("prestage", "staged", "stalled")
+    for cut in cuts:
         root = ctx.artifact_dir / f"battle-{cut}"
         session = RunnerSession(ctx, inputs, root, display, paused_ticks=1200)
         try:
@@ -1702,6 +1707,8 @@ def crash_handoff(ctx: ProfileContext, inputs: dict[str, Any], report: dict[str,
             elif cut == "stalled":
                 session.battle.watch_ready(root / "take.ready", session.runner, timeout=1200,
                                            label="recorder ready before the stalled cut")
+                session.battle.watch_ready(root / "telemetry.jsonl", session.runner, timeout=120,
+                                           label="telemetry exporter started before the stalled cut")
             else:
                 session.battle.watch_ready(root / "roster.ready", session.runner, timeout=1200, label="battle roster")
             for client in session.clients:
@@ -2054,6 +2061,7 @@ VERDICTS: dict[str, Callable[..., None]] = {
     "battle-kit-census": kit_census,
     "battle-rearm-recovery": kit_census,
     "battle-crash-handoff": crash_handoff,
+    "battle-crash-handoff-stalled": crash_handoff,
     "battle-auth-hydration": auth_hydration,
 }
 

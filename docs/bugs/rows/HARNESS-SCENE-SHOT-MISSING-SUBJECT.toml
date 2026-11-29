@@ -6,8 +6,9 @@ repro = "client"
 severity = "major"
 status = "open"
 source = "VisualRigsA runs 20261111T115908-scene-shot-wxnrjw82 and 20261111T120609-scene-shot-uo3_ay_m passed despite missing intended visual subjects; the scenario had no assertion for their presence."
-regression = ["python:tools.harness.test_scene_shot:SceneShotTests.test_require_entities_fails_before_shot_when_summon_did_not_create_subject", "python:tools.harness.test_scene_shot:SceneShotTests.test_require_entities_rejects_empty_or_invalid_type_lists", "harness:scene-shot:issue1-01-villager-leg"]
+regression = ["python:tools.harness.test_scene_shot:SceneShotTests.test_require_entities_fails_before_shot_when_summon_did_not_create_subject", "python:tools.harness.test_scene_shot:SceneShotTests.test_require_entities_rejects_empty_or_invalid_type_lists", "harness:scene-shot:scene-shot-requires-subject"]
+proving_refs = ["python:tools.harness.test_scene_shot:SceneShotTests.test_require_entities_fails_before_shot_when_summon_did_not_create_subject", "harness:scene-shot:scene-shot-requires-subject"]
 failing_first = "reported"
-fix_commit = "patch:a1321559aab7c8f4f105e2ce4bd72db70f3625ee66d5e24f88a1586cfaaffec8"
-proving_assertions = { "harness:scene-shot:issue1-01-villager-leg" = "villager-present_minecraft:villager" }
-repro_check = "Reverse docs/bugs/fix-patches/HARNESS-SCENE-SHOT-MISSING-SUBJECT.patch and run SceneShotTests.test_require_entities_fails_before_shot_when_summon_did_not_create_subject; the absent subject is accepted and the capture runs. D123HarnessH recorded the Python red and graphical candidate passes; a graphical control still needs to fail on this symptom, not on scene validation or a missing reverted-tree pin. The named candidate checks the villager before taking the shot."
+fix_commit = "patch:fbb8facb723d5909e5a514c43c31cad2bf6fe634d947f1683756eafac5d64941"
+proving_assertions = { "harness:scene-shot:scene-shot-requires-subject" = "missing_subject_refused_before_capture" }
+repro_check = "Reverse only the entity-presence predicate from docs/bugs/fix-patches/HARNESS-SCENE-SHOT-MISSING-SUBJECT.patch. The step remains valid and still reads the snapshot. With the giant absent, the real client writes an empty-subject frame instead of refusing before capture. The candidate refuses at the matching subject assertion, then the same guard allows capture of the fixture villager. The type-list validator remains green in both arms; it is not a presence check."
