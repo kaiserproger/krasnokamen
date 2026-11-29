@@ -119,6 +119,7 @@ NAMED_FIXTURES = {
     "native-death-tilt": "death_tilt_scene.json",
     "native-command-feedback": "command_feedback_scene.json",
     "native-f3-construction-supply": "f3_construction_supply_scene.json",
+    "native-basin-builder": "basin_builder_scene.json",
     "native-low-roof-house": "low_roof_house_scene.json",
     "native-falling-block-prediction": "falling_block_scene.json",
     "native-frozen-game-age": "frozen_game_age_scene.json",
@@ -307,6 +308,8 @@ def run(
         from .f3_construction_supply import retained_world
 
         scenario["world"] = retained_world()
+    if ctx.scenario_id == "native-basin-builder":
+        from .basin_builder import execute as script
     binary_text = os.environ.get("KRASNOKAMEN_SERVER_BINARY")
     if not binary_text:
         raise RuntimeError("scene-shot requires KRASNOKAMEN_SERVER_BINARY")

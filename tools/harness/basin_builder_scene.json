@@ -1,0 +1,112 @@
+{
+  "seed": 100,
+  "username": "BasinObserver",
+  "server_view_distance": 12,
+  "steps": [
+    {
+      "wait_play": true
+    },
+    {
+      "cmd": "gamemode creative"
+    },
+    {
+      "tp": [
+        1000.5,
+        201,
+        1000.5,
+        0,
+        0
+      ]
+    },
+    {
+      "cmd": "gamerule spawn_mobs false"
+    },
+    {
+      "cmd": "gamerule advance_time false"
+    },
+    {
+      "cmd": "gamerule random_tick_speed 0"
+    },
+    {
+      "cmd": "time set 3000"
+    },
+    {
+      "cmd": "fill 960 199 960 1040 199 1040 minecraft:grass_block"
+    },
+    {
+      "cmd": "fill 960 200 960 1040 203 1040 minecraft:air"
+    },
+    {
+      "tp": [
+        1002.5,
+        200,
+        1000.5,
+        0,
+        0
+      ]
+    },
+    {
+      "cmd": "settlement create basinqa 64"
+    },
+    {
+      "cmd": "fill 1019 200 1019 1023 200 1023 minecraft:oak_planks"
+    },
+    {
+      "cmd": "fill 1019 204 1019 1023 204 1023 minecraft:oak_planks"
+    },
+    {
+      "cmd": "fill 1019 201 1019 1023 203 1019 minecraft:cobblestone"
+    },
+    {
+      "cmd": "fill 1019 201 1023 1023 203 1023 minecraft:cobblestone"
+    },
+    {
+      "cmd": "fill 1019 201 1019 1019 203 1023 minecraft:cobblestone"
+    },
+    {
+      "cmd": "fill 1023 201 1019 1023 203 1023 minecraft:cobblestone"
+    },
+    {
+      "cmd": "setblock 1023 201 1021 minecraft:oak_door[facing=west,half=lower,hinge=left,open=false]"
+    },
+    {
+      "cmd": "setblock 1023 202 1021 minecraft:oak_door[facing=west,half=upper,hinge=left,open=false]"
+    },
+    {
+      "cmd": "setblock 1024 200 1021 minecraft:cobblestone"
+    },
+    {
+      "cmd": "setblock 1020 201 1020 minecraft:chest[facing=north,type=single,waterlogged=false]"
+    },
+    {
+      "cmd": "settlement building certify storage 1019 200 1019 1023 204 1023"
+    },
+    {
+      "cmd": "item replace block 1020 201 1020 container.0 with minecraft:oak_log 64"
+    },
+    {
+      "cmd": "item replace block 1020 201 1020 container.1 with minecraft:oak_log 64"
+    },
+    {
+      "cmd": "item replace block 1020 201 1020 container.2 with minecraft:cobblestone 64"
+    },
+    {
+      "cmd": "item replace block 1020 201 1020 container.3 with minecraft:white_wool 16"
+    },
+    {
+      "cmd": "item replace block 1020 201 1020 container.4 with minecraft:coal 16"
+    },
+    {
+      "cmd": "settlement build house"
+    },
+    {
+      "cmd": "summon minecraft:villager 1005.5 200 1005.5"
+    },
+    {
+      "cmd": "say basin_setup_done"
+    },
+    {
+      "wait_chat": "basin_setup_done"
+    }
+  ]
+}

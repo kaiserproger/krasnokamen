@@ -1980,6 +1980,16 @@ SCENARIOS: dict[str, Scenario] = {
         proves="The client sees the unfinished fortress project and a newly recorded minecraft:stone recipe on the previously empty furnace, after autonomous residents tend it.",
         limits="One retained world and furnace, accelerated ticks and a chosen work shift; does not independently prove fuel reservation, builder admission, or construction completion.",
     ),
+    "native-basin-builder": _entry(
+        id="native-basin-builder",
+        summary="A Builder escapes a roofed water basin and advances its assigned project",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-basin-builder", requires=("xvfb",),
+        sources=("tools/harness/backends/basin_builder.py", "tools/harness/basin_builder_scene.json"),
+        fixture="Fresh flat settlement with one bound Builder and funded House project; the Builder is placed in a trial-4-shaped basin.",
+        proves="The same Builder leaves the basin, reaches a changed construction cell, and its project progresses.",
+        limits="Reconstructed basin; not a replay of the incompatible trial-4 native store.",
+    ),
     "native-settlement-radius-growth": _entry(
         id="native-settlement-radius-growth",
         summary="A settlement's radius grows with its residents (4 blocks per resident)",
