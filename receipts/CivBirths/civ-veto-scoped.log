@@ -1,0 +1,29 @@
+mem-run: scope -p MemoryMax=12G -p MemorySwapMax=1G -p CPUQuota=800% -p CPUWeight=50 nice=19 exclusive=0 perf=0 cpus=all slice=solaris-heavy.slice target=/run/media/kaiserroman/games/solaris-work/targets/slot-e expect=1246MiB key='python3 -'
+test_birth_audit_recovers_a_baby_when_one_baseline_resident_was_not_received (tools.harness.test_civilization_seed_qa.CivilizationEvidenceTests.test_birth_audit_recovers_a_baby_when_one_baseline_resident_was_not_received) ... FAIL
+
+======================================================================
+FAIL: test_birth_audit_recovers_a_baby_when_one_baseline_resident_was_not_received (tools.harness.test_civilization_seed_qa.CivilizationEvidenceTests.test_birth_audit_recovers_a_baby_when_one_baseline_resident_was_not_received)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/run/media/kaiserroman/games/solaris-work/wt/CivBirths/tools/harness/test_civilization_seed_qa.py", line 428, in test_birth_audit_recovers_a_baby_when_one_baseline_resident_was_not_received
+    self.assertEqual(witness, ["audited-newborn"])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [] != ['audited-newborn']
+
+Second list contains 1 additional elements.
+First extra element 0:
+'audited-newborn'
+
+- []
++ ['audited-newborn']
+
+----------------------------------------------------------------------
+Ran 1 test in 0.005s
+
+FAILED (failures=1)
+....................................................
+----------------------------------------------------------------------
+Ran 52 tests in 0.071s
+
+OK
+scoped exit=0

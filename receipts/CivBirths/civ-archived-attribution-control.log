@@ -1,0 +1,24 @@
+actual PREIMAGE {'verified': False, 'status': 'unverified', 'reason': 'net growth or pictured baby lacks a matching settlement birth event'}
+actual 6b9a5ef08 {'verified': True, 'status': 'verified', 'settlement_id': 1, 'claim_tick': 2907, 'baseline_tick': 3142, 'births': ['b4f3a26e-1d73-451d-9390-11318d481e3e', 'c552cb6c-56d2-4abe-aa00-4088b94b9629']}
+test_birth_provenance_survives_a_later_household_split (tools.harness.test_civilization_seed_qa.CivilizationEvidenceTests.test_birth_provenance_survives_a_later_household_split) ... FAIL
+
+======================================================================
+FAIL: test_birth_provenance_survives_a_later_household_split (tools.harness.test_civilization_seed_qa.CivilizationEvidenceTests.test_birth_provenance_survives_a_later_household_split)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/run/media/kaiserroman/games/solaris-work/wt/CivBirths/tools/harness/test_civilization_seed_qa.py", line 77, in test_birth_provenance_survives_a_later_household_split
+    self.assertTrue(proof["verified"], proof)
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : {'verified': False, 'status': 'unverified', 'reason': 'net growth or pictured baby lacks a matching settlement birth event'}
+
+----------------------------------------------------------------------
+Ran 1 test in 0.001s
+
+FAILED (failures=1)
+test_birth_provenance_survives_a_later_household_split (tools.harness.test_civilization_seed_qa.CivilizationEvidenceTests.test_birth_provenance_survives_a_later_household_split) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+OK
+control comparison exit=0
