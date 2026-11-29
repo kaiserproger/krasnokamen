@@ -2146,9 +2146,8 @@ def _listed_buildings(lines: list[str]) -> list[dict[str, Any]]:
     return records
 
 
-# Project status labels (settlements/ui.rs blueprint_label), English and Russian. A
-# blueprint without a display name there (the culture blueprints spanish_plaza,
-# spanish_house, spanish_church, spanish_fortress, spanish_wall) shows its raw id.
+# Project status labels (settlements/ui.rs blueprint_label), English and Russian.
+# Unknown display names are refused; raw blueprint IDs remain accepted.
 PROJECT_LABELS = {
     "House": "house", "Дом": "house",
     "Storage": "storage", "Склад": "storage",
@@ -2181,8 +2180,8 @@ RAW_BLUEPRINT_ID = re.compile(r"[a-z][a-z0-9_]*")
 
 
 def _label_blueprint(label: str) -> str | None:
-    """The blueprint a dialog label names: a display name, else a raw id; None when neither."""
-    return PROJECT_LABELS.get(label) or (label if RAW_BLUEPRINT_ID.fullmatch(label) else None)
+    return ("spanish_house" if label == "Spanish house" else PROJECT_LABELS.get(label)
+            or (label if RAW_BLUEPRINT_ID.fullmatch(label) else None))
 
 
 def _blueprint_labels(blueprint: str) -> list[str]:

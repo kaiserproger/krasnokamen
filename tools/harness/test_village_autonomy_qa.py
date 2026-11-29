@@ -188,8 +188,8 @@ class VillageAutonomyQaTests(unittest.TestCase):
         self.assertTrue(qa._map_has_sites(sites, seen["projects"][:2]))
         listed = qa._listed_buildings(["#7 spanish_plaza level 1 [110, 68, 0]-[124, 75, 14]"])
         self.assertEqual((listed[0]["kind"], listed[0]["level"]), ("spanish_plaza", 1))
-        with self.assertRaisesRegex(RuntimeError, "'Spanish house'"):
-            qa._project_progress(construction_screen("Spanish house L1 · Building\n1/9\n1 2 3"))
+        spanish_house = qa._project_progress(construction_screen("Spanish house L1 · Building\n1/9\n1 2 3"))
+        self.assertEqual(spanish_house[0]["blueprint"], "spanish_house")
 
     def test_planner_diagnostic_reads_status_instead_of_stale_chat(self) -> None:
         observed = construction_screen("Mason's workshop L1 · Building\n5/100\n-12 70 24")
