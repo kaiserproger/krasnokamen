@@ -1,0 +1,12 @@
+{
+  "id": "scene-shot",
+  "passed": true,
+  "assertions": {
+    "in_play": true,
+    "system_chat_packet_received": true,
+    "system_chat_producer_reaches_matrix_events": true
+  },
+  "fixture_commands": [
+    "say matrix-system-chat-453f8c238daa9685"
+  ]
+}

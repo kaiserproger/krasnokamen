@@ -1,0 +1,320 @@
+[
+  {
+    "tool": "minecraft_wait_for_play",
+    "arguments": {
+      "timeout_seconds": 120.0
+    },
+    "result": {
+      "state_version": 38,
+      "in_play": true,
+      "dimension": "minecraft:overworld",
+      "x": 128.5,
+      "y": 70.0,
+      "z": 0.5,
+      "selected_hotbar_slot": 0,
+      "current_screen": "net.minecraft.client.gui.screens.LevelLoadingScreen",
+      "disconnect_reason": ""
+    }
+  },
+  {
+    "tool": "minecraft_wait_ticks",
+    "arguments": {
+      "ticks": 10
+    },
+    "result": {
+      "status": "ok"
+    }
+  },
+  {
+    "tool": "minecraft_observe",
+    "arguments": {},
+    "result": {
+      "in_play": true,
+      "screen": {
+        "open": true,
+        "class": "net.minecraft.client.gui.screens.LevelLoadingScreen",
+        "title": ""
+      },
+      "overlay": {
+        "open": false,
+        "class": "none"
+      },
+      "recent_chat": [
+        "Settlements: /settlement guide",
+        "SceneShot joined the game"
+      ],
+      "received_system_chat": [
+        "SceneShot joined the game",
+        "Settlements: /settlement guide"
+      ],
+      "dropped_system_chat": 0,
+      "dimension": "minecraft:overworld",
+      "water_tag_entries": 2,
+      "water_tag_fluids": [
+        "minecraft:flowing_water",
+        "minecraft:water"
+      ],
+      "player": {
+        "entity_id": 1,
+        "entity_uuid": "313555a5-c3e0-3d79-b235-d5e2250f2842",
+        "entity_type": "minecraft:player",
+        "name": "SceneShot",
+        "x": 128.5,
+        "y": 70.0,
+        "z": 0.5,
+        "yaw": 0.0,
+        "pitch": 0.0,
+        "distance": 0.0,
+        "local_player": true,
+        "on_ground": false,
+        "pose": "standing",
+        "passengers": [],
+        "crouching": false,
+        "sprinting": false,
+        "in_water": false,
+        "under_water": false,
+        "swimming": false,
+        "touching_unloaded_chunk": false,
+        "water_fluid_height": 0.0,
+        "level_has_chunk": true,
+        "bounding_box": {
+          "min_x": 128.19999998807907,
+          "min_y": 70.0,
+          "min_z": 0.19999998807907104,
+          "max_x": 128.80000001192093,
+          "max_y": 71.79999995231628,
+          "max_z": 0.800000011920929
+        },
+        "velocity": {
+          "x": 0.0,
+          "y": 0.0,
+          "z": 0.0
+        },
+        "main_hand": {
+          "enchantments": [],
+          "item_id": "minecraft:air",
+          "count": 0
+        },
+        "off_hand": {
+          "enchantments": [],
+          "item_id": "minecraft:air",
+          "count": 0
+        },
+        "blocking": false,
+        "health": 20.0,
+        "max_health": 20.0,
+        "walk_position": 0.0,
+        "walk_speed": 0.0,
+        "eye_y": 71.62000000476837,
+        "food": 20,
+        "saturation": 5.0,
+        "air": 300,
+        "max_air": 300,
+        "experience_level": 0,
+        "experience_progress": 0.0,
+        "total_experience": 0,
+        "selected_hotbar_slot": 0,
+        "game_mode": "survival"
+      },
+      "selected_item": {
+        "enchantments": [],
+        "item_id": "minecraft:air",
+        "count": 0
+      },
+      "inventory": [],
+      "container": {
+        "container_id": 0,
+        "container_state_id": 0,
+        "menu_class": "net.minecraft.world.inventory.InventoryMenu",
+        "slot_count": 46,
+        "slots": [],
+        "carried": {
+          "enchantments": [],
+          "item_id": "minecraft:air",
+          "count": 0
+        }
+      },
+      "target": {
+        "type": "miss",
+        "location": {
+          "x": 128.5,
+          "y": 71.62000000476837,
+          "z": 5.0
+        },
+        "x": 128,
+        "y": 71,
+        "z": 5,
+        "face": "south",
+        "block_id": "minecraft:air"
+      },
+      "time": {
+        "game_time": 346,
+        "clock_time": 345,
+        "overworld_clock_time": 345,
+        "day": 0
+      },
+      "state_version": 304
+    }
+  },
+  {
+    "tool": "minecraft_wait_for_state_change",
+    "arguments": {
+      "observed_version": 304,
+      "timeout_seconds": 120.0
+    },
+    "result": {
+      "state_version": 326,
+      "in_play": true,
+      "dimension": "minecraft:overworld",
+      "x": 128.5,
+      "y": 70.0,
+      "z": 0.5,
+      "selected_hotbar_slot": 0,
+      "current_screen": "none",
+      "disconnect_reason": ""
+    }
+  },
+  {
+    "tool": "minecraft_send_chat",
+    "arguments": {
+      "message": "say matrix-system-chat-18f434f686400b1e",
+      "command": true
+    },
+    "result": {
+      "status": "ok"
+    }
+  },
+  {
+    "tool": "minecraft_observe",
+    "arguments": {},
+    "result": {
+      "in_play": true,
+      "screen": {
+        "open": false,
+        "class": "none",
+        "title": ""
+      },
+      "overlay": {
+        "open": false,
+        "class": "none"
+      },
+      "recent_chat": [
+        "[SceneShot] matrix-system-chat-18f434f686400b1e",
+        "Settlements: /settlement guide",
+        "SceneShot joined the game"
+      ],
+      "received_system_chat": [
+        "SceneShot joined the game",
+        "Settlements: /settlement guide",
+        "[SceneShot] matrix-system-chat-18f434f686400b1e"
+      ],
+      "dropped_system_chat": 0,
+      "dimension": "minecraft:overworld",
+      "water_tag_entries": 2,
+      "water_tag_fluids": [
+        "minecraft:flowing_water",
+        "minecraft:water"
+      ],
+      "player": {
+        "entity_id": 1,
+        "entity_uuid": "313555a5-c3e0-3d79-b235-d5e2250f2842",
+        "entity_type": "minecraft:player",
+        "name": "SceneShot",
+        "x": 128.5,
+        "y": 70.0,
+        "z": 0.5,
+        "yaw": 0.0,
+        "pitch": 0.0,
+        "distance": 0.0,
+        "local_player": true,
+        "on_ground": true,
+        "pose": "standing",
+        "passengers": [],
+        "crouching": false,
+        "sprinting": false,
+        "in_water": false,
+        "under_water": false,
+        "swimming": false,
+        "touching_unloaded_chunk": false,
+        "water_fluid_height": 0.0,
+        "level_has_chunk": true,
+        "bounding_box": {
+          "min_x": 128.19999998807907,
+          "min_y": 70.0,
+          "min_z": 0.19999998807907104,
+          "max_x": 128.80000001192093,
+          "max_y": 71.79999995231628,
+          "max_z": 0.800000011920929
+        },
+        "velocity": {
+          "x": 0.0,
+          "y": -0.0784000015258789,
+          "z": 0.0
+        },
+        "main_hand": {
+          "enchantments": [],
+          "item_id": "minecraft:air",
+          "count": 0
+        },
+        "off_hand": {
+          "enchantments": [],
+          "item_id": "minecraft:air",
+          "count": 0
+        },
+        "blocking": false,
+        "health": 20.0,
+        "max_health": 20.0,
+        "walk_position": 0.0,
+        "walk_speed": 0.0,
+        "eye_y": 71.62000000476837,
+        "food": 20,
+        "saturation": 5.0,
+        "air": 300,
+        "max_air": 300,
+        "experience_level": 0,
+        "experience_progress": 0.0,
+        "total_experience": 0,
+        "selected_hotbar_slot": 0,
+        "game_mode": "survival"
+      },
+      "selected_item": {
+        "enchantments": [],
+        "item_id": "minecraft:air",
+        "count": 0
+      },
+      "inventory": [],
+      "container": {
+        "container_id": 0,
+        "container_state_id": 0,
+        "menu_class": "net.minecraft.world.inventory.InventoryMenu",
+        "slot_count": 46,
+        "slots": [],
+        "carried": {
+          "enchantments": [],
+          "item_id": "minecraft:air",
+          "count": 0
+        }
+      },
+      "target": {
+        "type": "miss",
+        "location": {
+          "x": 128.5,
+          "y": 71.62000000476837,
+          "z": 5.0
+        },
+        "x": 128,
+        "y": 71,
+        "z": 5,
+        "face": "south",
+        "block_id": "minecraft:air"
+      },
+      "time": {
+        "game_time": 354,
+        "clock_time": 353,
+        "overworld_clock_time": 353,
+        "day": 0
+      },
+      "state_version": 333
+    }
+  }
+]

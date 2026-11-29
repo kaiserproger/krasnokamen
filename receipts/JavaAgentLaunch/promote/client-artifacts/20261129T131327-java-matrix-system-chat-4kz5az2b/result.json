@@ -1,0 +1,147 @@
+{
+  "client": "java",
+  "client_binary": null,
+  "commands": [
+    [
+      "/run/media/kaiserroman/games/solaris-work/pins/0dccf7aba5f9-edc0db5d-server-x86_64-unknown-linux-gnu-incr/krasnokamen",
+      "--config",
+      "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T131327-java-matrix-system-chat-4kz5az2b/scene-shot.toml",
+      "--no-console"
+    ],
+    [
+      "/home/kaiserroman/.sdkman/candidates/java/current/bin/java",
+      "-Xms128M",
+      "-Xmx512M",
+      "--sun-misc-unsafe-memory-access=allow",
+      "--enable-native-access=ALL-UNNAMED",
+      "-javaagent:/run/media/kaiserroman/games/solaris-work/targets/loader-builds/loader-d508697/java-agent/build/libs/java-agent-1.0.0-rc.2.jar",
+      "-Djava.library.path=/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T131327-java-matrix-system-chat-4kz5az2b/game/natives",
+      "-Djna.tmpdir=/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T131327-java-matrix-system-chat-4kz5az2b/game/natives",
+      "-Dorg.lwjgl.system.SharedLibraryExtractPath=/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T131327-java-matrix-system-chat-4kz5az2b/game/natives",
+      "-Dio.netty.native.workdir=/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T131327-java-matrix-system-chat-4kz5az2b/game/natives",
+      "-Dminecraft.launcher.brand=KrasnokamenHarness",
+      "-Dminecraft.launcher.version=1",
+      "-cp",
+      "/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/at.yawk.lz4/lz4-java/1.10.1/f541d7f910fe3d76f38f799c507c48cc81b12ecb/lz4-java-1.10.1.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/com.azure/azure-json/1.4.0/fcc1d354dbc3e0300e5276b1bf124d0247799cd8/azure-json-1.4.0.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/com.github.oshi/oshi-core/6.9.0/3224870731860cfcd7744581a05b559e94291e7/oshi-core-6.9.0.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/com.google.code.gson/gson/2.13.2/48b8230771e573b54ce6e867a9001e75977fe78e/gson-2.13.2.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/com.google.guava/failureaccess/1.0.3/aeaffd00d57023a2c947393ed251f0354f0985fc/failureaccess-1.0.3.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/com.google.guava/guava/33.5.0-jre/8699de25f2f979108d6c1b804a7ba38cda1116bc/guava-33.5.0-jre.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/com.ibm.icu/icu4j/77.1/38693cf0b1d7362a8b726af74dc06026a7c23809/icu4j-77.1.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/com.microsoft.azure/msal4j/1.23.1/6c722b514873b24a4e1ce9c22dca36ea3c22bdbe/msal4j-1.23.1.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/com.mojang/authlib/7.0.63/54895b4e25e8b9b4cbbbe25f24eccf2b71b1ac2b/authlib-7.0.63.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/com.mojang/blocklist/1.0.10/5c685c5ffa94c4cd39496c7184c1d122e515ecef/blocklist-1.0.10.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/com.mojang/brigadier/1.3.10/d15b53a14cf20fdcaa98f731af5dda654452c010/brigadier-1.3.10.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/com.mojang/datafixerupper/9.0.19/4e91f9712fa1e83231d1501625381b0210a977da/datafixerupper-9.0.19.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/com.mojang/jtracy/1.0.37/a3fb649b2e2b2288d2978f0b0bc3d83f62809d1e/jtracy-1.0.37.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/com.mojang/jtracy/1.0.37/e1b4395227af41195da9e2ead13c48ee0b7d31cd/jtracy-1.0.37-natives-linux.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/com.mojang/logging/1.6.11/fd147240733010c158249d986323f9ef98977fe/logging-1.6.11.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/com.mojang/patchy/2.2.10/da05971b07cbb379d002cf7eaec6a2048211fefc/patchy-2.2.10.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/com.mojang/text2speech/1.18.11/e853a12cdd6ba4f4836e8f4bf3b37844a13482b6/text2speech-1.18.11.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/commons-codec/commons-codec/1.19.0/8c0dbe3ae883fceda9b50a6c76e745e548073388/commons-codec-1.19.0.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/commons-io/commons-io/2.20.0/36f3474daec2849c149e877614e7f979b2082cd2/commons-io-2.20.0.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/io.netty/netty-buffer/4.2.7.Final/5555ff561643bf2f8430fb57c24403c0efe15994/netty-buffer-4.2.7.Final.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/io.netty/netty-codec-base/4.2.7.Final/915e381ebabcf115f1c7ff7032d55c48afb50210/netty-codec-base-4.2.7.Final.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/io.netty/netty-codec-compression/4.2.7.Final/572341bc1ca90fd9d6e47f1d2694aab5258566e9/netty-codec-compression-4.2.7.Final.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/io.netty/netty-codec-http/4.2.7.Final/b734c108854099c421fd94d92d9f865e4d4da853/netty-codec-http-4.2.7.Final.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/io.netty/netty-common/4.2.7.Final/11aa30df26af4fca3239ac1917f303a280f301e1/netty-common-4.2.7.Final.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/io.netty/netty-handler/4.2.7.Final/7ad8a1f851e2e6fe93cdd091871fda2b81c03b5b/netty-handler-4.2.7.Final.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/io.netty/netty-resolver/4.2.7.Final/5f3e5ef8de03992cd4fb46960dc0085ec1a12a12/netty-resolver-4.2.7.Final.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/io.netty/netty-transport-classes-epoll/4.2.7.Final/1075c09f48a78eef9d819fbfd9096b903fdd362a/netty-transport-classes-epoll-4.2.7.Final.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/io.netty/netty-transport-classes-kqueue/4.2.7.Final/bdec7c23c75caabd848426d073c09568e8d5f94e/netty-transport-classes-kqueue-4.2.7.Final.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/io.netty/netty-transport-native-epoll/4.2.7.Final/98d02251c98c8f07a23ac5ea27657d9e0ef57614/netty-transport-native-epoll-4.2.7.Final-linux-aarch_64.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/io.netty/netty-transport-native-epoll/4.2.7.Final/e83998bfc10b5289d9bcbe807c4079ef0eed8e6f/netty-transport-native-epoll-4.2.7.Final-linux-x86_64.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/io.netty/netty-transport-native-unix-common/4.2.7.Final/89953f04259ea7502cffb313630dd51e00e60669/netty-transport-native-unix-common-4.2.7.Final.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/io.netty/netty-transport/4.2.7.Final/83ea548981d0d8c4a98027cc1a6f9624f902e142/netty-transport-4.2.7.Final.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/it.unimi.dsi/fastutil/8.5.18/a6cff377eecc19c2037bf31568a6d7106b50ba1f/fastutil-8.5.18.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/net.java.dev.jna/jna-platform/5.17.0/a4934c44d25a9d8c2ddf4203affd20330cb3426f/jna-platform-5.17.0.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/net.java.dev.jna/jna/5.17.0/33d12735bef894440780fce64f9758d420c7bae2/jna-5.17.0.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/net.sf.jopt-simple/jopt-simple/5.0.4/4fdac2fbe92dfad86aa6e9301736f6b4342a3f5c/jopt-simple-5.0.4.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/org.apache.commons/commons-compress/1.28.0/e482f2c7a88dac3c497e96aa420b6a769f59c8d7/commons-compress-1.28.0.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/org.apache.commons/commons-lang3/3.19.0/d6524b169a6574cd253760c472d419b47bfd37e6/commons-lang3-3.19.0.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/org.apache.logging.log4j/log4j-api/2.25.2/292c1a2b1702f1e1e3adb13e1c57e5bff60335ff/log4j-api-2.25.2.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/org.apache.logging.log4j/log4j-core/2.25.2/d4d0ad2e51e03e531f784891fbfff1bae1e13a12/log4j-core-2.25.2.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/org.apache.logging.log4j/log4j-slf4j2-impl/2.25.2/5eec0c392661dee8a366baec17e8896900dd978f/log4j-slf4j2-impl-2.25.2.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/org.jcraft/jorbis/0.0.17/8872d22b293e8f5d7d56ff92be966e6dc28ebdc6/jorbis-0.0.17.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/org.joml/joml/1.10.8/fc0a71dad90a2cf41d82a76156a0e700af8e4f8d/joml-1.10.8.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/org.jspecify/jspecify/1.0.0/7425a601c1c7ec76645a78d22b8c6a627edee507/jspecify-1.0.0.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/org.lwjgl/lwjgl-freetype/3.4.1-mojang-2.15.0.3/adc701da456af7e4efd08385e55428ce986739e8/lwjgl-freetype-3.4.1-mojang-2.15.0.3.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/org.lwjgl/lwjgl-freetype/3.4.1-mojang-2.15.0.3/a6df23d807a883883eda82941b7d0dc31813259/lwjgl-freetype-3.4.1-mojang-2.15.0.3-natives-linux.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/org.lwjgl/lwjgl-glfw/3.4.1/a782b1ddd175c9107bf300fd92920579ea65e2a4/lwjgl-glfw-3.4.1.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/org.lwjgl/lwjgl-glfw/3.4.1/23cdf7655ce9f3b27ad90f08e73345e0d5b46362/lwjgl-glfw-3.4.1-natives-linux.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/org.lwjgl/lwjgl-jemalloc/3.4.1/16b663092854fc6adfe0a941e61cae2bb2e437b6/lwjgl-jemalloc-3.4.1.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/org.lwjgl/lwjgl-jemalloc/3.4.1/b83c82d941f2e624d150d6d1e2efcf4ea49ff8ea/lwjgl-jemalloc-3.4.1-natives-linux.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/org.lwjgl/lwjgl-openal/3.4.1/8508bd60589de0539aa465b78fcf838efd07ae9a/lwjgl-openal-3.4.1.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/org.lwjgl/lwjgl-openal/3.4.1/dbff577119266cd4312e4eb9cc2b171407c56360/lwjgl-openal-3.4.1-natives-linux.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/org.lwjgl/lwjgl-opengl/3.4.1/830412cab823c029cda6b9729f9d2ed36cf79959/lwjgl-opengl-3.4.1.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/org.lwjgl/lwjgl-opengl/3.4.1/b750599f0e75ddb19f1d0fe993f3011334b710ae/lwjgl-opengl-3.4.1-natives-linux.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/org.lwjgl/lwjgl-stb/3.4.1/f077c3dafc31924fbe8acb0b913f08977ba27f8e/lwjgl-stb-3.4.1.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/org.lwjgl/lwjgl-stb/3.4.1/7e1cfae909da6c68f3cb6073a9bfeb6c90e82a57/lwjgl-stb-3.4.1-natives-linux.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/org.lwjgl/lwjgl-tinyfd/3.4.1/562697d40dbd2ed0424bf24dcf65d51170f81adf/lwjgl-tinyfd-3.4.1.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/org.lwjgl/lwjgl-tinyfd/3.4.1/fc6a72690afc8defb60d82ad1de64dd8f537154c/lwjgl-tinyfd-3.4.1-natives-linux.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/org.lwjgl/lwjgl/3.4.1/6105690714874b995aa7812e4f7732a21109276c/lwjgl-3.4.1.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/org.lwjgl/lwjgl/3.4.1/2734e106bd95db49fe0da8cf8bf7fd96475c436c/lwjgl-3.4.1-natives-linux.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/modules-2/files-2.1/org.slf4j/slf4j-api/2.0.17/d9e58ac9c7779ba3bf8142aff6c830617a7fe60f/slf4j-api-2.0.17.jar:/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/fabric-loom/26.1.2/minecraft-client.jar",
+      "net.minecraft.client.main.Main",
+      "--username",
+      "SceneShot",
+      "--version",
+      "26.1.2",
+      "--gameDir",
+      "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T131327-java-matrix-system-chat-4kz5az2b/game",
+      "--assetsDir",
+      "/run/media/kaiserroman/games/solaris-work/loader-gradle-home/caches/fabric-loom/assets",
+      "--assetIndex",
+      "26.1.2-30",
+      "--uuid",
+      "313555a5c3e03d79b235d5e2250f2842",
+      "--accessToken",
+      "0",
+      "--versionType",
+      "release"
+    ]
+  ],
+  "details": {
+    "command_index": 1,
+    "failure": {
+      "client_binary": {
+        "path": null,
+        "sha256": null
+      },
+      "exit_code": null,
+      "logs": [
+        "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T131327-java-matrix-system-chat-4kz5az2b/server.log",
+        "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T131327-java-matrix-system-chat-4kz5az2b/xvfb.log",
+        "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T131327-java-matrix-system-chat-4kz5az2b/client.log"
+      ],
+      "phase": "assertion",
+      "server_binary": {
+        "path": "/run/media/kaiserroman/games/solaris-work/pins/0dccf7aba5f9-edc0db5d-server-x86_64-unknown-linux-gnu-incr/krasnokamen",
+        "sha256": "52e232cc014a9d873687c7d99ab3f4f4cde1c00b6365f7c26e018b522fc73034"
+      },
+      "signal": null
+    },
+    "named_scenario": {
+      "commands_cwd": [
+        "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate",
+        "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate"
+      ],
+      "does_not_prove": "one message; does not prove journal capacity or multi-message ordering",
+      "evidence": "graphical",
+      "expected_tests": [],
+      "fixture": "one Java join and one unique server system-chat message",
+      "id": "java-matrix-system-chat",
+      "manifest": null,
+      "prerequisites": [
+        "xvfb"
+      ],
+      "profile": "scene-shot",
+      "proves": "the loader's received packet journal reaches matrix snapshot events",
+      "repo_revisions": {
+        "krasnokamen": "0dccf7aba5f90a8c810eba5d54974fb4b09c7878",
+        "krasnokamen-default-plugins": "635a05dc93552df3e0e69c96970cf3402c94caf7",
+        "krasnokamen-loader": "d508697926173402fb8b52ca4a2d90492127c675"
+      },
+      "scenario_id": "java-matrix-system-chat",
+      "seed": null,
+      "selector": [],
+      "sources": [
+        "tools/harness/backends/java_system_chat.py",
+        "tools/harness/java_matrix_system_chat_scene.json"
+      ]
+    },
+    "operator_fixture": [
+      {
+        "bypassesPlayerLimit": false,
+        "level": 4,
+        "name": "SceneShot",
+        "uuid": "313555a5-c3e0-3d79-b235-d5e2250f2842"
+      }
+    ],
+    "operator_fixture_path": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T131327-java-matrix-system-chat-4kz5az2b/ops.json",
+    "scenario": {
+      "error": "scene-shot assertion failed: system_chat_producer_reaches_matrix_events",
+      "scenario": {
+        "assertions": {
+          "in_play": true,
+          "system_chat_packet_received": true,
+          "system_chat_producer_reaches_matrix_events": false
+        },
+        "error": "RuntimeError: scene-shot assertion failed: system_chat_producer_reaches_matrix_events",
+        "fixture_commands": [
+          "say matrix-system-chat-18f434f686400b1e"
+        ],
+        "id": "scene-shot",
+        "passed": false
+      }
+    },
+    "server_binary_path": "/run/media/kaiserroman/games/solaris-work/pins/0dccf7aba5f9-edc0db5d-server-x86_64-unknown-linux-gnu-incr/krasnokamen",
+    "server_binary_sha256": "52e232cc014a9d873687c7d99ab3f4f4cde1c00b6365f7c26e018b522fc73034",
+    "window_focus": {
+      "display": ":110",
+      "window_id": 2097160
+    }
+  },
+  "duration_seconds": 23.879,
+  "ended_at": "2026-11-29T13:13:51+00:00",
+  "error": "scene-shot assertion failed: system_chat_producer_reaches_matrix_events",
+  "exits": [
+    0,
+    143
+  ],
+  "logs": [
+    "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T131327-java-matrix-system-chat-4kz5az2b/server.log",
+    "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T131327-java-matrix-system-chat-4kz5az2b/xvfb.log",
+    "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T131327-java-matrix-system-chat-4kz5az2b/client.log"
+  ],
+  "profile": "scene-shot",
+  "scope": "real-client",
+  "started_at": "2026-11-29T13:13:27+00:00",
+  "status": "failed",
+  "tree": {
+    "dirty": true,
+    "head": "0dccf7aba5f90a8c810eba5d54974fb4b09c7878",
+    "sha256": "edc0db5d7fe62d02bfbd7ea2c08ee6c7ef92661f9b6992ac5fa90bafebd90569"
+  }
+}

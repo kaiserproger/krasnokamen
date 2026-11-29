@@ -1,0 +1,11 @@
+{
+  "openal_backend": "null",
+  "isolation": {
+    "ALSOFT_DRIVERS": "null",
+    "ALSA_CONFIG_PATH": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T131327-java-matrix-system-chat-4kz5az2b/game/.audio/alsa-null.conf",
+    "PIPEWIRE_REMOTE": "/nonexistent",
+    "PULSE_SERVER": "unix:/nonexistent",
+    "XDG_RUNTIME_DIR": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T131327-java-matrix-system-chat-4kz5az2b/game/.audio/runtime"
+  },
+  "alsa_config": "pcm.!default { type null }\nctl.!default { type null }\n"
+}

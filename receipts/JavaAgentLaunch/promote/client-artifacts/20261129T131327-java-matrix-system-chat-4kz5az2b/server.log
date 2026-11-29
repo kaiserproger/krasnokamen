@@ -1,0 +1,24 @@
+test_acceleration gathering_yield=1 construction_speed=1 birth_chance=1 migration_rate=1
+2026-11-29T13:13:30.076028Z  INFO mc_core::registry: Loading game registries and loot stage="registries"
+2026-11-29T13:13:30.342057Z  INFO mc_core::registry: Loading item components stage="item_components"
+2026-11-29T13:13:30.382978Z  INFO mc_core::registry: Loading registries and tags stage="tags"
+2026-11-29T13:13:30.434794Z  INFO mc_core::registry: Loading block loot stage="loot"
+2026-11-29T13:13:30.469031Z  INFO mc_core::registry: Loading crafting recipes stage="recipes"
+2026-11-29T13:13:30.522477Z  INFO mc_core::registry: Game data ready stage="game_data_ready"
+2026-11-29T13:13:31.845714Z  WARN mc_worldgen::village::closure: missing jigsaw template; using vanilla empty-template semantics template=minecraft:ancient_city/walls/intact_horizontal_wall_stairs_5 referrer=minecraft:ancient_city/walls/no_corners
+2026-11-29T13:13:37.638325Z  INFO mc_edge::translation: client version enabled release="26.1.2" protocol=775
+2026-11-29T13:13:37.802990Z  INFO mc_edge::translation: client version enabled release="26.2" protocol=776
+2026-11-29T13:13:37.806744Z  INFO krasnokamen: Krasnokamen is listening (edge v2) addr=127.0.0.1:34805 name=krasnokamen-playable
+2026-11-29T13:13:37.807570Z  WARN mc_edge::server::connection: connection closed peer=127.0.0.1:45978 connection=1 stage="handshake" error=connection closed (EOF)
+2026-11-29T13:13:48.725119Z  INFO mc_edge::server::connection: login admitted peer=127.0.0.1:50156 connection=2 name=SceneShot protocol=775 release="26.1.2"
+2026-11-29T13:13:49.318892Z  WARN mc_core::tick::entity_lifecycle: spawned body already overlaps a collision box tick=315 slot=13 type_id=30 entity_type="minecraft:cow" position=[122.92500001192093, 76.0, 32.07499998807907] half_width=0.44999998807907104 height=1.399999976158142 writer="TickState::spawn_mob"
+2026-11-29T13:13:49.368242Z  WARN mc_core::tick::entity_lifecycle: spawned body already overlaps a collision box tick=316 slot=25 type_id=143 entity_type="minecraft:villager" position=[84.36854471010184, 64.0, 14.720498619085589] half_width=0.30000001192092896 height=1.9500000476837158 writer="TickState::spawn_mob"
+2026-11-29T13:13:51.497840Z  WARN mc_edge::server::connection: connection closed peer=127.0.0.1:50156 connection=2 stage="play-read" name=SceneShot error=Connection reset by peer (os error 104)
+2026-11-29T13:13:51.497886Z  WARN mc_edge::server::connection: connection closed peer=127.0.0.1:50156 connection=2 stage="play" exit="read-frame" name=SceneShot
+2026-11-29T13:13:51.536361Z  INFO krasnokamen: shutdown requested; stopping core cause="SIGINT"
+2026-11-29T13:13:51.537646Z  INFO mc_core::core::tick_loop: core tick owner stopping tick=360 cause="shutdown requested"
+2026-11-29T13:13:51.537681Z  INFO mc_edge::server::pump: core tick broadcast closed after shutdown request connections=0
+2026-11-29T13:13:51.541786Z  INFO mc_core::core::journal: core journal owner stopped cause="shutdown requested"
+2026-11-29T13:13:51.732776Z  INFO mc_core::core::journal: checkpoint committed tick=360 total_ms=190 chunk_ms=170 entity_ms=1 db_commit_ms=14 entities_visited=146 rewritten_entities=85 entity_payload_bytes=99110 rewritten_chunks=121 chunk_payload_bytes=172507 sections_encoded=36 section_records_written=33
+2026-11-29T13:13:51.756181Z  INFO mc_core::core::journal: native checkpoint writer stopped cause="shutdown requested"
+2026-11-29T13:13:51.764425Z  INFO krasnokamen: shutdown requested; core stopped cause="SIGINT"

@@ -1,0 +1,14 @@
+F
+======================================================================
+FAIL: test_events_use_applied_system_chat_not_gui_history (tools.harness.test_java_matrix_client.JavaMatrixClientTest.test_events_use_applied_system_chat_not_gui_history)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/tools/harness/test_java_matrix_client.py", line 27, in test_events_use_applied_system_chat_not_gui_history
+    self.assertEqual(result["events"], messages)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != ['fence', 'same', 'same']
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (failures=1)
