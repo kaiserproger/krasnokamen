@@ -1,0 +1,58 @@
+{
+  "id": "HARNESS-LOADER-GRADLE-CLIENT-JAR-LOOM-REMAPPED",
+  "verdict": "promoted",
+  "fix_commit": "78b013322108dafa62492fe3e4d346c3039af56f",
+  "fix_commit_full": "78b013322108dafa62492fe3e4d346c3039af56f",
+  "promoted_at": "2026-11-29T21:57:27+00:00",
+  "tree_head": "78b013322108dafa62492fe3e4d346c3039af56f",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "c1a968aad86f04d652d705844aeaa14f7619ed2635e7706c68ada8945bccb16b",
+  "control_tree_head": "78b013322108dafa62492fe3e4d346c3039af56f",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": null,
+  "reversed_files": [
+    "tools/harness/ledger.py"
+  ],
+  "kept_test_files": [
+    "tools/harness/test_ledger.py"
+  ],
+  "negative_control": {
+    "python:tools.harness.test_ledger:LoaderClientJarTests.test_prefers_clean_loom_client_over_merged_jar": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p2-candidate/tools/harness/test_ledger.py",
+        "line": 1247,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.harness.test_ledger:LoaderClientJarTests.test_prefers_clean_loom_client_over_merged_jar": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19676,
+      "after": 19676,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/JarSelectorFix/.analysis/validation/20261129T215243-ledger-promote-glgmo0sc"
+}
