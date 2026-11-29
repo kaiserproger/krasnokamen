@@ -16,6 +16,10 @@ each was rebuilt from the real pre-image and observed red at the row's own
 assertion. The a/-side of a fix patch is the code before the fix, taken from
 Git, never code written for the control. Check: every `-` line of the patch
 matches `git show <fix_commit>^:<path>`.
+A related shape failed on 2026-11-29: the "real old parent" was a commit created *after* the
+optimized tree existed, so the control compared two states of the same optimized code rather than
+the pre-fix state. Check ancestry, not just the diff: the control's parent must be an ancestor of
+the tree that already contains the fix.
 
 **Controls that could not fail were counted as negative controls.** Three
 battle promotions (2026-11-24) were rejected because their counters incremented
