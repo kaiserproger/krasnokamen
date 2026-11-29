@@ -1,0 +1,105 @@
+{
+  "id": "TIME-LEGACY-FROZEN-CLOCK-CONVERSION",
+  "verdict": "promoted",
+  "fix_commit": "patch:e45a4f98ad7e353efe98968545aedb94c0ec46aa2dd836577566cac7f5d93527",
+  "fix_commit_full": "patch:e45a4f98ad7e353efe98968545aedb94c0ec46aa2dd836577566cac7f5d93527",
+  "promoted_at": "2026-11-29T11:11:40+00:00",
+  "tree_head": "64d797de602e9db45fa23944c641d4909501750f",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "3982af2336abcc69b82d14f03efcbe76887fc835fa04100ad0e9b2dd63d695cb",
+  "control_tree_head": "64d797de602e9db45fa23944c641d4909501750f",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "e45a4f98ad7e353efe98968545aedb94c0ec46aa2dd836577566cac7f5d93527",
+  "reversed_files": [
+    "crates/mc-core/src/native_checkpoint.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-world-conversion:pre_rename::tests::pre_rename_debt_without_historical_held_witness_refuses": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-world-tools:game_clock_upgrade::tests::copy_command_checkpoints_legacy_tail_then_archives_identical_wal": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-world-tools/src/game_clock_upgrade_tests.rs",
+        "line": 130,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "cargo:mc-core:native_checkpoint::game_clock_upgrade::tests::conversion_normalizes_only_the_live_law_gate": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:native_checkpoint::game_clock_upgrade::tests::conversion_zero_game_one_tick_skips_all_memories": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::clock_conversion_tests::legacy_game_clock_conversion_folds_tail_anchors_active_and_drops_phantom_debt": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/native_clock_conversion_drill_tests.rs",
+        "line": 117,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "cargo:mc-core:native_checkpoint::game_clock_upgrade::tests::conversion_memory_inclusive_boundaries_and_future_refusal": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "restored": {
+    "cargo:mc-world-conversion:pre_rename::tests::pre_rename_debt_without_historical_held_witness_refuses": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-world-tools:game_clock_upgrade::tests::copy_command_checkpoints_legacy_tail_then_archives_identical_wal": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:native_checkpoint::game_clock_upgrade::tests::conversion_normalizes_only_the_live_law_gate": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:native_checkpoint::game_clock_upgrade::tests::conversion_zero_game_one_tick_skips_all_memories": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::clock_conversion_tests::legacy_game_clock_conversion_folds_tail_anchors_active_and_drops_phantom_debt": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:native_checkpoint::game_clock_upgrade::tests::conversion_memory_inclusive_boundaries_and_future_refusal": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11188,
+      "after": 11188,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/MainBatchPromote/.analysis/validation/20261129T110601-ledger-promote-_f48pj56"
+}

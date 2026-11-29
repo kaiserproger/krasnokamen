@@ -1,0 +1,63 @@
+mem-run: scope -p MemoryMax=12G -p MemorySwapMax=1G -p CPUQuota=800% -p CPUWeight=50 nice=19 exclusive=0 perf=0 cpus=all slice=solaris-heavy.slice target=/run/media/kaiserroman/games/solaris-work/targets/slot-e expect=349MiB key='cargo nextest run -p mc-core -p mc-world-conversion -p mc-world-tools -E (package(mc-core) & test(=core::native_checkpoint_crash_tests::persistence_drills::clock_conversion_tests::legacy_game_clock_conversion_folds_tail_anchors_active_and_drops_phantom_debt)) | (package(mc-core) & test(=native_checkpoint::game_clock_upgrade::tests::conversion_memory_inclusive_boundaries_and_future_refusal)) | (package(mc-core) & test(=native_checkpoint::game_clock_upgrade::tests::conversion_normalizes_only_the_live_law_gate)) | (package(mc-core) & test(=native_checkpoint::game_clock_upgrade::tests::conversion_zero_game_one_tick_skips_all_memories)) | (package(mc-world-conversion) & test(=pre_rename::tests::pre_rename_debt_without_historical_held_witness_refuses)) | (package(mc-world-tools) & test(=game_clock_upgrade::tests::copy_command_checkpoints_legacy_tail_then_archives_identical_wal)) --ignore-default-filter --no-fail-fast --no-tests=fail --status-level pass'
+warning: unused variable: `record`
+    --> crates/mc-core/src/settlements/construction.rs:1709:14
+     |
+1709 |     let Some(record) = state.settlements.get(id) else {
+     |              ^^^^^^ help: if this is intentional, prefix it with an underscore: `_record`
+     |
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `mc-core` (lib) generated 1 warning (run `cargo fix --lib -p mc-core` to apply 1 suggestion)
+warning: `mc-core` (lib test) generated 1 warning (1 duplicate)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.16s
+────────────
+ Nextest run ID e3127ab6-b6cb-41f1-abdb-f8ae3c4987aa with nextest profile: default
+    Starting 6 tests across 4 binaries (5761 tests skipped)
+        PASS [   0.018s] (1/6) mc-world-conversion pre_rename::tests::pre_rename_debt_without_historical_held_witness_refuses
+        PASS [   0.033s] (2/6) mc-core native_checkpoint::game_clock_upgrade::tests::conversion_zero_game_one_tick_skips_all_memories
+        PASS [   0.034s] (3/6) mc-core native_checkpoint::game_clock_upgrade::tests::conversion_memory_inclusive_boundaries_and_future_refusal
+        PASS [   0.034s] (4/6) mc-core native_checkpoint::game_clock_upgrade::tests::conversion_normalizes_only_the_live_law_gate
+        FAIL [   1.924s] (5/6) mc-core core::native_checkpoint_crash_tests::persistence_drills::clock_conversion_tests::legacy_game_clock_conversion_folds_tail_anchors_active_and_drops_phantom_debt
+  stdout ───
+
+    running 1 test
+    test core::native_checkpoint_crash_tests::persistence_drills::clock_conversion_tests::legacy_game_clock_conversion_folds_tail_anchors_active_and_drops_phantom_debt ... FAILED
+
+    failures:
+
+    failures:
+        core::native_checkpoint_crash_tests::persistence_drills::clock_conversion_tests::legacy_game_clock_conversion_folds_tail_anchors_active_and_drops_phantom_debt
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5590 filtered out; finished in 1.88s
+
+  stderr ───
+
+    thread 'core::native_checkpoint_crash_tests::persistence_drills::clock_conversion_tests::legacy_game_clock_conversion_folds_tail_anchors_active_and_drops_phantom_debt' (4117323) panicked at crates/mc-core/src/native_clock_conversion_drill_tests.rs:117:5:
+    legacy game-clock conversion must succeed, got Some(Storage("world was frozen by an older binary; its catch-up debt cannot be reconstructed; run world upgrade-game-clock --copy <disposable-world-copy>"))
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+        FAIL [   9.778s] (6/6) mc-world-tools game_clock_upgrade::tests::copy_command_checkpoints_legacy_tail_then_archives_identical_wal
+  stdout ───
+
+    running 1 test
+    test game_clock_upgrade::tests::copy_command_checkpoints_legacy_tail_then_archives_identical_wal ... FAILED
+
+    failures:
+
+    failures:
+        game_clock_upgrade::tests::copy_command_checkpoints_legacy_tail_then_archives_identical_wal
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 24 filtered out; finished in 9.74s
+
+  stderr ───
+    test_acceleration gathering_yield=1 construction_speed=1 birth_chance=1 migration_rate=1
+
+    thread 'game_clock_upgrade::tests::copy_command_checkpoints_legacy_tail_then_archives_identical_wal' (4117324) panicked at crates/mc-world-tools/src/game_clock_upgrade_tests.rs:130:5:
+    explicit conversion still refused this legacy frozen clock: Err(Storage("world was frozen by an older binary; its catch-up debt cannot be reconstructed; run world upgrade-game-clock --copy <disposable-world-copy>"))
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+────────────
+     Summary [   9.801s] 6 tests run: 4 passed, 2 failed, 5761 skipped
+        FAIL [   1.924s] (5/6) mc-core core::native_checkpoint_crash_tests::persistence_drills::clock_conversion_tests::legacy_game_clock_conversion_folds_tail_anchors_active_and_drops_phantom_debt
+        FAIL [   9.778s] (6/6) mc-world-tools game_clock_upgrade::tests::copy_command_checkpoints_legacy_tail_then_archives_identical_wal
+error: test run failed
