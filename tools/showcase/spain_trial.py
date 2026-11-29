@@ -542,10 +542,12 @@ def main() -> None:
             # The client caps frames only with vsync off (solaris-client frame_interval).
             settings = {'vsync': False, 'max_fps': args.client_max_fps}
             dump(out / 'client-settings.json', settings)
-            os.environ['KRASNOKAMEN_CLIENT_SETTINGS'] = str(out / 'client-settings.json')
+            settings_path = out / 'client-settings.json'
+        else:
+            settings_path = None
         with spawn_on(roles.get('client')):
             xvfb, display, _ = runtime.start_xvfb(out)
-            client, client_log, mcp = native_client.start(ctx, native_client.resolve_binary(ctx), f'127.0.0.1:{port}', USERNAME, 180, display=display)
+            client, client_log, mcp = native_client.start(ctx, native_client.resolve_binary(ctx), f'127.0.0.1:{port}', USERNAME, 180, display=display, settings=settings_path)
         with ProbeSteps(mcp, out / 'probe', args.timeout, 'spain-trial') as probe:
             probe.call('minecraft_wait_for_play', {'timeout_seconds': 180})
             if args.client_max_fps:

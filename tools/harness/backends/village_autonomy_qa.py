@@ -37,6 +37,8 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Callable
 
+from tools import blueprints
+
 from .. import runtime
 from ..profiles import ProfileContext, SplitPart, run_split, split_part_label
 from . import native_client
@@ -2146,9 +2148,8 @@ def _listed_buildings(lines: list[str]) -> list[dict[str, Any]]:
     return records
 
 
-# Project status labels (settlements/ui.rs blueprint_label), English and Russian. A
-# blueprint without a display name there (the culture blueprints spanish_plaza,
-# spanish_house, spanish_church, spanish_fortress, spanish_wall) shows its raw id.
+# Project status labels (settlements/ui.rs blueprint_label), English and Russian.
+# Unknown display names are refused; raw blueprint IDs remain accepted.
 PROJECT_LABELS = {
     "House": "house", "Дом": "house",
     "Storage": "storage", "Склад": "storage",
@@ -2178,15 +2179,22 @@ PROJECT_LABELS = {
     "Building": "unlabelled", "Здание": "unlabelled",
 }
 RAW_BLUEPRINT_ID = re.compile(r"[a-z][a-z0-9_]*")
+SPANISH_BLUEPRINTS = frozenset(path.stem for path in blueprints.DIR.glob("spanish_*.json"))
 
 
 def _label_blueprint(label: str) -> str | None:
-    """The blueprint a dialog label names: a display name, else a raw id; None when neither."""
+    if label.startswith("Spanish "):
+        blueprint = "spanish_" + label.removeprefix("Spanish ").replace(" ", "_")
+        if blueprint in SPANISH_BLUEPRINTS:
+            return blueprint
     return PROJECT_LABELS.get(label) or (label if RAW_BLUEPRINT_ID.fullmatch(label) else None)
 
 
 def _blueprint_labels(blueprint: str) -> list[str]:
-    return [label for label, named in PROJECT_LABELS.items() if named == blueprint] or [blueprint]
+    labels = [label for label, named in PROJECT_LABELS.items() if named == blueprint]
+    if blueprint in SPANISH_BLUEPRINTS:
+        return ["Spanish " + blueprint.removeprefix("spanish_").replace("_", " "), blueprint]
+    return labels or [blueprint]
 
 
 # Street work: structure-ledger projects with no authored blueprint or
