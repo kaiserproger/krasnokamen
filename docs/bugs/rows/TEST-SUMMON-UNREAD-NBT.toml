@@ -1,0 +1,17 @@
+[[bug]]
+id = "TEST-SUMMON-UNREAD-NBT"
+title = "The command-execution oracle still expects /summon to refuse cow Color and unknown NBT after the vanilla ignore fix"
+area = "harness"
+repro = "cargo"
+severity = "minor"
+status = "open"
+source = "Main's 2026-11-29 failure at crates/mc-core/src/command_execution_tests.rs:2462 on 1da7268e5; receipts/SummonColorRegression/FINDING.md records vanilla readback and harness evidence."
+regression = ["cargo:mc-core:command_execution::tests::summon_rejects_malformed_unsupported_and_duplicate_identity_before_spawn"]
+failing_first = "reported"
+fix_commit = "411f649b3aec5b3968016e29cc324ae2a0cb9dca"
+test_only_fix = true
+control_b_patch = "docs/bugs/test-only/TEST-SUMMON-UNREAD-NBT-defect.patch"
+control_b_sha256 = "f566114d78fba6cc29f325289844be3ede2fdedbad8e94454c799dcea6eb592d"
+control_a_files = ["crates/mc-core/src/command_execution_tests.rs"]
+proving_assertions = { "cargo:mc-core:command_execution::tests::summon_rejects_malformed_unsupported_and_duplicate_identity_before_spawn" = "crates/mc-core/src/command_execution_tests.rs:2462" }
+repro_check = "The old oracle asserted that `summon cow 2 80 3 {Color:1b}` and `summon cow 2 80 3 {Unknown:1}` allocate nothing. The local vanilla 26.3 bundler spawned both cows and `data get entity` found neither key; on a sheep it returned Color=1b. The corrected oracle requires exactly one new cow for each input and the unread key absent from the full entity NBT; malformed supported fields, unsupported equipment slot and duplicate UUID/key rejections are unchanged. The old oracle fails at its first cow assertion; control B reintroduces the exact historical fail-closed branches. See receipts/SummonColorRegression/FINDING.md."
