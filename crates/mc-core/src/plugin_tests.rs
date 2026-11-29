@@ -5,7 +5,7 @@ use mc_script::{
     ScriptPluginStorageVersionGuard, ScriptStorageMutation,
 };
 
-use crate::plugin::{PluginState, operation};
+use crate::plugin::{MAX_OPERATION_RECEIPTS, PluginState, operation};
 use crate::tick::TickState;
 
 struct Empty(u32);
@@ -1224,6 +1224,110 @@ fn old_operation_ids_remain_deduplicated_after_checkpoint_and_wal_replay() {
     let mut retry_entries = Vec::new();
     crate::plugin::journal(&mut state, &mut retry_entries);
     assert!(retry_entries.is_empty());
+}
+
+#[test]
+fn receipt_cap_refuses_new_effects_and_never_evicts_late_duplicates() {
+    let mut state = fixture();
+    let first = batch(
+        "write",
+        "id-0",
+        vec![ScriptStorageMutation::compare_and_swap("value", None, "saved").unwrap()],
+    );
+    let original = operation(&mut state, "owner", &first);
+    for index in 1..MAX_OPERATION_RECEIPTS {
+        let request = batch(
+            "next",
+            &format!("id-{index}"),
+            vec![ScriptStorageMutation::compare_and_swap("value", None, "other").unwrap()],
+        );
+        operation(&mut state, "owner", &request);
+    }
+    assert_eq!(state.plugins.receipt_count(), MAX_OPERATION_RECEIPTS);
+    assert_eq!(operation(&mut state, "owner", &first), original);
+    assert_eq!(receipt_status(&mut state, "owner", "id-0"), original);
+
+    // A legacy image or WAL replay may already exceed the new bound. It must
+    // load without trimming, and every retained id must keep deduplicating.
+    let mut legacy = fixture();
+    let legacy_request = batch(
+        "legacy",
+        "legacy-overflow",
+        vec![ScriptStorageMutation::compare_and_swap("legacy", None, "present").unwrap()],
+    );
+    let legacy_outcome = operation(&mut legacy, "owner", &legacy_request);
+    let mut entries = Vec::new();
+    crate::plugin::journal(&mut legacy, &mut entries);
+    let [crate::journal::JournalEntry::Plugins { value }] = entries.as_slice() else {
+        panic!("one legacy plugin delta");
+    };
+    let mut encoded = serde_json::to_value(value).unwrap();
+    encoded["revision"] = serde_json::json!(state.plugins.revision());
+    let delta: crate::plugin::PluginDelta = serde_json::from_value(encoded).unwrap();
+    state.plugins.apply_delta(&delta);
+    assert_eq!(state.plugins.receipt_count(), MAX_OPERATION_RECEIPTS + 1);
+    assert_eq!(
+        receipt_status(&mut state, "owner", "legacy-overflow"),
+        legacy_outcome
+    );
+    assert_eq!(operation(&mut state, "owner", &first), original);
+
+    let revision = state.plugins.revision();
+    let overflow = batch(
+        "overflow",
+        "new-after-cap",
+        vec![ScriptStorageMutation::compare_and_swap("after-cap", None, "forbidden").unwrap()],
+    );
+    assert_eq!(
+        operation(&mut state, "owner", &overflow).failure(),
+        Some(ScriptOperationFailure::Capacity)
+    );
+    assert_eq!(state.plugins.receipt_count(), MAX_OPERATION_RECEIPTS + 1);
+    assert_eq!(state.plugins.revision(), revision);
+    assert!(state.plugins.record("owner", "after-cap").is_none());
+    state.plugins.validate().unwrap();
+}
+
+#[test]
+#[ignore = "release performance receipt; not a correctness gate"]
+fn operation_receipt_growth_micro() {
+    let operations: usize = std::env::var("RECEIPT_MICRO_OPS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(70_000);
+    let mut state = fixture();
+    let first = batch(
+        "write",
+        "id-0",
+        vec![ScriptStorageMutation::compare_and_swap("value", None, "saved").unwrap()],
+    );
+    let original = operation(&mut state, "owner", &first);
+    let started = std::time::Instant::now();
+    let mut checkpoint = Vec::new();
+    for index in 1..operations {
+        let request = batch(
+            "next",
+            &format!("id-{index}"),
+            vec![ScriptStorageMutation::compare_and_swap("value", None, "other").unwrap()],
+        );
+        operation(&mut state, "owner", &request);
+        if index == 4096 || index == 65_536 || index + 1 == operations {
+            let count = state.plugins.receipt_count();
+            let started_checkpoint = std::time::Instant::now();
+            checkpoint = serde_json::to_vec(&state.plugins).unwrap();
+            println!(
+                "RECEIPT_GROWTH operations={} receipts={} checkpoint_bytes={} checkpoint_us={} elapsed_ms={}",
+                index + 1,
+                count,
+                checkpoint.len(),
+                started_checkpoint.elapsed().as_micros(),
+                started.elapsed().as_millis(),
+            );
+        }
+    }
+    assert_eq!(operation(&mut state, "owner", &first), original);
+    assert!(state.plugins.record("owner", "other").is_none());
+    std::hint::black_box(checkpoint);
 }
 
 #[test]
