@@ -255,7 +255,16 @@ impl ChunkSection {
         for cell in 0..SECTION_VOLUME {
             indices.set(cell, kept[storage.indices.get(cell) as usize] as u32);
         }
-        Self::from_indirect(palette, indices, replaced.air)
+        if palette.len() == 1 {
+            return Self::filled(palette[0], replaced.air);
+        }
+        // The loops above already established a live, compacted palette and
+        // matching indices; from_indirect would rescan every cell redundantly.
+        Self {
+            storage: BlockStorage::Indirect(Arc::new(IndirectStorage { palette, indices })),
+            non_air_count: replaced.non_air_count,
+            air: replaced.air,
+        }
     }
 }
 
