@@ -5,107 +5,76 @@ Row ``BATTLE-DISMOUNTED-RIDER-SKATES-TO-SWEEP-POINT`` (docs/bugs/rows): ``battle
 untargeted steady member of a sweeping mounted regiment, so a rider whose horse died kept a charge-sized
 drive on foot and his wire positions jumped up to 10.9 blocks per packet.
 
-The scene runs ``field-1k`` through ``tools/battle/run-battle.py`` with a live holder and a recorder
-(the runner owns the server, the world and the WAL publication), waits for a *mounted* member whose
-``vel`` shows a charge, kills that horse through the console fifo (``kill <uuid>``, the same surface
-``battle_rearm_recovery`` uses), and then reads the published per-tick entity records for the next 100
-ticks: the rider's own ground speed must stay at or below the walk speed the server gives a foot
-soldier. Every input is fail-closed; a battle that never charges is incomplete, never a pass.
+The battle's own planner opens a cavalry flank once the foot lines close. Select a live,
+untargeted mounted member of that sweep from the published battle image, not from a speed
+threshold (falls and ordinary charges also move a horse fast). Kill his horse and read his
+own positions over 100 published ticks. The common exposure log must attest that the
+dismounted member still had a live sweep drive opportunity.
 """
 from __future__ import annotations
 
 import json
-import sys
-import time
-from pathlib import Path
+import re
 from typing import Any
 
 from .. import runtime
 from ..profiles import ProfileContext
-from ..runtime import REPO_ROOT
-from . import battle_recovery
-from .. import wal_frame
+from . import battle_fixture, battle_recovery
 
-HOLDER, VIEWER = battle_recovery.HOLDER, battle_recovery.VIEWER
-PER_SIDE = 200
-PRE_STAGE_TICKS = 120
-CHARGE_SPEED = 5.0          # blocks per second a mounted member must show to count as charging
 WALK_SPEED = 4.317          # vanilla walking speed, blocks per second
 TICK_SPEED = WALK_SPEED / 20.0
 TICKS_AFTER_KILL = 100
-TICKS_BOUND = 12_000        # give the charge 600 s of battle before calling the scene incomplete
+SAMPLE_TICKS = 10
 
 
-class DismountObserver:
-    """Fold the published entity records into per-entity position, velocity and mount riders.
-
-    A horse carries its riders as uuids in `state.entity_life.mount.riders`; a rider's own `vehicle`
-    field is the *cargo* mount enum (minecart, boat), never his horse, so the link is read from the
-    horse's side."""
-
-    def __init__(self, archive: Path, horse_type: int):
-        self.archive, self.horse_type = archive, horse_type
-        self.last_tick = -1
-        self.entities: dict[int, dict[str, Any]] = {}
-        self.by_uuid: dict[str, int] = {}
-
-    def update(self) -> None:
-        for path in sorted(self.archive.glob("batch-*.bin")):
-            span = wal_frame.span(path.name)
-            if span is None or span[1] <= self.last_tick:
-                continue
-            try:
-                frame = wal_frame.decode(path.read_bytes(), span)
-            except wal_frame.TornFrame:
-                break
-            for line in frame.payload.splitlines():
-                if b'"Entity"' not in line:
-                    continue
-                entry = json.loads(line)["Entity"]
-                life = (entry.get("state") or {}).get("entity_life") or {}
-                self.entities[entry["id"]] = {
-                    "id": entry["id"],
-                    "type_id": entry["type_id"],
-                    "uuid": entry["uuid"],
-                    "pos": list(entry["pos"]),
-                    "vel": list(entry.get("vel") or [0.0, 0.0, 0.0]),
-                    "alive": entry["alive"],
-                    "riders": list((life.get("mount") or {}).get("riders") or []),
-                }
-                self.by_uuid[entry["uuid"]] = entry["id"]
-            self.last_tick = frame.hi
-
-    def charging_rider(self) -> dict[str, Any] | None:
-        """A rider mounted on a horse and moving at charge speed: the sweep_drives row's subject."""
-        for horse in self.entities.values():
-            if horse["type_id"] != self.horse_type or not horse["alive"] or not horse["riders"]:
-                continue
-            # The horse carries the rider, so the charge speed is the horse's own velocity; the
-            # rider's record follows it and, after the kill, carries his foot drive alone.
-            speed = sum(component * component for component in horse["vel"]) ** 0.5
-            for uuid in horse["riders"]:
-                rider = self.entities.get(self.by_uuid.get(uuid, -1))
-                if rider is None or not rider["alive"]:
-                    continue
-                if speed >= CHARGE_SPEED:
-                    return {**rider, "speed": speed, "mount_uuid": horse["uuid"], "mount_id": horse["id"]}
+def sweeping_rider(state: battle_fixture.PublishedBattle, horse_type: int) -> dict[str, Any] | None:
+    if state.image is None:
         return None
-
-    def rider_by_uuid(self, uuid: str) -> dict[str, Any] | None:
-        return self.entities.get(self.by_uuid.get(uuid, -1))
-
-    def wait_for(self, condition, label: str, timeout_seconds: float = 900.0, interval: float = 0.5):
-        """Poll the archive: the runner publishes batches continuously and has no single marker file
-        the harness could watch, so this is a bounded re-read, not an inotify wait."""
-        deadline = time.monotonic() + timeout_seconds
-        while time.monotonic() < deadline:
-            self.update()
-            found = condition()
-            if found:
-                return found
-            time.sleep(interval)
-        raise RuntimeError(f"{label}: the published battle did not reach the scene's condition in "
-                           f"{timeout_seconds:.0f}s")
+    battle = state.image["battle"]
+    formation = battle["formation"]
+    regiments = formation["regiments"]
+    if not battle["running"] or not battle["elapsed_ticks"]:
+        return None
+    # Match the opening (Flank) trigger in cavalry::plan_sweeps. A broken enemy
+    # foot line can instead take precedence as a Chase: this opening fixture
+    # chooses before either army routes.
+    foot = [r for r in regiments if r["spec"]["frontage"] <= 1.0]
+    if any(r["morale"]["broken"] for r in foot):
+        return None
+    closing = {r["spec"]["faction"] for r in foot
+               if r["enemy"] is not None and r["gap"] is not None and r["gap"] <= 24.0}
+    if not closing:
+        return None
+    members = {m["id"]: m for m in formation["members"]}
+    combat = battle["combat"]
+    actions = {i: f["action"] for i, f in zip(combat["ids"], combat["fighters"], strict=True)}
+    untargeted = {i for i, target, _escape in state.image["columns"] if target is None}
+    riders = {}
+    for horse in state.entities.values():
+        if horse["type_id"] == horse_type and horse["alive"]:
+            for uuid in horse["state"]["entity_life"]["mount"]["riders"]:
+                riders[uuid] = horse
+    for entity_id in sorted(untargeted):
+        member = members.get(entity_id)
+        rider = state.entities.get(entity_id)
+        if not member or not rider or not rider["alive"] or member["wounded"] or member["routing"]:
+            continue
+        spec = regiments[member["regiment"]]["spec"]
+        action = actions.get(entity_id)
+        if (spec["frontage"] <= 1.0 or spec["faction"] not in closing or action is None
+                or action == "Wounded" or isinstance(action, dict) and "Wounded" in action):
+            continue
+        horse = riders.get(rider["uuid"])
+        if horse is None:
+            continue
+        speed = (horse["vel"][0] ** 2 + horse["vel"][2] ** 2) ** 0.5
+        if speed < 1.0:
+            continue  # a riding sweep, not a horse newly pinned against terrain
+        return {"id": entity_id, "mount_uuid": horse["uuid"], "mount_id": horse["id"],
+                "regiment": spec["id"], "plan": "flank", "wal_tick": state.tick,
+                "battle_elapsed": battle["elapsed_ticks"], "pos": rider["pos"],
+                "horse_horizontal_speed": speed}
+    return None
 
 
 def run(ctx: ProfileContext) -> dict[str, Any]:
@@ -126,14 +95,11 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
         # The runner is driven through its console fifo (the same surface battle_live uses); the
         # stdin Console only exists for the recovery path.
         console = battle_recovery.FifoConsole(session.root)
-        console.wait(r"Battle live placed: " + HOLDER, 0, timeout=900)
+        console.wait(r"Battle live placed: " + battle_recovery.HOLDER, 0, timeout=900)
         console.wait(r"Battle started tick=", 0, timeout=900)
-        observer = DismountObserver(session.root / "wal-archive", horse_type)
-        (session.root / "wal-archive").mkdir(parents=True, exist_ok=True)
-        mark = console.mark()
-        console.send("say A11DismountWatching")
-        console.wait(r"\[Server\] A11DismountWatching", mark)
-        target = observer.wait_for(observer.charging_rider, "a charging rider")
+        observer = battle_fixture.PublishedBattle(session.root / "wal-archive")
+        target = observer.wait(lambda state: sweeping_rider(state, horse_type),
+                               timeout=600, process=session.runner)
         report["observations"] = {"charging_rider": target}
         mark = console.mark()
         console.send(f"kill {target['mount_uuid']}")
@@ -142,20 +108,34 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
         kill_reply = console.text_since(mark)
         report["observations"]["kill_reply"] = kill_reply
         battle_recovery.check(report, "horse_killed_under_the_rider", "Killed " in kill_reply, kill_reply)
-        # 100 published ticks of the rider's own position: the fix keeps him at foot speed.
-        rider_uuid = target["uuid"]
-        samples: list[dict[str, Any]] = []
-        start_tick = observer.last_tick
-        deadline = start_tick + TICKS_AFTER_KILL
+        # Keep the original roughly 10-published-tick position intervals, keyed
+        # to WAL publication rather than scheduler sleeps or the kill request.
+        rider_id, horse_id = target["id"], target["mount_id"]
 
-        def hundred_ticks():
-            observer.update()
-            entity = observer.rider_by_uuid(rider_uuid)
-            horse = observer.entities.get(target["mount_id"])
-            if entity is not None and entity["alive"] and horse is not None and not horse["alive"]:
-                samples.append({"tick": observer.last_tick, "pos": entity["pos"], "vel": entity["vel"]})
-            return observer.last_tick >= deadline
-        observer.wait_for(hundred_ticks, "100 published ticks after the kill")
+        def dismounted(state):
+            rider = state.entities.get(rider_id)
+            horse = state.entities.get(horse_id)
+            if rider and rider["alive"] and (horse is None or not horse["alive"]):
+                return {"tick": state.tick, "pos": rider["pos"]}
+            return None
+
+        first = observer.wait(dismounted, process=session.runner)
+        samples = [first]
+        start_tick = first["tick"]
+        for offset in range(SAMPLE_TICKS, TICKS_AFTER_KILL + 1, SAMPLE_TICKS):
+            threshold = start_tick + offset
+            _, sample = observer.wait(lambda state: (state.tick, dismounted(state))
+                                      if state.tick >= threshold else None, process=session.runner)
+            if sample is not None and sample["tick"] > samples[-1]["tick"]:
+                samples.append(sample)
+        mark = console.mark()
+        console.send("battle pause")
+        console.wait(r"Battle exposure summary:", mark)
+        exposure = re.search(rf"Battle exposure: id={rider_id} .+", console.text_since(0))
+        if exposure is None:
+            report.setdefault("incomplete", []).append("dismounted rider never entered a sweep exposure")
+        else:
+            report["observations"]["sweep_exposure"] = exposure.group(0)
         # Entity records are published when the entity changes, not every tick, so speed is the
         # distance over the elapsed ticks (the row is blocks per tick, i.e. per wire packet).
         speeds = []
@@ -171,7 +151,7 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
                                        "walk_blocks_per_second": WALK_SPEED})
         battle_recovery.check(report, "rider_sample_window_complete", len(speeds) >= 8,
                               {"samples": len(samples), "speeds": len(speeds),
-                               "ticks": observer.last_tick - start_tick})
+                               "ticks": observer.tick - start_tick})
         battle_recovery.check(report, "dismounted_rider_keeps_walk_speed",
                               bool(speeds) and max(speeds) <= TICK_SPEED * 1.35,
                               {"max_blocks_per_second": report["observations"]["max_blocks_per_second"],
