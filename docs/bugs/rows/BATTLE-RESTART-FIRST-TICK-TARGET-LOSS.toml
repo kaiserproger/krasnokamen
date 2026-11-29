@@ -1,0 +1,18 @@
+[[bug]]
+id = "BATTLE-RESTART-FIRST-TICK-TARGET-LOSS"
+title = "On resume, 94-95% of per-unit target slots empty on the first recovered tick because targeting clears a cold-chunk actor's persisted target"
+area = "persistence"
+severity = "major"
+status = "open"
+source = "A11 restart-custody evidence (receipts/A11BattleResume/FINDING.md): 3/3 SIGKILL/restart rounds on 47330cbbc; custody, formations, identities, positions and windups carried through, but only 4.6-4.9% of actor->target pairs stayed the same on the first recovered tick"
+repro = "command"
+regression = ["scene:battle-resume:first-tick-target-retention"]
+failing_first = "reported"
+# Mechanism named by the A11 finding: `battle/persistence.rs` decodes the
+# columns, `battle/columns.rs` gates an actor on active simulation, and
+# `battle/targeting.rs` clears the target of an ineligible actor. Actors whose
+# chunk is cold (inactive by that tick's SimDebt record) on the first resumed
+# tick are ineligible, so their persisted target is cleared; targets only
+# rebuild as simulation resumes. The fix keeps a persisted target through
+# cold-chunk admission and re-evaluates it once the actor is actually
+# simulated, instead of clearing it on the first tick.
