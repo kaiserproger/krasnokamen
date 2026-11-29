@@ -137,41 +137,22 @@ to 6 on 4 in the field take. The direct trace recorded 259 → 0 consecutive nea
 review. `BATTLE-CAVALRY-HORSE-YAW-SWAY` stays open; its ≥45° symptom remained in the candidate.
 Receipt: `receipts/CavalryYawFix/LEDGER.md` on `cavalry-pending`.
 
-## BENCH-REDDIT-20261129: continuation of the existing benchmark queue
+## BENCH-REDDIT-20261129: binding in the current queue
 
-[Status and receipts](BENCH-REDDIT-20261129.md). Preserve the order and owners from the workspace
-`receipts/Stage3/QUEUE-PRESERVED.md:60–63` and `ANNOUNCE-PLAN.md`: **A2** is the controlled local
-server matrix and independent repeats; **A2b** is its separate physical-core scaling curve;
-**A2c** is the laptop-owned WAN matrix; **A3** is the separate 100-player/100,000-active-mob target.
-The remaining Reddit comparison candidates (Pumpkin, Folia, Paper, Fabric+Lithium/FerriteCore,
-possibly Moonrise) stay pending under A2; version and workload equivalence are not yet established.
-No new run or window is booked here, and these items do not replace any current ledger work.
+[Reconciled status, receipts and measurement plan](BENCH-REDDIT-20261129.md). The historical
+`QUEUE-PRESERVED.md` and `ANNOUNCE-PLAN.md` are workspace receipts, not files in this checkout.
+The work remains behind the active ledger queue, with the original benchmark items in order:
 
-## BENCH-REDDIT-20261129: the benchmark's binding in the current queue
+1. **A2** — controlled local Krasnokamen / Horizon (`parallel_tick` off and on) / vanilla matrix
+   and independent repeats. *Pending: authorized measurement window and valid comparable pins.*
+2. **A2b** — physical-core scaling curves and repeats. *Pending: scaling window and candidate pins.*
+3. **A2c** — separately labelled laptop WAN matrix. *Pending: laptop owner, quiet host window and
+   resolution of Horizon's source-address limit. W2 HEADROOM-GO was historical, not a new allocation.*
+4. **A3** — 100 players and 100,000 freely roaming mobs at 20 TPS. *Pending: existing PerfRoam
+   dependency and authorized measurement window. Preparations and smaller smokes are not the result.*
 
-The persistent `receipts/Stage3/QUEUE-PRESERVED.md` is **absent from the current tree**, so the
-binding now lives here and in Main's live todo list, in the same order and with the same status:
-
-1. **A2** — complete the Horizon-method server matrix and independent repeats. *Blocked: the existing
-   reserved measurement windows and owners.* Historical scope is the vanilla/Horizon matrix only.
-2. **A2b** — complete the physical-core scaling curves and repeats. *Blocked: the W3+ scaling windows
-   and the exact candidate measurements.*
-3. **A2c** — complete the separately labelled laptop remote-bot matrix. *Blocked: the external laptop
-   owner; HEADROOM-GO delivered.*
-4. **A3** — prove 100 players and 100k freely roaming mobs at 20 TPS. *Blocked: the existing PerfRoam
-   measurement windows and the shared candidate.*
-
-**Competitors, carried explicitly, and what is actually covered:**
-- **Horizon** (`parallel_tick` off and on): covered by the A2 matrix and by the completed W1 cells.
-- **vanilla 26.3**: covered as the comparison baseline; `vanilla-mixed-100` and
-  `horizon-mixed-50-parallel` are the two cells never run.
-- **Krasnokamen**: has one completed cell (`krasnokamen-mixed-100`, HzServerBots) and is not
-  chunk-equivalent on that pin; the later W1 cells excluded it pending fix pins.
-- **Pumpkin, Folia, Paper, Fabric+Lithium/FerriteCore, Moonrise**: **not covered by A2 or by any
-  receipt.** They are unstarted and need their own harnesses under the identical environment. Naming
-  A2 as covering them would be an overclaim; it does not.
-
-Prerequisites before any of those numbers counts: per-cell displacement/join validity (invalid stays
-invalid), Krasnokamen's missing clientbound chunk batch boundaries (`0x0b`/`0x0c`/`0x2e`), the
-250 GiB disk floor, and the 10-bots-per-address driver limit. Next cells go on pinned, same-window
-workloads, not on reruns of obsolete versions.
+The owner-requested **Pumpkin, Folia, Paper, Fabric+Lithium/FerriteCore and optional Moonrise**
+comparisons are pending extensions, not part of historical A2. The retained driver already has
+Pumpkin, Paper and Fabric+Lithium setup; verify and reuse it where applicable. No comparable
+Krasnokamen result for these extensions has been established. Keep the same pinned workloads and
+honest validity checks; no obsolete cells will be rerun merely to fill tables.
