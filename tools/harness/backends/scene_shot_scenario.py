@@ -31,7 +31,7 @@ from .scene_shot_checks import (
     check_placed_head, check_placed_head_listed, check_cape, check_player_head, check_player_head_registry, check_shade_override,
     check_baby_armor, check_baby_armor_shells, check_entity_bogged, check_entity_stray, check_wither_skull_selection, check_pufferfish_uv, check_item_pose, check_entity_fire, check_entity_tnt, check_entity_falling_block, check_entity_lightning,
     check_rig_allay, check_rig_guardian, check_rig_hoglin, check_rig_parity, check_rig_strider,
-    check_shelf_clock, check_shield_gui, check_shulker_box_uv, check_structure_box,
+    check_shelf_clock, check_shield_gui, check_shulker_box_uv, check_slime_face_geometry, check_structure_box,
     check_rig_allay, check_rig_guardian, check_rig_parity, check_shelf_clock, check_shield_gui, check_structure_box,
     check_rig_fauna, check_rig_horses,
     check_toasts,
@@ -99,6 +99,7 @@ NAMED_FIXTURES = {
     "native-shulker-box-uv": "shulker_box_uv_scene.json",
     "native-double-chest-lid": "double_chest_lid_scene.json",
     "native-bed-shipped-assets": "bed_assets_scene.json",
+    "native-slime-face-geometry": "slime_face_scene.json",
     "native-element-emission": "element_emission_scene.json",
     "native-use-pose": "use_pose_scene.json",
     "native-crossbow-pose": "crossbow_pose_scene.json",
@@ -547,6 +548,8 @@ def run(
                 check_double_chest_lid(probe, artifact)
             elif ctx.scenario_id == "native-bed-shipped-assets":
                 check_bed_shipped_assets(probe, artifact)
+            elif ctx.scenario_id == "native-slime-face-geometry":
+                check_slime_face_geometry(probe, artifact)
             elif ctx.scenario_id == "native-use-pose":
                 check_use_pose(probe, artifact)
             elif ctx.scenario_id == "native-crossbow-pose":

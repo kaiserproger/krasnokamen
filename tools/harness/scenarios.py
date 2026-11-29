@@ -1373,6 +1373,15 @@ SCENARIOS: dict[str, Scenario] = {
         proves="the running pin does not embed obsolete bed entity rigs and the red bed item references both resource-model halves",
         limits="the assertion inspects the pin, source asset inventory and installed resource graph; the screenshot is not a pixel parity assertion",
     ),
+    "native-slime-face-geometry": _entry(
+        id="native-slime-face-geometry", summary="A drawn slime uses the authored face and shell geometry",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-slime-face-geometry", requires=("xvfb",),
+        sources=("tools/harness/slime_face_scene.json", "tools/harness/backends/scene_shot_checks.py"),
+        fixture="private native client, one stationary size-three slime seen from a fixed front camera",
+        proves="the captured slime draws a cutout face and translucent shell, and the pinned embedded rigs match the face and shell geometry",
+        limits="the control also visibly draws a face; the row assertion is the geometry, not a claim that its face is absent",
+    ),
     "native-element-emission": _entry(
         id="native-element-emission", summary="A model element's light_emission draws full-bright at night",
         owner="core:harness", evidence="graphical", profile="scene-shot",

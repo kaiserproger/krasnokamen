@@ -800,6 +800,49 @@ def check_bed_shipped_assets(probe: ProbeSteps, artifact: Path) -> None:
                 and expected <= halves and all(files))
 
 
+def check_slime_face_geometry(probe: ProbeSteps, artifact: Path) -> None:
+    """Observe the drawn slime and its pinned face and translucent shell rigs."""
+    frame, image = _qa._load_shots(probe, artifact, ("slime-face",))["slime-face"]
+    extraction = frame.get("entity_extraction") or {}
+    materials = extraction.get("entity_indices_by_material") or {}
+    green = sum(1 for r, g, b in image.crop((450, 270, 830, 610)).getdata()
+                if g > r + 20 and g > b + 20)
+    probe.report["slime_face_green_pixels"] = green
+    probe.check("slime_face_and_shell_drawn", green > 30000
+                and any(entity.get("entity_type") == "minecraft:slime"
+                        for entity in extraction.get("entities", []))
+                and materials.get("EntityCutout", 0) > 0
+                and materials.get("EntityTranslucent", 0) > 0)
+    root_env = os.environ.get("KRASNOKAMEN_CLIENT_ROOT")
+    binary_env = os.environ.get("KRASNOKAMEN_CLIENT_BINARY")
+    probe.check("slime_geometry_inputs_available", bool(root_env and binary_env))
+    rig_dir = Path(root_env).expanduser().resolve() / "assets/krasnokamen/models/entity"
+    raw = [(rig_dir / name).read_bytes() for name in ("slime.json", "slime_outer.json")]
+    with Path(binary_env).expanduser().resolve().open("rb") as source, \
+            mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        embedded = all(data.find(content) >= 0 for content in raw)
+    probe.check("slime_geometry_files_match_running_pin", embedded)
+    inner, outer = (json.loads(content) for content in raw)
+    bones = {bone["name"]: bone for bone in inner["bones"]}
+    shell = {bone["name"]: bone for bone in outer["bones"]}
+    expected = {
+        "right_eye": ([-3.25, 18, -3.5], [2, 2, 2]),
+        "left_eye": ([1.25, 18, -3.5], [2, 2, 2]),
+        "mouth": ([0, 21, -3.5], [1, 1, 1]),
+        "cube": ([-3, 17, -3], [6, 6, 6]),
+    }
+    def matches(bone, origin, size):
+        cubes = bone.get("cubes", [])
+        return (not bone.get("pivot") and len(cubes) == 1
+                and cubes[0].get("origin") == origin and cubes[0].get("size") == size)
+    valid = (set(bones) == set(expected)
+             and all(matches(bones[name], *box) for name, box in expected.items())
+             and set(shell) == {"cube"} and matches(shell["cube"], [-4, 16, -4], [8, 8, 8]))
+    probe.report["slime_inner_bones"] = list(bones)
+    probe.report["slime_shell_bones"] = list(shell)
+    probe.check("slime_face_geometry_matches", valid)
+
+
 def check_structure_box(probe: ProbeSteps, artifact: Path) -> None:
     """MODEL-BLOCK-ENTITY-DRAW: a spectator's structure block draws its received wire box.
 
