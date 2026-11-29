@@ -725,6 +725,8 @@ def needs_real_client(bug):
     return bug.get('area') == 'client' or bug.get('repro') in ('manual', 'client')
 
 
+
+
 def is_graphical_ref(ref):
     parts = ref.split(':', 2)
     return len(parts) == 3 and parts[0] == 'harness' and _graphical_check(parts[1], parts[2])
@@ -842,11 +844,12 @@ def run(ctx, *, cargo_junit: Path | None = None):
                 clients[ref].add(ident)
         if (bug.get('status') == 'fixed' and needs_real_client(bug)
                 and not any(is_graphical_ref(ref) for ref in refs)):
-            if not str(bug.get('fix_commit', '')).startswith('client-test:'):
+            if str(bug.get('fix_commit', '')).startswith('client-test:'):
+                if not isinstance(bug.get('client_test_reason'), str) or len(bug['client_test_reason'].strip()) < 20:
+                    errors.append(f'{ident}: a client-test:<sha> fix registers no graphical ref, so it needs '
+                                  'client_test_reason: the exact observable no scene can flip (or the owner decision)')
+            else:
                 errors.append(f'{ident}: original or client-surface repro needs a real-client check')
-            elif not isinstance(bug.get('client_test_reason'), str) or len(bug['client_test_reason'].strip()) < 20:
-                errors.append(f'{ident}: a client-test:<sha> fix registers no graphical ref, so it needs '
-                              'client_test_reason: the exact observable no scene can flip (or the owner decision)')
         if isinstance(bug.get('fix_commit'), str) and bug['fix_commit'].startswith('client-test:') and not any(
                 ref.startswith(('client:', 'client-gate:')) for ref in refs):
             errors.append(f'{ident}: a client-test:<sha> fix needs a client:<crate>:<test> or '

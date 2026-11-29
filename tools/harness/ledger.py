@@ -1382,6 +1382,7 @@ def proving_refs(row):
     return list(named)
 
 
+
 def _check_proving_choice(ident, row, control, control_refs=None):
     """Refuse a `proving_refs` that shrinks the proof dishonestly.
 
@@ -1837,6 +1838,23 @@ def _materialize(root, tree, expected):
     got = tree_fingerprint(tree)
     if (got['head'], got['sha256']) != (expected['head'], expected['sha256']):
         raise Refused('the candidate worktree does not reproduce the tree being promoted (HEAD plus uncommitted state)')
+
+
+def _require_candidate_frozen(ident, root, expected):
+    """Refuse a receipt for a tree that moved after the candidate was captured.
+
+    A promote proves one tree: its HEAD plus its uncommitted state. Until this check a commit landing
+    in the promoted checkout while the control ran was invisible — the control worktree was reset to
+    the captured head and the row was stamped with a receipt describing a tree the repository's HEAD
+    no longer was (LEDGER-PROMOTE-STAMPS-A-ROW-WHILE-MAIN-MOVES). Read immediately before the receipt
+    is written; a moved HEAD or a changed uncommitted state refuses and names both fingerprints, so a
+    reader can never bind a `fixed` to a tree that no longer exists at this path."""
+    current = tree_fingerprint(root)
+    if current['head'] != expected['head'] or current['sha256'] != expected['sha256']:
+        raise Refused(f'{ident}: the tree being promoted changed while its control ran (captured '
+                      f'{expected["head"][:12]}/{expected["sha256"][:12]}, now '
+                      f'{current["head"][:12]}/{current["sha256"][:12]}): the receipt would describe a '
+                      'stale tree, so nothing was stamped; rerun `ledger promote` on the settled tree')
 
 
 def _register_server(sha256, tree):
@@ -2347,6 +2365,7 @@ def _promote_client_fix(ident, *, row, fix, root, tree_now, dry_run, ctx, client
     if bad:
         raise Refused(f'{ident}: candidate refs not green: ' + '; '.join(
             f"{ref}={entry['state']} ({entry['detail']})" for ref, entry in bad.items()))
+    _require_candidate_frozen(ident, root, tree_now)
     receipt = {
         'id': ident, 'verdict': 'promoted', 'fix_commit': fix, 'fix_commit_full': fix_full,
         'promoted_at': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'),
@@ -2538,6 +2557,7 @@ def _promote_client_test_fix(ident, *, row, fix, root, tree_now, dry_run, ctx, c
         if bad:
             raise Refused(f'{ident}: refs not green on the client that contains the fix: '
                           + '; '.join(f"{ref}={entry['state']} ({entry['detail']})" for ref, entry in bad.items()))
+    _require_candidate_frozen(ident, root, tree_now)
     receipt = {
         'id': ident, 'verdict': 'promoted', 'fix_commit': fix, 'fix_commit_full': fix_full,
         'promoted_at': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'),
@@ -2923,6 +2943,7 @@ def _promote_loader_fix(ident, *, row, fix, root, tree_now, dry_run, ctx, loader
         if bad:
             raise Refused(f'{ident}: refs not green on the Loader that contains the fix: '
                           + '; '.join(f"{ref}={entry['state']} ({entry['detail']})" for ref, entry in bad.items()))
+    _require_candidate_frozen(ident, root, tree_now)
     receipt = {
         'id': ident, 'verdict': 'promoted', 'fix_commit': fix, 'fix_commit_full': fix_full,
         'promoted_at': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'),
@@ -3240,6 +3261,7 @@ def promote(ident, *, root=REPO_ROOT, client_receipt=None, client_control_receip
         if bad:
             raise Refused(f"{ident}: check not green on the tree being promoted ({head[:12]}): "
                           + '; '.join(f"{ref}={entry['state']} ({entry['detail']})" for ref, entry in bad.items()))
+    _require_candidate_frozen(ident, root, tree_now)
     receipt = {
         'id': ident, 'verdict': 'promoted', 'fix_commit': fix, 'fix_commit_full': full,
         'promoted_at': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'),
