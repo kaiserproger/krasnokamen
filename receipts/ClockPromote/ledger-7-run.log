@@ -1,0 +1,23 @@
+mem-run: scope -p MemoryMax=12G -p MemorySwapMax=1G -p CPUQuota=800% -p CPUWeight=50 nice=19 exclusive=0 perf=0 cpus=all slice=solaris-heavy.slice target=/run/media/kaiserroman/games/solaris-work/targets/slot-e expect=349MiB key='cargo nextest run -p mc-core -p mc-world-conversion -p mc-world-tools -E (package(mc-core) & test(=core::native_checkpoint_crash_tests::persistence_drills::clock_conversion_tests::legacy_game_clock_conversion_folds_tail_anchors_active_and_drops_phantom_debt)) | (package(mc-core) & test(=native_checkpoint::game_clock_upgrade::tests::conversion_memory_inclusive_boundaries_and_future_refusal)) | (package(mc-core) & test(=native_checkpoint::game_clock_upgrade::tests::conversion_normalizes_only_the_live_law_gate)) | (package(mc-core) & test(=native_checkpoint::game_clock_upgrade::tests::conversion_zero_game_one_tick_skips_all_memories)) | (package(mc-world-conversion) & test(=pre_rename::tests::pre_rename_debt_without_historical_held_witness_refuses)) | (package(mc-world-tools) & test(=game_clock_upgrade::tests::copy_command_checkpoints_legacy_tail_then_archives_identical_wal)) --ignore-default-filter --no-fail-fast --no-tests=fail --status-level pass'
+warning: unused variable: `record`
+    --> crates/mc-core/src/settlements/construction.rs:1709:14
+     |
+1709 |     let Some(record) = state.settlements.get(id) else {
+     |              ^^^^^^ help: if this is intentional, prefix it with an underscore: `_record`
+     |
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `mc-core` (lib) generated 1 warning (run `cargo fix --lib -p mc-core` to apply 1 suggestion)
+warning: `mc-core` (lib test) generated 1 warning (1 duplicate)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s
+────────────
+ Nextest run ID 07772336-270f-4532-a97d-2c1f260c42db with nextest profile: default
+    Starting 6 tests across 4 binaries (5761 tests skipped)
+        PASS [   0.016s] (1/6) mc-world-conversion pre_rename::tests::pre_rename_debt_without_historical_held_witness_refuses
+        PASS [   0.033s] (2/6) mc-core native_checkpoint::game_clock_upgrade::tests::conversion_zero_game_one_tick_skips_all_memories
+        PASS [   0.041s] (3/6) mc-core native_checkpoint::game_clock_upgrade::tests::conversion_memory_inclusive_boundaries_and_future_refusal
+        PASS [   0.044s] (4/6) mc-core native_checkpoint::game_clock_upgrade::tests::conversion_normalizes_only_the_live_law_gate
+        PASS [   2.321s] (5/6) mc-core core::native_checkpoint_crash_tests::persistence_drills::clock_conversion_tests::legacy_game_clock_conversion_folds_tail_anchors_active_and_drops_phantom_debt
+        PASS [  18.339s] (6/6) mc-world-tools game_clock_upgrade::tests::copy_command_checkpoints_legacy_tail_then_archives_identical_wal
+────────────
+     Summary [  18.354s] 6 tests run: 6 passed, 5761 skipped
