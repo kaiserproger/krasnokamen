@@ -346,7 +346,8 @@ class CivilizationEvidenceTests(unittest.TestCase):
                 probe.remaining(limit=None)
 
     def observe(self, sprint, error="completion event awaited", workstations=(),
-                read_container=None, wait=None, planner=None):
+                read_container=None, wait=None, planner=None, *, server_log="server.log",
+                census=None, building_scan=None):
         """Drive scenario() through its snapshots until the expected error."""
         player = {"player": {"x": 1.0, "y": 70.0, "z": 1.0}}
         with patch("tools.harness.backends.probe_steps.time.monotonic", return_value=100.0):
@@ -380,13 +381,53 @@ class CivilizationEvidenceTests(unittest.TestCase):
              patch.object(qa.village, "_planner_status", side_effect=planner or empty_planner), \
              patch.object(qa.village, "_probe_ecology", return_value={}), \
              patch.object(qa.village, "_gametime", return_value=0), \
-             patch.object(qa, "building_blocks", return_value=[]), \
+             patch.object(qa, "gated_census", side_effect=census or (
+                 lambda _: {"entities": [], "truncated": False})), \
+             patch.object(qa, "building_blocks", side_effect=building_scan or (lambda *_: [])), \
              patch.object(qa, "workstation_blocks", side_effect=lambda *_: next(stations, [])), \
              patch.object(qa, "baseline_server_tick", return_value=120), \
              patch.object(qa.item_merge, "_sprint", side_effect=sprint):
             with self.assertRaisesRegex(RuntimeError, error):
-                qa.scenario(probe, detail, "artifact", Mock(), "server.log", read_container or Mock())
+                qa.scenario(probe, detail, "artifact", Mock(), server_log, read_container or Mock())
         return detail
+
+    def test_birth_audit_recovers_a_baby_when_one_baseline_resident_was_not_received(self):
+        # k7n76w9i: four of five starting residents were in the bell client's
+        # census. Both later births arrived, but the incomplete baseline
+        # suppressed any attempt to take the required screenshot.
+        def villager(uuid, baby=False):
+            return {"entity_type": "minecraft:villager", "entity_uuid": uuid, "received_baby": baby}
+
+        residents = [villager("generated-baby", True), *(villager(str(i)) for i in range(3))]
+        born = villager("audited-newborn", True)
+        census = iter([{"entities": residents, "truncated": False}] * 2 + [
+            {"entities": [*residents, villager("pre-baseline", True),
+                          villager("other-town", True), born], "truncated": False},
+        ])
+        witness = []
+        attempted_before_scan = []
+
+        def capture(probe, artifact, baby, advanced, teleport):
+            witness.append(baby["entity_uuid"])
+            return {"entity": baby, "screenshot": {"retained_path": "newborn.png"}}, None
+
+        def blocks(*args):
+            attempted_before_scan.extend(witness)
+            return []
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(qa, "capture_baby", side_effect=capture):
+            log = Path(tmp) / "server.log"
+            log.write_text(
+                "INFO settlement_audit: settlement_claim settlement=1 tick=100\n"
+                "INFO settlement_audit: settlement_birth child=pre-baseline settlement=1 household=1-1 tick=120\n"
+                "INFO settlement_audit: settlement_birth child=other-town settlement=2 household=2-1 tick=130\n"
+                "INFO settlement_audit: settlement_birth child=audited-newborn settlement=1 household=1-1 tick=150\n"
+            )
+            detail = self.observe(Mock(side_effect=RuntimeError("completion event awaited")),
+                                  server_log=log, census=lambda _: next(census), building_scan=blocks)
+        self.assertEqual(witness, ["audited-newborn"])
+        self.assertEqual(attempted_before_scan, witness)
+        self.assertEqual(detail["baby_observation"]["entity"], born)
 
     def test_waiting_project_materials_do_not_hide_a_stalled_active_project(self):
         # Seed-24 run ufgbv77d: Road 0/33 held the only project slot from sprint

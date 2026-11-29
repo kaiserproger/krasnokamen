@@ -168,14 +168,10 @@ def population(lines: list[str], name: str) -> int:
     return int(match.group(1))
 
 
-def newborn(entities: dict[str, Any], baseline_villagers: set[str],
-            baseline_complete: bool) -> dict[str, Any] | None:
-    if not baseline_complete:
-        return None
-    return next((e for e in entities.get("entities", [])
-                 if e.get("entity_type") == "minecraft:villager"
-                 and e.get("received_baby") is True and e.get("entity_uuid")
-                 and e["entity_uuid"] not in baseline_villagers), None)
+def newborn(entities: dict[str, Any], births: set[str]) -> dict[str, Any] | None:
+    return next((row for row in entities.get("entities", [])
+                 if row.get("entity_type") == "minecraft:villager"
+                 and row.get("received_baby") is True and row.get("entity_uuid") in births), None)
 
 def baseline_server_tick(server: Any, log_path: Path, timeout: float) -> int:
     """Query the server after the population count; client clocks interpolate."""
@@ -196,6 +192,46 @@ def baseline_server_tick(server: Any, log_path: Path, timeout: float) -> int:
         return False, 0
 
     return village.runtime.wait_for_path_condition(log_path, timeout, replied)
+
+
+def birth_audit(log: Any) -> tuple[list[tuple[int, int]], list[tuple[str, int, str, int]]]:
+    """Read identities and ticks emitted at claim and birth, not the current household."""
+    claims, births = [], []
+    for line in log.splitlines() if isinstance(log, str) else log:
+        claim = re.search(r"\bsettlement_audit:\s+settlement_claim settlement=(\d+) tick=(\d+)\b", line)
+        if claim:
+            claims.append((int(claim[1]), int(claim[2])))
+        birth = re.search(r"\bsettlement_audit:\s+settlement_birth child=(\S+) settlement=(\d+) household=(\S+) tick=(\d+)\b", line)
+        if birth:
+            births.append((birth[1], int(birth[2]), birth[3], int(birth[4])))
+    return claims, births
+
+
+def observe_baby(probe: ProbeSteps, artifact: Path, detail: dict[str, Any], entities: dict[str, Any],
+                 advanced: int, server: Any, server_log: Path) -> None:
+    if ("baby_observation" in detail
+            or detail.get("baby_capture_attempts", 0) >= BABY_CAPTURE_ATTEMPTS
+            or not any(row.get("received_baby") is True and row.get("entity_type") == "minecraft:villager"
+                       for row in entities.get("entities", []))):
+        return
+    with server_log.open(encoding="utf-8", errors="replace") as log:
+        claims, births = birth_audit(log)
+    baseline_tick = detail["baseline_server_tick"]
+    if len(claims) != 1 or claims[0][1] > baseline_tick:
+        return
+    town = claims[0][0]
+    baby = newborn(entities, {child for child, settlement, _, tick in births
+                             if settlement == town and tick > baseline_tick})
+    if baby is None:
+        return
+    detail["baby_capture_attempts"] = detail.get("baby_capture_attempts", 0) + 1
+    observation, miss = capture_baby(
+        probe, artifact, baby, advanced, lambda x, y, z: item_merge._console(
+            server, f"tp {village.USERNAME} {x:.2f} {y:.2f} {z:.2f}"))
+    if observation is not None:
+        detail["baby_observation"] = observation
+    else:
+        detail.setdefault("baby_capture_misses", []).append({"sprint_ticks": advanced, "reason": miss})
 
 
 def verify_birth_snapshot(snapshot: dict[str, Any], name: str, baseline: int, final: int,
@@ -223,16 +259,7 @@ def verify_birth_snapshot(snapshot: dict[str, Any], name: str, baseline: int, fi
     if len(towns) != 1 or not isinstance(towns[0].get("id"), int):
         return fail("settlement identity is missing or ambiguous")
     settlement = towns[0]["id"]
-    claims = []
-    births = []
-    lines = log.splitlines() if isinstance(log, str) else log
-    for line in lines:
-        claim = re.search(r"\bsettlement_audit:\s+settlement_claim settlement=(\d+) tick=(\d+)\b", line)
-        if claim:
-            claims.append((int(claim.group(1)), int(claim.group(2))))
-        birth = re.search(r"\bsettlement_audit:\s+settlement_birth child=(\S+) settlement=(\d+) household=(\S+) tick=(\d+)\b", line)
-        if birth:
-            births.append((birth.group(1), int(birth.group(2)), birth.group(3), int(birth.group(4))))
+    claims, births = birth_audit(log)
     if len(claims) != 1 or claims[0][0] != settlement or claims[0][1] > snapshot["checkpoint_tick"]:
         return fail("claim audit event is missing or ambiguous")
     claim_tick = claims[0][1]
@@ -1200,10 +1227,6 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
         if isinstance(entity, dict) and entity.get("entity_type") == "minecraft:sheep"
     )
     baseline_buildings = {b["id"] for b in detail["certified_buildings_before_stock"]}
-    baseline_villagers = {e["entity_uuid"] for e in entities.get("entities", [])
-                          if e.get("entity_type") == "minecraft:villager" and e.get("entity_uuid")}
-    detail["baseline_client_complete"] = (not entities.get("truncated", True)
-                                          and len(baseline_villagers) >= detail["baseline_population"])
     blueprints = {b["id"]: b for b in village._authored_blueprints()}
     projects: list[dict[str, Any]] = []
     detail["milestones"] = {}
@@ -1245,6 +1268,10 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
                 projects.append(project)
         detail["projects_observed"] = list(projects)
         entities = gated_census(probe)
+        # This client census is location-bounded even when its pages are complete.
+        # An unseen starting adult cannot veto real post-baseline birth UUIDs.
+        # Capture while the baby is still in the received set, before remote scans.
+        observe_baby(probe, artifact, detail, entities, advanced, server, server_log)
         ecology = village._probe_ecology(probe, detail, status["buildings_now"], entities=entities)
         blocks = building_blocks(probe, status["buildings_now"], server)
         workstations = workstation_blocks(probe, chest)
@@ -1327,22 +1354,6 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
                 "sprint_ticks": advanced, "population": current_population, "info": info_now,
                 "screenshot": native_client.capture(probe.client, artifact, f"civilization-census-{advanced:06d}"),
             }
-        baby = newborn(entities, baseline_villagers, detail["baseline_client_complete"])
-        if (baby and "baby_observation" not in detail
-                and detail.get("baby_capture_attempts", 0) < BABY_CAPTURE_ATTEMPTS):
-            target = (baby["x"], baby["y"] + 0.5, baby["z"])
-            detail["baby_capture_attempts"] = detail.get("baby_capture_attempts", 0) + 1
-            observation, miss = capture_baby(
-                probe, artifact, baby, advanced,
-                lambda x, y, z: item_merge._console(
-                    server, f"tp {village.USERNAME} {x:.2f} {y:.2f} {z:.2f}"))
-            if observation is not None:
-                detail["baby_observation"] = observation
-            else:
-                # Re-list on the next snapshot; a baby that never comes back
-                # leaves the stage unset once BABY_CAPTURE_ATTEMPTS is spent.
-                detail.setdefault("baby_capture_misses", []).append(
-                    {"sprint_ticks": advanced, "reason": miss})
         if ("growth_observation" in detail and "baby_observation" in detail
                 and "births" not in detail["milestones"]):
             detail["milestones"]["births"] = {
@@ -1393,7 +1404,7 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
             return
         if advanced >= MAX_TICKS:
             verdicts["all"] = False
-            missing = [name for name in STAGES if not verdicts[name]]
+            missing = [name for name in STAGES if not candidate[name]]
             detail["stop"] = {"reason": "bounded observation limit", "at_sprint_tick": advanced, "missing": missing}
             raise RuntimeError(f"bounded observation limit reached; missing milestones: {', '.join(missing) or 'none (reached too late)'}")
         row["sprint_completions"] = []
