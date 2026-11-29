@@ -295,12 +295,11 @@ worker, runs the negative control.
      the fixture or the call path that supplies an assertion, even when the
      assertion expressions themselves are pinned verbatim; the resulting red
      can then come from the edited test rather than the production reversal.
-     `SPAININTEG-F5-BREAKS-PAID-RESIDENT-CONSTRUCTION` is such a case: keeping
-     HEAD's seven-argument `pickup_point` caller makes the production-only
-     reversal unrunnable, while reversing the test caller would not prove that
-     the same test input drives the same production path. It stays outside
-     patch-mode control until its ref drives a common production entrypoint
-     whose call shape and fixtures compile unchanged on both trees.
+     For `SPAININTEG-F5-BREAKS-PAID-RESIDENT-CONSTRUCTION`, a full production
+     reversal removed the seven-argument `pickup_point` used by retained tests.
+     The [narrow control](fix-patches/SPAININTEG-F5-BREAKS-PAID-RESIDENT-CONSTRUCTION.hunks.md)
+     keeps the interface, restores the historical carry read and bank routing,
+     and leaves all callers and fixtures unchanged.
 2. The row has at least one registered check.
 3. For `area = "client"` or `repro` in `manual`/`client`: a graphical harness
    ref, and `--client-receipt <result.json>` of a real-client run whose status
