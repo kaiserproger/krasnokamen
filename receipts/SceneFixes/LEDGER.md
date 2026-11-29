@@ -53,3 +53,29 @@ screen; the existing `replacement_input_retained` check runs after that sync.
 
 Both used server pin `d3b459f55210-044551f7` and the same scene diff. The
 candidate needs its own registered server pin before promotion.
+
+## NATIVE-CANCELLED-OWNER-REVOKES-NEW-WRITER — still open
+
+An experimental cancellation thread waited for A's controller to become
+inactive and then admitted B before explicitly joining A. Control client
+`208e4725`, run `20261129T044915-native-v2-lease-navigation-5x4o020t`, passed
+the scene; the added observation
+`replacement_admitted_while_old_request_pending` was **false**. The
+experimental change was removed. The transport's cancellation notification
+invalidates the old lease, but there is no harness-controlled barrier between
+the owner reply and the old request's error-driven revoke. Admitting B while
+that revoke is pending still needs a deterministic synchronization seam, not a
+passing race or a weakened assertion.
+
+## MODEL-OPUS-16 — still open
+
+The historical pre-fix census already reports `received_baby: true` and
+`cached_rig: minecraft:happy_ghast_baby#main` (run
+`20261123T160950-native-entity-visuals-6fvqqr9c`). Rotating that ghast 180
+degrees did not expose the pink pixels: in the existing ROI both experimental
+captures measured zero. Control `35df28a0`, run
+`20261129T044723-native-entity-visuals-c6hsb5lh`, failed earlier at
+`vindicator_arms_not_teal`, not at this row's assertion; fixed `ee258651`, run
+`20261129T044759-native-entity-visuals-b7ztimz7`, passed. The rotation was
+removed. A fixture that exposes the pink layer and a control that reaches the
+ghast assertion without unrelated pre-fix vindicator failure remain necessary.
