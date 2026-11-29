@@ -1,4 +1,5 @@
 use super::*;
+use mc_data::text_component::component_text;
 
 #[test]
 fn invalid_utf8_line_does_not_stop_console_reader() {
@@ -137,10 +138,13 @@ fn console_feedback_keeps_translated_arguments_and_literal_text() {
             }),
         ),
     ]);
-    assert_eq!(component_text(&content, &language), "Set the time to 4321");
     assert_eq!(
-        component_text(&mc_nbt::Tag::String("saved".into()), &language),
-        "saved"
+        component_text(&content, Some(&language)).as_deref(),
+        Some("Set the time to 4321")
+    );
+    assert_eq!(
+        component_text(&mc_nbt::Tag::String("saved".into()), Some(&language)).as_deref(),
+        Some("saved")
     );
 }
 
@@ -171,8 +175,8 @@ fn console_substitutes_indexed_nested_components() {
         ),
     ]);
     assert_eq!(
-        component_text(&content, &language),
-        "diamond then Alice and %"
+        component_text(&content, Some(&language)).as_deref(),
+        Some("diamond then Alice and %")
     );
 }
 

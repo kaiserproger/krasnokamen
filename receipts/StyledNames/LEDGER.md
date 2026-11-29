@@ -3,6 +3,30 @@
 Base: `4d6c584cde7df2b3e1f188dbfa4add8235f58de3`; branch: `wt/StyledNames`.
 All three rows remain open for Main's review and promotion.
 
+## Plain-text projection
+
+The hold was reviewed at `ee88bbdc2`; its styled-names parent
+`370c2f4bd8ff` had identical source for the affected projector and callers.
+On that parent plus the new selector/display test only (tracked diff
+SHA-256 `76beb3e5412c7704e429f747f073463066020c2bad79d5c56c309994fa1f30c9`),
+the exact selector matched zero cows for `AB`, `CDE%F`, and `<D> E` (exit
+101, `projection/red.log`). The unchanged unknown-key case already passed.
+
+The local vanilla 26.3 jar decoded the same SNBT with
+`ComponentSerialization.CODEC` and returned `AB`, `CDE%F`, `<D> E`, and
+`example.missing` from `Component.getString()` (`projection/vanilla-bootstrapped.log`).
+`name=` calls that projection via `Nameable.getPlainTextName`. A known key
+uses the server's English table; an unknown key uses its fallback or
+the key itself. Only template-referenced arguments appear. Debug traces
+instead retain their existing `key[args]` notation using the same traversal.
+The original network-NBT bytes still own the styled payload.
+
+The corrected tree passed 154 core tests (including the unchanged control
+cases), and 19 name and item NBT tests. The same production code passed 17
+edge, nine NBT string-codec, and one captured-wire protocol test. Formatting
+and code health passed. Local logs are in `.analysis/styled-names/projection/`;
+`green-final.tree` identifies the final core and item test tree.
+
 ## Final review scope
 
 - Malformed score is a batch regression: base `4d6c584cde` refused the

@@ -64,7 +64,7 @@ fn rich_vanilla_components_survive_count_change_and_durable_serde() {
     let items = crate::items::krasnokamen_required_items();
     let original = rich_stack_fields();
     let mut stack = stack_from_fields(&items, &original).unwrap().unwrap();
-    assert_eq!(stack.custom_name.as_deref(), Some("Village heirloom"));
+    assert_eq!(stack.custom_name.as_deref(), Some("Village heirloom!"));
     stack.count = 3;
     let image = serde_json::to_vec(&stack).unwrap();
     let restored: ItemStack = serde_json::from_slice(&image).unwrap();

@@ -2,6 +2,7 @@
 //! `predicate=` option, through the real command path and the datapack worker.
 use super::*;
 use crate::command_execution::CommandResult::{self, Failed};
+use mc_data::text_component::debug_text;
 use std::io::Write;
 
 fn pack(root: &Path, name: &str, description: &str, resources: &[(&str, &str)]) {
@@ -1021,7 +1022,7 @@ fn a_reload_with_an_unusable_recipe_keeps_the_old_registry_and_selection() {
     settle(&mut state);
     let shown = messages(&mut state);
     assert!(
-        crate::command_debug::plain(&shown[0]).contains("Unknown recipe output"),
+        debug_text(&shown[0]).contains("Unknown recipe output"),
         "{shown:?}"
     );
     assert_eq!(state.registry.recipes.len(), recipes);
@@ -1335,7 +1336,7 @@ fn the_live_refusal_of_a_pack_names_the_pack_and_the_file() {
     run(&mut state, "datapack enable file/broken");
     settle(&mut state);
     let shown = messages(&mut state);
-    let text = crate::command_debug::plain(&shown[0]);
+    let text = debug_text(&shown[0]);
     assert!(
         text.contains("file/broken")
             && text.contains("test/recipe/cut.json")
@@ -1441,7 +1442,7 @@ fn a_pack_command_while_another_is_still_compiling_says_so_instead_of_misreporti
     settle(&mut state);
     let shown = messages(&mut state)
         .iter()
-        .map(crate::command_debug::plain)
+        .map(debug_text)
         .collect::<Vec<_>>();
     assert!(
         shown
@@ -1526,7 +1527,7 @@ fn a_reload_skips_a_new_broken_pack_and_applies_the_rest_but_a_broken_saved_pack
     settle(&mut state);
     let shown = messages(&mut state)
         .iter()
-        .map(crate::command_debug::plain)
+        .map(debug_text)
         .collect::<Vec<_>>()
         .join("\n");
     assert!(
@@ -1564,7 +1565,7 @@ fn a_reload_skips_a_new_broken_pack_and_applies_the_rest_but_a_broken_saved_pack
     settle(&mut state);
     let shown = messages(&mut state)
         .iter()
-        .map(crate::command_debug::plain)
+        .map(debug_text)
         .collect::<Vec<_>>()
         .join("\n");
     assert!(
@@ -1587,7 +1588,7 @@ fn list_and_activation_work_beside_unreadable_entries() {
     settle(&mut state);
     let shown = messages(&mut state)
         .iter()
-        .map(crate::command_debug::plain)
+        .map(debug_text)
         .collect::<Vec<_>>()
         .join("\n");
     assert!(shown.contains("file/good"), "{shown}");
@@ -1595,7 +1596,7 @@ fn list_and_activation_work_beside_unreadable_entries() {
     settle(&mut state);
     let shown = messages(&mut state)
         .iter()
-        .map(crate::command_debug::plain)
+        .map(debug_text)
         .collect::<Vec<_>>()
         .join("\n");
     assert!(
@@ -1646,7 +1647,7 @@ fn a_filter_the_regex_engine_refuses_is_a_pack_load_error_named_like_any_other()
 fn shown(state: &mut TickState) -> String {
     messages(state)
         .iter()
-        .map(crate::command_debug::plain)
+        .map(debug_text)
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -1711,7 +1712,7 @@ fn many_pack_warnings_are_a_few_chat_lines_and_a_count() {
     settle(&mut state);
     let lines = messages(&mut state)
         .iter()
-        .map(crate::command_debug::plain)
+        .map(debug_text)
         .collect::<Vec<_>>();
     let non_pack = lines
         .iter()

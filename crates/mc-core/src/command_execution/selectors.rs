@@ -294,11 +294,16 @@ pub(crate) fn selector(
                 let actual = state
                     .connections
                     .name_of(body.id)
-                    .or(row.appearance.custom_name.as_deref())
-                    .map(str::to_owned)
-                    .unwrap_or_else(|| plain_entity_name(state, body.id));
+                    .map(std::borrow::Cow::Borrowed)
+                    .or_else(|| {
+                        row.appearance
+                            .custom_name
+                            .as_ref()
+                            .map(|name| name.localized_text(state.registry.text_language()))
+                    })
+                    .unwrap_or_else(|| std::borrow::Cow::Owned(plain_entity_name(state, body.id)));
                 for (name, inverted) in &selector.names {
-                    if (actual == *name) == *inverted {
+                    if (actual == name.as_str()) == *inverted {
                         return None;
                     }
                 }

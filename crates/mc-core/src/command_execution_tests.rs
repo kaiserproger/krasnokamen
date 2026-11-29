@@ -2238,6 +2238,46 @@ fn selectors_match_plain_custom_name_component_for_summoned_entities() {
 }
 
 #[test]
+fn selectors_and_display_use_the_complete_custom_name() {
+    let (mut state, alice, _) = fixture();
+    state.world.ensure_blocking(
+        &[(crate::boundary::ChunkPos { x: 0, z: 0 }, 0)]
+            .into_iter()
+            .collect(),
+    );
+    let cases = [
+        ("{text:'A',extra:[{text:'B'}]}", "AB"),
+        (
+            "{translate:'example.missing',fallback:'%2$s%1$s%%',with:[{text:'D',extra:[{text:'E'}]},{text:'C'}],extra:[{text:'F'}]}",
+            "CDE%F",
+        ),
+        ("{translate:'chat.type.text',with:['D','E']}", "<D> E"),
+        (
+            "{translate:'example.missing',with:['ignored']}",
+            "example.missing",
+        ),
+    ];
+    let actual: Vec<_> = cases
+        .iter()
+        .map(|(component, expected)| {
+            command(
+                &mut state,
+                alice,
+                &format!("summon cow 2 200 2 {{CustomName:{component}}}"),
+            );
+            let target = crate::commands::target_of(&format!("@e[type=cow,name={expected:?}]"))
+                .expect("valid exact name selector");
+            let selected = resolve_target(&state, alice, &target).unwrap();
+            (
+                selected.len(),
+                selected.first().map(|&entity| entity_name(&state, entity)),
+            )
+        })
+        .collect();
+    assert_eq!(actual, cases.map(|(_, expected)| (1, Some(text(expected)))));
+}
+
+#[test]
 fn json_shaped_summon_custom_name_stays_literal_in_vanilla_26() {
     let (mut state, alice, _) = fixture();
     state.world.ensure_blocking(

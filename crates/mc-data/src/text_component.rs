@@ -7,10 +7,15 @@
 //! verbatim as its network-NBT bytes. [`Name::text`] stays the plain projection
 //! selectors and menus read; [`Name::to_nbt`] re-emits what vanilla wrote.
 
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::fmt::Write;
 use std::ops::Deref;
 
 use mc_nbt::Tag;
 use serde::{Deserialize, Serialize};
+
+use crate::item_nbt::field;
 
 /// A custom name: a bare string or a styled text component.
 ///
@@ -32,6 +37,8 @@ pub enum Name {
 pub struct ComponentName {
     #[serde(skip)]
     text: String,
+    #[serde(skip)]
+    translated: bool,
     component: Vec<u8>,
 }
 
@@ -41,12 +48,24 @@ impl Name {
         Self::Plain(text.into())
     }
 
-    /// Best-effort unformatted projection; dynamic content can have no server-side text.
+    /// Unformatted projection without a language table.
     #[must_use]
     pub fn text(&self) -> &str {
         match self {
             Self::Plain(text) => text,
             Self::Component(component) => &component.text,
+        }
+    }
+
+    /// Plain text using the server language, including translated custom names.
+    #[must_use]
+    pub fn localized_text(&self, language: &HashMap<String, String>) -> Cow<'_, str> {
+        match self {
+            Self::Component(component) if component.translated => Cow::Owned(
+                component_text(&component.to_nbt(), Some(language))
+                    .expect("component validated at construction"),
+            ),
+            _ => Cow::Borrowed(self.text()),
         }
     }
 
@@ -72,10 +91,14 @@ impl Name {
         match tag {
             Tag::String(text) => Some(Self::Plain(text.clone())),
             Tag::Compound(_) | Tag::List(_) => {
-                let text = component_text(tag)?;
+                let (text, translated) = Projection::Plain(None).project(tag)?;
                 let mut component = Vec::new();
                 mc_nbt::write_network_value(&mut component, tag).ok()?;
-                Some(Self::Component(ComponentName { text, component }))
+                Some(Self::Component(ComponentName {
+                    text,
+                    translated,
+                    component,
+                }))
             }
             _ => None,
         }
@@ -89,10 +112,14 @@ impl Name {
         }
         match tag {
             Tag::String(text) => Some(Self::Plain(text)),
-            Tag::Compound(_) | Tag::List(_) => Some(Self::Component(ComponentName {
-                text: component_text(&tag)?,
-                component: component.to_vec(),
-            })),
+            Tag::Compound(_) | Tag::List(_) => {
+                let (text, translated) = Projection::Plain(None).project(&tag)?;
+                Some(Self::Component(ComponentName {
+                    text,
+                    translated,
+                    component: component.to_vec(),
+                }))
+            }
             _ => None,
         }
     }
@@ -130,45 +157,211 @@ impl ComponentName {
     }
 }
 
-fn component_text(tag: &Tag) -> Option<String> {
-    let mut text = String::new();
-    project_component(tag, &mut text).then_some(text)
+/// Project a component as plain text. Without a language table, use the embedded
+/// fallback or the key itself as the template, just as for an unknown key.
+#[must_use]
+pub fn component_text(tag: &Tag, language: Option<&HashMap<String, String>>) -> Option<String> {
+    Projection::Plain(language)
+        .project(tag)
+        .map(|(text, _)| text)
 }
 
-fn project_component(tag: &Tag, out: &mut String) -> bool {
-    match tag {
-        Tag::String(text) => out.push_str(text),
-        Tag::Compound(fields) if matches!(fields.as_slice(), [(key, _)] if key.is_empty()) => {
-            return project_component(&fields[0].1, out);
-        }
-        Tag::Compound(fields) => {
-            use crate::item_nbt::field;
+/// Debug output deliberately keeps translation keys and all arguments visible
+/// instead of localizing them.
+#[must_use]
+pub fn debug_text(tag: &Tag) -> String {
+    Projection::Debug
+        .project(tag)
+        .map_or_else(String::new, |(text, _)| text)
+}
 
-            let string = |key| match field(fields, key) {
-                Some(Tag::String(value)) => Some(value.as_str()),
+#[derive(Clone, Copy)]
+enum Projection<'a> {
+    Plain(Option<&'a HashMap<String, String>>),
+    Debug,
+}
+
+struct Projector<'a> {
+    mode: Projection<'a>,
+    text: String,
+    translated: bool,
+}
+
+impl Projection<'_> {
+    fn project(self, tag: &Tag) -> Option<(String, bool)> {
+        let mut projection = Projector {
+            mode: self,
+            text: String::new(),
+            translated: false,
+        };
+        projection.append(tag)?;
+        Some((projection.text, projection.translated))
+    }
+}
+
+impl Projector<'_> {
+    fn append(&mut self, tag: &Tag) -> Option<()> {
+        match tag {
+            Tag::String(text) => self.text.push_str(text),
+            Tag::Compound(fields) => self.append_compound(fields)?,
+            Tag::List(list) if !list.elements.is_empty() => {
+                for child in &list.elements {
+                    self.append(child)?;
+                }
+            }
+            _ => return None,
+        }
+        Some(())
+    }
+
+    fn append_compound(&mut self, fields: &[(String, Tag)]) -> Option<()> {
+        if let [(key, child)] = fields
+            && key.is_empty()
+        {
+            return self.append(child);
+        }
+        let string = |key| match field(fields, key) {
+            Some(Tag::String(value)) => Some(value.as_str()),
+            _ => None,
+        };
+        if let Some(text) = string("text") {
+            self.text.push_str(text);
+        } else if let Some(key) = string("translate") {
+            let args = field(fields, "with").and_then(|tag| match tag {
+                Tag::List(list) => Some(list.elements.as_slice()),
                 _ => None,
-            };
-            if let Some(text) = string("text")
-                .or_else(|| string("translate").map(|key| string("fallback").unwrap_or(key)))
-                .or_else(|| string("keybind"))
-            {
-                out.push_str(text);
-            } else if !(string("selector").is_some()
-                || string("nbt").is_some()
-                || string("object").is_some()
-                || matches!(field(fields, "score"), Some(Tag::Compound(score))
-                if matches!(field(score, "name"), Some(Tag::String(_)))
-                    && matches!(field(score, "objective"), Some(Tag::String(_)))))
-            {
-                return false;
+            });
+            self.append_translation(key, string("fallback"), args);
+        } else if let Some(key) = string("keybind") {
+            self.text.push_str(key);
+        } else if !has_unresolved_content(fields) {
+            return None;
+        }
+        if let Some(extra) = field(fields, "extra") {
+            self.append(extra)?;
+        }
+        Some(())
+    }
+
+    fn append_translation(&mut self, key: &str, fallback: Option<&str>, args: Option<&[Tag]>) {
+        self.translated = true;
+        match self.mode {
+            Projection::Plain(language) => {
+                let template = language
+                    .and_then(|language| language.get(key))
+                    .map(String::as_str)
+                    .or(fallback)
+                    .unwrap_or(key);
+                let start = self.text.len();
+                if self
+                    .append_template(template, args.unwrap_or(&[]))
+                    .is_none()
+                {
+                    self.text.truncate(start);
+                    self.text.push_str(template);
+                }
+            }
+            Projection::Debug => {
+                self.text.push_str(key);
+                if let Some(args) = args {
+                    self.text.push('[');
+                    for (index, arg) in args.iter().enumerate() {
+                        if index != 0 {
+                            self.text.push_str(", ");
+                        }
+                        let start = self.text.len();
+                        if self.append_argument(arg).is_none() {
+                            self.text.truncate(start);
+                        }
+                    }
+                    self.text.push(']');
+                }
             }
         }
-        Tag::List(list) if !list.elements.is_empty() => {
-            return list.elements.iter().all(|tag| project_component(tag, out));
-        }
-        _ => return false,
     }
-    true
+
+    fn append_template(&mut self, mut rest: &str, args: &[Tag]) -> Option<()> {
+        let mut next = 0;
+        while let Some((literal, token)) = rest.split_once('%') {
+            self.text.push_str(literal);
+            if let Some(suffix) = token.strip_prefix('%') {
+                self.text.push('%');
+                rest = suffix;
+            } else {
+                let (index, suffix) = translation_slot(token, &mut next)?;
+                self.append_argument(args.get(index)?)?;
+                rest = suffix;
+            }
+        }
+        self.text.push_str(rest);
+        Some(())
+    }
+
+    fn append_argument(&mut self, arg: &Tag) -> Option<()> {
+        match arg {
+            Tag::Compound(fields) if matches!(fields.as_slice(), [(key, _)] if key.is_empty()) => {
+                return self.append_argument(&fields[0].1);
+            }
+            Tag::Byte(n) => write!(self.text, "{n}").ok()?,
+            Tag::Short(n) => write!(self.text, "{n}").ok()?,
+            Tag::Int(n) => write!(self.text, "{n}").ok()?,
+            Tag::Long(n) => write!(self.text, "{n}").ok()?,
+            Tag::Float(n) => append_decimal(&mut self.text, *n, f64::from(*n))?,
+            Tag::Double(n) => append_decimal(&mut self.text, *n, *n)?,
+            tag => self.append(tag)?,
+        }
+        Some(())
+    }
+}
+
+fn append_decimal(
+    text: &mut String,
+    number: impl std::fmt::Debug + std::fmt::UpperExp,
+    value: f64,
+) -> Option<()> {
+    if value.is_infinite() {
+        text.push_str(if value.is_sign_negative() {
+            "-Infinity"
+        } else {
+            "Infinity"
+        });
+    } else if value.is_finite() && value != 0.0 && !(0.001..1e7).contains(&value.abs()) {
+        // Java's decimal string uses an uppercase exponent and at least one
+        // fractional digit in scientific notation.
+        let start = text.len();
+        write!(text, "{number:E}").ok()?;
+        if let Some((mantissa, _)) = text[start..].split_once('E')
+            && !mantissa.contains('.')
+        {
+            text.truncate(start);
+            write!(text, "{number:.1E}").ok()?;
+        }
+    } else {
+        write!(text, "{number:?}").ok()?;
+    }
+    Some(())
+}
+
+fn translation_slot<'a>(token: &'a str, next: &mut usize) -> Option<(usize, &'a str)> {
+    if let Some(suffix) = token.strip_prefix('s') {
+        let index = *next;
+        *next += 1;
+        return Some((index, suffix));
+    }
+    let digits = token.bytes().take_while(u8::is_ascii_digit).count();
+    let suffix = token[digits..].strip_prefix("$s")?;
+    let index = token[..digits].parse::<i32>().ok()?.checked_sub(1)?;
+    let index = usize::try_from(index).ok()?;
+    Some((index, suffix))
+}
+
+fn has_unresolved_content(fields: &[(String, Tag)]) -> bool {
+    ["selector", "nbt", "object"]
+        .iter()
+        .any(|key| matches!(field(fields, key), Some(Tag::String(_))))
+        || matches!(field(fields, "score"), Some(Tag::Compound(score))
+            if matches!(field(score, "name"), Some(Tag::String(_)))
+                && matches!(field(score, "objective"), Some(Tag::String(_))))
 }
 
 impl<'de> Deserialize<'de> for ComponentName {
@@ -190,11 +383,12 @@ impl<'de> Deserialize<'de> for ComponentName {
                 "custom name component must be a compound or list",
             ));
         }
-        let text = component_text(&tag).ok_or_else(|| {
+        let (text, translated) = Projection::Plain(None).project(&tag).ok_or_else(|| {
             serde::de::Error::custom("custom name is missing valid text component content")
         })?;
         Ok(Self {
             text,
+            translated,
             component: raw.component,
         })
     }
@@ -309,5 +503,34 @@ mod tests {
         let name = Name::from_nbt(&list).expect("list component");
         assert_eq!(name.text(), "ab");
         assert_eq!(name.to_nbt(), list);
+    }
+
+    #[test]
+    fn translation_formats_numeric_arguments_and_keeps_invalid_templates_literal() {
+        let translation = |fallback: &str| {
+            Tag::Compound(vec![
+                ("translate".into(), Tag::String("example.missing".into())),
+                ("fallback".into(), Tag::String(fallback.into())),
+                (
+                    "with".into(),
+                    Tag::List(mc_nbt::ListTag {
+                        element_type: mc_nbt::tag_type::COMPOUND,
+                        elements: [
+                            Tag::Byte(1),
+                            Tag::Byte(2),
+                            Tag::Int(19),
+                            Tag::Float(2.0),
+                            Tag::Double(1e12),
+                        ]
+                        .map(|arg| Tag::Compound(vec![(String::new(), arg)]))
+                        .into(),
+                    }),
+                ),
+            ])
+        };
+        let valid = translation("%s %s %s %s %s");
+        assert_eq!(Name::from_nbt(&valid).unwrap().text(), "1 2 19 2.0 1.0E12");
+        let invalid = translation("a%s %6$s!");
+        assert_eq!(Name::from_nbt(&invalid).unwrap().text(), "a%s %6$s!");
     }
 }

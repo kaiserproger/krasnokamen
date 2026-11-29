@@ -520,6 +520,12 @@ fn modified_utf8_len(s: &str) -> Result<usize, NbtError> {
     })
 }
 
+/// Whether this string fits the unsigned 16-bit length of an NBT string.
+#[must_use]
+pub fn string_fits(s: &str) -> bool {
+    modified_utf8_len(s).is_ok_and(|len| u16::try_from(len).is_ok())
+}
+
 fn write_string<B: BufMut>(buf: &mut B, s: &str) -> Result<(), NbtError> {
     let encoded_len = modified_utf8_len(s)?;
     let len = u16::try_from(encoded_len).map_err(|_| NbtError::StringTooLong(encoded_len))?;

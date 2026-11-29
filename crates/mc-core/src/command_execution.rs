@@ -239,7 +239,13 @@ pub(crate) fn entity_name(state: &TickState, entity: EntityId) -> Tag {
     if let Some(slot) = state.entities.slot_of(entity)
         && let Some(name) = &state.entities.row(slot).appearance.custom_name
     {
-        return text(name.text());
+        return Tag::Compound(vec![(
+            "text".into(),
+            Tag::String(
+                name.localized_text(state.registry.text_language())
+                    .into_owned(),
+            ),
+        )]);
     }
     let name = entity_type_name(state, entity)
         .unwrap_or("minecraft:generic")

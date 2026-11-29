@@ -3,7 +3,7 @@ use super::*;
 use crate::boundary::{ChangeSet, PlayerChange};
 use crate::command_execution::CommandResult::{Failed, Success};
 use crate::datapacks::{PackSet, Runtime, Selection, settle};
-use mc_nbt::Tag;
+use mc_data::text_component::debug_text;
 use std::path::Path;
 use std::time::Duration;
 
@@ -92,10 +92,6 @@ fn claim(
     result
 }
 
-fn text_of(tag: &Tag) -> String {
-    plain(tag)
-}
-
 /// Console messages since the last call, as plain text.
 fn said(state: &mut TickState) -> Vec<String> {
     state
@@ -104,7 +100,7 @@ fn said(state: &mut TickState) -> Vec<String> {
         .unwrap_or_default()
         .iter()
         .map(|change| match change {
-            PlayerChange::StyledChat { content } => text_of(content),
+            PlayerChange::StyledChat { content } => debug_text(content),
             PlayerChange::Chat { message } => message.clone(),
             other => format!("{other:?}"),
         })
@@ -321,7 +317,7 @@ fn function_trace_records_only_what_the_source_is_sent() {
             changes
                 .iter()
                 .filter_map(|change| match change {
-                    PlayerChange::StyledChat { content } => Some(text_of(content)),
+                    PlayerChange::StyledChat { content } => Some(debug_text(content)),
                     PlayerChange::Chat { message } => Some(message.clone()),
                     _ => None,
                 })

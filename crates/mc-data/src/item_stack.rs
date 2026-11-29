@@ -412,6 +412,18 @@ impl ExtendedItemComponents {
     }
 }
 
+fn matches_name_baseline(text: Option<&str>, bytes: Option<&[u8]>) -> bool {
+    let (Some(text), Some(mut bytes)) = (text, bytes) else {
+        return text.is_none() && bytes.is_none();
+    };
+    let Ok(mc_nbt::Tag::Compound(fields)) = mc_nbt::read_network_value(&mut bytes) else {
+        return false;
+    };
+    bytes.is_empty()
+        && matches!(fields.as_slice(), [(key, mc_nbt::Tag::String(baseline))]
+            if key == "text" && baseline == text)
+}
+
 #[derive(Debug, Clone, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct ItemStack {
     pub count: i32,
@@ -517,8 +529,8 @@ impl ItemStack {
         self
     }
 
-    /// The full custom name: the typed text plus the styled component the
-    /// stack preserved from its NBT, when the two still agree.
+    /// The full custom name, using the stored component if the typed text
+    /// still matches its saved baseline, even if the projection changed.
     #[must_use]
     pub fn custom_name_value(&self) -> Option<Name> {
         let text = self.custom_name.as_deref();
@@ -527,9 +539,8 @@ impl ItemStack {
             .preserved_components
             .iter()
             .find(|component| component.name == crate::item_nbt::CUSTOM_NAME_COMPONENT)
-            .filter(|component| component.baseline.is_some() == text.is_some())
-            .and_then(|component| Name::from_component_bytes(&component.value))
-            .filter(|name| text.is_none_or(|text| name.text() == text));
+            .filter(|component| matches_name_baseline(text, component.baseline.as_deref()))
+            .and_then(|component| Name::from_component_bytes(&component.value));
         styled.or_else(|| text.map(Name::plain))
     }
 

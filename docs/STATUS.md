@@ -65,6 +65,8 @@ fixed ledger rows that point to a promotion with a real-client receipt
 imported from Anvil, or transferred from a name tag, spawn egg or vehicle.
 Tests cover plain and styled WAL/Anvil reopen, and compare plain, styled and
 keybind metadata with packets captured from a local vanilla 26.3 server.
+Exact `name=` selectors and command display names include styled components'
+siblings and substitute arguments in translatable names using server English.
 See the [styled names receipt](../receipts/StyledNames/LEDGER.md).
 
 ## Coverage by client
