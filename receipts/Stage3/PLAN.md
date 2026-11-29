@@ -64,10 +64,21 @@ PerfFix; applies to every later slice.
 ## D164 (2026-11-29): the two L2 failures are separate
 
 `20261128T175544-correctness-c5wj_mii` failed for two independent reasons, tracked separately:
-1. the `natural_spawn` audit_s12 chunk-set mismatch — the pre-existing parallel-load flake, evidence
-   in `receipts/L2/20261129-batch-verdict.md`, open as `SPAWN-AUDIT-S12-CHUNK-SET-FLAKE-UNDER-LOAD`;
-2. a **record defect**: `HARNESS-JAVA-MATRIX-26-1-2-BOOT-JAR-ABSENT` had no `regression` field.
-   Fixed by adding `regression = []` — an honest "no control yet", not "no control needed"; the row
-   stays open and unproven. The full ledger validator (769 rows, `regressions._promotion_errors`)
-   now reports zero errors; it also caught a stale F3 patch digest after the merges, re-recorded as
-   `patch:ddd809ea…` with the reversal verified against main.
+1. Nextest exited 100: the `natural_spawn` audit_s12 chunk-set mismatch already occurred
+   on `bbfbc15840a`, before the slices; its cause is unknown. See [verdict](../L2/20261129-batch-verdict.md).
+   `SPAWN-AUDIT-S12-CHUNK-SET-FLAKE-UNDER-LOAD` stays open.
+2. Separately, the ledger schema rejected `HARNESS-JAVA-MATRIX-26-1-2-BOOT-JAR-ABSENT`
+   because `regression` was missing. Adding `regression = []` keeps the client row open and
+   unproven. The actual `regressions.run` schema pass over 769 rows rejected the published
+   `410eea8f7` version of this row and accepted the corrected version; execution was stopped
+   after schema validation, before starting tests. The F3 patch digest was separately
+   re-recorded as `patch:ddd809ea…`; this does not prove its client scenario.
+
+## Provider state 2026-11-29 ~19:55 UTC
+
+DeepSeek hit the opencode-go weekly limit (429, reset in about a day) and both Kimi slots then hit
+their 5-hour quota. Six lanes died: LedgerTooling, SceneFixes, StyledNames, RotationBatch,
+CivReceipts, CivBirths. Restarts are on OpenAI workers (`worker-sol`, `worker-terra`) and the two
+Kimi slots are paused until their window resets. No Anthropic, no Mistral. Handoffs were taken from
+each dead lane's worktree; RotationBatch's cavalry candidate was rejected on evidence (uncalibrated
+replay, 300850/935386 mismatched ticks, plus an edited existing assertion) and is not integrated.
