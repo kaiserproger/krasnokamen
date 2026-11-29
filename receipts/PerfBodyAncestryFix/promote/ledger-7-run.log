@@ -1,0 +1,18 @@
+mem-run: scope -p MemoryMax=12G -p MemorySwapMax=1G -p CPUQuota=800% -p CPUWeight=50 nice=19 exclusive=0 perf=0 cpus=all slice=solaris-heavy.slice target=/run/media/kaiserroman/games/solaris-work/targets/slot-c expect=169MiB key='cargo nextest run -p mc-core -E (package(mc-core) & test(=entities::body_tests::body_layout_contact_set_in_first_cache_line)) --ignore-default-filter --no-fail-fast --no-tests=fail --status-level pass'
+warning: unused variable: `record`
+    --> crates/mc-core/src/settlements/construction.rs:1709:14
+     |
+1709 |     let Some(record) = state.settlements.get(id) else {
+     |              ^^^^^^ help: if this is intentional, prefix it with an underscore: `_record`
+     |
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `mc-core` (lib) generated 1 warning (run `cargo fix --lib -p mc-core` to apply 1 suggestion)
+warning: `mc-core` (lib test) generated 1 warning (1 duplicate)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.23s
+────────────
+ Nextest run ID 333b8fd1-5cce-4f44-812b-4b6564b2388a with nextest profile: default
+    Starting 1 test across 2 binaries (5587 tests skipped)
+        PASS [   0.010s] (1/1) mc-core entities::body_tests::body_layout_contact_set_in_first_cache_line
+────────────
+     Summary [   0.017s] 1 test run: 1 passed, 5587 skipped
