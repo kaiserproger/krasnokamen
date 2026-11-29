@@ -1,7 +1,7 @@
-diff --git b/crates/mc-core/src/entities.rs a/crates/mc-core/src/entities.rs
+diff --git a/crates/mc-core/src/entities.rs b/crates/mc-core/src/entities.rs
 index 2128dd667..26f83642a 100644
---- b/crates/mc-core/src/entities.rs
-+++ a/crates/mc-core/src/entities.rs
+--- a/crates/mc-core/src/entities.rs
++++ b/crates/mc-core/src/entities.rs
 @@ -43,12 +43,12 @@ pub enum EntityKind {
  }
  
@@ -38,10 +38,10 @@ index 2128dd667..26f83642a 100644
          });
          self.impulse.push([0.0; 2]);
          self.cold.push(ColdRow {
-diff --git b/crates/mc-core/src/entities/hot.rs a/crates/mc-core/src/entities/hot.rs
+diff --git a/crates/mc-core/src/entities/hot.rs b/crates/mc-core/src/entities/hot.rs
 index e8faa698c..c1dc71dd7 100644
---- b/crates/mc-core/src/entities/hot.rs
-+++ a/crates/mc-core/src/entities/hot.rs
+--- a/crates/mc-core/src/entities/hot.rs
++++ b/crates/mc-core/src/entities/hot.rs
 @@ -41,11 +41,14 @@ pub(crate) struct HotRow {
  impl Body {
      #[must_use]
