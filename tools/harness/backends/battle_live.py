@@ -77,6 +77,7 @@ def judge(report: dict[str, Any]) -> None:
         # this path: it must stay an unrunnable checklist, not a red control.
         witness = report.get("observations", {}).get("respawn_enemy_witness") or {}
         if (not report.get("incomplete") and "holder_sees_an_enemy_after_respawn" in failed
+                and report["assertions"].get("holder_back_in_play_after_respawn")
                 and isinstance(witness.get("min_enemy_distance"), (int, float))):
             raise RuntimeError("battle-live-respawn-line-contact assertion failed: "
                                f"holder_sees_an_enemy_after_respawn: {witness}")

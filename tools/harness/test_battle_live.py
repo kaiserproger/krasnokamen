@@ -89,6 +89,7 @@ class MarkerTest(unittest.TestCase):
 
     def test_a_measured_respawn_witness_is_named_singularly(self) -> None:
         report = {"assertions": {"holder_sees_an_enemy_after_respawn": False,
+                                 "holder_back_in_play_after_respawn": True,
                                  "respawn_is_in_contact": True},
                   "observations": {"respawn_enemy_witness": {"min_enemy_distance": 71.53}}}
         with self.assertRaises(RuntimeError) as caught:
@@ -100,6 +101,16 @@ class MarkerTest(unittest.TestCase):
     def test_an_incomplete_report_never_takes_the_singular_path(self) -> None:
         report = {"assertions": {"holder_sees_an_enemy_after_respawn": False},
                   "incomplete": ["no client position"],
+                  "observations": {"respawn_enemy_witness": {"min_enemy_distance": 71.53}}}
+        with self.assertRaises(RuntimeError) as caught:
+            battle_live.judge(report)
+        self.assertIn("assertions failed:", str(caught.exception))
+        self.assertIsNone(ledger._assertion_failure(
+            {"error": str(caught.exception), "details": {}}))
+
+    def test_a_holder_not_back_in_play_cannot_prove_the_witness(self) -> None:
+        report = {"assertions": {"holder_sees_an_enemy_after_respawn": False,
+                                 "holder_back_in_play_after_respawn": False},
                   "observations": {"respawn_enemy_witness": {"min_enemy_distance": 71.53}}}
         with self.assertRaises(RuntimeError) as caught:
             battle_live.judge(report)
