@@ -695,7 +695,19 @@ def capture_target(probe: ProbeSteps, artifact: Path, label: str,
     initial = probe.observe()["player"]
     teleported = False
     if entity:
-        observed, teleported = _aim_at_baby(probe, entity, teleport)
+        try:
+            observed, teleported = _aim_at_baby(probe, entity, teleport)
+        except _BabyLeftView:
+            if teleport is not None:
+                # Both a refused walk and a missed teleport-side aim can leave
+                # the observer away from the chunks the next evidence reads use.
+                teleport(initial["x"], initial["y"], initial["z"])
+                probe.wait(
+                    lambda state: (player := state.get("player")) is not None
+                    and all(abs(player[axis] - initial[axis]) < 1.0 for axis in ("x", "z")),
+                    "baby_capture_observer_returned", timeout_seconds=OBSERVER_MOVE_TIMEOUT,
+                )
+            raise
     else:
         destination = [math.floor(value) for value in target]
         if building:
@@ -1030,7 +1042,11 @@ def workstation_blocks(probe: ProbeSteps, chest: tuple[int, int, int]) -> list[d
     """Observe the bounded outdoor placement columns, without inferring ownership."""
     found = []
     x, y, z = chest
-    for distance in range(2, 6):
+    radius = 5
+    # Arrival does not imply the columns have streamed back in, particularly
+    # when the bank straddles a chunk edge.
+    _wait_scan_loaded(probe, [x - radius, y - 8, z - radius], [x + radius, y + 12, z + radius])
+    for distance in range(2, radius + 1):
         for dx, dz in ((distance, 0), (-distance, 0), (0, distance), (0, -distance)):
             scan = probe.call("minecraft_scan_blocks", {
                 "min_x": x + dx, "max_x": x + dx, "min_z": z + dz, "max_z": z + dz,

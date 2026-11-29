@@ -219,6 +219,73 @@ class CivilizationEvidenceTests(unittest.TestCase):
         self.assertEqual([c.args for c in teleport.call_args_list],
                          [(162.0, 75.0, -280.5), (131.0, 77.0, -215.0)])
 
+    def test_occluded_baby_capture_leaves_the_founding_workstation_columns_readable(self):
+        # Sprint 3000: the baby aim teleported five chunks away, then hit a wall.
+        home = (131.5, 78.0, -217.5)
+        player = home
+        pending_return = None
+        moves = []
+        bank_chunks = {(7, -14), (8, -14)}
+        loaded = bank_chunks.copy()
+        baby = {"entity_id": 17, "entity_uuid": "new", "entity_type": "minecraft:villager",
+                "received_baby": True, "x": 120.5, "y": 71.69, "z": -291.5}
+        census = {"entities": [baby], "visible_count": 1, "truncated": False}
+        wall = {"type": "block", "x": 119, "y": 71, "z": -292}
+        furnace = {"x": 134, "y": 78, "z": -217, "block_id": "minecraft:furnace"}
+
+        def console(_, command):
+            nonlocal player, pending_return
+            verb, username, *coords = command.split()
+            self.assertEqual((verb, username), ("tp", qa.village.USERNAME))
+            destination = tuple(map(float, coords))
+            moves.append(destination)
+            if destination == home:
+                pending_return = destination
+            else:
+                player = destination
+                loaded.clear()
+
+        def mcp(name, args):
+            nonlocal player
+            if name == "minecraft_observe":
+                return {"player": dict(zip(("x", "y", "z"), player)), "target": wall,
+                        "state_version": 1 if player != home else 2, "in_play": True}
+            if name == "minecraft_list_entities":
+                return census
+            if name == "minecraft_approach_entity":
+                return {"in_reach": bool(moves)}
+            if name == "minecraft_wait_for_state_change":
+                self.assertEqual(args["observed_version"], 1)
+                self.assertEqual(pending_return, home)
+                player = pending_return
+                return {}
+            if name == "minecraft_wait_for_loaded_block":
+                chunk = (args["x"] // 16, args["z"] // 16)
+                self.assertEqual(player, home)
+                self.assertIn(chunk, bank_chunks)
+                loaded.add(chunk)
+                return {}
+            if name == "minecraft_scan_blocks":
+                x, y, z = (args[f"min_{axis}"] for axis in ("x", "y", "z"))
+                if (x // 16, z // 16) not in loaded:
+                    raise RuntimeError(f"client chunk is not loaded at {x}, {y}, {z}")
+                return {"blocks": [furnace] if (x, z) == (134, -217) else []}
+            self.assertIn(name, {"minecraft_close_screen", "minecraft_look", "minecraft_wait_ticks"})
+            return {}
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(qa.item_merge, "_console", side_effect=console):
+            root = Path(tmp)
+            log = root / "server.log"
+            log.write_text("settlement_audit: settlement_claim settlement=1 tick=100\n"
+                           "settlement_audit: settlement_birth child=new settlement=1 household=1-1 tick=150\n")
+            probe = qa.ProbeSteps(Mock(call_tool=Mock(side_effect=mcp)), root, 120.0, "civilization")
+            detail = {"baseline_server_tick": 120}
+            qa.observe_baby(probe, root, detail, census, 3000, Mock(), log)
+            self.assertEqual(moves[0], (122.0, 71.69, -291.5))
+            self.assertIn("baby occluded or out of reach", detail["baby_capture_misses"][0]["reason"])
+            self.assertEqual(qa.workstation_blocks(probe, (132, 78, -217)), [furnace])
+            self.assertEqual(player, home)
+
     def test_sparse_building_whose_centre_aim_misses_is_aimed_at_the_nearest_solid_block(self):
         # Seed-24 Lumber camp (runs 0yj9abeh, p1pmn34d): the centre-nearest solid
         # block gave {'type': 'none'} from the exterior stand; a solid block
