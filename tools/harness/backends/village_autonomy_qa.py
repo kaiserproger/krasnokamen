@@ -2148,53 +2148,33 @@ def _listed_buildings(lines: list[str]) -> list[dict[str, Any]]:
     return records
 
 
-# Project status labels (settlements/ui.rs blueprint_label), English and Russian.
-# Unknown display names are refused; raw blueprint IDs remain accepted.
-PROJECT_LABELS = {
-    "House": "house", "Дом": "house",
-    "Storage": "storage", "Склад": "storage",
-    "Farm": "farm", "Ферма": "farm",
-    "Mason's workshop": "mason", "Мастерская каменщика": "mason",
-    "Shepherd's workshop": "shepherd", "Мастерская пастуха": "shepherd",
-    "Lumber camp": "lumber_camp", "Лесопилка": "lumber_camp",
-    "Mine": "mine", "Шахта": "mine",
-    "Barracks": "barracks", "Казарма": "barracks",
-    "Wall": "wall", "Стена": "wall",
-    "Watchtower": "watch_tower", "Сторожевая башня": "watch_tower",
-    "Gate": "gate", "Ворота": "gate",
-    "Armorer's workshop": "armorer", "Мастерская бронника": "armorer",
-    "Butcher's workshop": "butcher", "Мастерская мясника": "butcher",
-    "Cartographer's workshop": "cartographer", "Мастерская картографа": "cartographer",
-    "Cleric's workshop": "cleric", "Мастерская священника": "cleric",
-    "Fisherman's workshop": "fisherman", "Мастерская рыбака": "fisherman",
-    "Fletcher's workshop": "fletcher", "Мастерская лучника": "fletcher",
-    "Leatherworker's workshop": "leatherworker", "Мастерская кожевника": "leatherworker",
-    "Librarian's workshop": "librarian", "Мастерская библиотекаря": "librarian",
-    "Toolsmith's workshop": "toolsmith", "Мастерская инструментальщика": "toolsmith",
-    "Weaponsmith's workshop": "weaponsmith", "Мастерская оружейника": "weaponsmith",
-    "Furnace": "furnace", "Печь": "furnace",
-    "Road": "road", "Дорога": "road",
-    "Street lamp": "lamp", "Фонарь": "lamp",
-    "Meadow clearing": "meadow", "Расчистка луга": "meadow",
-    "Building": "unlabelled", "Здание": "unlabelled",
-}
-RAW_BLUEPRINT_ID = re.compile(r"[a-z][a-z0-9_]*")
-SPANISH_BLUEPRINTS = frozenset(path.stem for path in blueprints.DIR.glob("spanish_*.json"))
+# The dialog's authoritative English/Russian label registry lives in ui_text.rs;
+# keep the first mapping for ambiguous labels such as Gate (gate/perimeter_gate).
+def _project_label_registry() -> tuple[dict[str, str], set[str]]:
+    source = (runtime.REPO_ROOT / "crates/mc-core/src/settlements/ui_text.rs").read_text()
+    section = source.split("pub(crate) fn blueprint(", 1)[1].split("    match lang {", 1)[0]
+    entries = re.findall(r'^\s*"([^"]+)" => \("([^"]+)", "([^"]+)"\),$', section, re.MULTILINE)
+    if not entries:
+        raise RuntimeError("cannot read construction blueprint labels from settlements/ui_text.rs")
+    labels = {"Building": "unlabelled", "Здание": "unlabelled"}
+    ids = {path.stem for path in blueprints.DIR.glob("*.json")}
+    for identifier, english, russian in entries:
+        ids.add(identifier)
+        labels.setdefault(english, identifier)
+        labels.setdefault(russian, identifier)
+    return labels, ids
+
+
+PROJECT_LABELS, PROJECT_BLUEPRINTS = _project_label_registry()
 
 
 def _label_blueprint(label: str) -> str | None:
-    if label.startswith("Spanish "):
-        blueprint = "spanish_" + label.removeprefix("Spanish ").replace(" ", "_")
-        if blueprint in SPANISH_BLUEPRINTS:
-            return blueprint
-    return PROJECT_LABELS.get(label) or (label if RAW_BLUEPRINT_ID.fullmatch(label) else None)
+    return PROJECT_LABELS.get(label) or (label if label in PROJECT_BLUEPRINTS else None)
 
 
 def _blueprint_labels(blueprint: str) -> list[str]:
     labels = [label for label, named in PROJECT_LABELS.items() if named == blueprint]
-    if blueprint in SPANISH_BLUEPRINTS:
-        return ["Spanish " + blueprint.removeprefix("spanish_").replace("_", " "), blueprint]
-    return labels or [blueprint]
+    return [*labels, blueprint] if blueprint in PROJECT_BLUEPRINTS else labels or [blueprint]
 
 
 # Street work: structure-ledger projects with no authored blueprint or

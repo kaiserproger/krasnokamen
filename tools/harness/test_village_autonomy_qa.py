@@ -192,6 +192,10 @@ class VillageAutonomyQaTests(unittest.TestCase):
             with self.subTest(blueprint=name):
                 project = qa._project_progress(construction_screen(f"Spanish {name} L1 · Building\n1/9\n1 2 3"))
                 self.assertEqual(project[0]["blueprint"], f"spanish_{name}")
+        well = qa._project_progress(construction_screen("Well L1 · Building\n1/9\n1 2 3"))
+        self.assertEqual(well[0]["blueprint"], "well")
+        with self.assertRaisesRegex(RuntimeError, "'invented_blueprint'"):
+            qa._project_progress(construction_screen("invented_blueprint L1 · Building\n1/9\n1 2 3"))
         with self.assertRaisesRegex(RuntimeError, "'Spanish imaginary'"):
             qa._project_progress(construction_screen("Spanish imaginary L1 · Building\n1/9\n1 2 3"))
 
