@@ -8,6 +8,7 @@ module reaches them as ``_qa.<name>`` and never binds them.
 from __future__ import annotations
 
 import json
+import mmap
 import math
 import os
 import shutil
@@ -718,6 +719,253 @@ def check_decorated_pot(probe: ProbeSteps, artifact: Path) -> None:
     probe.check("pot_side_pattern_changed", changed > 300)
 
 
+def check_decorated_pot_neck(probe: ProbeSteps, artifact: Path) -> None:
+    """A raised neck must appear above the pot body at the fixed fixture camera."""
+    check_decorated_pot(probe, artifact)
+    shots = _qa._load_shots(probe, artifact, ("pot-plain",))
+    box = (600, 250, 680, 280)
+    pixels = sum(
+        1 for r, g, b in shots["pot-plain"][1].crop(box).getdata()
+        if r > 60 and r > g + 12 and b < r
+    )
+    probe.report["decorated_pot_neck_roi"] = list(box)
+    probe.report["decorated_pot_neck_pixels"] = pixels
+    probe.check("pot_neck_above_body", pixels > 1800)
+
+
+def check_shulker_box_uv(probe: ProbeSteps, artifact: Path) -> None:
+    """The shulker base's lower shell border is darker than its central panel."""
+    frame, image = _qa._load_shots(probe, artifact, ("shulker-box",))["shulker-box"]
+    probe.check("shulker_box_camera_at_fixture", all(
+        abs(a - b) < 0.01 for a, b in zip(frame["camera_position"], (1000.5, 161.62, 1002.0))
+    ) and abs(frame["yaw"]) < 0.01 and abs(frame["pitch"] - 20.0) < 0.01)
+    border = list(image.crop((560, 505, 720, 525)).getdata())
+    center = list(image.crop((580, 470, 700, 490)).getdata())
+    border_red = sum(pixel[0] for pixel in border) / len(border)
+    center_red = sum(pixel[0] for pixel in center) / len(center)
+    purple = sum(1 for r, g, b in center if r > g + 15 and b > g + 15)
+    probe.report["shulker_box_base_red_means"] = [border_red, center_red]
+    probe.report["shulker_box_center_purple_pixels"] = purple
+    probe.check("shulker_box_base_visible", purple > 2000)
+    probe.check("shulker_box_base_lower_border", center_red - border_red > 8)
+
+
+def check_double_chest_lid(probe: ProbeSteps, artifact: Path) -> None:
+    """Both halves of the double chest show the bright outer lid plank net."""
+    frame, image = _qa._load_shots(probe, artifact, ("double-chest",))["double-chest"]
+    probe.check("double_chest_camera_at_fixture", all(
+        abs(a - b) < 0.01 for a, b in zip(frame["camera_position"], (1001.0, 161.62, 1001.5))
+    ) and abs(frame["yaw"]) < 0.01 and abs(frame["pitch"] - 30.0) < 0.01)
+    probe.check("double_chest_both_entities_visible",
+                frame["entity_extraction"]["block_entities"] >= 2)
+    boxes = ((510, 203, 625, 223), (655, 203, 770, 223), (510, 302, 625, 322))
+    red_means = []
+    for box in boxes:
+        pixels = list(image.crop(box).getdata())
+        red_means.append(sum(pixel[0] for pixel in pixels) / len(pixels))
+    probe.report["double_chest_lid_red_means"] = red_means
+    probe.check("double_chest_outer_lids_visible",
+                red_means[0] > red_means[2] + 20 and red_means[1] > red_means[2] + 20)
+
+
+def check_bed_shipped_assets(probe: ProbeSteps, artifact: Path) -> None:
+    """Inspect the running pin's embedded bed rigs and its resource-model graph."""
+    _qa._load_shots(probe, artifact, ("bed-assets",))
+    root_env = os.environ.get("KRASNOKAMEN_CLIENT_ROOT")
+    binary_env = os.environ.get("KRASNOKAMEN_CLIENT_BINARY")
+    resources_env = os.environ.get("KRASNOKAMEN_CLIENT_RESOURCE_ROOT")
+    root = Path(root_env).expanduser().resolve() if root_env else None
+    binary = Path(binary_env).expanduser().resolve() if binary_env else None
+    resources = Path(resources_env).expanduser().resolve() if resources_env else None
+    rig_dir = root / "assets/krasnokamen/models/entity" if root else None
+    probe.check("bed_asset_inputs_available", bool(
+        rig_dir and rig_dir.is_dir() and binary and binary.is_file()
+        and resources and resources.is_dir()))
+    markers = (b"bed_head.json", b"bed_foot.json", b"entity/bed/red.png")
+    with binary.open("rb") as source, mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        embedded = [marker.decode() for marker in markers if data.find(marker) >= 0]
+    present = [name for name in ("bed_head.json", "bed_foot.json") if (rig_dir / name).is_file()]
+    assets = resources / "assets/minecraft"
+    item = json.loads((assets / "items/red_bed.json").read_text())
+    model = item.get("model", {})
+    halves = {entry.get("model") for entry in model.get("models", [])}
+    expected = {"minecraft:block/red_bed_head", "minecraft:block/red_bed_foot"}
+    files = [(assets / f"models/block/red_bed_{half}.json").is_file() for half in ("head", "foot")]
+    probe.report["bed_embedded_legacy_markers"] = embedded
+    probe.report["bed_legacy_rig_files"] = present
+    probe.report["bed_item_models"] = sorted(halves)
+    probe.report["bed_model_files_present"] = files
+    probe.check("bed_shipped_assets_match_263",
+                not embedded and not present and model.get("type") == "minecraft:composite"
+                and expected <= halves and all(files))
+
+
+def check_slime_face_geometry(probe: ProbeSteps, artifact: Path) -> None:
+    """Observe the drawn slime and its pinned face and translucent shell rigs."""
+    frame, image = _qa._load_shots(probe, artifact, ("slime-face",))["slime-face"]
+    extraction = frame.get("entity_extraction") or {}
+    materials = extraction.get("entity_indices_by_material") or {}
+    green = sum(1 for r, g, b in image.crop((450, 270, 830, 610)).getdata()
+                if g > r + 20 and g > b + 20)
+    probe.report["slime_face_green_pixels"] = green
+    probe.check("slime_face_and_shell_drawn", green > 30000
+                and any(entity.get("entity_type") == "minecraft:slime"
+                        for entity in extraction.get("entities", []))
+                and materials.get("EntityCutout", 0) > 0
+                and materials.get("EntityTranslucent", 0) > 0)
+    root_env = os.environ.get("KRASNOKAMEN_CLIENT_ROOT")
+    binary_env = os.environ.get("KRASNOKAMEN_CLIENT_BINARY")
+    probe.check("slime_geometry_inputs_available", bool(root_env and binary_env))
+    rig_dir = Path(root_env).expanduser().resolve() / "assets/krasnokamen/models/entity"
+    raw = [(rig_dir / name).read_bytes() for name in ("slime.json", "slime_outer.json")]
+    with Path(binary_env).expanduser().resolve().open("rb") as source, \
+            mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        embedded = all(data.find(content) >= 0 for content in raw)
+    probe.check("slime_geometry_files_match_running_pin", embedded)
+    inner, outer = (json.loads(content) for content in raw)
+    bones = {bone["name"]: bone for bone in inner["bones"]}
+    shell = {bone["name"]: bone for bone in outer["bones"]}
+    expected = {
+        "right_eye": ([-3.25, 18, -3.5], [2, 2, 2]),
+        "left_eye": ([1.25, 18, -3.5], [2, 2, 2]),
+        "mouth": ([0, 21, -3.5], [1, 1, 1]),
+        "cube": ([-3, 17, -3], [6, 6, 6]),
+    }
+    def matches(bone, origin, size):
+        cubes = bone.get("cubes", [])
+        return (not bone.get("pivot") and len(cubes) == 1
+                and cubes[0].get("origin") == origin and cubes[0].get("size") == size)
+    valid = (set(bones) == set(expected)
+             and all(matches(bones[name], *box) for name, box in expected.items())
+             and set(shell) == {"cube"} and matches(shell["cube"], [-4, 16, -4], [8, 8, 8]))
+    probe.report["slime_inner_bones"] = list(bones)
+    probe.report["slime_shell_bones"] = list(shell)
+    probe.check("slime_face_geometry_matches", valid)
+
+
+def check_magma_eye_geometry(probe: ProbeSteps, artifact: Path) -> None:
+    """Observe the drawn magma cube and its pinned one-pixel eye layers."""
+    frame, image = _qa._load_shots(probe, artifact, ("magma-face",))["magma-face"]
+    extraction = frame.get("entity_extraction") or {}
+    eye_pixels = sum(1 for r, g, b in image.crop((420, 250, 860, 630)).getdata()
+                     if r > 100 and g > 65 and b < 60)
+    probe.report["magma_eye_pixels"] = eye_pixels
+    probe.check("magma_eyes_drawn", eye_pixels > 1000
+                and any(entity.get("entity_type") == "minecraft:magma_cube"
+                        for entity in extraction.get("entities", [])))
+    root_env = os.environ.get("KRASNOKAMEN_CLIENT_ROOT")
+    binary_env = os.environ.get("KRASNOKAMEN_CLIENT_BINARY")
+    probe.check("magma_geometry_inputs_available", bool(root_env and binary_env))
+    path = Path(root_env).expanduser().resolve() / "assets/krasnokamen/models/entity/magma_cube.json"
+    raw = path.read_bytes()
+    with Path(binary_env).expanduser().resolve().open("rb") as source, \
+            mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        embedded = data.find(raw) >= 0
+    probe.check("magma_geometry_file_matches_running_pin", embedded)
+    bones = {bone["name"]: bone for bone in json.loads(raw)["bones"]}
+    expected = {f"cube{i}": ([-4, 16 + i, -4], [8, 1, 8]) for i in range(8)}
+    expected["inside_cube"] = ([-2, 18, -2], [4, 4, 4])
+    def matches(bone, origin, size):
+        cubes = bone.get("cubes", [])
+        return (not bone.get("pivot") and len(cubes) == 1
+                and cubes[0].get("origin") == origin and cubes[0].get("size") == size)
+    valid = set(bones) == set(expected) and all(
+        matches(bones[name], *box) for name, box in expected.items())
+    probe.report["magma_bones"] = list(bones)
+    probe.check("magma_eye_layers_match", valid)
+
+
+def check_bell_wall_uv(probe: ProbeSteps, artifact: Path) -> None:
+    """Observe the drawn bell and its pinned side-net vertical orientation."""
+    frame, _ = _qa._load_shots(probe, artifact, ("bell-wall",))["bell-wall"]
+    probe.check("bell_block_entity_drawn",
+                (frame.get("entity_extraction") or {}).get("block_entities", 0) >= 1)
+    root_env = os.environ.get("KRASNOKAMEN_CLIENT_ROOT")
+    binary_env = os.environ.get("KRASNOKAMEN_CLIENT_BINARY")
+    probe.check("bell_uv_inputs_available", bool(root_env and binary_env))
+    path = Path(root_env).expanduser().resolve() / "assets/krasnokamen/models/entity/bell.json"
+    raw = path.read_bytes()
+    with Path(binary_env).expanduser().resolve().open("rb") as source, \
+            mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        embedded = data.find(raw) >= 0
+    probe.check("bell_uv_file_matches_running_pin", embedded)
+    cubes = json.loads(raw)["bones"][0]["cubes"]
+    expected_v = ((13, 6), (23, 21))
+    faces = ("right", "front", "left", "back")
+    observed = [[cube.get("faces", {}).get(face) for face in faces] for cube in cubes]
+    probe.report["bell_wall_uv_rectangles"] = observed
+    valid = (len(cubes) == 2 and all(
+        all(rect is not None and (rect[1], rect[3]) == expected
+            for rect in observed[index])
+        for index, expected in enumerate(expected_v)))
+    probe.check("bell_wall_uv_orientation_matches", valid)
+
+
+def check_banner_height(probe: ProbeSteps, artifact: Path) -> None:
+    """Observe a drawn standing banner and the flag geometry in its actual pinned rig."""
+    frame, _ = _qa._load_shots(probe, artifact, ("banner-height",))["banner-height"]
+    probe.check("banner_block_entity_drawn",
+                (frame.get("entity_extraction") or {}).get("block_entities", 0) >= 1)
+    root_env = os.environ.get("KRASNOKAMEN_CLIENT_ROOT")
+    binary_env = os.environ.get("KRASNOKAMEN_CLIENT_BINARY")
+    probe.check("banner_geometry_inputs_available", bool(root_env and binary_env))
+    path = Path(root_env).expanduser().resolve() / "assets/krasnokamen/models/entity/standing_banner.json"
+    raw = path.read_bytes()
+    with Path(binary_env).expanduser().resolve().open("rb") as source, \
+            mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        embedded = data.find(raw) >= 0
+    probe.check("banner_geometry_file_matches_running_pin", embedded)
+    flags = [bone for bone in json.loads(raw)["bones"] if bone.get("name") == "flag"]
+    cubes = flags[0].get("cubes", []) if len(flags) == 1 else []
+    probe.report["banner_flag_cubes"] = cubes
+    probe.check("banner_flag_full_height",
+                len(cubes) == 1 and cubes[0].get("size") == [20, 40, 1]
+                and cubes[0].get("uv") == [0, 0])
+
+
+def check_potion_impact(probe: ProbeSteps, artifact: Path) -> None:
+    """The received splash event produces blue potion particles at the impact site."""
+    names = ("potion-before", "potion-1", "potion-2", "potion-3", "potion-4", "potion-5")
+    shots = _qa._load_shots(probe, artifact, names)
+    box = (510, 300, 750, 500)
+    before = shots[names[0]][1].crop(box)
+    def blue(pixel):
+        r, g, b = pixel[:3]
+        return b > 45 and b > r * 1.3 and b > g * 1.2
+    counts = [sum(blue(after) and not blue(old) for old, after in
+                  zip(before.getdata(), shots[name][1].crop(box).getdata()))
+              for name in names[1:]]
+    probe.report["potion_impact_blue_pixels"] = counts
+    probe.check("potion_impact_particles_drawn", max(counts) > 500)
+
+
+def check_battle_pack_push(probe: ProbeSteps, artifact: Path) -> None:
+    """Require the offered pack's full status sequence and both visible equipment surfaces."""
+    shots = _qa._load_shots(probe, artifact,
+                            ("battle-pack-empty", "battle-pack-weapon", "battle-pack-armour"))
+    wire = probe.report["battle_pack_wire"]
+    statuses = wire.get("statuses", [])
+    identity = wire.get("offer_id")
+    sequence = [wire.get("offer_sequence"), *(s.get("sequence") for s in statuses),
+                wire.get("play_sequence")]
+    ordered = (len(sequence) == 5 and all(type(n) is int for n in sequence)
+               and all(a < b for a, b in zip(sequence, sequence[1:])))
+    accepted = (bool(identity) and wire.get("offer_required") is False
+                and [s.get("action") for s in statuses] == [3, 4, 0]
+                and all(s.get("id") == identity for s in statuses)
+                and ordered and probe.report["battle_pack_http_requests"] == ["/battle-pack.zip"])
+    box = (790, 180, 950, 350)
+    empty = shots["battle-pack-empty"][1].crop(box)
+    weapon = shots["battle-pack-weapon"][1].crop(box)
+    blade = sum(1 for a, b in zip(empty.getdata(), weapon.getdata())
+                if max(abs(x - y) for x, y in zip(a, b)) > 25
+                and max(b) - min(b) < 25 and 50 < sum(b) / 3 < 220)
+    extraction = shots["battle-pack-armour"][0].get("entity_extraction") or {}
+    armour = (extraction.get("entity_indices_by_material") or {}).get("ArmorCutoutNoCull", 0)
+    probe.report["battle_pack_visible"] = {"blade_pixels": blade, "armour_indices": armour}
+    probe.check("battle_pack_applied_and_visible", accepted and blade > 1000 and armour >= 720)
+
+
 def check_structure_box(probe: ProbeSteps, artifact: Path) -> None:
     """MODEL-BLOCK-ENTITY-DRAW: a spectator's structure block draws its received wire box.
 
@@ -845,6 +1093,23 @@ def check_pig_saddle(probe: ProbeSteps, artifact: Path) -> None:
     probe.report["pig_saddle_changed_pixels"] = changed
     probe.check("pig_visible_both_frames", all(count > 1500 for count in bodies))
     probe.check("pig_saddle_drawn", saddles[0] < 100 and saddles[1] > 300)
+
+
+def check_pig_silhouette(probe: ProbeSteps, artifact: Path) -> None:
+    """The side-on pig's head rises above its horizontal torso in this fixed view."""
+    frame, image = _qa._load_shots(probe, artifact, ("pig-side",))["pig-side"]
+    probe.check("pig_side_camera_at_fixture", all(
+        abs(a - b) < 0.01 for a, b in zip(frame["camera_position"], (1000.5, 161.62, 1002.0))
+    ) and abs(frame["yaw"]) < 0.01 and abs(frame["pitch"] - 20.0) < 0.01)
+    pink = lambda r, g, b: r > 120 and r > g + 25 and r > b + 25
+    head_box = (730, 295, 805, 310)
+    body_box = (550, 350, 700, 430)
+    head = sum(1 for pixel in image.crop(head_box).getdata() if pink(*pixel))
+    body = sum(1 for pixel in image.crop(body_box).getdata() if pink(*pixel))
+    probe.report["pig_side_head_pixels"] = head
+    probe.report["pig_side_body_pixels"] = body
+    probe.check("pig_side_body_visible", body > 5000)
+    probe.check("pig_head_above_torso", head > 800)
 
 
 def player_head_skin_pack(artifact: Path) -> Path:
@@ -1167,6 +1432,32 @@ def check_cape(probe: ProbeSteps, artifact: Path) -> None:
     probe.check("cape_hidden_under_elytra",
                 not any(int(layer.get("quads") or 0) == 6 for layer in elytra_cape)
                 and any(int(layer.get("quads") or 0) == 12 for layer in elytra_cape))
+
+
+def check_player_head_item_listed(probe: ProbeSteps, artifact: Path) -> None:
+    """A held head item uses the signed, listed profile rather than the default skin."""
+    shots = _qa._load_shots(probe, artifact,
+                            ("item-head-default", "item-head-listed", "item-head-listed-idle"))
+    default = shots["item-head-default"][1]
+    listed = shots["item-head-listed"][1]
+    idle = shots["item-head-listed-idle"][1]
+    box = (820, 640, 1250, 720)
+    changed = _changed(default, listed, box)
+    still = _changed(listed, idle, box)
+    def blue(pixel):
+        r, g, b = pixel[:3]
+        return b > 150 and b > r + 50
+    hood = sum(1 for before, after in zip(default.crop(box).getdata(), listed.crop(box).getdata())
+               if blue(after) and not blue(before))
+    probe.report["player_head_item_pixels"] = {"changed": changed, "idle": still, "blue_hood": hood}
+    ref = shots["item-head-default"][0]
+    probe.check("player_head_item_camera_unchanged", all(
+        all(abs(a - b) < 0.01 for a, b in zip(ref["camera_position"], shots[name][0]["camera_position"]))
+        and abs(ref["yaw"] - shots[name][0]["yaw"]) < 0.01
+        and abs(ref["pitch"] - shots[name][0]["pitch"]) < 0.01
+        for name in ("item-head-listed", "item-head-listed-idle")))
+    probe.check("player_head_item_listed_skin", changed > 1000 and hood > 1000)
+    probe.check("player_head_item_listed_stable", still < 100)
 
 
 def check_placed_head_listed(probe: ProbeSteps, artifact: Path) -> None:

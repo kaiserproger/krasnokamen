@@ -103,7 +103,7 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
     evidence.update(server_address=address, server_binary_path=str(binary),
                     server_binary_sha256=server_hash,
                     world_dir=str(artifact / "world"), seed=81)
-    server = client_process = xvfb = mcp = None
+    server = client_process = xvfb = mcp = observer = None
     server_log = client_log = None
     try:
         server_log = (artifact / "server.log").open("wb")
@@ -117,10 +117,29 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
         if ctx.windowed:
             xvfb, display, _ = runtime.start_xvfb(artifact)
             ctx.logs.append(str(artifact / "xvfb.log"))
+        if ctx.scenario_id == "native-startup-first-map":
+            if not display:
+                raise ValueError("native-startup-first-map requires --windowed")
+            from .startup_map_observer import StartupMapObserver
+            observer = StartupMapObserver(display, artifact)
         # Title-mode launch: no --server/--username → Title screen with prefill.
         client_process, client_log, mcp = native_client.start(
             ctx, native_client.resolve_binary(ctx), None, None, timeout,
             display=display)
+        if observer is not None:
+            from .startup_map_observer import painted_promptly
+            frame = observer.finish(timeout)
+            evidence["startup_first_map"] = frame
+            probe = _TitleProbeSteps(mcp, artifact / "title-connect", timeout, "native-startup-first-map")
+            try:
+                with probe:
+                    probe.report["startup_first_map"] = frame
+                    probe.check("startup_title_ready", probe.observe()["screen"].get("class") == TITLE_CLASS)
+                    probe.check("startup_window_painted_promptly", painted_promptly(frame))
+            except Exception as error:
+                ctx.failure_scenario = {"scenario": dict(probe.report), "error": str(error)}
+                raise
+            return {"scenario": probe.report}
         mcp.request_timeout_seconds = timeout + 10
         with _TitleProbeSteps(mcp, artifact / "title-connect", timeout,
                               "native-title-connect") as probe:
@@ -203,6 +222,8 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
                 evidence["peak_client_rss_kib"] = rss
         return {"scenario": probe.report}
     finally:
+        if observer is not None:
+            observer.close()
         if mcp is not None:
             try:
                 mcp.close()

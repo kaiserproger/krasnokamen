@@ -9,7 +9,7 @@ from .native_v2 import _block, _click, _echo, _give, _insert, _open, _set, _use
 from .probe_steps import ProbeSteps, item_count
 
 
-SCENARIO_KINDS = ("frame-waypoint", "banner-removal", "locked-banners", "pumpkin-hiding",
+SCENARIO_KINDS = ("frame-waypoint", "framed-render", "banner-removal", "locked-banners", "pumpkin-hiding",
                   "terrain-shading", "nether-terrain", "inventory-player-markers")
 
 
@@ -146,6 +146,28 @@ def _frame(steps: ProbeSteps, origin: tuple[int, int, int], map_id: int) -> dict
     _capture(steps, "map-framed-copy-near")
     steps.report["frame"] = frame
     return frame
+
+
+def _framed_terrain_pixels(image) -> int:
+    """Green terrain in the upper frame interior, outside the old centered map icon."""
+    return sum(1 for r, g, b in image.convert("RGB").crop((360, 250, 560, 300)).getdata()
+               if g > 65 and g > r * 1.2 and g > b * 1.2)
+
+
+def _framed_render(steps: ProbeSteps, origin: tuple[int, int, int]) -> None:
+    map_id = _create(steps)
+    _cycle(steps, map_id, "framed_render_map_terrain_received")
+    _frame(steps, origin, map_id)
+    for _ in range(2):
+        steps.call("minecraft_wait_ticks", {"ticks": 255})
+    _capture(steps, "map-framed-render")
+    from PIL import Image
+    path = steps.artifact_dir.parent / "screenshots" / "map-framed-render.png"
+    with Image.open(path) as image:
+        pixels = _framed_terrain_pixels(image)
+    steps.report["framed_render_terrain_pixels"] = pixels
+    steps.check("framed_map_terrain_drawn", pixels > 5000)
+    steps.report["framed_render_map_id"] = map_id
 
 
 def _frame_waypoint(steps: ProbeSteps, origin: tuple[int, int, int]) -> None:
@@ -334,6 +356,8 @@ def run(steps: ProbeSteps, origin: tuple[int, int, int], kind: str) -> None:
     origin = _scene(steps, origin, kind == "nether-terrain")
     if kind == "frame-waypoint":
         _frame_waypoint(steps, origin)
+    elif kind == "framed-render":
+        _framed_render(steps, origin)
     elif kind in ("banner-removal", "locked-banners"):
         _banners(steps, origin, kind == "locked-banners", colors)
     elif kind in ("pumpkin-hiding", "inventory-player-markers"):

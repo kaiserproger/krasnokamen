@@ -1,0 +1,79 @@
+{
+  "seed": 100,
+  "client_settings": {
+    "render_distance": 8,
+    "graphics_preset": "low",
+    "fov": 70
+  },
+  "steps": [
+    {
+      "wait_play": true
+    },
+    {
+      "cmd": "gamerule send_command_feedback false"
+    },
+    {
+      "cmd": "gamemode creative"
+    },
+    {
+      "cmd": "effect give @s minecraft:slow_falling 600 0 true"
+    },
+    {
+      "cmd": "gamerule spawn_mobs false"
+    },
+    {
+      "cmd": "gamerule advance_time false"
+    },
+    {
+      "cmd": "time set 6000"
+    },
+    {
+      "tp": [
+        1000.5,
+        160,
+        1000.5,
+        0,
+        0
+      ]
+    },
+    {
+      "wait_play": true
+    },
+    {
+      "cmd": "fill 994 159 994 1006 159 1010 minecraft:stone"
+    },
+    {
+      "cmd": "fill 994 160 994 1006 165 1010 minecraft:air"
+    },
+    {
+      "cmd": "summon minecraft:magma_cube 1000.5 160 1004.5 {Size:2,NoAI:1b,PersistenceRequired:1b,Rotation:[180f,0f]}"
+    },
+    {
+      "tp": [
+        1000.5,
+        160,
+        1002.0,
+        0,
+        15
+      ]
+    },
+    {
+      "wait_ticks": 40
+    },
+    {
+      "require_entities": {
+        "name": "magma-present",
+        "args": {
+          "radius": 8,
+          "limit": 16
+        },
+        "types": [
+          "minecraft:magma_cube"
+        ]
+      }
+    },
+    {
+      "shot": "magma-face"
+    }
+  ]
+}
