@@ -110,3 +110,16 @@ Both runs used clean core `100fd86b9dd9053fe9e47ea014452a5fc8529829` and server 
 | Fixed | `20261129T064931-native-banner-height-xr_ts60n` | passed |
 
 The five scoped scene tests described above passed on the same core tree. This is diagnostic scene evidence, not a ledger promotion pair: the client control is dirty, the original fix includes other changes, the server was not ledger-built, and this receipt commit changes core HEAD. The row remains open.
+
+## MODEL-PLAYER-HEAD-PROFILE
+
+`harness:scene-shot:native-player-head-item-listed` uses the existing Velocity fixture with deadmau5's signed skin property. In the held-item region it compares an unlisted default head with the listed player's head, counts the latter's blue hood, and checks an idle re-shot. This proves the held-item surface, not all GUI, ground, frame or worn surfaces.
+
+On clean core `492aec0b08d358286081ddee02a1b297da90fa7e` and the same server pin, control `wt/ClientSceneAuthorHead` removes the `special_item` profile-to-skin branch (dirty pin `085bbf0bceca-e205271c-client-x86_64-unknown-linux-gnu-incr`). Fixed is clean client pin `0941b137f48d-client-x86_64-unknown-linux-gnu-incr`.
+
+| Arm | Run under `.analysis/validation/` | Result |
+| --- | --- | --- |
+| Control | `20261129T065628-native-player-head-item-listed-q__k50hp` | failed at `player_head_item_listed_skin` |
+| Fixed | `20261129T065702-native-player-head-item-listed-g3thrd5l` | passed |
+
+The earlier exploratory runs (`20261129T065411-scene-shot-e6vhtuw0`, `20261129T065444-scene-shot-6xjnwixd`) showed 0 versus 26919 changed held-item pixels, respectively, and 0 versus 23498 blue hood pixels; the two idle frames matched. Both screenshots were inspected. The five scoped scene tests described above passed on this core tree. The proxy logged connection resets during teardown. These are diagnostic scene runs, not promotion receipts: control is dirty, server was not ledger-built, and this receipt commit changes core HEAD. Row remains open.
