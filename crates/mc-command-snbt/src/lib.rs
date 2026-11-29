@@ -1,7 +1,7 @@
 //! Bounded SNBT reader for native command compounds; grammar follows OLD.
 use mc_nbt::{ListTag, Tag};
 
-pub(crate) fn parse(raw: &str) -> Result<Tag, &'static str> {
+pub fn parse(raw: &str) -> Result<Tag, &'static str> {
     let mut parser = Parser {
         raw,
         offset: 0,
@@ -18,7 +18,7 @@ pub(crate) fn parse(raw: &str) -> Result<Tag, &'static str> {
 /// Read one component value while leaving the patch's comma/closing bracket
 /// to the item argument reader. This is the same bounded SNBT codec used by
 /// summon and block commands, not a second command-only grammar.
-pub(crate) fn parse_prefix(raw: &str) -> Result<(Tag, usize), &'static str> {
+pub fn parse_prefix(raw: &str) -> Result<(Tag, usize), &'static str> {
     let mut parser = Parser {
         raw,
         offset: 0,

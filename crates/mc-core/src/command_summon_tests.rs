@@ -860,7 +860,7 @@ fn summon_tags_match_selectors_and_survive_checkpoint() {
 fn summon_tags_reject_invalid_types_before_spawn() {
     for value in ["'x'", "1", "[1,2]"] {
         let state = rejected_tag_fixture();
-        let nbt = crate::command_snbt::parse(&format!("{{Tags:{value}}}")).unwrap();
+        let nbt = mc_command_snbt::parse(&format!("{{Tags:{value}}}")).unwrap();
         let error = prepare(
             &state,
             state.registry.cow_type_id,

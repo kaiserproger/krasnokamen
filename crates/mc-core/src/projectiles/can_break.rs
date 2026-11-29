@@ -63,7 +63,7 @@ fn matches(state: &TickState, predicate: &Tag, pos: BlockPos) -> bool {
     }
     if let Some(nbt) = field(fields, "nbt") {
         let expected = match nbt {
-            Tag::String(snbt) => match crate::command_snbt::parse(snbt) {
+            Tag::String(snbt) => match mc_command_snbt::parse(snbt) {
                 Ok(tag) => tag,
                 Err(_) => return false,
             },

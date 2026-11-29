@@ -1639,7 +1639,7 @@ fn duplicate_tags_in_legacy_wal_normalize_on_entity_restore() {
         ..Default::default()
     };
     let mut record = replay_record(&state, &native);
-    let tags = crate::command_snbt::parse("{Tags:['d1','d1'],Other:'kept'}").unwrap();
+    let tags = mc_command_snbt::parse("{Tags:['d1','d1'],Other:'kept'}").unwrap();
     mc_nbt::write_named(&mut record.state.opaque_entity_fields, "", &tags).unwrap();
     restore_entity(&mut state, 200, &record).unwrap();
     let row = state
@@ -1651,7 +1651,7 @@ fn duplicate_tags_in_legacy_wal_normalize_on_entity_restore() {
         panic!("retained compound")
     };
     let mc_nbt::Tag::Compound(expected) =
-        crate::command_snbt::parse("{Tags:['d1'],Other:'kept'}").unwrap()
+        mc_command_snbt::parse("{Tags:['d1'],Other:'kept'}").unwrap()
     else {
         unreachable!()
     };

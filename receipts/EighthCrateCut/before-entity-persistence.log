@@ -1,0 +1,214 @@
+mem-run: scope -p MemoryMax=12G -p MemorySwapMax=1G -p CPUQuota=800% -p CPUWeight=50 nice=19 exclusive=0 perf=0 cpus=all slice=solaris-heavy.slice target=/run/media/kaiserroman/games/solaris-work/targets/slot-d expect=4096MiB key='cargo test -p mc-core --lib core::entity_state_persistence_tests::'
+mimalloc: option 'show_errors': 0
+mimalloc: option 'show_stats': 1
+mimalloc: option 'verbose': 1
+mimalloc: option 'eager_commit': 1
+mimalloc: option 'arena_eager_commit': 2
+mimalloc: option 'purge_decommits': 1
+mimalloc: option 'allow_large_os_pages': 0
+mimalloc: option 'reserve_huge_os_pages': 0
+mimalloc: option 'reserve_huge_os_pages_at': -1
+mimalloc: option 'reserve_os_memory': 0
+mimalloc: option 'deprecated_segment_cache': 0
+mimalloc: option 'deprecated_page_reset': 0
+mimalloc: option 'abandoned_page_purge': 0
+mimalloc: option 'deprecated_segment_reset': 0
+mimalloc: option 'eager_commit_delay': 1
+mimalloc: option 'purge_delay': 10
+mimalloc: option 'use_numa_nodes': 0
+mimalloc: option 'limit_os_alloc': 0
+mimalloc: option 'os_tag': 100
+mimalloc: option 'max_errors': 16
+mimalloc: option 'max_warnings': 16
+mimalloc: option 'max_segment_reclaim': 8
+mimalloc: option 'destroy_on_exit': 0
+mimalloc: option 'arena_reserve': 1048576
+mimalloc: option 'arena_purge_mult': 10
+mimalloc: option 'purge_extend_delay': 1
+mimalloc: process init: 0x7373b2612200
+mimalloc: secure level: 0
+mimalloc: mem tracking: none
+heap stats:     peak       total       freed     current        unit       count   
+  reserved:     0           0           0           0                                ok
+ committed:     0           0           0           0                                ok
+     reset:     0      
+    purged:     0      
+   touched:     0           0           0           0                                ok
+  segments:     0           0           0           0                                ok
+-abandoned:     0           0           0           0                                ok
+   -cached:     0           0           0           0                                ok
+     pages:     0           0           0           0                                ok
+-abandoned:     0           0           0           0                                ok
+ -extended:     0      
+ -noretire:     0      
+     mmaps:     0      
+   commits:     0      
+    resets:     0      
+    purges:     0      
+   threads:     0           0           0           0                                ok
+  searches:     0.0 avg
+mimalloc: using 1 numa regions
+numa nodes:     1
+   elapsed:     0.026 s
+   process: user: 0.019 s, system: 0.007 s, faults: 0, rss: 13.0 MiB
+mimalloc: process done: 0x7373b2612200
+warning: linker stderr: mimalloc: process init: 0x7BFC5F3FB7C0
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x7BFC5F2ED000, alignment: 0x10000, commit: 1)
+         v3.2.8, relwithdebinfo (built on Feb 23 2026, 20:29:59)
+         option 'show_errors': 0 
+         option 'show_stats': 1 
+         option 'verbose': 1 
+         option 'deprecated_eager_commit': 1 
+         option 'arena_eager_commit': 2 
+         option 'purge_decommits': 1 
+         option 'allow_large_os_pages': 0 
+         option 'reserve_huge_os_pages': 0 
+         option 'reserve_huge_os_pages_at': -1 
+         option 'reserve_os_memory': 0 KiB
+         option 'deprecated_segment_cache': 0 
+         option 'deprecated_page_reset': 0 
+         option 'deprecated_abandoned_page_purge': 0 
+         option 'deprecated_segment_reset': 0 
+         option 'deprecated_eager_commit_delay': 1 
+         option 'purge_delay': 1000 
+         option 'use_numa_nodes': 0 
+         option 'disallow_os_alloc': 0 
+         option 'os_tag': 100 
+         option 'max_errors': 32 
+         option 'max_warnings': 32 
+         option 'deprecated_max_segment_reclaim': 10 
+         option 'destroy_on_exit': 0 
+         option 'arena_reserve': 1048576 KiB
+         option 'arena_purge_mult': 1 
+         option 'deprecated_purge_extend_delay': 1 
+         option 'disallow_arena_alloc': 0 
+         option 'retry_on_oom': 400 
+         option 'visit_abandoned': 0 
+         option 'guarded_min': 0 
+         option 'guarded_max': 1073741824 
+         option 'guarded_precise': 0 
+         option 'guarded_sample_rate': 0 
+         option 'guarded_sample_seed': 0 
+         option 'generic_collect': 10000 
+         option 'page_reclaim_on_free': 0 
+         option 'page_full_retain': 2 
+         option 'page_max_candidates': 4 
+         option 'max_vabits': 0 
+         option 'pagemap_commit': 0 
+         option 'page_commit_on_demand': 0 
+         option 'page_max_reclaim': -1 
+         option 'page_cross_thread_max_reclaim': 32 
+         option 'allow_thp': 1 
+         option 'minimal_purge_size': 0 KiB
+         option 'arena_max_object_size': 2097152 KiB
+         debug level : 0
+         secure level: 0
+         mem tracking: none
+         mimalloc: reserved 1048576 KiB memory
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `workspace-features` (build script) generated 1 warning
+warning: linker stderr: mimalloc: process init: 0x7FF1E810A7C0
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x7FF1E80EA000, alignment: 0x10000, commit: 1)
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x7FF1E771D000, alignment: 0x10000, commit: 1)
+         v3.2.8, relwithdebinfo (built on Feb 23 2026, 20:29:59)
+         option 'show_errors': 0 
+         option 'show_stats': 1 
+         option 'verbose': 1 
+         option 'deprecated_eager_commit': 1 
+         option 'arena_eager_commit': 2 
+         option 'purge_decommits': 1 
+         option 'allow_large_os_pages': 0 
+         option 'reserve_huge_os_pages': 0 
+         option 'reserve_huge_os_pages_at': -1 
+         option 'reserve_os_memory': 0 KiB
+         option 'deprecated_segment_cache': 0 
+         option 'deprecated_page_reset': 0 
+         option 'deprecated_abandoned_page_purge': 0 
+         option 'deprecated_segment_reset': 0 
+         option 'deprecated_eager_commit_delay': 1 
+         option 'purge_delay': 1000 
+         option 'use_numa_nodes': 0 
+         option 'disallow_os_alloc': 0 
+         option 'os_tag': 100 
+         option 'max_errors': 32 
+         option 'max_warnings': 32 
+         option 'deprecated_max_segment_reclaim': 10 
+         option 'destroy_on_exit': 0 
+         option 'arena_reserve': 1048576 KiB
+         option 'arena_purge_mult': 1 
+         option 'deprecated_purge_extend_delay': 1 
+         option 'disallow_arena_alloc': 0 
+         option 'retry_on_oom': 400 
+         option 'visit_abandoned': 0 
+         option 'guarded_min': 0 
+         option 'guarded_max': 1073741824 
+         option 'guarded_precise': 0 
+         option 'guarded_sample_rate': 0 
+         option 'guarded_sample_seed': 0 
+         option 'generic_collect': 10000 
+         option 'page_reclaim_on_free': 0 
+         option 'page_full_retain': 2 
+         option 'page_max_candidates': 4 
+         option 'max_vabits': 0 
+         option 'pagemap_commit': 0 
+         option 'page_commit_on_demand': 0 
+         option 'page_max_reclaim': -1 
+         option 'page_cross_thread_max_reclaim': 32 
+         option 'allow_thp': 1 
+         option 'minimal_purge_size': 0 KiB
+         option 'arena_max_object_size': 2097152 KiB
+         debug level : 0
+         secure level: 0
+         mem tracking: none
+         mimalloc: reserved 1048576 KiB memory
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `mc-core` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.16s
+     Running unittests src/lib.rs (/run/media/kaiserroman/games/solaris-work/targets/slot-d/debug/deps/mc_core-d05a2b1208158489)
+
+running 38 tests
+test core::entity_state_persistence_tests::chicken_clock_survives_vitals_and_multibatch_replay_without_advancing_other_mobs ... ok
+test core::entity_state_persistence_tests::actual_checkpoint_regions_restore_persistence_idle_air_fire_and_child_size ... ok
+test core::entity_state_persistence_tests::age_clock_keeps_players_global_and_inactive_mobs_frozen ... ok
+test core::entity_state_persistence_tests::chunk_crossing_emits_existing_full_image_but_intra_chunk_motion_does_not ... ok
+test core::entity_state_persistence_tests::duplicate_tags_in_legacy_wal_normalize_on_entity_restore ... ok
+test core::entity_state_persistence_tests::chicken_countdown_uses_batch_clock_and_reset_journals_the_egg_birth ... ok
+test core::entity_state_persistence_tests::fall_distance_growth_is_silent_but_the_landing_reset_is_journaled ... ok
+test core::entity_state_persistence_tests::checkpoint_item_age_5999_expires_on_the_next_live_tick_after_empty_replay ... ok
+test core::entity_state_persistence_tests::dead_curing_villager_freezes_without_timer_only_images ... ok
+test core::entity_state_persistence_tests::compact_timer_postimages_replay_without_appearance_or_birth_motion_changes ... ok
+test core::entity_state_persistence_tests::checkpoint_then_wal_replays_no_gravity_and_invulnerable_transition ... ok
+test core::entity_state_persistence_tests::game_clock_tests::game_clock_mid_hold_checkpoint_bridges_fresh_memories_not_stale_or_expired_ones ... ok
+test core::entity_state_persistence_tests::game_clock_tests::game_clock_curing_countdown_advances_only_on_two_running_steps ... ok
+test core::entity_state_persistence_tests::game_clock_tests::game_clock_rejects_ambiguous_counters_and_conflicting_held_boundaries ... ok
+test core::entity_state_persistence_tests::game_clock_tests::frozen_game_clock_gates_compact_vitals_and_final_projection ... ok
+test core::entity_state_persistence_tests::game_clock_tests::frozen_game_clock_keeps_resident_item_age_equal_to_live_through_wal_replay ... ok
+test core::entity_state_persistence_tests::lifetime_age_empty_tail_wraps_and_repeated_fold_is_idempotent ... ok
+test core::entity_state_persistence_tests::lifetime_age_full_images_anchor_and_stale_full_images_cannot_rewind ... ok
+test core::entity_state_persistence_tests::infinite_item_clocks_survive_anvil_import_wal_replay_and_restore ... ok
+test core::entity_state_persistence_tests::game_clock_tests::game_clock_shared_overworld_envelope_gates_untouched_dimension_children ... ok
+test core::entity_state_persistence_tests::first_tick_after_restore_persists_a_chunk_crossing_without_a_warmup_tick ... ok
+test core::entity_state_persistence_tests::lifetime_age_only_changes_match_and_do_not_emit_timer_journal_entries ... ok
+test core::entity_state_persistence_tests::lifetime_clock_advances_excluded_families_once_without_changing_payload_timers ... ok
+test core::entity_state_persistence_tests::lifetime_age_vitals_state_anchors_and_stale_folds_converge ... ok
+test core::entity_state_persistence_tests::native_falling_checkpoint_restores_block_state_and_stationary_control ... ok
+test core::entity_state_persistence_tests::idle_villager_and_mob_clocks_do_not_emit_images_over_sixty_four_ticks ... ok
+test core::entity_state_persistence_tests::replay_chunk_clock_counts_every_active_interval_before_projecting_entities ... ok
+test core::entity_state_persistence_tests::replay_crossing_image_moves_clock_attribution_without_persisting_intra_chunk_motion ... ok
+test core::entity_state_persistence_tests::game_clock_tests::frozen_game_clock_preserves_steps_inactive_intervals_and_streamed_fold_boundaries ... ok
+test core::entity_state_persistence_tests::replay_entity_keeps_rare_state_out_of_line ... ok
+test core::entity_state_persistence_tests::replay_entity_without_a_chunk_clock_stays_frozen ... ok
+test core::entity_state_persistence_tests::native_no_gravity_restore_rehydrates_wire_metadata_and_motion ... ok
+test core::entity_state_persistence_tests::mount_cargo_region_roundtrip_uses_current_custody_not_imported_items ... ok
+test core::entity_state_persistence_tests::villager_clocks_survive_compact_state_vitals_and_staged_replay ... ok
+test core::entity_state_persistence_tests::remove_and_restore_same_identity_keeps_the_fresh_chunk_anchor ... ok
+test core::entity_state_persistence_tests::live_villager_clocks_match_replay_across_loaded_frozen_and_resumed_intervals ... ok
+test core::entity_state_persistence_tests::resident_inactive_villager_clocks_match_replay_without_timer_image_churn ... ok
+test core::entity_state_persistence_tests::parallel_checkpoint_entity_capture_matches_the_serial_slot_order_capture ... ok
+
+test result: ok. 38 passed; 0 failed; 0 ignored; 0 measured; 5553 filtered out; finished in 1.63s
+

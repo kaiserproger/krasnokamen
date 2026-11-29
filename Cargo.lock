@@ -1841,6 +1841,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mc-command-snbt"
+version = "1.0.0-rc.5"
+dependencies = [
+ "mc-nbt",
+]
+
+[[package]]
 name = "mc-core"
 version = "1.0.0-rc.5"
 dependencies = [
@@ -1853,6 +1860,7 @@ dependencies = [
  "mc-chunk-loader",
  "mc-command-args",
  "mc-command-feedback",
+ "mc-command-snbt",
  "mc-data",
  "mc-domain",
  "mc-inventory",

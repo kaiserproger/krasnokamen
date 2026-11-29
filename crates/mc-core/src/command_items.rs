@@ -264,7 +264,7 @@ fn conditions(
             if !predicate && negated {
                 return Err(error("Removed components cannot have a value"));
             }
-            let (value, consumed) = crate::command_snbt::parse_prefix(value).map_err(error)?;
+            let (value, consumed) = mc_command_snbt::parse_prefix(value).map_err(error)?;
             raw = raw[1 + consumed..].trim_start();
             Some(value)
         } else {

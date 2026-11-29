@@ -55,7 +55,7 @@ fn nodes(mut path: &str) -> Result<Vec<Node>, String> {
             return Err("NBT path is too deep".into());
         }
         if path.starts_with('{') {
-            let (value, length) = crate::command_snbt::parse_prefix(path).map_err(str::to_owned)?;
+            let (value, length) = mc_command_snbt::parse_prefix(path).map_err(str::to_owned)?;
             result.push(Node::Match(value));
             path = &path[length..];
         } else if path.starts_with('[') {
@@ -67,8 +67,7 @@ fn nodes(mut path: &str) -> Result<Vec<Node>, String> {
                 result.push(Node::All);
                 path = rest;
             } else if path.starts_with('{') {
-                let (value, length) =
-                    crate::command_snbt::parse_prefix(path).map_err(str::to_owned)?;
+                let (value, length) = mc_command_snbt::parse_prefix(path).map_err(str::to_owned)?;
                 result.push(Node::Filter(value));
                 path = path[length..].strip_prefix(']').ok_or("Invalid NBT path")?;
             } else {
@@ -84,8 +83,7 @@ fn nodes(mut path: &str) -> Result<Vec<Node>, String> {
             }
             let key;
             if path.starts_with(['\'', '"']) {
-                let (value, length) =
-                    crate::command_snbt::parse_prefix(path).map_err(str::to_owned)?;
+                let (value, length) = mc_command_snbt::parse_prefix(path).map_err(str::to_owned)?;
                 let Tag::String(value) = value else {
                     return Err("Invalid quoted key".into());
                 };

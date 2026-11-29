@@ -51,7 +51,7 @@ fn duplicate_tags_summon_load_add_and_remove_have_set_semantics() {
         native.extra_fields.retain(|(key, _)| key != "Tags");
         native.extra_fields.push((
             "Tags".into(),
-            crate::command_snbt::parse("['d1','d1']").unwrap(),
+            mc_command_snbt::parse("['d1','d1']").unwrap(),
         ));
         let loaded = EntityStateImage::from_record(&state.registry, &native).unwrap();
         let (_, Tag::Compound(fields)) =
@@ -74,7 +74,7 @@ fn duplicate_tags_summon_load_add_and_remove_have_set_semantics() {
             "",
             &Tag::Compound(vec![(
                 "Tags".into(),
-                crate::command_snbt::parse("['d1','d1']").unwrap(),
+                mc_command_snbt::parse("['d1','d1']").unwrap(),
             )]),
         )
         .unwrap();
@@ -123,7 +123,7 @@ fn tag_refusals_name_element_type_count_and_modified_utf8_limit_before_spawn() {
     }
     // The same parser boundary applies to the non-mob spawn paths.
     let state = rejected_tag_fixture();
-    let nbt = crate::command_snbt::parse(&format!(
+    let nbt = mc_command_snbt::parse(&format!(
         "{{Tags:['{}'],Value:1,Item:{{id:'minecraft:stone'}}}}",
         "C".repeat(70000)
     ))
@@ -158,8 +158,8 @@ fn duplicate_tags_keys_are_refused_by_summon_and_data_before_mutation() {
     state.command_storage.insert(
         "test:duplicate".into(),
         Tag::Compound(vec![
-            ("Tags".into(), crate::command_snbt::parse("['a']").unwrap()),
-            ("Tags".into(), crate::command_snbt::parse("['b']").unwrap()),
+            ("Tags".into(), mc_command_snbt::parse("['a']").unwrap()),
+            ("Tags".into(), mc_command_snbt::parse("['b']").unwrap()),
         ]),
     );
     for text in [

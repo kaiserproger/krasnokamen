@@ -1,0 +1,24 @@
+{
+  "old_sha256": "2babce3f7b4c6fa0375e60d017f4cb88573f8701993f759d79878ee1a9dbf31d",
+  "new_sha256": "dbde29a048521016916dc301a80ee7245414f9cf4ef0cfd6dd4e7ed77b2c7b1a",
+  "old_lines": 234,
+  "new_lines": 234,
+  "old_bytes": 8773,
+  "new_bytes": 8759,
+  "byte_exact_after_visibility_normalization": true,
+  "changes": [
+    "pub(crate) fn parse -> pub fn parse",
+    "pub(crate) fn parse_prefix -> pub fn parse_prefix"
+  ],
+  "old": {
+    "unwrap": 5,
+    "expect": 3,
+    "panic_macro": 0
+  },
+  "new": {
+    "unwrap": 5,
+    "expect": 3,
+    "panic_macro": 0
+  },
+  "new_unwrap_expect_panic": 0
+}

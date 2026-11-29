@@ -1,0 +1,14 @@
+{
+  "path": "/run/media/kaiserroman/games/solaris-work/wt/EighthCrateCut/crates/mc-core/src/command_snbt.rs",
+  "start_line": 1,
+  "end_line": 234,
+  "bytes": 8773,
+  "sha256": "2babce3f7b4c6fa0375e60d017f4cb88573f8701993f759d79878ee1a9dbf31d",
+  "code_open_braces": 60,
+  "code_close_braces": 60,
+  "pub_crate_parse": 1,
+  "pub_crate_parse_prefix": 1,
+  "unwrap": 5,
+  "expect": 3,
+  "panic_macro": 0
+}
