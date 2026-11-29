@@ -1382,23 +1382,6 @@ def proving_refs(row):
     return list(named)
 
 
-def _tooling_reversal_shape(row):
-    """A python-only harness row: every registered check is a tools/** unittest.
-
-    Such a row's fix is tooling, so no real-client run can observe it: the reversal that reds its own
-    unittest is the whole proof (`promote` additionally requires every path the fix changes to be under
-    `tools/`, so nothing the fix touches can reach the running game or client). A client-surface row
-    that the shape does not cover keeps needing a graphical ref and receipt
-    (LEDGER-NO-PROOF-KIND-FOR-SCRIPT-TOOLING)."""
-    refs = row.get('regression') or []
-    return (row.get('area') == 'harness' and bool(refs)
-            and all(isinstance(ref, str) and ref.startswith('python:tools.') for ref in refs))
-
-
-def _tooling_outside(reversed_files, test_files):
-    """Paths of a fix that are outside `tools/`, i.e. code the tooling reversal cannot prove."""
-    return sorted({path for path in list(reversed_files) + list(test_files) if not path.startswith('tools/')})
-
 
 def _check_proving_choice(ident, row, control, control_refs=None):
     """Refuse a `proving_refs` that shrinks the proof dishonestly.
@@ -1414,7 +1397,7 @@ def _check_proving_choice(ident, row, control, control_refs=None):
     proving = set(proving_refs(row))
     excluded = [ref for ref in row.get('regression') or [] if ref not in proving]
     if excluded:
-        if regressions.needs_real_client(row) and not _tooling_reversal_shape(row):
+        if regressions.needs_real_client(row):
             graphical = [ref for ref in proving if regressions.is_graphical_ref(ref)]
             if not graphical:
                 raise Refused(f"{ident}: proving_refs keeps no real-client ref; the scene carries the "
@@ -3070,13 +3053,9 @@ def promote(ident, *, root=REPO_ROOT, client_receipt=None, client_control_receip
             raise Refused(f'{ident}: {error}')
     graphical = [ref for ref in refs if regressions.is_graphical_ref(ref)]
     receipt_info = None
-    # A harness row whose every ref is a tools/** unittest is proved by its reversal: no real-client
-    # run observes a tooling fix. The fix's paths are checked below, so a fix that reaches the game
-    # or client still needs the graphical receipt (LEDGER-NO-PROOF-KIND-FOR-SCRIPT-TOOLING).
-    tooling = regressions.needs_real_client(row) and _tooling_reversal_shape(row)
-    if regressions.needs_real_client(row) and not graphical and not tooling:
+    if regressions.needs_real_client(row) and not graphical:
         raise Refused(f'{ident}: client-surface row has no real-client harness ref')
-    if regressions.needs_real_client(row) and not client_receipt and not tooling:
+    if regressions.needs_real_client(row) and not client_receipt:
         raise Refused(f'{ident}: client-surface row needs a passed real-client receipt (--client-receipt <result.json>)')
     if client_receipt:
         receipt_info = check_client_receipt(root, client_receipt, graphical, tree_now)
@@ -3167,12 +3146,6 @@ def promote(ident, *, root=REPO_ROOT, client_receipt=None, client_control_receip
                 raise Refused(f"{ident}: the fix's test hunks do not reverse onto the tree being promoted, so "
                               'control A cannot run against current code (control_tree must be head)')
             raise Refused(f'{ident}: fix no longer reverses on the candidate; use patch: mode')
-        if tooling:
-            outside = _tooling_outside(reversed_files, test_files)
-            if outside:
-                raise Refused(f'{ident}: a python-only harness row is proved by its reversal only when its fix '
-                              f'stays inside tools/; it also changes {", ".join(outside)}: a fix that can reach '
-                              'the running game or client needs a real-client ref and receipt')
         control_tree, control_dir = 'head', candidate
         # D128 guard, on the tree being promoted: its compiled tests and corpus lock against the same
         # tree with the whole fix reversed (test hunks included). The candidate is restored afterwards.
@@ -3294,7 +3267,7 @@ def promote(ident, *, root=REPO_ROOT, client_receipt=None, client_control_receip
         'promoted_at': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'),
         'tree_head': head, 'tree_dirty': tree_now['dirty'], 'tree_sha256': tree_now['sha256'], 'control_tree': control_tree,
         'control_tree_sha256': control_fingerprint['sha256'], 'control_tree_head': control_fingerprint['head'],
-        'control': 'tooling_reversal' if tooling else ('test_hunks' if test_only else 'reversed_fix_hunks'),
+        'control': 'test_hunks' if test_only else 'reversed_fix_hunks',
         'control_b': ({'patch': defect_rel, 'sha256': defect_sha, 'proving': proving,
                        'negative_control': defect_control} if test_only else None),
         'fix_patch_sha256': fix[len('patch:'):] if patch_mode else None,

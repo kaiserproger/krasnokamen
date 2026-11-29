@@ -138,6 +138,15 @@ The phase reviewer confirms each promotion batch matches the symptom and has
 the required failing negative control; seeing the original failure before
 editing is recorded when available, not required. A unit test cannot close a
 known client failure.
+
+For a harness-internal finding with no client-observable symptom, `repro = "source"`
+and Python refs can prove the script's behavior through the usual production-hunk
+reversal and green restore. Record in `source` the original observation, why no
+client can observe that particular behavior, and the rationale for any
+reclassification. Do not reclassify a real-client or manual symptom merely
+because its script has unit tests; split independently observable symptoms into
+separate rows, preserving their original evidence requirements.
+
 Client promotion requires an assertion matching the repro; visual-review
 scenarios require recorded review.
 
@@ -307,20 +316,6 @@ worker, runs the negative control.
    `<sha256>.json` is still read). An unregistered or foreign
    `KRASNOKAMEN_SERVER_BINARY`, or a binary pinned from an older source, proves
    nothing about this source and is refused.
-
-   **Tooling rows whose refs are all tools python unittests.** A `harness`
-   row whose every registered ref is a `python:tools.*` unittest of a fix that
-   changes nothing outside `tools/` has no real-client observable: no scene can
-   flip on a script, so the reversal that reds its own unittest is the whole
-   proof. Such a row needs neither a graphical ref nor `--client-receipt`;
-   `promote` records `control: "tooling_reversal"` and refuses any fix whose
-   reversed or kept paths leave `tools/`, so a fix that can reach the running
-   game or client still needs the graphical proof. A non-tools python module,
-   a mixed ref set, or a non-harness area keeps the old real-client rule.
-   `regressions` accepts such a `fixed` row only on that receipt (area
-   `harness`, every ref `python:tools.*`, every recorded path under `tools/`),
-   so a gameplay or client row keeps the real-client rule
-   (LEDGER-NO-PROOF-KIND-FOR-SCRIPT-TOOLING).
 
    **Client rows whose real fix predates the client rename** (`f0a6abf6`,
    2026-11-12) have no buildable pre-fix client, because `pin-release --client`

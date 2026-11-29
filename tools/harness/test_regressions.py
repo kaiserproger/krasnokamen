@@ -3217,11 +3217,7 @@ class ControlCoversEveryProvingRefTests(unittest.TestCase):
 
 
 class ToolingReversalTests(LedgerToolTests):
-    """A harness row whose refs are python unittests of a tools/** fix is proved by its reversal.
-
-    No real-client run observes a tooling fix: the reversal that reds the script's own unittest is
-    the whole proof, and the fix must stay inside tools/ so nothing it changes can reach the running
-    game or client (LEDGER-NO-PROOF-KIND-FOR-SCRIPT-TOOLING)."""
+    """Tooling reversals remain subject to the existing real-client policy."""
 
     REF = 'python:tools.harness.test_script:ScriptTests.test_guard'
 
@@ -3283,26 +3279,21 @@ regression = {json.dumps(refs or [self.REF])}
                               runner=runner, **{'test_lister': no_tests, **kwargs})
 
     def test_a_tools_only_python_row_promotes_on_its_reversal(self):
-        root = self.scratch_tooling()
+        root = self.scratch_tooling(repro='source')
         seen = []
         try:
             receipt = self.promote_row(self.script_runner(seen))
         except ledger.Refused as error:
             self.fail(str(error))
-        self.assertEqual(receipt['control'], 'tooling_reversal')
+        self.assertEqual(receipt['control'], 'reversed_fix_hunks')
         self.assertEqual(receipt['reversed_files'], ['tools/dev/scene-slot.sh'])
         self.assertEqual(seen, ['echo buggy\n', 'echo fixed\n'])
         self.assertEqual(ledger.load_rows(root)[0]['status'], 'fixed')
 
-    def test_a_tools_row_whose_fix_touches_a_crate_still_needs_a_real_client_check(self):
-        self.scratch_tooling(with_crate=True)
-        runner = self.script_runner()
-        try:
-            self.promote_row(runner)
-        except ledger.Refused as error:
-            self.assertIn('stays inside tools/', str(error))
-        else:
-            self.fail('a tools-only proof must not carry a crate hunk to a fixed row')
+    def test_a_manual_tools_row_still_needs_a_real_client_check(self):
+        self.scratch_tooling()
+        with self.assertRaisesRegex(ledger.Refused, 'client-surface row has no real-client harness ref'):
+            self.promote_row(self.script_runner())
         self.assertIn('status = "open"', ledger.document(self.root))
 
     def test_a_python_only_fix_outside_a_harness_row_still_needs_a_real_client_check(self):
@@ -3328,32 +3319,3 @@ regression = {json.dumps(refs or [self.REF])}
         with self.assertRaisesRegex(ledger.Refused, 'client-surface row has no real-client harness ref'):
             self.promote_row(self.script_runner())
 
-    def test_run_accepts_a_fixed_tooling_row_and_refuses_a_non_tools_receipt(self):
-        root = self.scratch_tooling()
-        text = ledger.document(root).replace('status = "open"', 'status = "fixed"')
-        text += '\npromotion = "docs/bugs/promotions/TOOL.json"\n'
-        ledger.write_rows(root, text)
-        (root / 'docs/bugs/promotions').mkdir(parents=True, exist_ok=True)
-        receipt = {'id': 'TOOL', 'verdict': 'promoted', 'fix_commit': self.fix,
-                   'control': 'tooling_reversal', 'reversed_files': ['tools/dev/scene-slot.sh'],
-                   'kept_test_files': ['tools/harness/test_script.py']}
-        promotion = root / 'docs/bugs/promotions/TOOL.json'
-        promotion.write_text(json.dumps(receipt))
-        python = {('tools.harness.test_script', 'ScriptTests.test_guard'): (ledger.GREEN, '', None)}
-        with patch.object(regressions, 'REPO_ROOT', root), \
-             patch.object(regressions, 'BASE_FIXED', frozenset()), \
-             patch.object(ledger, '_run_python', return_value=python):
-            try:
-                details = regressions.run(profiles.ProfileContext(self.artifacts))
-            except ValueError as error:
-                self.fail(f'a fixed tools-only python row must not need a real-client check: {error}')
-            self.assertEqual(details['fixed'], 1)
-            receipt['reversed_files'] = ['crates/demo/src/lib.rs']
-            promotion.write_text(json.dumps(receipt))
-            with self.assertRaisesRegex(ValueError, 'not a tools/-only fix'):
-                regressions.run(profiles.ProfileContext(self.artifacts))
-            receipt['reversed_files'] = ['tools/dev/scene-slot.sh']
-            receipt['control'] = 'reversed_fix_hunks'
-            promotion.write_text(json.dumps(receipt))
-            with self.assertRaisesRegex(ValueError, 'needs a real-client check'):
-                regressions.run(profiles.ProfileContext(self.artifacts))
