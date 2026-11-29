@@ -1,0 +1,56 @@
+{
+  "id": "LEDGER-PROMOTE-STAMPS-A-ROW-WHILE-MAIN-MOVES",
+  "verdict": "promoted",
+  "fix_commit": "patch:af102d3c34df0df9caaa4194af247b57cbdfbfd07c05dc77c25a293baaa0d076",
+  "fix_commit_full": "patch:af102d3c34df0df9caaa4194af247b57cbdfbfd07c05dc77c25a293baaa0d076",
+  "promoted_at": "2026-11-29T11:32:27+00:00",
+  "tree_head": "bfb2e79d5a43c61be97735c74f74cdff876a62fa",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "06434ad63c6d47bd1807e819e17afbbc26d1aad34e118c8392d8f3908c2f280f",
+  "control_tree_head": "bfb2e79d5a43c61be97735c74f74cdff876a62fa",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "af102d3c34df0df9caaa4194af247b57cbdfbfd07c05dc77c25a293baaa0d076",
+  "reversed_files": [
+    "tools/harness/ledger.py"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "python:tools.harness.test_regressions:LedgerToolTests.test_a_tree_that_moves_during_the_promotion_is_refused": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/tools/harness/test_regressions.py",
+        "line": 2181,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.harness.test_regressions:LedgerToolTests.test_a_tree_that_moves_during_the_promotion_is_refused": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19674,
+      "after": 19674,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/MainBatchPromote/.analysis/validation/20261129T112857-ledger-promote-0iiry2zq"
+}

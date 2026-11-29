@@ -1,0 +1,15 @@
+F
+======================================================================
+FAIL: test_a_tree_that_moves_during_the_promotion_is_refused (tools.harness.test_regressions.LedgerToolTests.test_a_tree_that_moves_during_the_promotion_is_refused)
+A commit landing in the promoted checkout mid-run must not be stamped by a stale receipt.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/tools/harness/test_regressions.py", line 2181, in test_a_tree_that_moves_during_the_promotion_is_refused
+    self.fail('a promotion must not stamp a row for a tree that moved under it')
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: a promotion must not stamp a row for a tree that moved under it
+
+----------------------------------------------------------------------
+Ran 1 test in 0.126s
+
+FAILED (failures=1)
