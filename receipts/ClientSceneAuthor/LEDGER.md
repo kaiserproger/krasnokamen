@@ -66,4 +66,13 @@ The separate dirty control worktrees are `wt/ClientSceneAuthorSlime` (the two sl
 
 ## CLIENT-BED-DEFAULT-TEXTURE-PATH
 
-`client:109ec84a` removes unused bed block-entity rigs and their dispatch; its commit states the 26.3 registry has no `minecraft:bed` block entity and the normal placed/item bed uses resource-graph block models instead. The reported defect is a catalog well-formedness test failing on an unreachable texture, not an observed bed frame. A normal 26.3 placed-bed scene would exercise the same block-model route on both sides and cannot honestly be counted as a negative graphical witness for that deletion. No graphical ref registered.
+The reported defect is a catalog failure in obsolete rigs, not a bed pixel mismatch. Following Main's instruction, `harness:scene-shot:native-bed-shipped-assets` observes the actual running client's pinned binary for the embedded rig names and legacy texture string, checks the client root's rig inventory, and reads the red-bed item and model files in the installed resource root. A red bed is also placed and captured, but its pixels are not the assertion.
+
+Both runs used clean core `a22a9e9d593cb0854fb7c130ebc7396adbe719e0`, the same server pin and fixed client as above. Control worktree `wt/ClientSceneAuthorBed` restores the two rig files from `109ec84a^`; its pinned binary actually contains both rig names and `entity/bed/red.png` (pin `085bbf0bceca-e3a5947e-client-x86_64-unknown-linux-gnu-incr`). The fixed pin contains none of those three strings.
+
+| Arm | Run under `.analysis/validation/` | Result | Rig names in binary / source | Bed item halves |
+| --- | --- | --- | --- | --- |
+| Control | `20261129T061455-native-bed-shipped-assets-tys_czsw` | failed at `bed_shipped_assets_match_263` | both present | both present |
+| Fixed | `20261129T061517-native-bed-shipped-assets-cgocv_p7` | passed | both absent | both present |
+
+Scoped scene tests listed above passed again (5 tests) on `a22a9e9d59`. These are not promotion receipts: the control restores the asset subset, not all of `109ec84a`; it is dirty, the server was not ledger-built, and this receipt changes core HEAD. The ledger row stays open. The asset assertion is explicitly not a pixel-parity claim.
