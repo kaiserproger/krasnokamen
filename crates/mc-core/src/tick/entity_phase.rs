@@ -113,7 +113,7 @@ pub(super) struct MoveWrite {
     pub(super) wall_climbing: bool,
     pub(super) horizontal_impulse: [f64; 2],
     /// Only a newly acquired target needs serial memory writeback.
-    pub(super) chase_target: crate::target_grid::Nearest,
+    pub(super) chase_target: mc_target_grid::Nearest,
 }
 
 #[derive(Default)]
@@ -497,8 +497,8 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
     laps.lap("zoglin_targets");
     // Chase searches per class this tick (over-counted: not every chaser
     // thinks). Only a class with many consumers pays for an index; the rest
-    // scan linearly as before (see target_grid.rs for boundary and fence).
-    let grid = crate::target_grid::TargetGrid::for_consumers;
+    // scan linearly as before (see mc-target-grid for boundary and fence).
+    let grid = mc_target_grid::TargetGrid::for_consumers;
     let mut player_grid = grid(&targets, consumers[0]);
     let mut piglin_grid = grid(&piglin_targets, consumers[1]);
     let mut villager_grid = grid(&villagers, consumers[2]);

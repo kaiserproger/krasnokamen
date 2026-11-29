@@ -1,0 +1,12 @@
+{
+  "core_assertion_macros": 27823,
+  "core_test_ignore_attributes": 5594,
+  "sorted_list_lines": 5585,
+  "sorted_list_registered_tests": 5583,
+  "sorted_list_sha256": "513fd8b4b3182672cccbf643c7187af59226c91e9ed1e6b4d632a66f8a20f673",
+  "target_assertion_macros": 18,
+  "target_production_lines": 314,
+  "target_scoped_tests_passed": 8,
+  "target_test_attributes": 8,
+  "target_test_lines": 371
+}

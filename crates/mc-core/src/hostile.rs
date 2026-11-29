@@ -13,12 +13,12 @@ use crate::boundary::ExplosionEvent;
 use crate::entities::{EntityKind, EntitySlot};
 use crate::intent::{Footprint, Intent, IntentKind};
 use crate::natural_spawn::Rng;
-use crate::target_grid::TargetGrid;
 use crate::tick::TickState;
 use mc_blueprint::{GoalKind, MobBlueprint};
 use mc_data::entity_data_value::EntityDataValue;
 use mc_domain::EntityId;
 use mc_survival::Difficulty;
+use mc_target_grid::TargetGrid;
 
 /// A skeleton backs off from a target closer than this (vanilla
 /// `RangedBowAttackGoal` strafes back inside a quarter of its squared radius).
@@ -78,7 +78,7 @@ pub struct HostileState {
     bows: HashMap<EntityId, BowDraw>,
     /// Goal-based chase memory only; rebuilt from live rows each tick, never
     /// persisted or used as a wake subscription.
-    pub(crate) targets: rustc_hash::FxHashMap<EntityId, (crate::target_grid::Target, f64)>,
+    pub(crate) targets: rustc_hash::FxHashMap<EntityId, (mc_target_grid::Target, f64)>,
     pub(crate) native: crate::special_mobs::Runtime,
     pub(crate) battle: crate::battle::BattleState,
     pub(crate) events: Vec<crate::boundary::EntityEvent>,
@@ -177,7 +177,7 @@ pub(crate) fn refresh_targets(state: &mut TickState) {
                 }
             }
             *at = state.entities.pos(victim);
-            *dist = crate::target_grid::distance(state.entities.pos(slot), *at);
+            *dist = mc_target_grid::distance(state.entities.pos(slot), *at);
             *dist <= f64::from(state.entities.row(slot).sight_range)
         })();
         if !keep {
@@ -416,7 +416,7 @@ fn nearest(
     if let Some(&((target, _), _)) = state.hostile.targets.get(&actor) {
         let slot = state.entities.slot_of(target)?;
         let at = state.entities.pos(slot);
-        let dist = crate::target_grid::distance(from, at);
+        let dist = mc_target_grid::distance(from, at);
         return (dist <= reach).then_some((at, dist));
     }
     targets

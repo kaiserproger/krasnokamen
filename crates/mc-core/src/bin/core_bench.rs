@@ -22,11 +22,11 @@
 //! Horde optimization boundary (`horde100`, `horde1000`: 10k zombies, 5k villagers
 //! and 100/1000 invulnerable survival players in one flat arena; `peaceful100`:
 //! the no-regression scene with 50k villagers, 20k cows and no hostile mob): chaser target
-//! search through the per-tick TargetGrid (target_grid.rs, ADR 0013) instead of a
+//! search through the per-tick TargetGrid (mc-target-grid, ADR 0013) instead of a
 //! linear scan of every player and villager per thinking zombie. Compare
 //! `phases.entity` p50/p99 of a `--label before` and `--label after` run; the
 //! scene drives ordinary run_tick and fences population and zombie movement.
-//! Removal path: see target_grid.rs.
+//! Removal path: see mc-target-grid.
 
 use std::time::Instant;
 

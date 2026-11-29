@@ -83,5 +83,5 @@ pub(crate) fn valid(state: &TickState, actor: EntityId, partner: EntityId, child
         return false;
     }
     offspring(&state.registry, first, second) == Some(child)
-        && crate::target_grid::distance(state.entities.pos(a), state.entities.pos(b)) < 3.0
+        && mc_target_grid::distance(state.entities.pos(a), state.entities.pos(b)) < 3.0
 }

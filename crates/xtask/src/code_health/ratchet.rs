@@ -202,6 +202,7 @@ pub(super) const CEILINGS: Ceilings = Ceilings {
         "mc-light",
         "mc-placement",
         "mc-survival",
+        "mc-target-grid",
         "mc-villager",
     ],
 };

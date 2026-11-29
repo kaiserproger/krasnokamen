@@ -6,7 +6,7 @@ pub(crate) fn run(
     intents: &mut Vec<Intent>,
     id: EntityId,
     kind: GoalKind,
-    targets: &crate::target_grid::TargetGrid<'_>,
+    targets: &mc_target_grid::TargetGrid<'_>,
     attack: &mut Attack,
 ) {
     let Some(slot) = state.entities.slot_of(id) else {
@@ -417,7 +417,7 @@ fn drink(
     id: EntityId,
     slot: EntitySlot,
     attack: &mut Attack,
-    targets: &crate::target_grid::TargetGrid<'_>,
+    targets: &mc_target_grid::TargetGrid<'_>,
 ) -> bool {
     if let Some(potion) = attack.drink {
         if state.tick >= attack.deadline {

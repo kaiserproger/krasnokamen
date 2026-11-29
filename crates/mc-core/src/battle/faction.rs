@@ -63,7 +63,7 @@ pub fn retained_enemy(
     if !enemies(unit.faction, enemy.faction) {
         return None;
     }
-    let distance = crate::target_grid::distance(unit.pos, enemy.pos);
+    let distance = mc_target_grid::distance(unit.pos, enemy.pos);
     (distance <= reach).then_some(EnemyTarget {
         id: enemy.id,
         pos: enemy.pos,

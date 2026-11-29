@@ -1,0 +1,155 @@
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/battle/faction.rs:66:    let distance = crate::target_grid::distance(unit.pos, enemy.pos);
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/battle/live_players.rs:360:                distance: crate::target_grid::distance(unit.pos, pos),
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/battle/live_players_tests.rs:206:    // Nearest the centre of the red foot line (infantry left of the spears,
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/battle/mod.rs:40:    CELL_BLOCKS, EnemyTarget, MELEE_ENGAGEMENT_REACH, Query, RETARGET_TICKS, TargetGrid, Unit,
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/battle/mod.rs:74:    grid: TargetGrid,
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/battle/mod.rs:162:/// `TargetGrid::rebuild` probe through `faction_cmp`, so the count is what each
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/battle/retaliation.rs:226:    let distance = crate::target_grid::distance(from, pos);
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/battle/retaliation.rs:449:    grid: &super::TargetGrid,
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/battle/retaliation_tests.rs:487:            crate::target_grid::distance(rider_at, spot)
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/battle/steering.rs:6://! Nearest front points are shared for ten ticks (AoE4 virtual-leader pattern).
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/battle/targeting.rs:47:pub struct TargetGrid {
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/battle/targeting.rs:55:impl TargetGrid {
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/battle/targeting.rs:81:impl TargetGrid {
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/battle/tests.rs:36:    let mut grid = TargetGrid::default();
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/battle/tests.rs:70:    let mut grid = TargetGrid::default();
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/battle/tests.rs:119:    let mut grid = TargetGrid::default();
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/battle/tests.rs:157:        let mut grid = TargetGrid::default();
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/battle/tests.rs:1807:    // Nearest: one block beside him, inside the spear's minimum (0.6 + 1.0).
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/battle/tests.rs:1997:    let mut grid = TargetGrid::default();
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/battle/tests.rs:2008:fn target_grid_publishes_the_ascending_distinct_faction_set() {
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/battle/tests.rs:2014:    let mut grid = TargetGrid::default();
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/bin/core_bench.rs:25://! search through the per-tick TargetGrid (target_grid.rs, ADR 0013) instead of a
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/bin/core_bench.rs:29://! Removal path: see target_grid.rs.
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/command_damage.rs:39:                SelectorKind::Nearest
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/command_damage.rs:40:                | SelectorKind::NearestEntity
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/command_execution.rs:1498:            SelectorKind::Nearest
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/command_execution/selectors.rs:258:        SelectorKind::Nearest | SelectorKind::AllPlayers | SelectorKind::Random
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/command_execution/selectors.rs:273:                        SelectorKind::Entities | SelectorKind::NearestEntity
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/command_execution/selectors.rs:377:        SelectorKind::Nearest | SelectorKind::NearestEntity => SelectorSort::Nearest,
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/command_execution/selectors.rs:382:        SelectorSort::Nearest => candidates.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0))),
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/command_execution/selectors.rs:417:        SelectorKind::Nearest
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/command_execution/selectors.rs:418:            | SelectorKind::NearestEntity
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/command_execution/selectors.rs:449:        Target::Nearest | Target::AllPlayers => selector(
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/command_execution/selectors.rs:453:                kind: if matches!(target, Target::Nearest) {
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/command_execution/selectors.rs:454:                    SelectorKind::Nearest
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/command_execution/selectors.rs:509:        Target::Entity(_) | Target::Executor | Target::Nearest => true,
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/command_execution/selectors.rs:516:                SelectorKind::Nearest
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/command_execution/selectors.rs:517:                    | SelectorKind::NearestEntity
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/command_execution/selectors.rs:538:            SelectorKind::Nearest
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/command_locate.rs:1272:    /// Nearest `#minecraft:dolphin_located` structure site, block coords.
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/command_locate.rs:1801:/// (`Dolphin$DolphinSwimToTreasureGoal.start`: `findNearestMapStructure(tag,
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/commands.rs:108:    Nearest,
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/commands.rs:118:    Nearest,
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/commands.rs:119:    NearestEntity,
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/commands.rs:128:    Nearest,
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/commands.rs:576:        "@p" => return Ok(Target::Nearest),
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/commands.rs:581:        Some(b'p') => SelectorKind::Nearest,
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/commands.rs:582:        Some(b'n') => SelectorKind::NearestEntity,
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/commands.rs:685:                    SelectorKind::Entities | SelectorKind::NearestEntity | SelectorKind::Executor
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/commands.rs:743:                    "nearest" => SelectorSort::Nearest,
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/core/moderation_selector.rs:30:            SelectorKind::Entities | SelectorKind::NearestEntity
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/dimensions_commands.rs:61:        Target::Player(_) | Target::AllPlayers | Target::Nearest => true,
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/dimensions_commands.rs:68:                    | SelectorKind::Nearest
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/dimensions_commands.rs:69:                    | SelectorKind::NearestEntity
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/dimensions_commands.rs:104:    let target = if matches!(target, Target::Nearest) {
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/dimensions_travel.rs:67:        Target::Nearest => Target::Selector(Box::new(crate::commands::Selector {
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/dimensions_travel.rs:68:            kind: crate::commands::SelectorKind::Nearest,
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/dolphin.rs:211:/// structure (`findNearestMapStructure(tag, blockPosition, 50, false)`:
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/entity_life_breeding.rs:86:        && crate::target_grid::distance(state.entities.pos(a), state.entities.pos(b)) < 3.0
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/entity_phase_tests.rs:1022:        players: crate::target_grid::TargetGrid::for_consumers(&targets, 0),
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/entity_phase_tests.rs:1024:            players: crate::target_grid::TargetGrid::for_consumers(&targets, 0),
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/entity_phase_tests.rs:1031:        villagers: crate::target_grid::TargetGrid::for_consumers(&targets, 0),
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/entity_phase_tests.rs:1032:        golem_targets: crate::target_grid::TargetGrid::for_consumers(&targets, 0),
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/entity_phase_tests.rs:1033:        piglin_targets: crate::target_grid::TargetGrid::for_consumers(&targets, 0),
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/entity_phase_tests.rs:1034:        zoglin_targets: crate::target_grid::TargetGrid::for_consumers(&targets, 0),
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/entity_phase_tests.rs:1932:/// Vanilla `Drowned.addBehaviourGoals` (26.1.2) adds a `NearestAttackableTargetGoal`
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/hostile.rs:16:use crate::target_grid::TargetGrid;
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/hostile.rs:81:    pub(crate) targets: rustc_hash::FxHashMap<EntityId, (crate::target_grid::Target, f64)>,
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/hostile.rs:180:            *dist = crate::target_grid::distance(state.entities.pos(slot), *at);
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/hostile.rs:304:    let target_grid = TargetGrid::for_consumers(&targets, specials.len());
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/hostile.rs:336:            Special::Ranged => shoot(state, id, &target_grid),
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/hostile.rs:337:            Special::Swell => swell(state, intents, id, &target_grid, &mut gone),
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/hostile.rs:340:                crate::special_mobs::run(state, intents, id, kind, &target_grid)
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/hostile.rs:407:    targets: &TargetGrid<'_>,
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/hostile.rs:419:        let dist = crate::target_grid::distance(from, at);
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/hostile.rs:548:fn shoot(state: &mut TickState, id: EntityId, targets: &TargetGrid<'_>) {
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/hostile.rs:727:    targets: &TargetGrid<'_>,
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/lib.rs:219:mod target_grid;
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/lib.rs:287:mod target_grid_tests;
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/natural_spawn.rs:393:            &crate::target_grid::TargetGrid::linear(&[]),
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/natural_spawn.rs:402:    let grid = crate::target_grid::TargetGrid::for_consumers(&observers, state.entities.len());
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/natural_spawn.rs:697:    players: &crate::target_grid::TargetGrid<'_>,
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/natural_spawn_audit_s12_tests.rs:54:            &crate::target_grid::TargetGrid::linear(&[]),
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/natural_spawn_audit_s12_tests.rs:63:    let grid = crate::target_grid::TargetGrid::for_consumers(&observers, state.entities.len());
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/projectiles/flight_top100_h02_tests.rs:677:            crate::target_grid::TargetGrid::indexed(&targets)
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/projectiles/flight_top100_h02_tests.rs:679:            crate::target_grid::TargetGrid::linear(&targets)
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/raids_tests.rs:601:/// Vanilla `NearestAttackableTargetGoal` searches 1 tick in 10 and
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/scoreboard.rs:487:        "@p" | "@n" => Target::Nearest,
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/special_mobs/mod.rs:319:    targets: &crate::target_grid::TargetGrid<'_>,
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/special_mobs/mod.rs:488:/// [`target`] over a per-tick [`crate::target_grid::TargetGrid`]: same
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/special_mobs/mod.rs:493:    targets: &crate::target_grid::TargetGrid,
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/special_mobs/raiders.rs:78:/// Vanilla `NearestAttackableTargetGoal` default `randomInterval`
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/special_mobs/raiders.rs:80:/// 1/10 per tick (javap `NearestAttackableTargetGoal.canUse`).
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/special_mobs/raiders.rs:141:    targets: &crate::target_grid::TargetGrid,
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/special_mobs/raiders.rs:209:    let grid = crate::target_grid::TargetGrid::for_consumers(&targets, ids.len());
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/special_mobs/shooters.rs:9:    targets: &crate::target_grid::TargetGrid<'_>,
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/special_mobs/shooters.rs:420:    targets: &crate::target_grid::TargetGrid<'_>,
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/special_mobs_tests.rs:46:        &crate::target_grid::TargetGrid::linear(&targets),
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/target_grid.rs:9://! [`TargetGrid::nearest`] returns exactly what the linear first-minimum scan
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/target_grid.rs:13://! [`TargetGrid::nearest`] by its linear loop (identical result) and delete this
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/target_grid.rs:29:pub(crate) const MIN_CONSUMERS: usize = 8;
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/target_grid.rs:31:pub(crate) struct TargetGrid<'a> {
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/target_grid.rs:66:impl<'a> TargetGrid<'a> {
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/target_grid.rs:82:        if consumers >= MIN_CONSUMERS {
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/target_grid.rs:250:    /// Nearest accepted target within `range` blocks (3D distance).
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/target_grid.rs:295:pub(crate) type Nearest = Option<(Target, f64)>;
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/target_grid.rs:297:impl TargetGrid<'_> {
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/target_grid.rs:303:        best: &mut Nearest,
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/target_grid_tests.rs:1://! TargetGrid must return exactly what the linear scans it replaced returned.
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/target_grid_tests.rs:3:use crate::target_grid::{Nearest, Target, TargetGrid, distance};
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/target_grid_tests.rs:49:fn linear_chain(classes: &[Class], from: [f64; 3], range: f64) -> Nearest {
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/target_grid_tests.rs:50:    let mut nearest: Nearest = None;
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/target_grid_tests.rs:81:            TargetGrid::indexed(&players),
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/target_grid_tests.rs:82:            TargetGrid::indexed(&villagers),
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/target_grid_tests.rs:83:            TargetGrid::indexed(&golems),
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/target_grid_tests.rs:84:            TargetGrid::indexed(&zoglins),
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/target_grid_tests.rs:115:            let mut actual: Nearest = None;
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/target_grid_tests.rs:137:        let grid = TargetGrid::indexed(&targets);
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/target_grid_tests.rs:187:    let grid = TargetGrid::indexed(&targets);
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/target_grid_tests.rs:196:    let lazy = TargetGrid::for_consumers(&targets, 0);
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/target_grid_tests.rs:197:    let built = TargetGrid::for_consumers(&targets, crate::target_grid::MIN_CONSUMERS);
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/target_grid_tests.rs:213:        let indexed = TargetGrid::indexed(&targets);
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/target_grid_tests.rs:214:        let linear = TargetGrid::linear(&targets);
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/target_grid_tests.rs:235:    let grid = TargetGrid::indexed(&targets);
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/target_grid_tests.rs:249:    let grid = TargetGrid::indexed(&targets);
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/target_grid_tests.rs:268:    let linear = TargetGrid::linear(&targets);
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/target_grid_tests.rs:301:            .map(|table| TargetGrid::indexed(table))
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/target_grid_tests.rs:305:            .map(|table| TargetGrid::indexed(table))
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/target_grid_tests.rs:352:    let reference = TargetGrid::for_consumers(&players, queries.len());
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/target_grid_tests.rs:353:    let mut batched = TargetGrid::for_consumers(&players, queries.len());
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/target_grid_tests.rs:362:    let mut quiet = TargetGrid::for_consumers(&[], queries.len());
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/tick/entity_phase.rs:116:    pub(super) chase_target: crate::target_grid::Nearest,
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/tick/entity_phase.rs:500:    // scan linearly as before (see target_grid.rs for boundary and fence).
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/tick/entity_phase.rs:501:    let grid = crate::target_grid::TargetGrid::for_consumers;
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/tick/entity_phase.rs:548:    laps.lap("target_grids");
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/tick/entity_phase/prepare.rs:10:/// `TargetGrid` tie-break, so it must match the dense order exactly.
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/tick/entity_phase/step.rs:24:        &'a rustc_hash::FxHashMap<EntityId, (crate::target_grid::Target, f64)>,
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/tick/entity_phase/step.rs:25:    pub(in crate::tick) players: crate::target_grid::TargetGrid<'a>,
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/tick/entity_phase/step.rs:29:    pub(in crate::tick) villagers: crate::target_grid::TargetGrid<'a>,
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/tick/entity_phase/step.rs:30:    pub(in crate::tick) golem_targets: crate::target_grid::TargetGrid<'a>,
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/tick/entity_phase/step.rs:31:    pub(in crate::tick) piglin_targets: crate::target_grid::TargetGrid<'a>,
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/tick/entity_phase/step.rs:32:    pub(in crate::tick) zoglin_targets: crate::target_grid::TargetGrid<'a>,
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/tick/passive_follow.rs:8:use crate::target_grid::{TargetGrid, distance};
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/tick/passive_follow.rs:14:    pub players: TargetGrid<'a>,
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/tick/spectator.rs:25:        Target::Player(_) | Target::Entity(_) | Target::Executor | Target::Nearest => true,
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/tick/spectator.rs:32:                        | crate::commands::SelectorKind::Nearest
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/tick/spectator.rs:33:                        | crate::commands::SelectorKind::NearestEntity
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/tick/spectator.rs:54:            crate::commands::SelectorKind::Nearest
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/vehicles_tests.rs:1013:        &crate::target_grid::TargetGrid::linear(&[]),
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/villager/shepherd.rs:18:/// Nearest eligible sheep among at most 256 chunk-local sensor entries.
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-core/src/warden_tests.rs:29:        &crate::target_grid::TargetGrid::linear(&targets),
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-edge/src/plan/chunk_frames.rs:243:/// Nearest-first spiral of the Chebyshev square around `center`.
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-placement/src/lib.rs:132:    /// Vanilla `getNearestLookingDirection`: the axis the look vector
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/mc-world-tools/src/pregenerate.rs:164:    // Nearest to the center first: an interrupted run leaves a usable core.
+/run/media/kaiserroman/games/solaris-work/wt/FourthCrateCut/crates/xtask/src/code_health/ratchet.rs:48:    // D124 `EntityId` in mc-domain, 2026-11-27: `target_grid` named only that

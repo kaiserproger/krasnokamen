@@ -216,7 +216,6 @@ pub mod special_mobs;
 mod statistics;
 mod strider;
 pub mod taming;
-mod target_grid;
 pub mod terrain;
 pub mod tick;
 pub(crate) mod tick_budget;

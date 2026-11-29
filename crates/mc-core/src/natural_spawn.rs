@@ -390,7 +390,7 @@ fn run_with(
         state.spawn_census.observer_positions = positions;
         despawn(
             state,
-            &crate::target_grid::TargetGrid::linear(&[]),
+            &mc_target_grid::TargetGrid::linear(&[]),
             &mut rng,
             changes,
             admitted,
@@ -399,7 +399,7 @@ fn run_with(
         return;
     }
     observers.sort_unstable_by_key(|(id, _)| id.0);
-    let grid = crate::target_grid::TargetGrid::for_consumers(&observers, state.entities.len());
+    let grid = mc_target_grid::TargetGrid::for_consumers(&observers, state.entities.len());
     despawn(state, &grid, &mut rng, changes, admitted, min_parallel);
 
     // The disabled-spawn path only needs burn/graze: keep the position
@@ -694,7 +694,7 @@ fn nearest_sq(players: &[[f64; 3]], pos: [f64; 3]) -> f64 {
 
 fn despawn(
     state: &mut TickState,
-    players: &crate::target_grid::TargetGrid<'_>,
+    players: &mc_target_grid::TargetGrid<'_>,
     rng: &mut Rng,
     changes: &mut ChangeSet,
     admitted: Option<Admitted>,

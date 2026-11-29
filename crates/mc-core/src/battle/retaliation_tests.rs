@@ -484,7 +484,7 @@ fn a_jabbed_rider_turns_his_horse_on_the_holder() {
         // him, PovRed at `spot`.
         let away = {
             let rider_at = state.entities.pos(state.entities.slot_of(rider).unwrap());
-            crate::target_grid::distance(rider_at, spot)
+            mc_target_grid::distance(rider_at, spot)
         };
         let due = crate::battle::retarget_due(rider, state.hostile.battle.elapsed_ticks);
         run_tick(&mut state, &[]);

@@ -5,8 +5,8 @@ use super::{ReadRow, StepCtx};
 use crate::boundary::ChunkPos;
 use crate::entities::EntityKind;
 use crate::player::PlayerState;
-use crate::target_grid::{TargetGrid, distance};
 use mc_domain::{ConnectionId, EntityId, Hand};
+use mc_target_grid::{TargetGrid, distance};
 use rustc_hash::FxHashMap;
 use std::collections::BTreeSet;
 

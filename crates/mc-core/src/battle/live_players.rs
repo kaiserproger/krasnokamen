@@ -357,7 +357,7 @@ pub(super) fn in_reach(
             super::faction::in_melee_range(entities, actor, slot, range).then_some(EnemyTarget {
                 id: player,
                 pos,
-                distance: crate::target_grid::distance(unit.pos, pos),
+                distance: mc_target_grid::distance(unit.pos, pos),
             })
         })
         .min_by(|a, b| a.distance.total_cmp(&b.distance))

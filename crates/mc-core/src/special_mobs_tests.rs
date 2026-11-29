@@ -43,7 +43,7 @@ fn advance(
         &mut intents,
         id,
         kind,
-        &crate::target_grid::TargetGrid::linear(&targets),
+        &mc_target_grid::TargetGrid::linear(&targets),
     );
     intents
 }

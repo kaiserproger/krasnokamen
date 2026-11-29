@@ -18,7 +18,7 @@ use rustc_hash::FxHashMap as HashMap;
 use mc_domain::EntityId;
 
 /// One target: entity id and feet position.
-pub(crate) type Target = (EntityId, [f64; 3]);
+pub type Target = (EntityId, [f64; 3]);
 
 /// Smaller tables are always scanned linearly; indexing them costs more than
 /// it saves.
@@ -26,9 +26,9 @@ const MIN_INDEXED: usize = 32;
 
 /// A class needs at least this many consumers in a tick before its index is
 /// built: below that, the O(n) build costs about what the scans it saves cost.
-pub(crate) const MIN_CONSUMERS: usize = 8;
+pub const MIN_CONSUMERS: usize = 8;
 
-pub(crate) struct TargetGrid<'a> {
+pub struct TargetGrid<'a> {
     table: &'a [Target],
     /// Chunk -> (start, len) into `members`; empty when the table is scanned
     /// linearly.
@@ -38,7 +38,7 @@ pub(crate) struct TargetGrid<'a> {
     /// Per-tick consumer-cell broad phases; workers only read these slices.
     batches: HashMap<(i32, i32), Batch>,
     candidates: Vec<u32>,
-    #[cfg(all(test, debug_assertions))]
+    #[cfg(any(test, all(feature = "test-helpers", debug_assertions)))]
     queries: std::sync::atomic::AtomicUsize,
 }
 
@@ -56,7 +56,7 @@ fn cell(pos: [f64; 3]) -> (i32, i32) {
     )
 }
 
-pub(crate) fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
+pub fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
     let dx = b[0] - a[0];
     let dy = b[1] - a[1];
     let dz = b[2] - a[2];
@@ -65,20 +65,20 @@ pub(crate) fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
 
 impl<'a> TargetGrid<'a> {
     /// Plain linear scan of `table`; nothing is built.
-    pub(crate) fn linear(table: &'a [Target]) -> Self {
+    pub fn linear(table: &'a [Target]) -> Self {
         Self {
             table,
             cells: HashMap::default(),
             members: Vec::new(),
             batches: HashMap::default(),
             candidates: Vec::new(),
-            #[cfg(all(test, debug_assertions))]
+            #[cfg(any(test, all(feature = "test-helpers", debug_assertions)))]
             queries: std::sync::atomic::AtomicUsize::new(0),
         }
     }
 
     /// Index for a class with `consumers` searches this tick.
-    pub(crate) fn for_consumers(table: &'a [Target], consumers: usize) -> Self {
+    pub fn for_consumers(table: &'a [Target], consumers: usize) -> Self {
         if consumers >= MIN_CONSUMERS {
             Self::indexed(table)
         } else {
@@ -87,7 +87,7 @@ impl<'a> TargetGrid<'a> {
     }
 
     /// Chunk buckets by counting sort: O(n), ascending table index per chunk.
-    pub(crate) fn indexed(table: &'a [Target]) -> Self {
+    pub fn indexed(table: &'a [Target]) -> Self {
         if table.len() < MIN_INDEXED {
             return Self::linear(table);
         }
@@ -119,12 +119,12 @@ impl<'a> TargetGrid<'a> {
             members,
             batches: HashMap::default(),
             candidates: Vec::new(),
-            #[cfg(all(test, debug_assertions))]
+            #[cfg(any(test, all(feature = "test-helpers", debug_assertions)))]
             queries: std::sync::atomic::AtomicUsize::new(0),
         }
     }
 
-    pub(crate) fn table(&self) -> &'a [Target] {
+    pub fn table(&self) -> &'a [Target] {
         self.table
     }
 
@@ -132,7 +132,7 @@ impl<'a> TargetGrid<'a> {
     /// Different ranges share the largest cell radius; exact distance and the
     /// caller's acceptance predicate still run independently for every mob.
     /// Empty classes do not allocate or walk consumer cells.
-    pub(crate) fn batch(&mut self, queries: impl Iterator<Item = ([f64; 3], f64)>) {
+    pub fn batch(&mut self, queries: impl Iterator<Item = ([f64; 3], f64)>) {
         if self.table.is_empty() {
             return;
         }
@@ -173,20 +173,20 @@ impl<'a> TargetGrid<'a> {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn batch_count(&self) -> usize {
+    #[cfg(any(test, feature = "test-helpers"))]
+    pub fn batch_count(&self) -> usize {
         self.batches.len()
     }
 
-    #[cfg(all(test, debug_assertions))]
-    pub(crate) fn query_count(&self) -> usize {
+    #[cfg(any(test, all(feature = "test-helpers", debug_assertions)))]
+    pub fn query_count(&self) -> usize {
         self.queries.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Table index and score of the lowest-score target (lowest index among
     /// equal scores). `score` returns `None` to reject a target and MUST
     /// reject every target more than `reach` blocks away horizontally.
-    pub(crate) fn nearest(
+    pub fn nearest(
         &self,
         from: [f64; 3],
         reach: f64,
@@ -195,7 +195,7 @@ impl<'a> TargetGrid<'a> {
         if self.table.is_empty() {
             return None;
         }
-        #[cfg(all(test, debug_assertions))]
+        #[cfg(any(test, all(feature = "test-helpers", debug_assertions)))]
         self.queries
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let mut best: Option<(usize, f64)> = None;
@@ -248,7 +248,7 @@ impl<'a> TargetGrid<'a> {
     }
 
     /// Nearest accepted target within `range` blocks (3D distance).
-    pub(crate) fn nearest_within(
+    pub fn nearest_within(
         &self,
         from: [f64; 3],
         range: f64,
@@ -262,7 +262,7 @@ impl<'a> TargetGrid<'a> {
 
     /// Whether any target satisfies a predicate bounded by horizontal `reach`.
     /// Unlike nearest-target selection, existence queries stop at the first hit.
-    pub(crate) fn any(
+    pub fn any(
         &self,
         from: [f64; 3],
         reach: f64,
@@ -292,13 +292,13 @@ impl<'a> TargetGrid<'a> {
 }
 
 /// Running nearest across target classes visited in chain order.
-pub(crate) type Nearest = Option<(Target, f64)>;
+pub type Nearest = Option<(Target, f64)>;
 
 impl TargetGrid<'_> {
     /// Fold this class into `best`: a later class only replaces an earlier
     /// hit when strictly nearer, so ties keep chain order then table order,
     /// exactly like one linear strict-`<` scan over the concatenated tables.
-    pub(crate) fn consider(
+    pub fn consider(
         &self,
         best: &mut Nearest,
         from: [f64; 3],

@@ -298,7 +298,7 @@ microbenchmarks reported 8.65–8.92 ms versus 57.48–58.53 ms for moving-row
 publication; this excludes gameplay, edge and other server work and is not a
 TPS claim. The fence is snapshot and ordering parity (rule 3).
 
-`target_grid.rs` addresses repeated linear scans by building a non-authoritative
+`crates/mc-target-grid/src/lib.rs` addresses repeated linear scans by building a non-authoritative
 per-class nearest-target index only above its consumer and table thresholds.
 Its first-minimum equivalence fence, test and linear fallback are documented in
 the source. Historical release horde measurements with 10k zombies, 5k
