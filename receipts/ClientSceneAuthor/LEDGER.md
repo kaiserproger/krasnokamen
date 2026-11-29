@@ -136,3 +136,16 @@ On clean core `6286f537e16ee4bca7a46230888caa1b80647280`, control `wt/ClientScen
 | Fixed | `20261129T070828-native-v2-map-framed-render-guhhplwv` | passed |
 
 Exploratory frames `20261129T070235-native-v2-map-framed-render-b5cyzu3k` and `20261129T070354-native-v2-map-framed-render-mv83d2fk` were inspected; their upper-region green counts were 0 and 9958. Scoped `python3 -m unittest tools.harness.test_native_promotion_maps` passed 5 tests on this core tree. Earlier setup attempts lacked a real `KRASNOKAMEN_SERVER_VANILLA_DATA_DIR`, and an initial fixture used an out-of-range 510-tick wait; neither reached the repro. The corrected runs use this worktree's actual `data/vanilla` and two 255-tick waits. These are diagnostic, not promotion receipts: the control is dirty, the fix bundles other work, the server was not ledger-built, and this receipt changes core HEAD. The row remains open.
+
+## NATIVE-POTION-IMPACT-EFFECT
+
+`harness:scene-shot:native-potion-impact` summons a splash potion above a stone pad. A read-only loopback observer verifies the actual 2002 LevelEvent on the client's stream; five timed frames are checked for a blue burst against the pre-impact frame. This covers one normal splash and camera, not 2007 or custom colours.
+
+On clean core `db4faad2e537fc20b7e9584239249c68368f0481`, control `wt/ClientSceneAuthorPotion` removes the 2002/2007 dispatch branch while retaining later block-effect code (dirty pin `085bbf0bceca-f3840805-client-x86_64-unknown-linux-gnu-incr`). Fixed client pin is `0941b137f48d-client-x86_64-unknown-linux-gnu-incr`; the server pin is the same as above.
+
+| Arm | Run under `.analysis/validation/` | Result |
+| --- | --- | --- |
+| Control | `20261129T071403-native-potion-impact-jd83upny` | received 2002; failed at `potion_impact_particles_drawn` |
+| Fixed | `20261129T071425-native-potion-impact-g_xsr6a7` | received 2002; passed |
+
+Inspected exploratory frames `20261129T071033-scene-shot-nsoj2xfy` and `20261129T071058-scene-shot-fia9igri` showed 0 versus 7432 added blue pixels in the second post-impact frame. Seven scoped wire/scene tests passed on this tree. This is diagnostic, not a promotion pair: the adapted control is dirty, the integration fix bundles other changes, the server was not ledger-built, and this receipt changes core HEAD. Row remains open.
