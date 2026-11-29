@@ -25,7 +25,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .. import runtime
+from .. import runtime, wal_frame
 from ..profiles import ProfileContext
 from ..runtime import REPO_ROOT
 from . import battle_recovery
@@ -269,10 +269,14 @@ def _respawn_enemy_witness(run_dir: Path, holder_at: list[float] | None,
         return result
     fold = None
     for path in sorted(archive.glob("batch-*.bin")):
-        decoded = battle_recovery.wal_frame(path.name, path.read_bytes())
-        if decoded is None:
+        span = wal_frame.span(path.name)
+        if span is None:
             continue
-        for line in decoded[2].splitlines():
+        try:
+            frame = wal_frame.decode(path.read_bytes(), span)
+        except wal_frame.TornFrame:
+            continue
+        for line in frame.payload.splitlines():
             if b'"Battle' not in line:
                 continue
             for dimension, entry in battle_recovery._visit(json.loads(line)):
