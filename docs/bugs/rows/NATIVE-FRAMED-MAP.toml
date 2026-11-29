@@ -9,5 +9,5 @@ source = "/run/media/kaiserroman/games/solaris-work/receipts/MapMarkers (agent f
 regression = ["client:krasnokamen-client:entities::render_special::item_frame::map_tests::framed_map_uses_received_identity_replacement_and_removal", "client:krasnokamen-client:entities::render_special::item_frame::map_tests::framed_map_quarter_turns_face_outward_on_all_surfaces", "harness:entities:native-v2-map-framed-render"]
 proving_refs = ["harness:entities:native-v2-map-framed-render"]
 proving_assertions = { "harness:entities:native-v2-map-framed-render" = "framed_map_terrain_drawn" }
-fix_commit = "client:83994480"
-repro_check = "candidate: no control - reversing 83994480's item_frame.rs hunks removes ItemFrameResources.maps, which the regression fixture constructs, so the ref stops compiling instead of going red; area=client, real-client check required"
+fix_commit = "client:7c8cd7e0b6dff6598ccf3f556798314e5973a671"
+repro_check = "Isolated client re-land restores framed-map rendering on parent 959303f92f; graphical proof uses native-v2-map-framed-render."
