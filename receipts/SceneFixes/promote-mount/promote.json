@@ -1,0 +1,73 @@
+{
+  "id": "CLIENT-MOUNTED-SCAN-REFUSES-BESIDE-UNHELD-CHUNK",
+  "verdict": "promoted",
+  "fix_commit": "client:8b6728e19178e60516bccbdbaf67fd099e0c0ee2",
+  "fix_commit_full": "8b6728e19178e60516bccbdbaf67fd099e0c0ee2",
+  "promoted_at": "2026-11-29T05:26:12+00:00",
+  "tree_head": "54d921c5a8ab6689be2bd8fc482e017ce5436153",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "client_fix": true,
+  "control_tree": "client",
+  "control": "client_receipt_pair",
+  "negative_control": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/SceneFixes/.analysis/validation/20261129T050025-native-v2-mount-beside-refused-column-8ovi8jw4/result.json",
+    "client_head": "a4b1635a0bb30c3fb57c5734c16f30136667e3e6",
+    "server_binary_sha256": "95ac8d007f94f40d2ba811ba73cce07d103e308406e57880069d65c8fd4a0349",
+    "red": [
+      "harness:entities:native-v2-mount-beside-refused-column"
+    ],
+    "states": {
+      "harness:entities:native-v2-mount-beside-refused-column": "red"
+    }
+  },
+  "restored": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/SceneFixes/.analysis/validation/20261129T050242-native-v2-mount-beside-refused-column-go6mhi_a/result.json",
+    "client_head": "8b6728e19178e60516bccbdbaf67fd099e0c0ee2",
+    "server_binary_sha256": "95ac8d007f94f40d2ba811ba73cce07d103e308406e57880069d65c8fd4a0349",
+    "green": [
+      "harness:entities:native-v2-mount-beside-refused-column"
+    ],
+    "states": {
+      "harness:entities:native-v2-mount-beside-refused-column": "green"
+    },
+    "tree_head": "54d921c5a8ab6689be2bd8fc482e017ce5436153",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/SceneFixes/.analysis/validation/20261129T050242-native-v2-mount-beside-refused-column-go6mhi_a/result.json",
+    "client_head": "8b6728e19178e60516bccbdbaf67fd099e0c0ee2",
+    "server_binary_sha256": "95ac8d007f94f40d2ba811ba73cce07d103e308406e57880069d65c8fd4a0349",
+    "green": [
+      "harness:entities:native-v2-mount-beside-refused-column"
+    ],
+    "states": {
+      "harness:entities:native-v2-mount-beside-refused-column": "green"
+    },
+    "tree_head": "54d921c5a8ab6689be2bd8fc482e017ce5436153",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "client_control_delta": {
+    "fix_patch_id": "2c3cc6688f853ec16c3d054387abcf29c5b9a031",
+    "paths": [
+      "src/player/vehicle.rs"
+    ]
+  },
+  "candidate_refs": {
+    "client:krasnokamen-client:player::vehicle::tests::boat_fluid_box_keeps_exposed_passenger_and_restores_submerged_body": {
+      "state": "green",
+      "detail": ""
+    },
+    "client:krasnokamen-client:player::vehicle::tests::boat_status_resolves_an_unheld_column_as_solid_ground": {
+      "state": "green",
+      "detail": ""
+    },
+    "client:krasnokamen-client:player::vehicle::tests::finish_move_keeps_the_step_over_an_unheld_column": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/SceneFixes/.analysis/validation/20261129T052528-ledger-promote-djzz1m1v"
+}
