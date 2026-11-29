@@ -1,0 +1,56 @@
+{
+  "id": "HARNESS-VOICE-RECONNECT-CAPABILITY-REGISTRATION",
+  "verdict": "promoted",
+  "fix_commit": "patch:8e1c66929a63fd394ffb64be0d5a4cc42bd755b0b0a2e712c5e367db7d6fb943",
+  "fix_commit_full": "patch:8e1c66929a63fd394ffb64be0d5a4cc42bd755b0b0a2e712c5e367db7d6fb943",
+  "promoted_at": "2026-11-29T20:25:45+00:00",
+  "tree_head": "fe0781741590824c957653ec2a260aaedf224cf9",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "535c1966c6897cf3a0052870f2bbd86a6cbde373f7f2fea4590c9cd4c2eb4b9d",
+  "control_tree_head": "fe0781741590824c957653ec2a260aaedf224cf9",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "8e1c66929a63fd394ffb64be0d5a4cc42bd755b0b0a2e712c5e367db7d6fb943",
+  "reversed_files": [
+    "tools/harness/backends/screens_voice_qa.py"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "python:tools.harness.test_screens_voice_qa:ScreensVoiceHelperTests.test_voice_reset_allows_fresh_capability_registration_only_after_reconnect": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/tools/harness/test_screens_voice_qa.py",
+        "line": 176,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.harness.test_screens_voice_qa:ScreensVoiceHelperTests.test_voice_reset_allows_fresh_capability_registration_only_after_reconnect": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19676,
+      "after": 19676,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/HarnessTooling/.analysis/validation/20261129T202200-ledger-promote-a6kh4uzn"
+}

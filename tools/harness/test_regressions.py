@@ -279,6 +279,52 @@ regression = ["python:tools.harness.test_example:Example.test_case"]
                 with self.assertRaisesRegex(ValueError, 'PRUNE.*cargo check'):
                     regressions.run(profiles.ProfileContext(root))
 
+    def test_script_repro_runs_exact_python_check_without_client_or_cargo(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'docs/bugs').mkdir(parents=True)
+            ref = "python:tools.dev.test_scene_slot:ExclusiveWindowSceneSlot.test_exclusive_window_refuses_new_slot"
+            example = f'''[[bug]]
+id = "SCRIPT"
+title = "exclusive-window scene admission must refuse rather than wait"
+area = "harness"
+repro = "script"
+severity = "major"
+status = "fixed"
+source = "tools/dev/scene-slot.sh admitted nested slots inside an exclusive window"
+regression = ["{ref}"]
+'''
+            ledger.write_rows(root, example)
+            ctx = profiles.ProfileContext(root)
+            source = str(Path(__file__).resolve().parents[2])
+            selector = ref.removeprefix('python:').replace(':', '.')
+            run_command = profiles._run_command
+
+            def run_python_only(argv, *args, **kwargs):
+                self.assertEqual(argv[1:], ['-m', 'unittest', selector])
+                return run_command(argv, *args, **kwargs)
+
+            with patch.object(regressions, 'REPO_ROOT', root), \
+                 patch.object(regressions, 'BASE_FIXED', frozenset({'SCRIPT'})), \
+                 patch.dict(os.environ, {'PYTHONPATH': source}), \
+                 patch.object(profiles, '_run_command', side_effect=run_python_only) as command:
+                try:
+                    result = regressions.run(ctx)
+                except ValueError as error:
+                    self.fail(str(error))
+                self.assertEqual(result['fixed'], 1)
+                command.assert_called_once()
+                for area, check, diagnostic in (
+                    ('client', ref, 'only for harness'),
+                    ('gameplay', ref, 'only for harness'),
+                    ('harness', 'cargo:mc-core:some_test', 'needs only exact Python checks'),
+                ):
+                    with self.subTest(area=area, check=check):
+                        ledger.write_rows(root, example.replace('area = "harness"', f'area = "{area}"')
+                                          .replace(ref, check))
+                        with self.assertRaisesRegex(ValueError, diagnostic):
+                            regressions.run(ctx)
+
     def test_player_visible_fix_requires_real_client_check(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

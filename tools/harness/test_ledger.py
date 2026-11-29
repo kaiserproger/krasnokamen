@@ -915,7 +915,10 @@ from battle import pack_loaded_once_per_connection
 
 class PackTest(unittest.TestCase):
     def test_pair(self):
-        assert pack_loaded_once_per_connection([{"actor": "a", "action": 0}])
+        a = {"actor": "a", "action": 0}
+        b = {"actor": "b", "action": 0}
+        assert pack_loaded_once_per_connection([a, b])
+        assert not pack_loaded_once_per_connection([a, a])
 '''
 
 
@@ -1082,14 +1085,14 @@ class LoaderFixTests(unittest.TestCase):
         failure, not an error: the row registers this test as the proving ref of the shape
         (LEDGER-REFUSES-LOADER-FIX-ON-CLIENT-ROW)."""
         self.write_client_row()
-        calls = []
         try:
             promoted = ledger.promote('LOADER-ROW', root=self.root, ctx=self.ctx(),
-                                      loader_runner=self.runner(calls), client_receipt=self.client_receipt())
+                                      client_receipt=self.client_receipt())
         except ledger.Refused as error:
             self.fail(str(error))
         self.assertEqual(promoted['control'], 'loader_reversal')
-        self.assertEqual(calls, [True, False])
+        self.assertEqual(promoted['negative_control'][self.REF]['state'], ledger.RED)
+        self.assertEqual(promoted['restored'][self.REF]['state'], ledger.GREEN)
         self.assertEqual(promoted['graphical_assertions'],
                          {self.GRAPHICAL: ['fabric_screen_service_admitted']})
         self.assertEqual(promoted['client_receipt']['covers'], [self.GRAPHICAL])

@@ -1,0 +1,56 @@
+{
+  "id": "LEDGER-REFUSES-LOADER-FIX-ON-CLIENT-ROW",
+  "verdict": "promoted",
+  "fix_commit": "patch:1835966a579ba5ff02ede2e2464ff0c62cf4cbcd1450ceed49e1b51bfb4e6731",
+  "fix_commit_full": "patch:1835966a579ba5ff02ede2e2464ff0c62cf4cbcd1450ceed49e1b51bfb4e6731",
+  "promoted_at": "2026-11-29T20:21:59+00:00",
+  "tree_head": "fe0781741590824c957653ec2a260aaedf224cf9",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "234c8b7ad938b04f5388f65be251d5ada0e56d27bdb0417ebb1dd1a7305a9f44",
+  "control_tree_head": "fe0781741590824c957653ec2a260aaedf224cf9",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "1835966a579ba5ff02ede2e2464ff0c62cf4cbcd1450ceed49e1b51bfb4e6731",
+  "reversed_files": [
+    "tools/harness/ledger.py"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "python:tools.harness.test_ledger:LoaderFixTests.test_promotes_a_client_surface_row_with_a_bound_graphical_receipt": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/tools/harness/test_ledger.py",
+        "line": 1092,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.harness.test_ledger:LoaderFixTests.test_promotes_a_client_surface_row_with_a_bound_graphical_receipt": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19676,
+      "after": 19676,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/HarnessTooling/.analysis/validation/20261129T201717-ledger-promote-5ynqj7c3"
+}

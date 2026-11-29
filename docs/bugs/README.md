@@ -42,8 +42,8 @@ failing_first = "not recorded"
 - `area`: `gameplay`, `client`, or `harness`, assigned at filing and not changed by fixers.
 - `severity`: `blocker`, `major`, or `minor`; `status`: file as `open`.
 - `source`: repo-relative location or plain description, not an owner-local path.
-- `repro`: `manual`, `client`, `command`, `cargo`, or `source`, according to the original report
-  (`command`: an offline operator command with no client surface).
+- `repro`: `manual`, `client`, `command`, `script`, `cargo`, or `source`, according to the original report
+  (`command`: an offline product CLI; `script`: a repository tooling command with no client-visible symptom).
 - `regression`: a list of green `cargo:<crate>:<exact test path>`,
   `harness:<profile>:<scenario>`, or `harness:<profile>:<verdict>` checks;
   initially it may be empty. Profile verdicts run the windowed native client,
@@ -154,6 +154,15 @@ client can observe that particular behavior, and the rationale for any
 reclassification. Do not reclassify a real-client or manual symptom merely
 because its script has unit tests; split independently observable symptoms into
 separate rows, preserving their original evidence requirements.
+
+Use `repro = "script"` for a reported failure of a repository shell or Python
+command itself (for example, scene-slot admission or an offline ledger
+promotion refusal). Only `area = "harness"` can use this repro. Register exact
+`python:` refs that drive the same tooling path and assert its observable
+result; `ledger promote` still needs a production-hunk reversal and green
+restore. An actual client symptom still requires graphical evidence, even
+if a repository script launched the client. The Cargo requirement for
+offline product commands is unchanged.
 
 Client promotion requires an assertion matching the repro; visual-review
 scenarios require recorded review.

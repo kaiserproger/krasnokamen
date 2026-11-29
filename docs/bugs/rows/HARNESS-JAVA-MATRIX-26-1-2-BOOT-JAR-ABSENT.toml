@@ -1,11 +1,11 @@
 [[bug]]
 id = "HARNESS-JAVA-MATRIX-26-1-2-BOOT-JAR-ABSENT"
-title = "java-matrix 26.1.2 with the stock agent jar (no VanillaEventTransformer) never leaves state_version 0 and the client-ready wait times out before auth; the canonical transformer-enabled agent jar is missing"
+title = "java-matrix 26.1.2 defaults to an obsolete agent jar and times out before client-ready and auth"
 area = "harness"
 repro = "client"
 severity = "major"
 status = "open"
-source = "Split 2026-11-29 out of HARNESS-JAVA-MATRIX-26-1-2-EVENTS-NONE-ADAPTER-TYPEERROR, whose promotion (CorePromote3) proved only the Python event-journal parsing. The stock 26.1.2 Java repro was never run: the canonical transformer-enabled agent jar is absent, so the boot half of that row stayed unverified. Original observation: JavaAuthAck acceptance, receipts/JavaAuthAck/report.md."
-repro_check = "Unverified on current main. Close only after a stock 26.1.2 java-matrix run with the canonical transformer-enabled agent jar reaches client-ready and passes auth; a Python unit ref over the adapter does not observe this boot path."
+source = "Split 2026-11-29 out of HARNESS-JAVA-MATRIX-26-1-2-EVENTS-NONE-ADAPTER-TYPEERROR, whose promotion proved Python event-journal parsing only. The stock 26.1.2 java-matrix boot and auth path was not rerun with the compatible agent. Original observation: JavaAuthAck acceptance, receipts/JavaAuthAck/report.md."
+repro_check = "The default sibling jar is present, but its Premain-Class is dev.solaris.agent.javaagent.SolarisClientAgent, its ClientMcpConfig uses SOLARIS_CLIENT_MCP_* instead of the runtime's KRASNOKAMEN_CLIENT_MCP_*, and it lacks VanillaEventTransformer. The retained Loader d50869792617 build at targets/loader-builds/loader-d508697/java-agent/build/libs/java-agent-1.0.0-rc.2.jar has dev.krasnokamen.agent.javaagent.KrasnokamenClientAgent, the current config keys and the transformer; pin it explicitly with KRASNOKAMEN_JAVA_AGENT_JAR. receipts/JavaAgentLaunch/FINDING.md proves MCP and chat in the stock 26.1.2 scene on that jar, not the java-matrix auth repro. The row stays open without a same-path boot/auth red and green in the live lane."
 regression = []
 failing_first = "reported"

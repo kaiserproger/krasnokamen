@@ -2,6 +2,7 @@ import math
 import os
 import tempfile
 import unittest
+from contextlib import ExitStack
 from pathlib import Path
 from unittest import mock
 
@@ -121,6 +122,42 @@ class ScreensVoiceHelperTests(unittest.TestCase):
             self.assertIn("key_key.voice_chat_group:key.keyboard.g",
                           files.get("options.txt", "").splitlines())
 
+    def voice_reset_verdict(self, disconnected, reconnected):
+        # Stub the display, audio and MCP I/O, not the voice leg's verdict code.
+        # Both versions of the gate accept these same observed MCP snapshots.
+        with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+            patches = {
+                "Run": mock.DEFAULT, "Microphone": mock.DEFAULT, "SoundCapture": mock.DEFAULT,
+                "Recording": mock.DEFAULT, "write_tone": mock.DEFAULT, "wait_svc_connected": mock.DEFAULT,
+                "register": mock.DEFAULT, "wait_play": mock.DEFAULT, "arena": mock.DEFAULT,
+                "place": mock.DEFAULT, "click": mock.DEFAULT, "type_text": mock.DEFAULT,
+                "native_shot": mock.DEFAULT, "java_shot": mock.DEFAULT,
+            }
+            io = stack.enter_context(mock.patch.multiple(qa, **patches))
+            stack.enter_context(mock.patch.object(qa.runtime, "reserve_port", return_value=24454))
+            run = io["Run"].return_value
+            run.__enter__.return_value = run
+            run.root = Path(directory)
+            run.evidence = {}
+            run.server.side_effect = [("voice:25565", None), ("quiet:25565", None)]
+            capture = io["SoundCapture"].return_value
+            run.stack.enter_context.return_value = capture
+            for probe, position in ((capture, "position"), (io["Recording"].return_value, "size")):
+                getattr(probe, position).return_value = 0
+                probe.segment.return_value = {"amplitude": {"440": 0, "660": 0, "880": 0}}
+            run.java.return_value.wait.return_value = {"screen": {"class": "FixtureScreen", "title": "Fixture"}}
+            native = run.native.return_value
+            native.wait.return_value = {"voice": {"registered": True, "server_enabled": True, "listening": True}}
+            native.observe.side_effect = lambda **kwargs: disconnected if kwargs.get("outside_play") else reconnected
+            verdicts = {}
+            qa.voice_leg(mock.Mock(), Path("/unused/server"), 60, verdicts, {})
+            native.call.assert_has_calls([
+                mock.call("minecraft_disconnect"),
+                mock.call("minecraft_connect", {"server_addr": "quiet:25565"}),
+            ])
+            self.assertEqual(run.evidence["native_on_non_voice_server"]["voice"], reconnected["voice"])
+            return verdicts["native_voice_resets_on_non_voice_server"]
+
     def test_voice_reset_allows_fresh_capability_registration_only_after_reconnect(self):
         cleared = {"registered": False, "server_enabled": False, "listening": False}
         advertised = {**cleared, "registered": True}
@@ -133,17 +170,10 @@ class ScreensVoiceHelperTests(unittest.TestCase):
             (cleared, advertised, [], [{"id": "hud/voice_mic"}], False),
         ]
         for before, after, before_hud, after_hud, expected in cases:
-            with self.subTest(before=before, after=after, expected=expected), \
-                 mock.patch.object(qa, "wait_play"), mock.patch.object(qa, "register"), \
-                 mock.patch.object(qa, "native_shot", return_value="quiet.png"):
-                native = mock.Mock()
-                native.observe.side_effect = lambda **kwargs: (
-                    {"voice": before, "ui_nodes": before_hud, "in_play": False}
-                    if kwargs.get("outside_play") else
-                    {"voice": after, "ui_nodes": after_hud, "in_play": True})
-                evidence = {}
-                self.assertEqual(qa.voice_reconnect(native, "quiet:25565", evidence), expected)
-                self.assertEqual(evidence["native_on_non_voice_server"]["voice"], after)
+            with self.subTest(before=before, after=after, expected=expected):
+                disconnected = {"voice": before, "ui_nodes": before_hud, "in_play": False}
+                reconnected = {"voice": after, "ui_nodes": after_hud, "in_play": True}
+                self.assertIs(self.voice_reset_verdict(disconnected, reconnected), expected)
 
     def test_screen_manifest_records_missing_monitor_after_loader_acknowledgement(self):
         for blocks in ([], ["computer:monitor"]):
