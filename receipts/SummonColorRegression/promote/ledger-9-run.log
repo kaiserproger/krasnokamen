@@ -1,0 +1,8 @@
+mem-run: scope -p MemoryMax=12G -p MemorySwapMax=1G -p CPUQuota=800% -p CPUWeight=50 nice=19 exclusive=0 perf=0 cpus=all slice=solaris-heavy.slice target=/run/media/kaiserroman/games/solaris-work/targets/slot-e expect=4096MiB key='cargo nextest run -p mc-core -E (package(mc-core) & test(=command_execution::tests::summon_rejects_malformed_unsupported_and_duplicate_identity_before_spawn)) --ignore-default-filter --no-fail-fast --no-tests=fail --status-level pass'
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s
+────────────
+ Nextest run ID 21462533-a31e-4ce5-9797-cdad16b0cef1 with nextest profile: default
+    Starting 1 test across 2 binaries (5593 tests skipped)
+        PASS [   1.485s] (1/1) mc-core command_execution::tests::summon_rejects_malformed_unsupported_and_duplicate_identity_before_spawn
+────────────
+     Summary [   1.495s] 1 test run: 1 passed, 5593 skipped

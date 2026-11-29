@@ -1,0 +1,77 @@
+{
+  "id": "TEST-SUMMON-UNREAD-NBT",
+  "verdict": "promoted",
+  "fix_commit": "411f649b3aec5b3968016e29cc324ae2a0cb9dca",
+  "fix_commit_full": "411f649b3aec5b3968016e29cc324ae2a0cb9dca",
+  "promoted_at": "2026-11-29T12:01:24+00:00",
+  "tree_head": "38d46e7e34131a3ba9cf32bd4ace78faaaba3ea5",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "5f58565cd2da83d63b0d8985e21914ff0260e76b88e773c06c7ae4d0f7ba7fa7",
+  "control_tree_head": "38d46e7e34131a3ba9cf32bd4ace78faaaba3ea5",
+  "control": "test_hunks",
+  "control_b": {
+    "patch": "docs/bugs/test-only/TEST-SUMMON-UNREAD-NBT-defect.patch",
+    "sha256": "f566114d78fba6cc29f325289844be3ede2fdedbad8e94454c799dcea6eb592d",
+    "proving": [
+      "cargo:mc-core:command_execution::tests::summon_rejects_malformed_unsupported_and_duplicate_identity_before_spawn"
+    ],
+    "negative_control": {
+      "cargo:mc-core:command_execution::tests::summon_rejects_malformed_unsupported_and_duplicate_identity_before_spawn": {
+        "state": "red",
+        "detail": "FAIL",
+        "assertion": {
+          "file": "crates/mc-core/src/command_execution_tests.rs",
+          "line": 2488,
+          "error": "panic",
+          "class": "assertion"
+        }
+      }
+    }
+  },
+  "fix_patch_sha256": null,
+  "reversed_files": [
+    "crates/mc-core/src/command_execution_tests.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:command_execution::tests::summon_rejects_malformed_unsupported_and_duplicate_identity_before_spawn": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/command_execution_tests.rs",
+        "line": 2462,
+        "error": "panic",
+        "class": "assertion"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:command_execution::tests::summon_rejects_malformed_unsupported_and_duplicate_identity_before_spawn": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11188,
+      "after": 11188,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/MainBatchPromote/.analysis/validation/20261129T115113-ledger-promote-jawr53w0"
+}

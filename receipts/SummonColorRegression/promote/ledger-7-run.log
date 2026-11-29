@@ -1,0 +1,30 @@
+mem-run: scope -p MemoryMax=12G -p MemorySwapMax=1G -p CPUQuota=800% -p CPUWeight=50 nice=19 exclusive=0 perf=0 cpus=all slice=solaris-heavy.slice target=/run/media/kaiserroman/games/solaris-work/targets/slot-e expect=4096MiB key='cargo nextest run -p mc-core -E (package(mc-core) & test(=command_execution::tests::summon_rejects_malformed_unsupported_and_duplicate_identity_before_spawn)) --ignore-default-filter --no-fail-fast --no-tests=fail --status-level pass'
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.16s
+────────────
+ Nextest run ID 0e2c7d78-4f81-4a2d-9337-344cd1521070 with nextest profile: default
+    Starting 1 test across 2 binaries (5593 tests skipped)
+        FAIL [   1.402s] (1/1) mc-core command_execution::tests::summon_rejects_malformed_unsupported_and_duplicate_identity_before_spawn
+  stdout ───
+
+    running 1 test
+    test command_execution::tests::summon_rejects_malformed_unsupported_and_duplicate_identity_before_spawn ... FAILED
+
+    failures:
+
+    failures:
+        command_execution::tests::summon_rejects_malformed_unsupported_and_duplicate_identity_before_spawn
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5590 filtered out; finished in 1.38s
+
+  stderr ───
+
+    thread 'command_execution::tests::summon_rejects_malformed_unsupported_and_duplicate_identity_before_spawn' (147177) panicked at crates/mc-core/src/command_execution_tests.rs:2488:9:
+    assertion `left == right` failed: summon cow 2 80 3 {Color:1b}
+      left: 0
+     right: 1
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+────────────
+     Summary [   1.409s] 1 test run: 0 passed, 1 failed, 5593 skipped
+        FAIL [   1.402s] (1/1) mc-core command_execution::tests::summon_rejects_malformed_unsupported_and_duplicate_identity_before_spawn
+error: test run failed
