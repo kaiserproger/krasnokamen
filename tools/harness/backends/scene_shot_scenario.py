@@ -28,7 +28,7 @@ from .scene_shot_checks import (
     check_entity_visuals,
     check_element_emission, check_entity_relative_trajectory, check_gait_spider, check_held_tool_rest,
     check_item_bars, check_pig_saddle, check_pane_gui, check_entity_camel_husk,
-    check_placed_head, check_player_head, check_player_head_registry, check_shade_override,
+    check_placed_head, check_placed_head_listed, check_cape, check_player_head, check_player_head_registry, check_shade_override,
     check_baby_armor, check_baby_armor_shells, check_entity_bogged, check_entity_stray, check_wither_skull_selection, check_pufferfish_uv, check_item_pose, check_entity_fire, check_entity_tnt, check_entity_falling_block, check_entity_lightning,
     check_rig_allay, check_rig_guardian, check_rig_hoglin, check_rig_parity, check_rig_strider,
     check_shelf_clock, check_shield_gui, check_structure_box,
@@ -60,6 +60,8 @@ NAMED_FIXTURES = {
     "native-shelf-clock": "shelf_clock_scene.json",
     "native-entity-visuals": "entity_visuals_scene.json",
     "native-elytra": "elytra_scene.json",
+    "native-cape": "cape_scene.json",
+    "native-placed-head-listed": "player_head_listed_scene.json",
     "native-toast": "toast_scene.json",
     "native-item-bars": "item_bars_scene.json",
     "native-shield-gui": "shield_gui_scene.json",
@@ -206,6 +208,36 @@ def validate_scenario(ctx: ProfileContext, scenario: dict[str, Any] | None = Non
     if "lod_share_terrain_keys" in scenario:
         if type(scenario["lod_share_terrain_keys"]) is not bool or scenario.get("lod_enabled") is not True:
             raise ValueError("lod_share_terrain_keys requires lod_enabled=true and a boolean value")
+    if "forwarder" in scenario:
+        forwarder = scenario["forwarder"]
+        if ctx.client != "native":
+            raise ValueError("forwarder requires --client native")
+        if not isinstance(forwarder, dict) or set(forwarder) - {"secret", "profile", "profile_file"}:
+            raise ValueError("forwarder must be {secret, profile|profile_file}")
+        if not isinstance(forwarder["secret"], str) or len(forwarder["secret"]) < 8:
+            raise ValueError("forwarder.secret must be at least 8 characters")
+        if ("profile_file" in forwarder) == ("profile" in forwarder):
+            raise ValueError("forwarder needs exactly one of profile/profile_file")
+        if "profile_file" in forwarder:
+            relative = forwarder["profile_file"]
+            if not isinstance(relative, str) or ".." in relative.split("/"):
+                raise ValueError("forwarder.profile_file must be a repository path")
+            # The fixture keeps the sessionserver shape: identity plus the single
+            # `textures` property exactly as Mojang published and signed it.
+            raw = json.loads((runtime.REPO_ROOT / relative).read_text())
+            forwarder["profile"] = {
+                "uuid": raw["uuid"],
+                "name": raw["name"],
+                "properties": [raw["property"]],
+            }
+        profile = forwarder["profile"]
+        if not isinstance(profile, dict) or set(profile) != {"uuid", "name", "properties"}:
+            raise ValueError("forwarder.profile must be {uuid, name, properties}")
+        if not isinstance(profile["properties"], list) or not profile["properties"]:
+            raise ValueError("forwarder.profile needs at least one property")
+        from .velocity_forwarder import forwarding_payload
+
+        forwarding_payload({"address": "127.0.0.1", **profile})
     username = scene_username(scenario)
     client_latency_ms = scenario.get("client_latency_ms", 0)
     if type(client_latency_ms) is not int or not 0 <= client_latency_ms <= 5000:
@@ -283,6 +315,13 @@ def run(
         source += f'\n[lod]\nenabled = {str(scenario["lod_enabled"]).lower()}\n'
         if "lod_share_terrain_keys" in scenario:
             source += f'share_terrain_keys = {str(scenario["lod_share_terrain_keys"]).lower()}\n'
+    forwarder = scenario.get("forwarder")
+    if forwarder:
+        if "[proxy]" in source:
+            raise RuntimeError("playable.toml already contains a proxy section")
+        # The backend trusts only a proxy's HMAC-signed player info; forwarder.secret is
+        # the Velocity `forwarding.secret` contents, and velocity mode implies offline auth.
+        source += f'\n[proxy]\nmode = "velocity"\nsecret = {json.dumps(forwarder["secret"])}\n'
     config.write_text(source)
     if scenario.get("world"):
         shutil.copytree(Path(scenario["world"]).expanduser().resolve(), artifact / "world")
@@ -341,6 +380,16 @@ def run(
             proxy = UnloadedEyeProxy(port, artifact)
             client_port = proxy.start()
             script = unloaded_eye_script
+        elif forwarder:
+            from .velocity_forwarder import ForwardingProxy
+
+            proxy = ForwardingProxy(
+                port,
+                forwarder["secret"],
+                {"address": "127.0.0.1", **forwarder["profile"]},
+            )
+            client_port = proxy.start()
+            ctx.client_evidence["forwarder_profile"] = forwarder["profile"]["name"]
         elif client_latency_ms or any(step.get("server_eof") is True for step in scenario["steps"]):
             proxy = LatencyProxy(port, client_latency_ms)
             client_port = proxy.start()
@@ -499,6 +548,10 @@ def run(
                 check_player_head_registry(probe, artifact)
             elif ctx.scenario_id == "native-placed-head":
                 check_placed_head(probe, artifact)
+            elif ctx.scenario_id == "native-placed-head-listed":
+                check_placed_head_listed(probe, artifact)
+            elif ctx.scenario_id == "native-cape":
+                check_cape(probe, artifact)
             elif ctx.scenario_id == "native-dynamic-context":
                 check_dynamic_context(probe, artifact)
             elif ctx.scenario_id == "native-gait-spider":

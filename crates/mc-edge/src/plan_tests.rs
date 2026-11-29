@@ -100,6 +100,109 @@ fn authenticated_roster_replaces_a_provisional_player_object_once() {
     assert!(!is_undelivered(&viewer, entity));
 }
 
+/// MODEL-OPUS-CAPES / MODEL-PLACED-HEAD-PROFILE: the roster entry must carry the
+/// login's signed `textures` property. Vanilla enumerates
+/// `ServerPlayer.getGameProfile()`, and the client decodes its skin, cape, elytra
+/// and the listed-profile head skin from exactly this property; an empty list
+/// leaves every player on the default skin.
+///
+/// The second half is the refused-duplicate shape: a second login of the same profile
+/// (same UUID) registers on its own connection, so neither the active session's entry
+/// nor a teardown of the refused one can cross rows.
+#[test]
+fn roster_player_info_forwards_the_admitted_login_properties() {
+    use mc_protocol::packets::play::PlayerInfoUpdate;
+
+    let mut viewer = viewer_at(1, [8.0, 64.0, 8.0]);
+    let store = Arc::new(crate::profile_store::ProfileProperties::default());
+    let self_uuid = uuid::Uuid::from_u128(1);
+    let other_uuid = uuid::Uuid::from_u128(2);
+    let textures = mc_protocol::packets::login::GameProfileProperty {
+        name: "textures".into(),
+        value: "eyJ0ZXh0dXJlcyI6e30=".into(),
+        signature: Some("c2ln".into()),
+    };
+    store.set(ConnectionId(1), vec![textures.clone()]);
+    viewer.profile_properties = Some(Arc::clone(&store));
+    let roster = PlayerChange::Roster {
+        players: vec![
+            mc_core::dimensions::RosterPlayer {
+                connection: ConnectionId(1),
+                entity: EntityId(1),
+                uuid: self_uuid,
+                name: "Self".into(),
+                game_mode: 0,
+            },
+            mc_core::dimensions::RosterPlayer {
+                connection: ConnectionId(2),
+                entity: EntityId(2),
+                uuid: other_uuid,
+                name: "Other".into(),
+                game_mode: 0,
+            },
+        ]
+        .into(),
+        removed: Arc::from([]),
+    };
+    let packets = plan_player_changes(&[roster], &mut viewer);
+    let update = packets
+        .iter()
+        .find(|packet| packet.id == PlayerInfoUpdate::ID)
+        .expect("roster update is planned");
+    let decoded = PlayerInfoUpdate::decode(&mut &body_of(update)[..]).unwrap();
+    let entry = |uuid: uuid::Uuid| {
+        decoded
+            .entries
+            .iter()
+            .find(|entry| entry.profile_id == uuid)
+            .expect("every roster player is listed")
+    };
+    assert_eq!(
+        entry(self_uuid).properties,
+        vec![textures.clone()],
+        "the admitted login property rides its own tab-list entry"
+    );
+    assert!(
+        entry(other_uuid).properties.is_empty(),
+        "a player without an admitted profile keeps the pre-forwarding shape"
+    );
+
+    // A duplicate login of the same profile on a second connection: the refused session's
+    // row belongs to its own connection, so the active entry keeps its property even after
+    // that connection's teardown.
+    let duplicate = mc_protocol::packets::login::GameProfileProperty {
+        name: "textures".into(),
+        value: "ZHVwbGljYXRl".into(),
+        signature: None,
+    };
+    store.set(ConnectionId(2), vec![duplicate]);
+    store.remove(ConnectionId(2));
+    let packets = plan_player_changes(
+        &[PlayerChange::Roster {
+            players: vec![mc_core::dimensions::RosterPlayer {
+                connection: ConnectionId(1),
+                entity: EntityId(1),
+                uuid: self_uuid,
+                name: "Self".into(),
+                game_mode: 0,
+            }]
+            .into(),
+            removed: Arc::from([]),
+        }],
+        &mut viewer,
+    );
+    let update = packets
+        .iter()
+        .find(|packet| packet.id == PlayerInfoUpdate::ID)
+        .expect("roster update is planned");
+    let decoded = PlayerInfoUpdate::decode(&mut &body_of(update)[..]).unwrap();
+    assert_eq!(
+        decoded.entries[0].properties,
+        vec![textures],
+        "a duplicate login's registration and teardown never touch the active session's row"
+    );
+}
+
 #[test]
 fn player_air_supply_is_reliable_own_metadata_without_world_credit() {
     let mut viewer = viewer_at(1, [8.0, 64.0, 8.0]);

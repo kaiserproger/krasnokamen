@@ -377,6 +377,7 @@ pub(super) fn configured_viewer(
         viewer.recorder = registry.recorders.contains(&connection);
     }
     viewer.dimension_type_ids = server.wire.dimension_type_ids;
+    viewer.profile_properties = Some(Arc::clone(&server.profile_properties));
     if let Some(packets) = crate::recipes::packets_for(&server.hub.current_registry()) {
         viewer.advancements = Arc::clone(&packets.advancements);
     }

@@ -83,6 +83,7 @@ fn server_at(dir: &std::path::Path) -> EdgeServer {
         dashboard: dashboard_state(&cfg),
         cfg,
         connections: Arc::new(ConnectionRegistry::new()),
+        profile_properties: Arc::new(crate::profile_store::ProfileProperties::default()),
         pre_play_addresses: crate::conn_limit::AddressLimiter::new(0, 8),
         pre_play: Arc::new(PrePlayLimit::new(64)),
         tick_stats: Arc::new(TickStats::new()),
@@ -300,6 +301,7 @@ async fn deop_reaches_rejoining_native_session() {
         new,
         uuid,
         "Alex".into(),
+        Vec::new(),
         "127.0.0.1".parse().unwrap(),
         mc_core::boundary::ClientSettings {
             view_distance: 2,
@@ -337,6 +339,7 @@ async fn deop_reaches_every_registered_session_for_one_uuid() {
         native,
         uuid,
         "Alex".into(),
+        Vec::new(),
         "127.0.0.1".parse().unwrap(),
         mc_core::boundary::ClientSettings {
             view_distance: 2,
@@ -387,6 +390,7 @@ async fn joining_session_and_deop_keep_native_permission_order() {
         id,
         uuid,
         "Alex".into(),
+        Vec::new(),
         "127.0.0.1".parse().unwrap(),
         mc_core::boundary::ClientSettings {
             view_distance: 2,
@@ -516,6 +520,7 @@ async fn deop_between_snapshot_and_registration_reaches_native_join() {
         id,
         uuid,
         "Alex".into(),
+        Vec::new(),
         "127.0.0.1".parse().unwrap(),
         mc_core::boundary::ClientSettings {
             view_distance: 2,
@@ -555,6 +560,7 @@ async fn deop_between_join_submission_and_late_registration_keeps_native_level()
         id,
         uuid,
         subject.into(),
+        Vec::new(),
         "127.0.0.1".parse().unwrap(),
         mc_core::boundary::ClientSettings {
             view_distance: 2,

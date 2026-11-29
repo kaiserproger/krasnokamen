@@ -37,6 +37,7 @@ fn fixture(require_plugin_login: bool) -> (EdgeServer, std::path::PathBuf) {
         dashboard: dashboard_state(&cfg),
         cfg,
         connections: Arc::new(ConnectionRegistry::new()),
+        profile_properties: Arc::new(crate::profile_store::ProfileProperties::default()),
         pre_play_addresses: crate::conn_limit::AddressLimiter::new(0, 8),
         pre_play: Arc::new(PrePlayLimit::new(64)),
         tick_stats: Arc::new(TickStats::new()),

@@ -1109,6 +1109,122 @@ def check_placed_head(probe: ProbeSteps, artifact: Path) -> None:
     probe.check("placed_head_hat_layer_pixels", hat > 100)
 
 
+def check_cape(probe: ProbeSteps, artifact: Path) -> None:
+    """MODEL-OPUS-CAPES: a published profile cape is drawn on the third-person avatar.
+
+    The avatar wears nothing on its chest, so the only `ArmorCutoutNoCull` slice of the
+    entity pass is the cape rig (`minecraft:cape#main`: one cube, six quads, 36 indices,
+    `cape.json` origin [-5,0,0] size [10,16,0.3] → 0.625 x 1.0 x 0.01875 blocks before the
+    lean; the mesher's own face offset adds at most ~0.012). With an elytra worn the same
+    slice must be gone (vanilla hides the cape under an elytra) and the wings drawn.
+    """
+    shots = _qa._load_shots(probe, artifact, ("cape-back", "cape-back-idle", "cape-elytra"))
+    ref = shots["cape-back"][0]
+    for name in ("cape-back-idle", "cape-elytra"):
+        frame = shots[name][0]
+        probe.check(f"{name}_camera_unchanged", all(
+            abs(a - b) < 0.01 for a, b in zip(ref["camera_position"], frame["camera_position"])
+        ) and abs(ref["yaw"] - frame["yaw"]) < 0.01 and abs(ref["pitch"] - frame["pitch"]) < 0.01)
+
+    def cape_layers(shot):
+        extraction = shots[shot][0].get("entity_extraction") or {}
+        layers = extraction.get("entity_layer_geometry") or []
+        cape = [layer for layer in layers
+                if str(layer.get("material") or "") == "ArmorCutoutNoCull"
+                and int(layer.get("indices") or 0) > 0]
+        return layers, cape
+
+    layers, cape = cape_layers("cape-back")
+    elytra_layers, elytra_cape = cape_layers("cape-elytra")
+    probe.report["cape_layers"] = layers
+    probe.report["cape_elytra_layers"] = elytra_layers
+    spans = [round(float(cape[0]["max"][axis]) - float(cape[0]["min"][axis]), 4)
+             for axis in range(3)] if cape else None
+    probe.report["cape_layer_count"] = len(cape)
+    probe.report["cape_layer_indices"] = int(cape[0].get("indices") or 0) if cape else 0
+    probe.report["cape_layer_quads"] = int(cape[0].get("quads") or 0) if cape else 0
+    probe.report["cape_layer_spans"] = spans
+    probe.report["cape_layer_uv_digest"] = int(cape[0].get("uv_digest") or 0) if cape else 0
+    probe.report["cape_texture_layer"] = int(cape[0].get("layer") or 0) if cape else None
+    # The avatar's own body is `EntityCutout`; the cape is a separate slice and region.
+    probe.report["cape_skin_layers"] = [
+        entry for entry in layers if str(entry.get("material") or "") == "EntityCutout"]
+    probe.report["cape_back_roi"] = [556, 296, 724, 476]
+    probe.report["cape_back_changed_pixels"] = _changed(
+        shots["cape-back"][1], shots["cape-elytra"][1], (556, 296, 724, 476))
+    probe.report["visual_review_required"] = [
+        "Inspect cape-back/cape-elytra: the slice proves the cape rig and its region, the frame shows the cape.",
+    ]
+
+    probe.check("cape_layer_present", len(cape) == 1)
+    if spans is not None:
+        probe.check("cape_layer_indices",
+                    int(cape[0].get("indices") or 0) == 36 and int(cape[0].get("quads") or 0) == 6)
+        # Authored 10 x 16 x 0.3 px cube: the x span cannot come from any other rig slice.
+        probe.check("cape_layer_spans", 0.60 <= spans[0] <= 0.68 and 0.90 <= spans[1] <= 1.10)
+    # Vanilla `CapeLayer` returns early for an elytra: the cape cube must be gone while the
+    # elytra rig (`minecraft:elytra#main`, 12 quads) takes the back.
+    probe.check("cape_hidden_under_elytra",
+                not any(int(layer.get("quads") or 0) == 6 for layer in elytra_cape)
+                and any(int(layer.get("quads") or 0) == 12 for layer in elytra_cape))
+
+
+def check_placed_head_listed(probe: ProbeSteps, artifact: Path) -> None:
+    """MODEL-PLACED-HEAD-PROFILE: a listed, published profile skins the placed head.
+
+    One placed head at one block, replaced in place: an unlisted owner keeps the default
+    skin, then the scene player's own listed PlayerInfo entry (whose admitted login carried
+    deadmau5's Mojang-signed `textures` property through the forwarder) must skin it. Only
+    that property can change the drawn pixels, so the listed frame must differ from the
+    default frame in the same ROI; with the property dropped both frames draw the same
+    Steve skin.
+
+    The shell is observed at the block-entity pass: `block_entity_indices == 72` is the
+    `player_head` rig's twelve quads (head cube + hat cube), the same rig the unit ref
+    covers, in both frames.
+    """
+    shots = _qa._load_shots(
+        probe, artifact, ("head-empty", "head-default", "head-listed", "head-listed-idle"))
+    ref = shots["head-empty"][0]
+    for name in ("head-default", "head-listed", "head-listed-idle"):
+        frame = shots[name][0]
+        probe.check(f"{name}_camera_unchanged", all(
+            abs(a - b) < 0.01 for a, b in zip(ref["camera_position"], frame["camera_position"])
+        ) and abs(ref["yaw"] - frame["yaw"]) < 0.01 and abs(ref["pitch"] - frame["pitch"]) < 0.01)
+    box = (580, 520, 700, 655)
+    default = _changed(shots["head-default"][1], shots["head-empty"][1], box)
+    listed = _changed(shots["head-listed"][1], shots["head-default"][1], box)
+    idle = _changed(shots["head-listed-idle"][1], shots["head-listed"][1], box)
+    probe.report["head_listed_roi"] = list(box)
+    probe.report["head_listed_changed_pixels"] = {
+        "default_vs_empty": default, "listed_vs_default": listed, "listed_idle": idle}
+    shell = {}
+    for name in ("head-empty", "head-default", "head-listed"):
+        extraction = shots[name][0].get("entity_extraction") or {}
+        shell[name] = {
+            "block_entities": extraction.get("block_entities"),
+            "indices": extraction.get("block_entity_indices"),
+        }
+    probe.report["head_shell"] = shell
+
+    # `deadmau5`'s published skin is white with a blue hood. Count only coordinates that are
+    # blue in the listed frame and not in the default frame at the same pixel, so the sky
+    # behind the head cancels out and no threshold is fitted between two runs.
+    def blue(pixel):
+        r, g, b = pixel[:3]
+        return b > 150 and b > r + 50
+
+    hood = sum(1 for before, after in zip(shots["head-default"][1].crop(box).getdata(),
+                                          shots["head-listed"][1].crop(box).getdata())
+               if blue(after) and not blue(before))
+    probe.report["head_listed_hood_pixels"] = hood
+    probe.check("head_default_renders", default > 100)
+    probe.check("head_shell_draws_head_and_hat",
+                shell["head-default"]["indices"] == 72 and shell["head-listed"]["indices"] == 72)
+    probe.check("head_listed_published_skin", listed > 100)
+    probe.check("head_listed_published_hood", hood > 200)
+
+
 def check_player_head(probe: ProbeSteps, artifact: Path) -> None:
     """Placed/worn offline heads and the contrasting authored hat layer."""
     shots = _qa._load_shots(probe, artifact, ("head-empty", "head-block", "head-worn", "head-none"))

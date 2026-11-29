@@ -1256,6 +1256,33 @@ SCENARIOS: dict[str, Scenario] = {
         proves="the top-right toast panel is drawn two seconds after Play (dark pixels in the panel's own rectangle) and gone eighteen seconds later",
         limits="one server kind and one toast; the advancement/recipe kinds stay unit-covered",
     ),
+    "native-cape": _entry(
+        id="native-cape", summary="A published profile cape is drawn on the third-person avatar",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-cape", requires=("xvfb",),
+        sources=("tools/harness/cape_scene.json", "tools/harness/backends/scene_shot_checks.py",
+                 "tools/harness/backends/velocity_forwarder.py"),
+        fixture="private native client logged in through a Velocity modern-forwarding stand-in carrying jeb_'s real"
+                " Mojang-signed textures property (SKIN and CAPE); one bare-chested player in third person",
+        proves="the entity pass carries exactly one `ArmorCutoutNoCull` slice of 36 indices / 6 quads with the cape"
+               " cube's authored 0.625 x-span (`cape_layer_indices`, `cape_layer_x_span`), i.e. `minecraft:cape#main`"
+               " drawn from the published cape region; an elytra replaces it",
+        limits="one profile and one camera; the cape's sway and the texture's own pixels are reported, not asserted",
+    ),
+    "native-placed-head-listed": _entry(
+        id="native-placed-head-listed", summary="A listed, published profile skins the placed player head",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-placed-head-listed", requires=("xvfb",),
+        sources=("tools/harness/player_head_listed_scene.json", "tools/harness/backends/scene_shot_checks.py",
+                 "tools/harness/backends/velocity_forwarder.py"),
+        fixture="private native client logged in through a Velocity modern-forwarding stand-in carrying deadmau5's"
+                " real signed textures property; one placed head at one block: an unlisted name, then the listed name",
+        proves="the listed frame's head ROI is the published skin (white/blue palette and a large pixel change against"
+               " the unlisted default-skin frame), so the listed PlayerInfo property reaches the placed head; the"
+               " head+hat shells stay unit-covered",
+        limits="one profile and one camera; the hat cube is the same 12-quad rig in both frames and is transparent in"
+               " parts of the published overlay, so it is not pixel-asserted here",
+    ),
     "native-placed-head": _entry(
         id="native-placed-head", summary="An unresolved placed player head keeps the default skin instead of drawing nothing",
         owner="core:harness", evidence="graphical", profile="scene-shot",

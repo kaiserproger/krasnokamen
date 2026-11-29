@@ -109,6 +109,10 @@ pub struct ViewerState {
     /// Player-only identity baselines, changed by reliable roster events, not
     /// per-entity tick work. Authentication may replace a provisional UUID.
     pub(crate) player_profiles: HashMap<EntityId, uuid::Uuid>,
+    /// Admitted login profile properties by UUID (the pump's view of
+    /// [`crate::profile_store::ProfileProperties`]); `None` in tests keeps the
+    /// pre-forwarding shape, an empty property list per entry.
+    pub(crate) profile_properties: Option<Arc<crate::profile_store::ProfileProperties>>,
     /// Per entity-plan stamp, not snapshot tick: repeated snapshots are normal.
     pub(super) plan_stamp: u64,
     /// Last evaluated snapshot tick, for reconciling a due phase skipped by the pump.
@@ -211,6 +215,7 @@ impl ViewerState {
             tracked_entities: HashMap::default(),
             vehicles: HashMap::default(),
             player_profiles: HashMap::default(),
+            profile_properties: None,
             plan_stamp: 0,
             entity_tick: None,
             entity_interest: entity_interest::EntityInterest::default(),
