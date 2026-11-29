@@ -6,6 +6,9 @@ repro = "cargo"
 severity = "minor"
 status = "open"
 source = "D123UpgradeCell"
-regression = ["cargo:mc-core:settlements::buildings::tests::the_house_certificate_boxes_match_the_footprints_they_inspect"]
+regression = [
+  "cargo:mc-core:settlements::buildings::tests::the_house_certificate_boxes_match_the_footprints_they_inspect",
+  "cargo:mc-core:settlements::buildings::tests::the_level_three_house_certifies_its_hull_but_not_its_open_porch",
+]
 failing_first = "reported"
-repro_check = "Measured and re-classified as NOT a defect by the Opus review of 2f9d54521 (2026-11-25) and re-read on the Integ1 tree: the certificate box is the enclosed hull by construction, not the level's full extent. `house.json` level 3 is 11x9x8 with cert [11,5,7] (identical to level 2), and its 8th z row is an open porch, not a wall row: y=0 one `oak_stairs` step, y=1 two `oak_stairs`, y=2 six open `oak_trapdoors` (shutters), y=3 three inverted `oak_stairs` with two `wall_torch` lights, y=4 the eave beam - there are no posts and no planks in it, so nothing there closes an enclosure (the south wall stands on z=6, `LccDccLcccL` at y=1). The height is likewise shorter (cert 5 against 9 layers), which the same premise would call a second gap. The gate certified level 3 as built (`house.L3_upgrade` and `house.L3_blockmatch` PASS, 20261125T175716). The pinned test `the_house_certificate_boxes_match_the_footprints_they_inspect` documents the difference and stays as a blueprint-data guard. The row needs an owner decision to close; no data changes."
+repro_check = "Opus review of 2f9d54521 (2026-11-25) found that the box describes the enclosed hull; the historical gate certified the authored house (`house.L3_upgrade` and `house.L3_blockmatch` PASS, 20261125T175716). SettlementSupplyBatch at be8222005c98 confirmed the exact geometry guard passed (1/1). A new world-level guard passed with the unchanged [11,5,7] authored hull, and the same level-three inspector rejected a box extended onto the open 8th z row for missing enclosure. The 11x9x8 placed extent is not the inspection contract. No defect reproduced or product reversal; owner disposition pending. See receipts/SettlementSupplyBatch/FINDING.md."

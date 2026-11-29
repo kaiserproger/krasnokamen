@@ -197,6 +197,38 @@ fn the_house_certificate_boxes_match_the_footprints_they_inspect() {
 }
 
 #[test]
+fn the_level_three_house_certifies_its_hull_but_not_its_open_porch() {
+    let mut state = test_state();
+    let blueprint = crate::settlements::blueprints::get(&state.registry, "house").unwrap();
+    let rotation = crate::settlements::blueprints::Rotation::from_quarter_turns(0);
+    let origin = [2, 200, 2];
+    for level in &blueprint.levels {
+        let rotated = level.rotated(rotation);
+        for &cell in &rotated.removals {
+            let [x, y, z] = rotated.world(origin, cell);
+            state.world.set_block(x, y, z, state.registry.states.air);
+        }
+        for &(cell, block) in &rotated.blocks {
+            let [x, y, z] = rotated.world(origin, cell);
+            state.world.set_block(x, y, z, block.0);
+        }
+    }
+    state.world.fold_overlay();
+
+    let hull = blueprint.level(3).unwrap().rotated(rotation).bounds(origin);
+    inspect(&state, BuildingKind::House, 3, hull)
+        .expect("the authored hull meets level-three requirements");
+    let [x, y, z] = hull.max;
+    let with_porch = ScriptWorldBounds::new(hull.min, [x, y, z + 1]).unwrap();
+    let err = inspect(&state, BuildingKind::House, 3, with_porch)
+        .expect_err("including the open porch must not pass enclosure");
+    assert!(
+        err.missing.iter().any(|r| r.description == "enclosure"),
+        "{err:?}"
+    );
+}
+
+#[test]
 fn the_house_upgrade_composition_covers_the_level_two_perimeter() {
     // Design intent (`blueprints.rs:112`): a level's `blocks` are the diff vs the previous level,
     // "whole level for L1". So a finished level-2 house is L1 cells + L2 diff, and the level-2
