@@ -1,0 +1,97 @@
+mem-run: 294G free, below 300G: running slot-gc --delete on idle slots
+mem-run: slot-gc: slot-a: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: foreign 2393, live 30, none 663; 486 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-aa: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-ab: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-ac: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-ad: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-ae: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-af: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-ag: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-b: BUSY (pool lock held), skipped
+mem-run: slot-gc: slot-c: deleted 2 dead units (0.1 GiB), 0 dead incremental dirs (0.0 GiB) and 3 superseded incremental sessions (2.2 GiB); kept units by reason: foreign 2229, live 12, none 339; 23 incremental dirs unattributed (kept)
+mem-run: slot-gc:     removed tree /run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate: 2 units, 0 incremental dirs
+mem-run: slot-gc: slot-d: BUSY (pool lock held), skipped
+mem-run: slot-gc: slot-e: BUSY (pool lock held), skipped
+mem-run: slot-gc: slot-f: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: foreign 224, live 2, none 42; 23 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-g: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-h: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-i: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-j: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-k: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-l: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-m: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-n: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-o: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-p: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-q: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-r: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-s: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-t: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-u: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-v: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-w: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-x: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-y: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-z: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: total: deleted 2.3 GiB
+mem-run: slot-gc: rotation: evicted slot-a incremental dirs (48.4 GiB): free 299.3G < 300G; last use 0.0d ago
+mem-run: scope -p MemoryMax=12G -p MemorySwapMax=1G -p CPUQuota=800% -p CPUWeight=50 nice=19 exclusive=0 perf=0 cpus=all slice=solaris-heavy.slice target=/run/media/kaiserroman/games/solaris-work/targets/slot-a expect=164MiB key='cargo nextest run -p mc-core -E (package(mc-core) & test(=villager::brain::tests::breeding_tests::sixth_resident_can_initiate_the_second_birth)) --ignore-default-filter --no-fail-fast --no-tests=fail --status-level pass'
+   Compiling mc-nbt v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p2-candidate/crates/mc-nbt)
+   Compiling mc-domain v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p2-candidate/crates/mc-domain)
+   Compiling mc-script v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p2-candidate/crates/mc-script)
+   Compiling mc-physics v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p2-candidate/crates/mc-physics)
+   Compiling workspace-features v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p2-candidate/crates/workspace-features)
+   Compiling mc-melee-range v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p2-candidate/crates/mc-melee-range)
+   Compiling mc-data v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p2-candidate/crates/mc-data)
+   Compiling mc-world v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p2-candidate/crates/mc-world)
+   Compiling mc-inventory v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p2-candidate/crates/mc-inventory)
+   Compiling mc-blueprint v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p2-candidate/crates/mc-blueprint)
+   Compiling mc-plugin-host v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p2-candidate/crates/mc-plugin-host)
+   Compiling mc-survival v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p2-candidate/crates/mc-survival)
+   Compiling mc-villager v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p2-candidate/crates/mc-villager)
+   Compiling mc-light v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p2-candidate/crates/mc-light)
+   Compiling mc-worldgen v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p2-candidate/crates/mc-worldgen)
+   Compiling mc-placement v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p2-candidate/crates/mc-placement)
+   Compiling mc-loader v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p2-candidate/crates/mc-loader)
+   Compiling mc-block-ticks v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p2-candidate/crates/mc-block-ticks)
+   Compiling mc-chunk-loader v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p2-candidate/crates/mc-chunk-loader)
+   Compiling mc-core v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p2-candidate/crates/mc-core)
+warning: unused variable: `record`
+    --> crates/mc-core/src/settlements/construction.rs:1709:14
+     |
+1709 |     let Some(record) = state.settlements.get(id) else {
+     |              ^^^^^^ help: if this is intentional, prefix it with an underscore: `_record`
+     |
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `mc-core` (lib) generated 1 warning (run `cargo fix --lib -p mc-core` to apply 1 suggestion)
+warning: `mc-core` (lib test) generated 1 warning (1 duplicate)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 50s
+────────────
+ Nextest run ID 30da3e47-9c30-4409-8ec4-0af9497b9dba with nextest profile: default
+    Starting 1 test across 2 binaries (5587 tests skipped)
+        FAIL [   1.138s] (1/1) mc-core villager::brain::tests::breeding_tests::sixth_resident_can_initiate_the_second_birth
+  stdout ───
+
+    running 1 test
+    test villager::brain::tests::breeding_tests::sixth_resident_can_initiate_the_second_birth ... FAILED
+
+    failures:
+
+    failures:
+        villager::brain::tests::breeding_tests::sixth_resident_can_initiate_the_second_birth
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5584 filtered out; finished in 1.12s
+
+  stderr ───
+
+    thread 'villager::brain::tests::breeding_tests::sixth_resident_can_initiate_the_second_birth' (3843001) panicked at crates/mc-core/src/villager/breeding_tests.rs:284:5:
+    assertion `left == right` failed: the sixth resident can start the second birth
+      left: 6
+     right: 7
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+────────────
+     Summary [   1.144s] 1 test run: 0 passed, 1 failed, 5587 skipped
+        FAIL [   1.138s] (1/1) mc-core villager::brain::tests::breeding_tests::sixth_resident_can_initiate_the_second_birth
+error: test run failed
