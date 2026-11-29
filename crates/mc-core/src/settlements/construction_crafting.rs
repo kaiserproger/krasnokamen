@@ -190,6 +190,7 @@ pub(crate) struct Index {
     has_model_outputs: bool,
     /// Exact single-ingredient grid chains rooted in ordinary stone.
     stone_recipes: Vec<StoneRecipe>,
+    pub(super) torch_fuel: Option<TorchFuel>,
 }
 
 struct FuelInputs<'a> {
@@ -205,6 +206,14 @@ fn take_units(stock: &mut BTreeMap<u32, u64>, item: u32, need: u64) -> u64 {
     let take = (*available).min(need);
     *available -= take;
     take
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct TorchFuel {
+    pub(super) torch: u32,
+    pub(super) coal: u32,
+    pub(super) charcoal: u32,
+    pub(super) yield_count: u32,
 }
 
 #[derive(Debug)]
@@ -325,6 +334,34 @@ impl Index {
             }
         }
         chain
+    }
+
+    fn torch_fuel(&self, items: &mc_data::items::ItemRegistry) -> Option<TorchFuel> {
+        let item = |name| items.id_of(&mc_data::Identifier::parse(name).expect("valid item id"));
+        let (torch, coal, charcoal, stick) = (
+            item("torch")?,
+            item("coal")?,
+            item("charcoal")?,
+            item("stick")?,
+        );
+        let mut fuels = [coal, charcoal];
+        fuels.sort_unstable();
+        let yield_count = self.for_item(torch).iter().find_map(|&candidate| {
+            let recipe = &self.recipes[candidate];
+            let &[a, b] = recipe.ingredients.as_deref()? else {
+                return None;
+            };
+            let a = self.ingredients[a].accepted_items.as_slice();
+            let b = self.ingredients[b].accepted_items.as_slice();
+            ((a == [stick] && b == fuels) || (b == [stick] && a == fuels))
+                .then_some(recipe.count as u32)
+        })?;
+        Some(TorchFuel {
+            torch,
+            coal,
+            charcoal,
+            yield_count,
+        })
     }
 
     /// Subtract the active bill's physical inputs, even when an unrelated
@@ -541,6 +578,7 @@ impl Index {
         {
             index.stone_recipes = index.stone_recipes(stone);
         }
+        index.torch_fuel = index.torch_fuel(items);
         index
     }
 

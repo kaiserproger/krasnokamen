@@ -75,6 +75,15 @@ fn resident(state: &mut TickState, id: SettlementId, profession: VillagerProfess
 
 fn produce_stone(state: &mut TickState, id: SettlementId, tenders: &[EntitySlot], needed: i32) {
     let stone = item(state, "stone");
+    produce_until(state, id, tenders, |state| bank(state, id, stone) >= needed);
+}
+
+fn produce_until(
+    state: &mut TickState,
+    id: SettlementId,
+    tenders: &[EntitySlot],
+    ready: impl Fn(&TickState) -> bool,
+) {
     let chunks: rustc_hash::FxHashSet<_> = crate::villager::smelting::owned_furnaces(state, id)
         .map(|[x, _, z]| mc_world::ChunkPos {
             x: x.div_euclid(16),
@@ -99,9 +108,83 @@ fn produce_stone(state: &mut TickState, id: SettlementId, tenders: &[EntitySlot]
         }
         state.world.fold_overlay();
         state.tick += 20;
-        if bank(state, id, stone) >= needed {
+        if ready(state) {
             break;
         }
+    }
+}
+
+#[test]
+fn autonomous_house_lamps_use_collected_charcoal_without_starving_stone() {
+    for (wood, masonry) in [("birch_log", false), ("oak_log", true)] {
+        let (mut state, worker, _) = setup();
+        let worker = state.entities.slot_of(worker).unwrap();
+        let id = state
+            .entities
+            .row(worker)
+            .villager
+            .as_ref()
+            .unwrap()
+            .settlement
+            .unwrap();
+        cancel_pending(&mut state, id).unwrap();
+        let (log, cobble, wool, torch, charcoal, stone) = (
+            item(&state, wood),
+            item(&state, "cobblestone"),
+            item(&state, "white_wool"),
+            item(&state, "torch"),
+            item(&state, "charcoal"),
+            item(&state, "stone"),
+        );
+        let slots = &mut state.block_entities.get_mut(&CHEST).unwrap().slots;
+        slots.fill(ItemStack::EMPTY);
+        slots[..5].clone_from_slice(&[
+            ItemStack::new(log, 64),
+            ItemStack::new(log, 64),
+            ItemStack::new(cobble, 64),
+            ItemStack::new(cobble, 64),
+            ItemStack::new(wool, 8),
+        ]);
+        if masonry {
+            start_bill(&mut state, id, &[("minecraft:stone", 1)]);
+        }
+        let house = blueprints::get(&state.registry, "house")
+            .unwrap()
+            .level(1)
+            .unwrap();
+        let lamps = house
+            .materials
+            .iter()
+            .find(|&&(item, _)| item == torch)
+            .unwrap()
+            .1;
+        let funded = |state: &TickState| {
+            funded_variant(
+                state,
+                id,
+                &house.materials,
+                &executor::source_images(state, id),
+            )
+            .is_some()
+        };
+        assert!(!funded(&state), "housing starts without lamp materials");
+        produce_until(&mut state, id, &[worker], |state| {
+            bank(state, id, charcoal) > 0 && (!masonry || bank(state, id, stone) > 0)
+        });
+        assert_eq!(
+            bank(&state, id, charcoal),
+            lamps.div_ceil(4) as i32,
+            "{wood}: collect the native furnace's charcoal in the town bank"
+        );
+        assert!(
+            funded(&state),
+            "{wood}: the collected charcoal must fund the House's unchanged torch bill"
+        );
+        assert_eq!(
+            bank(&state, id, stone),
+            i32::from(masonry),
+            "{wood}: the shared furnace must also supply active masonry"
+        );
     }
 }
 
