@@ -959,18 +959,30 @@ fn a_lumber_camp_upgrade_spends_crafted_planks_at_an_existing_floor_cell() {
     let old_floor = block(&state, "minecraft:oak_slab", &[("type", "double")]);
     let new_floor = block(&state, "minecraft:oak_planks", &[]);
     assert_eq!(state.world.block_at(9, 200, 4), Some(old_floor));
-    // Replacing an old floor block credits its canonical loot. The minimal
-    // fixture registry lacks the double-slab loot table used by the server.
-    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla");
-    std::sync::Arc::make_mut(&mut state.registry).loot =
-        crate::registry::CoreRegistry::load(Some(&data))
-            .unwrap()
-            .loot;
     stock(&mut state);
     upgrade_started(&mut state, id, camp);
     let handle = state.settlements.get(id).unwrap().projects[0]
         .structure
         .clone();
+    for _ in 0..128 {
+        attempt(&mut state, id, builder);
+    }
+    assert_eq!(
+        executor::status(&state, id, &handle)
+            .unwrap()
+            .completed_work_units,
+        2,
+        "without canonical loot the replacement must not destroy the old floor"
+    );
+    assert_eq!(state.world.block_at(9, 200, 4), Some(old_floor));
+
+    // Replacing an old floor block credits its canonical loot. Install only
+    // the missing data, so the same stalled project and carry must resume.
+    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla");
+    std::sync::Arc::make_mut(&mut state.registry).loot =
+        crate::registry::CoreRegistry::load(Some(&data))
+            .unwrap()
+            .loot;
     for _ in 0..128 {
         attempt(&mut state, id, builder);
         if state.world.block_at(9, 200, 4) == Some(new_floor) {
