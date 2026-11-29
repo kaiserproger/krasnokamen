@@ -1,7 +1,7 @@
 [[bug]]
 id = "BATTLE-RESTART-FIRST-TICK-TARGET-LOSS"
 title = "On resume, 94-95% of per-unit target slots empty on the first recovered tick because targeting clears a cold-chunk actor's persisted target"
-area = "persistence"
+area = "gameplay"
 severity = "major"
 status = "open"
 source = "A11 restart-custody evidence (receipts/A11BattleResume/FINDING.md): 3/3 SIGKILL/restart rounds on 47330cbbc; custody, formations, identities, positions and windups carried through, but only 4.6-4.9% of actor->target pairs stayed the same on the first recovered tick"
