@@ -1,0 +1,57 @@
+{
+  "id": "LEDGER-NO-PROOF-KIND-FOR-SCRIPT-TOOLING",
+  "verdict": "promoted",
+  "fix_commit": "patch:38136f6efc91928bfe01546eaaab7ff9ad19f13faaa963dba28f576cc58e11f1",
+  "fix_commit_full": "patch:38136f6efc91928bfe01546eaaab7ff9ad19f13faaa963dba28f576cc58e11f1",
+  "promoted_at": "2026-11-29T20:15:42+00:00",
+  "tree_head": "fe0781741590824c957653ec2a260aaedf224cf9",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "41cade281d16583ebf283664a72dbae3715865e05efdda0b7eda89fed39595c1",
+  "control_tree_head": "fe0781741590824c957653ec2a260aaedf224cf9",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "38136f6efc91928bfe01546eaaab7ff9ad19f13faaa963dba28f576cc58e11f1",
+  "reversed_files": [
+    "tools/harness/ledger.py",
+    "tools/harness/regressions.py"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "python:tools.harness.test_regressions:RegressionLedgerTests.test_script_repro_runs_exact_python_check_without_client_or_cargo": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p2-candidate/tools/harness/test_regressions.py",
+        "line": 314,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.harness.test_regressions:RegressionLedgerTests.test_script_repro_runs_exact_python_check_without_client_or_cargo": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19676,
+      "after": 19676,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/HarnessTooling/.analysis/validation/20261129T200554-ledger-promote-t65a2g3q"
+}

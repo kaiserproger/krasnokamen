@@ -727,6 +727,18 @@ def needs_real_client(bug):
 
 
 
+def _script_proof_error(bug, *, require_checks):
+    if bug.get('repro') != 'script':
+        return None
+    if bug.get('area') != 'harness':
+        return 'a script repro is only for harness tooling, not a gameplay or client-surface symptom'
+    refs = bug.get('regression')
+    if (not isinstance(refs, list) or (require_checks and not refs)
+            or any(not isinstance(ref, str) or not ref.startswith('python:') for ref in refs)):
+        return 'a script repro needs only exact Python checks through the same tooling path'
+    return None
+
+
 def is_graphical_ref(ref):
     parts = ref.split(':', 2)
     return len(parts) == 3 and parts[0] == 'harness' and _graphical_check(parts[1], parts[2])
@@ -758,7 +770,7 @@ def run(ctx, *, cargo_junit: Path | None = None):
             errors.append(f'{ident}: invalid area')
         if bug.get('severity') not in ('blocker', 'major', 'minor') or bug.get('status') not in ('open', 'fixed'):
             errors.append(f'{ident}: invalid severity or status')
-        if bug.get('repro') not in ('manual', 'client', 'command', 'cargo', 'source'):
+        if bug.get('repro') not in ('manual', 'client', 'command', 'script', 'cargo', 'source'):
             errors.append(f'{ident}: invalid repro')
         if 'repro_check' in bug:
             repro_checks = bug['repro_check'] if isinstance(bug['repro_check'], list) else [bug['repro_check']]
@@ -817,6 +829,9 @@ def run(ctx, *, cargo_junit: Path | None = None):
         if not isinstance(refs, list) or any(not isinstance(ref, str) for ref in refs):
             errors.append(f'{ident}: regression must be a list of check refs')
             continue
+        script_error = _script_proof_error(bug, require_checks=bug.get('status') == 'fixed')
+        if script_error:
+            errors.append(f'{ident}: {script_error}')
         if 'proving_assertions' in bug and (not isinstance(bug['proving_assertions'], dict) or any(
                 ref not in refs or not isinstance(assertion, str) or not assertion
                 for ref, assertion in bug['proving_assertions'].items())):

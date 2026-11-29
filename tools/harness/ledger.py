@@ -3018,6 +3018,9 @@ def promote(ident, *, root=REPO_ROOT, client_receipt=None, client_control_receip
     row = next((bug for bug in load_rows(root) if bug['id'] == ident), None)
     if row is None:
         raise Refused(f'unknown ledger id {ident}')
+    script_error = regressions._script_proof_error(row, require_checks=True)
+    if script_error:
+        raise Refused(f'{ident}: {script_error}')
     if row['status'] == 'fixed' and not dry_run:
         raise Refused(f'{ident} is already fixed (only --dry-run may re-audit a fixed row)')
     tree_now = tree_fingerprint(root)

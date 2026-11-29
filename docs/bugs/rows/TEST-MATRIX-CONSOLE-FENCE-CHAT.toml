@@ -7,5 +7,5 @@ severity = "minor"
 status = "open"
 source = "/run/media/kaiserroman/games/solaris-work/BUGS.md#TEST-MATRIX-CONSOLE-FENCE-CHAT"
 regression = ["python:tools.harness.matrix_domains.test_commands:DomainContractTests.test_console_acknowledgment_is_never_received_player_chat"]
-repro_check = "Blocked: fix a195a9b05 only ADDS the oracle (the test did not exist before), so control A has no pre-fix test hunk to restore (reversing an added test file is a deletion, unrunnable), and no product behaviour exists to inject as control B. The guard is the test itself; promotion needs a policy decision for added-test rows."
+repro_check = "The original MatrixConsoleFenceNNNNNNNN marker was emitted by the harness as a broadcast say command. ef67d139e switched the fence to a console-only scoreboard query; a195a9b05 added only the reply-filter test, which receives a synthetic leaked marker and does not test the broadcast producer. A control must reverse the producer and observe real client chat (or an equivalent server-to-player packet trace), not remove the added test or merely assert reply filtering."
 failing_first = "reported"
