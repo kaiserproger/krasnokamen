@@ -6,7 +6,9 @@ severity = "minor"
 status = "open"
 source = "ClientQ04 catalog suite observed every_shipped_model_is_well_formed fail because bed_foot.json declares entity/bed/red.png, absent from the supplied 26.3 resources. The broader suite result was 22 passed and 1 failed; focused coverage passes did not replace it. Client tests: entities::solaris_models::tests::every_shipped_model_is_well_formed, entities::solaris_models::tests::obsolete_bed_entity_texture_rigs_are_not_shipped_in_26_3, entities::asset_model_regression_tests::bed_item_uses_resource_model_halves_without_a_legacy_entity_texture."
 repro = "cargo"
-regression = ["client:krasnokamen-client:entities::krasnokamen_models::tests::every_shipped_model_is_well_formed", "client:krasnokamen-client:entities::krasnokamen_models::tests::obsolete_bed_entity_texture_rigs_are_not_shipped_in_26_3", "client:krasnokamen-client:entities::asset_model_regression_tests::bed_item_uses_resource_model_halves_without_a_legacy_entity_texture"]
+regression = ["client:krasnokamen-client:entities::krasnokamen_models::tests::every_shipped_model_is_well_formed", "client:krasnokamen-client:entities::krasnokamen_models::tests::obsolete_bed_entity_texture_rigs_are_not_shipped_in_26_3", "client:krasnokamen-client:entities::asset_model_regression_tests::bed_item_uses_resource_model_halves_without_a_legacy_entity_texture", "harness:scene-shot:native-bed-shipped-assets"]
+proving_refs = ["harness:scene-shot:native-bed-shipped-assets"]
+proving_assertions = { "harness:scene-shot:native-bed-shipped-assets" = "bed_shipped_assets_match_263" }
 failing_first = "reported"
 
 fix_commit = "client:109ec84a"

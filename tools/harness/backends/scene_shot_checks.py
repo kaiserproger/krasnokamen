@@ -8,6 +8,7 @@ module reaches them as ``_qa.<name>`` and never binds them.
 from __future__ import annotations
 
 import json
+import mmap
 import math
 import os
 import shutil
@@ -765,6 +766,38 @@ def check_double_chest_lid(probe: ProbeSteps, artifact: Path) -> None:
     probe.report["double_chest_lid_red_means"] = red_means
     probe.check("double_chest_outer_lids_visible",
                 red_means[0] > red_means[2] + 20 and red_means[1] > red_means[2] + 20)
+
+
+def check_bed_shipped_assets(probe: ProbeSteps, artifact: Path) -> None:
+    """Inspect the running pin's embedded bed rigs and its resource-model graph."""
+    _qa._load_shots(probe, artifact, ("bed-assets",))
+    root_env = os.environ.get("KRASNOKAMEN_CLIENT_ROOT")
+    binary_env = os.environ.get("KRASNOKAMEN_CLIENT_BINARY")
+    resources_env = os.environ.get("KRASNOKAMEN_CLIENT_RESOURCE_ROOT")
+    root = Path(root_env).expanduser().resolve() if root_env else None
+    binary = Path(binary_env).expanduser().resolve() if binary_env else None
+    resources = Path(resources_env).expanduser().resolve() if resources_env else None
+    rig_dir = root / "assets/krasnokamen/models/entity" if root else None
+    probe.check("bed_asset_inputs_available", bool(
+        rig_dir and rig_dir.is_dir() and binary and binary.is_file()
+        and resources and resources.is_dir()))
+    markers = (b"bed_head.json", b"bed_foot.json", b"entity/bed/red.png")
+    with binary.open("rb") as source, mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        embedded = [marker.decode() for marker in markers if data.find(marker) >= 0]
+    present = [name for name in ("bed_head.json", "bed_foot.json") if (rig_dir / name).is_file()]
+    assets = resources / "assets/minecraft"
+    item = json.loads((assets / "items/red_bed.json").read_text())
+    model = item.get("model", {})
+    halves = {entry.get("model") for entry in model.get("models", [])}
+    expected = {"minecraft:block/red_bed_head", "minecraft:block/red_bed_foot"}
+    files = [(assets / f"models/block/red_bed_{half}.json").is_file() for half in ("head", "foot")]
+    probe.report["bed_embedded_legacy_markers"] = embedded
+    probe.report["bed_legacy_rig_files"] = present
+    probe.report["bed_item_models"] = sorted(halves)
+    probe.report["bed_model_files_present"] = files
+    probe.check("bed_shipped_assets_match_263",
+                not embedded and not present and model.get("type") == "minecraft:composite"
+                and expected <= halves and all(files))
 
 
 def check_structure_box(probe: ProbeSteps, artifact: Path) -> None:

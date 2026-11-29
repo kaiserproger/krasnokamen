@@ -1364,6 +1364,15 @@ SCENARIOS: dict[str, Scenario] = {
         proves="both lid tops draw the bright outer planks rather than the dark underside",
         limits="one double chest orientation and camera; open-lid underside and other chest types are not asserted",
     ),
+    "native-bed-shipped-assets": _entry(
+        id="native-bed-shipped-assets", summary="The running client ships the 26.3 bed resource graph",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-bed-shipped-assets", requires=("xvfb",),
+        sources=("tools/harness/bed_assets_scene.json", "tools/harness/backends/scene_shot_checks.py"),
+        fixture="private native client with a red bed placed and held, plus the pinned client binary and resource root",
+        proves="the running pin does not embed obsolete bed entity rigs and the red bed item references both resource-model halves",
+        limits="the assertion inspects the pin, source asset inventory and installed resource graph; the screenshot is not a pixel parity assertion",
+    ),
     "native-element-emission": _entry(
         id="native-element-emission", summary="A model element's light_emission draws full-bright at night",
         owner="core:harness", evidence="graphical", profile="scene-shot",
