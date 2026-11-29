@@ -14,7 +14,7 @@ from .probe_steps import ProbeSteps, container_slot, item_count
 
 SCENARIO_IDS = frozenset({"java-v2-p5-parity", "java-v2-p5-towns", "java-v2-p5-cursor",
                           "java-v2-p5-craft-drag", "java-v2-p5-craft-drag-paced",
-                          "java-v2-p5-shift-double-click"})
+                          "java-v2-p5-shift-double-click", "java-blocking-attack"})
 REQUIRED_TOOLS = frozenset({
     "minecraft_observe", "minecraft_wait_for_state_change", "minecraft_send_chat",
     "minecraft_read_block", "minecraft_wait_for_block_state", "minecraft_use_item_on",

@@ -669,7 +669,7 @@ seed = 81
                 ctx.failure_scenario = failure_scenario(artifact, ctx.scenario_id, error)
                 raise
         elif p5_scenario:
-            from . import java_craft_drag, shift_matrix
+            from . import java_blocking_attack, java_craft_drag, shift_matrix
 
             runners = {
                 "java-v2-p5-towns": java_p5.run_towns,
@@ -679,6 +679,7 @@ seed = 81
                 "java-parrot-jukebox": java_parrot.run,
                 "java-v2-p5-craft-drag-paced": java_craft_drag.run_paced,
                 "java-v2-p5-shift-double-click": shift_matrix.run_java,
+                "java-blocking-attack": java_blocking_attack.run,
             }
             result = runners[ctx.scenario_id](mcp, artifact, timeout)
         elif kind == "entities":

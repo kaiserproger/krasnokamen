@@ -6,8 +6,9 @@ severity = "minor"
 status = "open"
 source = "Stage3 JavaBattleQA (receipts/JavaBattleQA/REPORT.md, P2): blocking-positive-control/weapon-exploration.json — a native click while blocking leaves the cow at 10 health, the MCP attack helper damages the same cow 10→4 with blocking observed before each action; after releasing the shield a native XTest click damages a fresh cow 10→4 (repro blocking-positive-control-command.json)"
 repro = "client"
-regression = ["loader:gradle:java-agent:dev.krasnokamen.agent.javaagent.MinecraftAttackInputTest"]
+regression = ["loader:gradle:java-agent:dev.krasnokamen.agent.javaagent.MinecraftAttackInputTest", "harness:entities:java-blocking-attack"]
 control_files = ["java-agent/src/main/java/dev/krasnokamen/agent/javaagent/MinecraftActionAccess.java"]
 failing_first = "reported"
 fix_commit = "loader:d508697926173402fb8b52ca4a2d90492127c675"
+proving_assertions = { "harness:entities:java-blocking-attack" = "mcp_attack_does_not_damage_blocking" }
 repro_check = "Disassembly of the local Fabric Loom 26.1.2 client jar (sha256 b1b3158572666445eff01e82fad8c7de2e4953db6d354f311730d77a8359d0b0; work-root receipts/CrashHandoffBatch/vanilla-26.1.2-Minecraft.javap.log:5014-5056) confirms Minecraft.handleKeybinds consumes attack clicks without startAttack on the isUsingItem branch. Loader main contains d50869792617, which guards before pick/startAttack. Work-root receipts/LoaderBattleFix/attack-unit-{green,negative-control}.log record the valid Loader reversal; blocking-proof-fresh-target/ records native/helper 10→10 while blocking and each 10→4 after release on separate fresh cows. That one-off diagnostic intentionally exits without a passed harness scenario receipt. The ledger now supports loader: fixes, but still requires a registered graphical acceptance and a passed exact-tree receipt before this client-surface row can promote."

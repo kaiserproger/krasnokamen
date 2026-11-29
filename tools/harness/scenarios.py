@@ -1563,6 +1563,15 @@ SCENARIOS: dict[str, Scenario] = {
         proves="both captured sidecars contain the same observed entity and requested walk phase",
         limits="plain Java 26.3, fixed gait fixture; not native/Java animation parity",
     ),
+    "java-blocking-attack": _entry(
+        id="java-blocking-attack", summary="MCP attack respects the Java client's raised shield",
+        owner="core:harness", evidence="graphical", profile="entities",
+        scenario_id="java-blocking-attack", requires=("xvfb", "sibling:solaris-loader"),
+        sources=("tools/harness/backends/java_blocking_attack.py",),
+        fixture="isolated operator fixture, Java client and three ordinary inputs on fresh cows",
+        proves="native click and MCP attack do not damage the cow while blocking; MCP attack damages a fresh cow after release",
+        limits="one shield, iron sword and client platform; fixture-supplied equipment",
+    ),
     "java-battle-end-camera": _entry(
         id="java-battle-end-camera", summary="Java battle end capture completes before the runner shuts down",
         owner="core:harness", evidence="graphical", profile="java-battle-functional",
