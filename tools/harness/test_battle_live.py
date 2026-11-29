@@ -119,5 +119,17 @@ class MarkerTest(unittest.TestCase):
             {"error": str(caught.exception), "details": {}}))
 
 
+    def test_routed_and_removed_fighters_are_not_standing_enemies(self) -> None:
+        regiments = [{"spec": {"faction": "red"}}, {"spec": {"faction": "blue"}}]
+        member = {"regiment": 1, "id": "e1", "anchor": [1.0, 2.0, 3.0]}
+        self.assertTrue(battle_live._standing_enemy(member, "red", regiments, set()))
+        self.assertFalse(battle_live._standing_enemy(member, "blue", regiments, set()))
+        self.assertFalse(battle_live._standing_enemy(member, "red", regiments, {"e1"}))
+        self.assertFalse(battle_live._standing_enemy({**member, "routing": "retreat"},
+                                                     "red", regiments, set()))
+        self.assertFalse(battle_live._standing_enemy({**member, "anchor": None},
+                                                     "red", regiments, set()))
+
+
 if __name__ == "__main__":
     unittest.main()

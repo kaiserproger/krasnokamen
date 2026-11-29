@@ -399,9 +399,9 @@ def _respawn_enemy_witness(run_dir: Path, holder_at: list[float] | None,
     regiments = battle["formation"]["regiments"]
     own = regiments[hold["regiment"]]["spec"]["faction"]
     distances = []
+    removed = set(fold.get("removed") or [])
     for member in battle["formation"]["members"]:
-        faction = regiments[member["regiment"]]["spec"]["faction"]
-        if faction == own or not member.get("anchor"):
+        if not _standing_enemy(member, own, regiments, removed):
             continue
         anchor = member["anchor"]
         distances.append((((anchor[0] - at[0]) ** 2 + (anchor[1] - at[2]) ** 2) ** 0.5, member["id"]))
@@ -409,6 +409,16 @@ def _respawn_enemy_witness(run_dir: Path, holder_at: list[float] | None,
     # The last image is the freshest reading; a fighter row may vanish on death, so keep the min.
     result["min_enemy_distance"] = round(min(d[0] for d in distances), 2) if distances else None
     return result
+
+
+def _standing_enemy(member: dict[str, Any], own: str, regiments: list[dict[str, Any]],
+                    removed: set[Any]) -> bool:
+    """A fighter the holder can actually see: hostile, anchored, not routed, not removed."""
+    faction = regiments[member["regiment"]]["spec"]["faction"]
+    if faction == own or not member.get("anchor"):
+        return False
+    # Routed and removed fighters are not standing enemies (RESPAWN row:15).
+    return not member.get("routing") and member["id"] not in removed
 
 
 def _camera_gap(camera: dict[str, Any], holder: dict[str, Any]) -> float | None:
