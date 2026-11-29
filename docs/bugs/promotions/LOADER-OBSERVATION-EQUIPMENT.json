@@ -1,0 +1,46 @@
+{
+  "id": "LOADER-OBSERVATION-EQUIPMENT",
+  "verdict": "promoted",
+  "fix_commit": "loader:7343bd38",
+  "fix_commit_full": "7343bd38ff57462be9ff0e517c8d2cf3532156d2",
+  "promoted_at": "2026-11-29T21:36:03+00:00",
+  "tree_head": "2afecdf4b09f8debe2b2195d5a223e69ce0f9311",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "loader_fix": true,
+  "control": "loader_reversal",
+  "control_tree": "loader_head",
+  "fix_patch_sha256": "344ac5d8844cc89ef2d5f35a7c7e08d70212a1576597e2b837b64cd59527bf4f",
+  "reversed_files": [
+    "java-agent/src/main/java/dev/krasnokamen/agent/javaagent/MinecraftClientObservation.java"
+  ],
+  "kept_test_files": [
+    "java-agent/src/test/java/dev/krasnokamen/agent/javaagent/MinecraftClientObservationTest.java",
+    "tools/test_battle_scenario.py"
+  ],
+  "loader_checkout": {
+    "path": "/run/media/kaiserroman/games/solaris-work/solaris-loader",
+    "head": "d508697926173402fb8b52ca4a2d90492127c675",
+    "untracked": []
+  },
+  "negative_control": {
+    "loader:gradle:java-agent:dev.krasnokamen.agent.javaagent.MinecraftClientObservationTest": {
+      "state": "red",
+      "detail": "serializesReceivedModelsShieldStateAndSignedVehicleId() AssertionError",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/wt/ledger-loader-control-p2/java-agent/src/test/java/dev/krasnokamen/agent/javaagent/MinecraftClientObservationTest.java",
+        "line": 84,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "loader:gradle:java-agent:dev.krasnokamen.agent.javaagent.MinecraftClientObservationTest": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "graphical_assertions": null,
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/ObservationEquipPromote/.analysis/validation/20261129T213527-ledger-promote-igdjc5xf"
+}
