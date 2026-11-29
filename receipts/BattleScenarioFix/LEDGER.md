@@ -4,7 +4,56 @@ Dismount and fallback respawn discriminate. The spectator roster now reaches
 readiness, but the spectator row still lacks a valid red control. No product
 code, verdict thresholds, or ledger status changed. All three rows remain open.
 
-## Frozen inputs
+## Final evidence on integrated HEAD
+
+The promotion inputs below are from `2bfadf982cf2f1860afe5ae0f51f9e440ecd89cd`,
+not the worker's earlier dirty tree. Candidate Git tree:
+`ecca25fac2b3906660611a440d5688562ff4e79a`; every candidate `result.json`
+reports `dirty=false` and working-state SHA-256
+`e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`.
+Each reverse retained the same HEAD and applied only its row's patch from the
+provenance below. Both restores returned to the exact clean candidate.
+The same fixture, stopped world and client inputs were used for all arms.
+Only the server pin changed between candidate and reverse. There were no
+spectator reruns on integrated HEAD; that row remains open.
+
+| Arm | Pin directory under `$W/pins/` (`krasnokamen`, `manifest.json`) | Harness working-state SHA-256 | Server binary SHA-256 |
+|---|---|---|---|
+| Candidate | `2bfadf982cf2-server-x86_64-unknown-linux-gnu` | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` | `addd5090d613f6ac6619987060afc97b62da6bdc7f134e7d11c4397b62a03c41` |
+| Dismount reverse | `2bfadf982cf2-079e131a-server-x86_64-unknown-linux-gnu` | `079e131ab3cfa23e32e05772cedf5ad0ab45cdf31ea44dd6ad87ac1326abd61b` | `f5d999a695bf404795d216a3283ede00796940e99492942c92f1def30ff5c218` |
+| Respawn reverse | `2bfadf982cf2-b7762d22-server-x86_64-unknown-linux-gnu` | `b7762d22e326eac11926e009cdb23ebd5ebb377dfeae7324398cd3cb818eb721` | `db38de8aeb6956220a265b446f706c4c628bd7582e745b96bcb5cd5cd6b6ffa3` |
+
+Dismount reverse Git tree: `4044bfeb7b2b684ee45919992693f603df596318`.
+Respawn reverse Git tree: `e7a37acc88ccd6c146468af775df6a905d7fcfa2`.
+All three exact registrations are in `$T/.analysis/ledger-builds/`; use
+`KRASNOKAMEN_LEDGER_ROOT=$T` from a clean promotion checkout at `2bfadf982`.
+Full `result.json` paths are `$T/.analysis/validation/<run-id>/result.json`.
+
+| Scenario repetition | Candidate (exit `0`) | Reverse (exit `1`) |
+|---|---|---|
+| Dismount | `20261129T141510-battle-live-dismounted-rider-walk-p8nnofg7`: **2.830 blocks/s** | `20261129T142138-battle-live-dismounted-rider-walk-aqzzmx1d`: **15.862 blocks/s** |
+| Respawn 1 | `20261129T141656-battle-live-respawn-line-contact-vehil1yl`: **1.58 blocks** | `20261129T142855-battle-live-respawn-line-contact-eluycx3b`: **71.53 blocks** |
+| Respawn 2 | `20261129T141733-battle-live-respawn-line-contact-7vvpid2k`: **1.58 blocks** | `20261129T142928-battle-live-respawn-line-contact-z6paes6y`: **71.53 blocks** |
+| Respawn 3 | `20261129T141808-battle-live-respawn-line-contact-h08oaqtw`: **1.58 blocks** | `20261129T142959-battle-live-respawn-line-contact-_uzuguu1`: **71.53 blocks** |
+
+The dismount reversal failed only `dismounted_rider_keeps_walk_speed`.
+Both arms killed the horse, completed the sample window and observed a live
+flank exposure on rider `1654`. The row does not require repeat pairs.
+For respawn, `holder_sees_an_enemy_after_respawn` passed **3/3** and failed
+**3/3** across the 20-block bound. In all six runs the staged fighters were
+`2.0153490814406827` blocks apart before death and the recorder had all 440
+required UUIDs. Candidate always took regiment `2`, file `35` in contact;
+reverse always took regiment `2`, file `0`, at the centre.
+
+Before the request changed to integrated HEAD, two more respawn pairs had
+already run on the original dirty subject below, unchanged from its pair 1:
+`20261129T140131-battle-live-respawn-line-contact-dhl2onn7` (exit `0`, `1.58`)
+vs `20261129T140209-battle-live-respawn-line-contact-jokjb0zq` (exit `1`, `71.53`),
+and `20261129T140246-battle-live-respawn-line-contact-d7jej4n4` (exit `0`, `1.58`)
+vs `20261129T140815-battle-live-respawn-line-contact-_uzuguu1` (exit `1`, `71.53`).
+Those four receipts are repeatability diagnostics, not integrated promotion inputs.
+
+## Original frozen inputs
 
 `W=/run/media/kaiserroman/games/solaris-work`, `T=$W/wt/BattleScenarioFix`,
 `D=$W/solaris/tools/dev`. Run IDs below name `$T/.analysis/validation/<run-id>/result.json`.
