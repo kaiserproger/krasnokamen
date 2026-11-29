@@ -37,6 +37,26 @@ population reached 16, as well as outpost and other buildings; at end 237
 terracotta and 12 white beds remained in the undelivered manifest. This is not
 a chest inventory or an admission/funding trace.
 
+### House planning versus building
+
+The server's completion audits at lines 445, 447, 456, 546, 722, 724,
+838, 853 and 939 record **nine** Spanish L1 houses, not three; the last
+completed at tick 274668. No house L2/L3 completion is logged. Snapshot 18
+(tick 264848, population 16) still has one Spanish L1 house in `Building`;
+each snapshot 19–60 (ticks 279692–888965, population 18) has no active
+projects or pending orders. This excludes a house project continuously present
+across the sampled plateau, not unsampled short-lived starts or planner
+attempts.
+
+Earlier house projects did experience builder route stalls: `server.log`
+lines 377, 404, 405, 451 and 635 report `worksite_unreached` and
+`builder_released`. They precede the final five house completions; no
+house-stall warning occurs after the plateau begins. Thus these warnings do not
+establish a post-plateau builder stall. The log has no post-plateau House
+funding, site or priority-planner verdict; the snapshots alone cannot decide
+why no house remained active. Storage search refusals at lines 265–352 concern
+storage site capacity, not a House funding or site verdict.
+
 The founding admission threshold is 24 members
 (`crates/mc-core/src/settlements/construction_founding.rs`), six above the
 observed population. Six further births would each need a reachable free bed;
