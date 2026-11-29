@@ -1,0 +1,8 @@
+mem-run: scope -p MemoryMax=12G -p MemorySwapMax=1G -p CPUQuota=800% -p CPUWeight=50 nice=19 exclusive=0 perf=0 cpus=all slice=solaris-heavy.slice target=/run/media/kaiserroman/games/solaris-work/targets/slot-d expect=232MiB key='cargo nextest run -p mc-core -E (package(mc-core) & test(=settlements::allocator::tests::certified_farm_gets_a_farmer_and_stocks_harvest_before_extraction)) --ignore-default-filter --no-fail-fast --no-tests=fail --status-level pass'
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.37s
+────────────
+ Nextest run ID 4ce39bd4-bc70-4241-b6bb-fc5da0cbe8c6 with nextest profile: default
+    Starting 1 test across 2 binaries (5594 tests skipped)
+        PASS [   1.378s] (1/1) mc-core settlements::allocator::tests::certified_farm_gets_a_farmer_and_stocks_harvest_before_extraction
+────────────
+     Summary [   1.416s] 1 test run: 1 passed, 5594 skipped

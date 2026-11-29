@@ -1,0 +1,30 @@
+mem-run: scope -p MemoryMax=12G -p MemorySwapMax=1G -p CPUQuota=800% -p CPUWeight=50 nice=19 exclusive=0 perf=0 cpus=all slice=solaris-heavy.slice target=/run/media/kaiserroman/games/solaris-work/targets/slot-d expect=232MiB key='cargo nextest run -p mc-core -E (package(mc-core) & test(=settlements::allocator::tests::certified_farm_gets_a_farmer_and_stocks_harvest_before_extraction)) --ignore-default-filter --no-fail-fast --no-tests=fail --status-level pass'
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.22s
+────────────
+ Nextest run ID 8cf21230-7187-4baa-9435-0d91e68fa4af with nextest profile: default
+    Starting 1 test across 2 binaries (5594 tests skipped)
+        FAIL [   1.575s] (1/1) mc-core settlements::allocator::tests::certified_farm_gets_a_farmer_and_stocks_harvest_before_extraction
+  stdout ───
+
+    running 1 test
+    test settlements::allocator::tests::certified_farm_gets_a_farmer_and_stocks_harvest_before_extraction ... FAILED
+
+    failures:
+
+    failures:
+        settlements::allocator::tests::certified_farm_gets_a_farmer_and_stocks_harvest_before_extraction
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5591 filtered out; finished in 1.55s
+
+  stderr ───
+
+    thread 'settlements::allocator::tests::certified_farm_gets_a_farmer_and_stocks_harvest_before_extraction' (458644) panicked at crates/mc-core/src/settlements/allocator_tests.rs:1209:5:
+    assertion `left == right` failed: the available adult must claim the certified farm, not the nearer lumber camp
+      left: Some(BlockPos { x: 3, y: 201, z: 1 })
+     right: Some(BlockPos { x: 3, y: 201, z: 4 })
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+────────────
+     Summary [   1.583s] 1 test run: 0 passed, 1 failed, 5594 skipped
+        FAIL [   1.575s] (1/1) mc-core settlements::allocator::tests::certified_farm_gets_a_farmer_and_stocks_harvest_before_extraction
+error: test run failed
