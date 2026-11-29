@@ -273,7 +273,10 @@ async fn roster_properties(client: &mut Client, uuid: uuid::Uuid) -> Vec<GamePro
                 .unwrap();
             let update = PlayerInfoUpdate::decode(&mut frame.body).unwrap();
             if update.actions == PlayerInfoActions::minimal_add_player()
-                && let Some(entry) = update.entries.into_iter().find(|entry| entry.profile_id == uuid)
+                && let Some(entry) = update
+                    .entries
+                    .into_iter()
+                    .find(|entry| entry.profile_id == uuid)
             {
                 return entry.properties;
             }
@@ -302,8 +305,14 @@ async fn refused_duplicate_login_drop_preserves_the_incumbent_roster_properties(
     incumbent.drive_configuration().await.unwrap();
 
     // Fill the second slot and capture what an independent client sees before the refusal.
-    let (mut before, before_task) =
-        forwarded_login(&listener, &server, "Observer", uuid::Uuid::from_u128(2), &p1).await;
+    let (mut before, before_task) = forwarded_login(
+        &listener,
+        &server,
+        "Observer",
+        uuid::Uuid::from_u128(2),
+        &p1,
+    )
+    .await;
     before.drive_configuration().await.unwrap();
     let before_properties = roster_properties(&mut before, incumbent_uuid).await;
 
@@ -323,9 +332,18 @@ async fn refused_duplicate_login_drop_preserves_the_incumbent_roster_properties(
 
     // Free one slot and use a fresh client with no cached roster or buffered pre-refusal frame.
     drop(before);
-    let _ = tokio::time::timeout(WAIT, before_task).await.unwrap().unwrap();
-    let (mut after, after_task) =
-        forwarded_login(&listener, &server, "NewObserver", uuid::Uuid::from_u128(3), &p1).await;
+    let _ = tokio::time::timeout(WAIT, before_task)
+        .await
+        .unwrap()
+        .unwrap();
+    let (mut after, after_task) = forwarded_login(
+        &listener,
+        &server,
+        "NewObserver",
+        uuid::Uuid::from_u128(3),
+        &p1,
+    )
+    .await;
     after.drive_configuration().await.unwrap();
     let after_properties = roster_properties(&mut after, incumbent_uuid).await;
     // Compare two wire observations so disabling forwarding on both sides is not a false
