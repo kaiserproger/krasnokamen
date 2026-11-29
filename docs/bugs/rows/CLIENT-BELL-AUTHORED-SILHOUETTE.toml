@@ -3,7 +3,7 @@ id = "CLIENT-BELL-AUTHORED-SILHOUETTE"
 title = "Native bell body and rim side textures are vertically inverted"
 area = "client"
 severity = "minor"
-status = "open"
+status = "fixed"
 source = "ClientQ04 clean HUD-free 26.3 block-special controls on 2026-11-11, native pin 90c4850a282a-844cc39b versus canonical Java: body/rim outlines agree, so the initial silhouette interpretation is withdrawn. The native body dark edge and rim stripe are vertically reversed against Java on the same block/camera. Supplied PNG inspection and emitted wall-UV regression isolate inverted side-net V, not geometry or chat brightness. Raw pairs remain in ClientQ04Variants/final-native-r1-clean and final-java-r1. Client tests: entities::solaris_models::tests::bell_wall_texels_follow_the_clean_control_orientation."
 repro = "client"
 regression = ["client:krasnokamen-client:entities::krasnokamen_models::tests::bell_wall_texels_follow_the_clean_control_orientation", "harness:scene-shot:native-bell-wall-uv"]
@@ -12,3 +12,4 @@ proving_assertions = { "harness:scene-shot:native-bell-wall-uv" = "bell_wall_uv_
 failing_first = "reported"
 fix_commit = "client:0941b137f48d117777b4d0090901c7adcca4386b"
 repro_check = "The UV face overrides were added by client:f4bd26d46cbf7fdfbd72ec5457004514d54297e9, not the earlier silhouette fix 832d7145. The single-asset reland 0941b137 restores those overrides after control 154fe670, with the same asset bytes as client main. Scene evidence and publication limitation: receipts/ClientSceneAuthor/LEDGER.md."
+promotion = "docs/bugs/promotions/CLIENT-BELL-AUTHORED-SILHOUETTE.json"
