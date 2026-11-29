@@ -121,7 +121,7 @@ pub(super) fn warn_unreadable_fuel_bill(state: &mut TickState, id: SettlementId)
         slice.unreadable_fuel_bill_at = Some(tick);
         tracing::warn!(
             settlement = id.0,
-            "furnace fuel reservation: active bill unreadable; iron uses ordinary storage reservations, stone waits"
+            "furnace fuel reservation: active bill unreadable; iron uses ordinary storage reservations, stone and charcoal wait"
         );
     }
 }
@@ -174,6 +174,7 @@ fn refresh_demand(state: &mut TickState, v: &VillagerState, product: Product, ou
     }
     let demand = match product {
         Product::Iron => construction::iron_demand(state, id, Some(v)),
+        Product::Charcoal => construction::charcoal_demand(state, id),
         Product::Stone => construction::stone_demand(state, id, output).unwrap_or_else(|| {
             warn_unreadable_fuel_bill(state, id);
             0

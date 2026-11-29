@@ -35,14 +35,34 @@ type LoadedVanillaData = (
 pub(crate) enum Product {
     Iron,
     Stone,
+    Charcoal,
     Collection,
 }
 
 impl Product {
-    pub(crate) const TENDED: [Self; 2] = [Self::Iron, Self::Stone];
+    pub(crate) const TENDED: [Self; 3] = [Self::Iron, Self::Charcoal, Self::Stone];
 
-    pub(crate) fn recipe(self, registry: &CoreRegistry) -> Option<SmeltingRecipe> {
-        registry.smelting.get(self as usize).copied().flatten()
+    pub(crate) fn recipe(
+        self,
+        registry: &CoreRegistry,
+        raw: Option<u32>,
+    ) -> Option<SmeltingRecipe> {
+        if self == Self::Charcoal {
+            let recipes = &registry.charcoal_recipes;
+            return match raw {
+                Some(raw) => recipes
+                    .binary_search_by_key(&raw, |recipe| recipe.raw)
+                    .ok()
+                    .map(|index| recipes[index]),
+                None => recipes.first().copied(),
+            };
+        }
+        registry
+            .smelting
+            .get(self as usize)
+            .copied()
+            .flatten()
+            .filter(|recipe| raw.is_none_or(|raw| recipe.raw == raw))
     }
 }
 
@@ -59,7 +79,7 @@ fn resolve_smelting(
     item_facts: &mc_data::item_components::ItemFactsTable,
     tags: &mc_data::tags::TagsData,
     recipes: &[mc_data::recipes::Recipe],
-) -> [Option<SmeltingRecipe>; Product::TENDED.len()] {
+) -> ([Option<SmeltingRecipe>; 2], Arc<[SmeltingRecipe]>) {
     use mc_inventory::furnace::{cook_time, cooking_recipe};
     let rules = mc_inventory::ItemRules {
         items,
@@ -67,14 +87,7 @@ fn resolve_smelting(
         tags,
         recipes,
     };
-    Product::TENDED.map(|product| {
-        let (raw, output) = match product {
-            Product::Iron => ("raw_iron", "iron_ingot"),
-            Product::Stone => ("cobblestone", "stone"),
-            Product::Collection => unreachable!("collection has no cooking recipe"),
-        };
-        let raw = items.id_of(&Identifier::parse(raw).expect("valid item id"))?;
-        let output = Identifier::parse(output).expect("valid item id");
+    let find = |raw, output: &Identifier| {
         let recipe = cooking_recipe(
             &rules,
             mc_data::recipes::CookingKind::Furnace,
@@ -82,12 +95,25 @@ fn resolve_smelting(
         )?;
         // The native furnace chooses the first match, not the first desired
         // result. Only one-to-one recipes fit the worker's physical promises.
-        (recipe.result.item == output && recipe.result.count == 1).then_some(SmeltingRecipe {
+        (&recipe.result.item == output && recipe.result.count == 1).then_some(SmeltingRecipe {
             raw,
-            output: items.id_of(&output)?,
+            output: items.id_of(output)?,
             cook_ticks: cook_time(recipe) as u32,
         })
-    })
+    };
+    let fixed = [("raw_iron", "iron_ingot"), ("cobblestone", "stone")].map(|(raw, output)| {
+        let raw = items.id_of(&Identifier::parse(raw).expect("valid item id"))?;
+        find(raw, &Identifier::parse(output).expect("valid item id"))
+    });
+    let output = Identifier::parse("charcoal").expect("valid item id");
+    let mut charcoal: Vec<_> = tags
+        .raw_ids(mc_data::tags::ITEM_REGISTRY, "minecraft:logs_that_burn")
+        .into_iter()
+        .flatten()
+        .filter_map(|&raw| find(u32::try_from(raw).ok()?, &output))
+        .collect();
+    charcoal.sort_unstable_by_key(|recipe| recipe.raw);
+    (fixed, charcoal.into())
 }
 
 /// Dense contact-hazard flags indexed by global block-state id, built once
@@ -109,7 +135,8 @@ pub struct CoreRegistry {
     /// Crafting/furnace recipes, index = recipe display id (contract).
     pub recipes: Vec<mc_data::recipes::Recipe>,
     /// The admitted native furnace recipes used by settlement tenders.
-    pub(crate) smelting: [Option<SmeltingRecipe>; Product::TENDED.len()],
+    pub(crate) smelting: [Option<SmeltingRecipe>; 2],
+    charcoal_recipes: Arc<[SmeltingRecipe]>,
     /// Ordered recipe-dependent construction candidates.
     pub(crate) construction_crafting: Arc<crate::settlements::construction_crafting::Index>,
     /// Reloadable datapack selector predicates.
@@ -253,6 +280,7 @@ impl Clone for CoreRegistry {
             stable: Arc::new((*self.stable).clone()),
             recipes: self.recipes.clone(),
             smelting: self.smelting,
+            charcoal_recipes: Arc::clone(&self.charcoal_recipes),
             loot: self.loot.clone(),
             chest_loot: Arc::clone(&self.chest_loot),
             construction_crafting: Arc::clone(&self.construction_crafting),
@@ -283,6 +311,7 @@ impl CoreRegistry {
             stable: Arc::clone(&self.stable),
             recipes: self.recipes.clone(),
             smelting: self.smelting,
+            charcoal_recipes: Arc::clone(&self.charcoal_recipes),
             construction_crafting: Arc::clone(&self.construction_crafting),
             predicates: self.predicates.clone(),
             datapack_structures: Arc::clone(&self.datapack_structures),
@@ -293,7 +322,8 @@ impl CoreRegistry {
     }
 
     pub(crate) fn refresh_recipe_indexes(&mut self) {
-        self.smelting = resolve_smelting(&self.items, &self.item_facts, &self.tags, &self.recipes);
+        (self.smelting, self.charcoal_recipes) =
+            resolve_smelting(&self.items, &self.item_facts, &self.tags, &self.recipes);
         self.construction_crafting =
             Arc::new(crate::settlements::construction_crafting::Index::build(
                 &self.items,
@@ -445,7 +475,7 @@ impl CoreRegistry {
                 None,
             ),
         };
-        let smelting = resolve_smelting(&items, &item_facts, &tags, &recipes);
+        let (smelting, charcoal_recipes) = resolve_smelting(&items, &item_facts, &tags, &recipes);
         let construction_crafting =
             Arc::new(crate::settlements::construction_crafting::Index::build(
                 &items,
@@ -680,6 +710,7 @@ impl CoreRegistry {
             recipes,
             construction_crafting,
             smelting,
+            charcoal_recipes,
             loot,
             chest_loot,
             predicates: std::collections::BTreeMap::new(),

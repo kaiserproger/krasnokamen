@@ -69,6 +69,13 @@ impl TryFrom<SavedTask> for Task {
 pub(crate) struct Taken {
     item: u32,
     count: u32,
+    /// Charcoal logs can share a carry slot with fuel of the same identity.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    input: u32,
+}
+
+fn is_zero(count: &u32) -> bool {
+    *count == 0
 }
 
 impl Task {
@@ -77,11 +84,18 @@ impl Task {
             furnace,
             phase,
             product,
-            carried: [Taken { item: 0, count: 0 }; 8],
+            carried: [Taken::default(); 8],
         }
     }
 
-    fn record_taken(&mut self, before: [u32; 8], inventory: &[Option<ItemStack>; 8]) {
+    fn input_item(&self) -> Option<u32> {
+        self.carried
+            .iter()
+            .find(|receipt| receipt.input > 0)
+            .map(|receipt| receipt.item)
+    }
+
+    fn record_taken(&mut self, before: [u32; 8], inventory: &[Option<ItemStack>; 8], input: bool) {
         for (index, stack) in inventory.iter().enumerate() {
             let Some(stack) = stack else { continue };
             let added = (stack.count.max(0) as u32).saturating_sub(before[index]);
@@ -93,9 +107,13 @@ impl Task {
                 *receipt = Taken {
                     item: stack.item_id,
                     count: 0,
+                    input: 0,
                 };
             }
             receipt.count = receipt.count.saturating_add(added);
+            if input && self.product == Product::Charcoal {
+                receipt.input = receipt.input.saturating_add(added);
+            }
         }
     }
 }
@@ -124,6 +142,15 @@ fn owned_amount(v: &VillagerState, index: usize, protected: u32) -> u32 {
         .min((stack.count.max(0) as u32).saturating_sub(protected))
 }
 
+fn owned_input(v: &VillagerState, index: usize, available: u32) -> u32 {
+    let task = v.smelting.as_ref().expect("input requires an active task");
+    if task.product == Product::Charcoal {
+        available.min(task.carried[index].input)
+    } else {
+        available
+    }
+}
+
 fn owned_raw(v: &VillagerState, product: Product, raw: u32) -> u32 {
     if v.smelting.is_none_or(|task| task.product != product) {
         return 0;
@@ -132,7 +159,7 @@ fn owned_raw(v: &VillagerState, product: Product, raw: u32) -> u32 {
         .iter()
         .enumerate()
         .filter(|(_, stack)| stack.as_ref().is_some_and(|stack| stack.item_id == raw))
-        .map(|(index, _)| owned_amount(v, index, 0))
+        .map(|(index, _)| owned_input(v, index, owned_amount(v, index, 0)))
         .sum()
 }
 
@@ -140,9 +167,9 @@ fn debit_limit(state: &mut TickState, v: &VillagerState, recipe: SmeltingRecipe)
     let product = v.smelting.expect("active load").product;
     let (demand, committed) = cache::for_debit(state, v, product, recipe.output);
     let other = committed.saturating_sub(owned_raw(v, product, recipe.raw));
-    // Do not fund an oversized pre-existing stone batch with town fuel, nor
-    // add fuel after stock arrives and already-loaded input exceeds the gap.
-    if product == Product::Stone && other > demand {
+    // Do not fund an oversized pre-existing batch with town fuel, nor add fuel
+    // to a bounded batch after new stock already covers its gap.
+    if product != Product::Iron && other > demand {
         return None;
     }
     (demand > 0).then(|| demand.saturating_sub(other))
@@ -312,18 +339,25 @@ fn committed(
             } else {
                 count(v, output)
             };
-        output + owned_raw(v, product, raw)
+        let input = if product == Product::Charcoal {
+            v.smelting.as_ref().and_then(Task::input_item)
+        } else {
+            Some(raw)
+        };
+        output + input.map_or(0, |raw| owned_raw(v, product, raw))
     };
     let mut total = carried(v);
     for (_, image) in inventory::town_storage(state, id) {
-        if let Ok(free) = inventory::unreserved_stock(state, &image) {
-            total = total.saturating_add(
-                free.get(&output)
-                    .copied()
-                    .unwrap_or(0)
-                    .min(u64::from(u32::MAX)) as u32,
-            );
-        }
+        let free = if product == Product::Charcoal {
+            inventory::unreserved_plain_stock(state, &image)
+        } else {
+            let Ok(free) = inventory::unreserved_stock(state, &image) else {
+                continue;
+            };
+            free
+        };
+        let amount = free.get(&output).copied().unwrap_or(0);
+        total = total.saturating_add(u32::try_from(amount).unwrap_or(u32::MAX));
     }
     for slot in construction::residents(state, id) {
         if state.entities.body(slot).alive
@@ -340,10 +374,19 @@ fn committed(
     }
     for at in owned_furnaces(state, id) {
         let slots = &state.block_entities[&(at[0], at[1], at[2])].slots;
-        for (stack, item) in [(&slots[INPUT], raw), (&slots[OUTPUT], output)] {
-            if stack.item_id == item {
-                total = total.saturating_add(stack.count.max(0) as u32);
-            }
+        let input = &slots[INPUT];
+        if !input.is_empty()
+            && input.item_model.is_none()
+            && (input.item_id == raw
+                || (product == Product::Charcoal
+                    && product
+                        .recipe(&state.registry, Some(input.item_id))
+                        .is_some()))
+        {
+            total = total.saturating_add(input.count as u32);
+        }
+        if slots[OUTPUT].item_id == output {
+            total = total.saturating_add(slots[OUTPUT].count.max(0) as u32);
         }
     }
     total
@@ -380,6 +423,14 @@ impl FuelBudget {
             }
         }
     }
+
+    fn withhold(&mut self, item: u32, count: u32) {
+        if let Self::Surplus(stock) = self
+            && let Some(available) = stock.get_mut(&item)
+        {
+            *available = available.saturating_sub(u64::from(count));
+        }
+    }
 }
 
 fn fuel_budget(
@@ -403,6 +454,7 @@ fn fuel_source(
     budget: &FuelBudget,
     compatible: Option<&ItemStack>,
     held: u32,
+    debit: Option<(usize, u32, u32)>,
 ) -> Option<(usize, usize, u32)> {
     let mut fallback = None;
     for (image, (_, before)) in stock.iter().enumerate() {
@@ -418,11 +470,19 @@ fn fuel_source(
             {
                 continue;
             }
-            let room = budget.units(stack.item_id).saturating_sub(held);
+            let pending = debit.filter(|&(_, item, _)| item == stack.item_id);
+            let room = budget
+                .units(stack.item_id)
+                .saturating_sub(held)
+                .saturating_sub(pending.map_or(0, |(_, _, amount)| amount));
+            let taken_here = pending
+                .filter(|&(source, _, _)| source == image)
+                .map_or(0, |(_, _, amount)| u64::from(amount));
             let amount = free
                 .get(&stack.item_id)
                 .copied()
                 .unwrap_or(0)
+                .saturating_sub(taken_here)
                 .min(u64::from(room));
             if amount == 0 {
                 continue;
@@ -448,7 +508,7 @@ fn may_fuel(
     stock: &[([i32; 3], inventory::Image)],
 ) -> bool {
     fuel_budget(state, id, product, std::iter::empty())
-        .is_some_and(|budget| fuel_source(state, stock, &budget, None, 0).is_some())
+        .is_some_and(|budget| fuel_source(state, stock, &budget, None, 0, None).is_some())
 }
 
 fn failed(v: &VillagerState, at: [i32; 3]) -> bool {
@@ -511,7 +571,13 @@ fn take(
 fn deliver(state: &mut TickState, slot: EntitySlot, v: &mut VillagerState) -> Option<BlockPos> {
     let product = v.smelting.expect("active delivery").product;
     let shears = mining::item_id(state, "shears");
-    let raw = product.recipe(&state.registry).map(|recipe| recipe.raw);
+    let raw = if product == Product::Charcoal {
+        v.smelting.as_ref().and_then(Task::input_item)
+    } else {
+        product
+            .recipe(&state.registry, None)
+            .map(|recipe| recipe.raw)
+    };
     let promised = raw.map_or(0, |raw| owned_raw(v, product, raw));
     let mut protected = crate::settlements::economy::protected_carry(state, slot, v);
     for (index, stack) in v.inventory.iter().enumerate() {
@@ -569,47 +635,55 @@ fn insert(
             continue;
         };
         let available = owned_amount(v, carry_index, protected[carry_index]);
-        if available == 0 {
-            continue;
-        }
-        let index = if moving.item_id == raw {
-            INPUT
-        } else if fuel
+        let input = if moving.item_id == raw {
+            owned_input(v, carry_index, available)
+        } else {
+            0
+        };
+        let fuel = if fuel
             .is_some_and(|fuel| mc_data::inventory_semantics_26_1_2::can_stack(fuel, moving))
         {
-            FUEL
+            available - input
         } else {
-            continue;
+            0
         };
-        let stored = &mut after[index];
-        if !stored.is_empty() && !mc_data::inventory_semantics_26_1_2::can_stack(stored, moving) {
-            continue;
-        }
-        let amount = moving
-            .count
-            .min(available.min(i32::MAX as u32) as i32)
-            .min(rules.max_stack(moving).min(99) - if stored.is_empty() { 0 } else { stored.count })
-            .min(if index == INPUT {
-                remaining.min(i32::MAX as u32) as i32
-            } else {
-                fuel_remaining.min(i32::MAX as u32) as i32
-            });
-        if amount <= 0 {
-            continue;
-        }
-        if stored.is_empty() {
-            *stored = moving.clone();
-            stored.count = 0;
-        }
-        stored.count += amount;
-        moving.count -= amount;
-        task.carried[carry_index].count -= amount as u32;
-        moved = true;
-        if index == INPUT {
-            remaining -= amount as u32;
-            inserted_raw += amount as u32;
-        } else {
-            fuel_remaining -= amount as u32;
+        for (index, available, limit) in [
+            (INPUT, input, &mut remaining),
+            (FUEL, fuel, &mut fuel_remaining),
+        ] {
+            let stored = &mut after[index];
+            if available == 0
+                || (!stored.is_empty()
+                    && !mc_data::inventory_semantics_26_1_2::can_stack(stored, moving))
+            {
+                continue;
+            }
+            let amount = moving
+                .count
+                .min(available.min(i32::MAX as u32) as i32)
+                .min(
+                    rules.max_stack(moving).min(99)
+                        - if stored.is_empty() { 0 } else { stored.count },
+                )
+                .min((*limit).min(i32::MAX as u32) as i32);
+            if amount <= 0 {
+                continue;
+            }
+            if stored.is_empty() {
+                *stored = moving.clone();
+                stored.count = 0;
+            }
+            stored.count += amount;
+            moving.count -= amount;
+            let amount = amount as u32;
+            let receipt = &mut task.carried[carry_index];
+            receipt.count -= amount;
+            *limit -= amount;
+            if index == INPUT {
+                receipt.input = receipt.input.saturating_sub(amount);
+                inserted_raw += amount;
+            }
+            moved = true;
         }
         if moving.count == 0 {
             *stack = None;
@@ -691,32 +765,36 @@ fn load(
     }
     let protected = crate::settlements::economy::protected_carry(state, slot, v);
     let id = v.settlement.expect("bound worker");
-    let fuel_carry = |index: usize, stack: &ItemStack| {
-        if stack.item_id != raw && stack.item_model.is_none() && fuel_ticks(state, stack) > 0 {
-            owned_amount(v, index, protected[index])
-        } else {
-            0
-        }
-    };
-    // Compute these before the mutable budget/logging access.
+    let mut carried_raw = 0;
     let held_fuel: [Option<(u32, u32)>; 8] = std::array::from_fn(|index| {
         let stack = v.inventory[index].as_ref()?;
-        let count = fuel_carry(index, stack);
-        (count > 0).then_some((stack.item_id, count))
+        let available = owned_amount(v, index, protected[index]);
+        let input = if stack.item_id == raw {
+            owned_input(v, index, available)
+        } else {
+            0
+        };
+        carried_raw += input;
+        let count = available - input;
+        (count > 0 && stack.item_model.is_none() && fuel_ticks(state, stack) > 0)
+            .then_some((stack.item_id, count))
     });
-    let Some(budget) = fuel_budget(state, id, task.product, held_fuel.iter().flatten().copied())
-    else {
+    let held_supplies = held_fuel.iter().flatten().copied().chain(
+        (task.product == Product::Charcoal && carried_raw > 0).then_some((raw, carried_raw)),
+    );
+    let Some(mut budget) = fuel_budget(state, id, task.product, held_supplies) else {
         return return_supplies(state, slot, v);
     };
+    let admitted_maximum = maximum;
+    if task.product == Product::Charcoal {
+        maximum = maximum.min(budget.units(raw));
+        if maximum == 0 && carried_raw > 0 {
+            return return_supplies(state, slot, v);
+        }
+        budget.withhold(raw, carried_raw.min(maximum));
+    }
     let furnace = &state.block_entities[&(at[0], at[1], at[2])];
     let input = &furnace.slots[INPUT];
-    let carried_raw: u32 = v
-        .inventory
-        .iter()
-        .enumerate()
-        .filter(|(_, stack)| stack.as_ref().is_some_and(|stack| stack.item_id == raw))
-        .map(|(index, _)| owned_amount(v, index, protected[index]))
-        .sum();
     let progress = furnace.furnace.as_ref().expect("owned furnace");
     let fuel = &furnace.slots[FUEL];
     let compatible = (!fuel.is_empty()).then_some(fuel).or_else(|| {
@@ -755,7 +833,9 @@ fn load(
         + compatible.map_or(0, |fuel| fuel_ticks(state, fuel).saturating_mul(carry_fuel));
     if supplied < needed {
         let mut stock = storage(state, slot, v);
-        if let Some((image, index, free)) = fuel_source(state, &stock, &budget, compatible, held) {
+        if let Some((image, index, free)) =
+            fuel_source(state, &stock, &budget, compatible, held, None)
+        {
             let (source_at, before) = stock.swap_remove(image);
             let stack = &before.slots[index];
             if mining::room(state, v, stack) == 0 {
@@ -771,7 +851,7 @@ fn load(
                     v.smelting.as_mut().expect("active load").phase = Phase::Deliver;
                     return deliver(state, slot, v);
                 }
-                if limit != maximum {
+                if limit != admitted_maximum {
                     // Demand is refreshed at most once this tick: recomputing
                     // the fuel budget cannot recurse a second time.
                     return load(state, slot, v, at, recipe, limit);
@@ -786,7 +866,7 @@ fn load(
                 v.smelting
                     .as_mut()
                     .expect("active load")
-                    .record_taken(prior, &v.inventory);
+                    .record_taken(prior, &v.inventory, false);
                 return target;
             }
             if target.is_some() {
@@ -865,7 +945,16 @@ pub(super) fn work(
     state.settlements.get(id)?;
     cache::prepare(state, id);
     if let Some(mut task) = v.smelting {
-        let Some(recipe) = task.product.recipe(&state.registry) else {
+        let raw = if task.product == Product::Charcoal {
+            task.input_item().or_else(|| {
+                let [x, y, z] = task.furnace;
+                let input = state.block_entities.get(&(x, y, z))?.slots.get(INPUT)?;
+                (!input.is_empty()).then_some(input.item_id)
+            })
+        } else {
+            None
+        };
+        let Some(recipe) = task.product.recipe(&state.registry, raw) else {
             return Some(return_supplies(state, slot, v));
         };
         let (demand, committed) = cache::budget(state, v, task.product, recipe);
@@ -927,7 +1016,7 @@ pub(super) fn work(
         return Some(recovered);
     }
     Product::TENDED.into_iter().find_map(|product| {
-        let recipe = product.recipe(&state.registry)?;
+        let recipe = product.recipe(&state.registry, None)?;
         supply(state, slot, v, id, product, recipe)
     })
 }
@@ -985,12 +1074,12 @@ fn recover_batches(
             .get_mut(&at)
             .expect("tracked batch")
             .count = owned;
-        let Some(recipe) = batch.product.recipe(&state.registry) else {
+        let Some(recipe) = batch.product.recipe(&state.registry, Some(batch.raw)) else {
             state.smelting_cache.batches.remove(&at);
             continue;
         };
         let (demand, committed) = cache::budget(state, v, batch.product, recipe);
-        let abandoned = demand == 0 || (batch.product == Product::Stone && committed > demand);
+        let abandoned = demand == 0 || (batch.product != Product::Iron && committed > demand);
         let stalled = !lit && !fueled && {
             let stock = storage(state, slot, v);
             !may_fuel(state, id, batch.product, &stock)
@@ -1035,25 +1124,32 @@ fn supply(
     recipe: SmeltingRecipe,
 ) -> Option<Option<BlockPos>> {
     let (demand, committed) = cache::budget(state, v, product, recipe);
-    if demand == 0 || (product == Product::Stone && committed > demand) {
+    if demand == 0 || (product != Product::Iron && committed > demand) {
         return None;
     }
-    let raw = recipe.raw;
+    let accepts_input = |state: &TickState, raw| {
+        raw == recipe.raw
+            || (product == Product::Charcoal
+                && product.recipe(&state.registry, Some(raw)).is_some())
+    };
     // Finish fuel for an already committed batch before loading any new input.
     let unfueled = owned_furnaces(state, id)
         .filter(|at| !failed(v, *at))
         .find(|at| {
             let entity = &state.block_entities[&(at[0], at[1], at[2])];
-            entity.slots[INPUT].item_id == raw
-                && entity.slots[INPUT].count > 0
+            !entity.slots[INPUT].is_empty()
+                && entity.slots[INPUT].item_model.is_none()
+                && accepts_input(state, entity.slots[INPUT].item_id)
                 && entity.slots[FUEL].is_empty()
                 && !entity.furnace.as_ref().expect("furnace").is_lit()
         });
-    if let Some(at) = unfueled {
+    if let Some(at @ [x, y, z]) = unfueled {
+        let raw = state.block_entities[&(x, y, z)].slots[INPUT].item_id;
+        let recipe = product.recipe(&state.registry, Some(raw))?;
         if v.inventory
             .iter()
             .flatten()
-            .any(|stack| stack.item_id == raw || fuel_ticks(state, stack) > 0)
+            .any(|stack| stack.item_id == recipe.raw || fuel_ticks(state, stack) > 0)
         {
             v.smelting = Some(Task::new(at, Phase::Deliver, product));
             return Some(deliver(state, slot, v));
@@ -1072,7 +1168,7 @@ fn supply(
     if v.inventory
         .iter()
         .flatten()
-        .any(|s| s.item_id == raw || fuel_ticks(state, s) > 0)
+        .any(|s| accepts_input(state, s.item_id) || fuel_ticks(state, s) > 0)
     {
         v.smelting = Some(Task::new(
             owned_furnaces(state, id).next()?,
@@ -1085,34 +1181,59 @@ fn supply(
         .filter(|at| !failed(v, *at))
         .find(|at| accepts_batch(state, *at, recipe))?;
     let stock = storage(state, slot, v);
-    if !state.block_entities[&(at[0], at[1], at[2])]
-        .furnace
-        .as_ref()
-        .expect("furnace")
-        .is_lit()
-        && state.block_entities[&(at[0], at[1], at[2])].slots[FUEL].is_empty()
-        && !may_fuel(state, id, product, &stock)
-    {
-        return None;
-    }
-    for (source_at, before) in stock {
-        if let Some((index, free)) = source(state, &before, |_, s| {
-            s.item_id == raw && s.item_model.is_none()
+    let furnace = &state.block_entities[&(at[0], at[1], at[2])];
+    let needs_fuel =
+        !furnace.furnace.as_ref().expect("furnace").is_lit() && furnace.slots[FUEL].is_empty();
+    let input_budget = if product == Product::Charcoal {
+        Some(fuel_budget(state, id, product, std::iter::empty())?)
+    } else {
+        if needs_fuel && !may_fuel(state, id, product, &stock) {
+            return None;
+        }
+        None
+    };
+    for (image, (source_at, before)) in stock.iter().enumerate() {
+        if let Some((index, free)) = source(state, before, |_, s| {
+            s.item_model.is_none()
+                && accepts_input(state, s.item_id)
+                && input_budget
+                    .as_ref()
+                    .is_none_or(|budget| budget.units(s.item_id) > 0)
         }) {
+            let raw = before.slots[index].item_id;
             let prior = count(v, raw);
             let prior_slots = carry_counts(v);
             let mut amount = missing.min(free);
-            if mining::near(state, slot, pos(source_at), 2.5) {
+            if let Some(budget) = input_budget.as_ref() {
+                amount = amount
+                    .min(budget.units(raw))
+                    .min(before.slots[index].count as u32);
+                if needs_fuel
+                    && fuel_source(state, &stock, budget, None, 0, Some((image, raw, amount)))
+                        .is_none()
+                {
+                    // With logs as the only fuel, leave a real unit for the fuel slot.
+                    amount = amount.saturating_sub(1);
+                    if amount == 0
+                        || fuel_source(state, &stock, budget, None, 0, Some((image, raw, amount)))
+                            .is_none()
+                    {
+                        continue;
+                    }
+                }
+            }
+            if mining::near(state, slot, pos(*source_at), 2.5) {
                 let (demand, committed) = cache::for_debit(state, v, product, recipe.output);
                 amount = amount.min(demand.saturating_sub(committed));
                 if amount == 0 {
                     return None;
                 }
             }
+            let before = stock.into_iter().nth(image).expect("selected source").1;
             let target = take(state, slot, v, before, index, amount);
             if count(v, raw) > prior {
                 let mut task = Task::new(at, Phase::Load, product);
-                task.record_taken(prior_slots, &v.inventory);
+                task.record_taken(prior_slots, &v.inventory, true);
                 v.smelting = Some(task);
                 cache::taken_raw(state, id, product, count(v, raw) - prior);
             }

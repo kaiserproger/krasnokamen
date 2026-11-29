@@ -29,7 +29,7 @@ pub(crate) mod furnace;
 
 #[path = "construction_supply.rs"]
 mod supply;
-pub(crate) use supply::{furnace_fuel_surplus, stone_demand};
+pub(crate) use supply::{charcoal_demand, furnace_fuel_surplus, stone_demand};
 
 #[path = "construction_founding.rs"]
 pub(super) mod founding;

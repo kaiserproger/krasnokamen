@@ -844,8 +844,7 @@ fn dependency_admission_is_conservative_for_cycles_depth_and_model_outputs() {
             ingredient(vec![1]),
             ingredient(vec![4]),
         ],
-        has_model_outputs: false,
-        stone_recipes: Vec::new(),
+        ..Default::default()
     };
     let images = vec![image(vec![stock(4, 1)])];
     assert!(!super::unreachable_requirement(
