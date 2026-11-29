@@ -1,0 +1,711 @@
+mem-run: 298G free, below 300G: running slot-gc --delete on idle slots
+mem-run: slot-gc: mimalloc: option 'show_errors': 0
+mem-run: slot-gc: mimalloc: option 'show_stats': 1
+mem-run: slot-gc: mimalloc: option 'verbose': 1
+mem-run: slot-gc: mimalloc: option 'eager_commit': 1
+mem-run: slot-gc: mimalloc: option 'arena_eager_commit': 2
+mem-run: slot-gc: mimalloc: option 'purge_decommits': 1
+mem-run: slot-gc: mimalloc: option 'allow_large_os_pages': 0
+mem-run: slot-gc: mimalloc: option 'reserve_huge_os_pages': 0
+mem-run: slot-gc: mimalloc: option 'reserve_huge_os_pages_at': -1
+mem-run: slot-gc: mimalloc: option 'reserve_os_memory': 0
+mem-run: slot-gc: mimalloc: option 'deprecated_segment_cache': 0
+mem-run: slot-gc: mimalloc: option 'deprecated_page_reset': 0
+mem-run: slot-gc: mimalloc: option 'abandoned_page_purge': 0
+mem-run: slot-gc: mimalloc: option 'deprecated_segment_reset': 0
+mem-run: slot-gc: mimalloc: option 'eager_commit_delay': 1
+mem-run: slot-gc: mimalloc: option 'purge_delay': 10
+mem-run: slot-gc: mimalloc: option 'use_numa_nodes': 0
+mem-run: slot-gc: mimalloc: option 'limit_os_alloc': 0
+mem-run: slot-gc: mimalloc: option 'os_tag': 100
+mem-run: slot-gc: mimalloc: option 'max_errors': 16
+mem-run: slot-gc: mimalloc: option 'max_warnings': 16
+mem-run: slot-gc: mimalloc: option 'max_segment_reclaim': 8
+mem-run: slot-gc: mimalloc: option 'destroy_on_exit': 0
+mem-run: slot-gc: mimalloc: option 'arena_reserve': 1048576
+mem-run: slot-gc: mimalloc: option 'arena_purge_mult': 10
+mem-run: slot-gc: mimalloc: option 'purge_extend_delay': 1
+mem-run: slot-gc: mimalloc: process init: 0x75b5ef6f0200
+mem-run: slot-gc: mimalloc: secure level: 0
+mem-run: slot-gc: mimalloc: mem tracking: none
+mem-run: slot-gc: slot-a: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 6 superseded incremental sessions (0.5 GiB); kept units by reason: foreign 2202, live 25, none 554; 425 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-aa: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-ab: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-ac: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-ad: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-ae: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-af: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-ag: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-b: BUSY (pool lock held), skipped
+mem-run: slot-gc: slot-c: BUSY (pool lock held), skipped
+mem-run: slot-gc: slot-d: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 19 superseded incremental sessions (2.6 GiB); kept units by reason: foreign 1676, live 8, none 224; 100 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-e: deleted 2 dead units (0.1 GiB), 0 dead incremental dirs (0.0 GiB) and 53 superseded incremental sessions (6.4 GiB); kept units by reason: foreign 2027, live 8, none 194; 76 incremental dirs unattributed (kept)
+mem-run: slot-gc:     removed tree /run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate: 2 units, 0 incremental dirs
+mem-run: slot-gc: slot-f: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: foreign 871, live 3, none 43; 50 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-g: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: foreign 380, none 45; 20 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-h: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: foreign 2121, live 7, none 450; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-i: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-j: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-k: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-l: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-m: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-n: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: foreign 1117, live 6, none 302; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-o: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-p: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-q: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-r: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-s: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-t: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-u: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-v: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-w: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-x: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-y: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-z: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: total: deleted 9.6 GiB
+mem-run: slot-gc: heap stats:     peak       total       freed     current        unit       count   
+mem-run: slot-gc:   reserved:     0           0           0           0                                ok
+mem-run: slot-gc:  committed:     0           0           0           0                                ok
+mem-run: slot-gc:      reset:     0      
+mem-run: slot-gc:     purged:     0      
+mem-run: slot-gc:    touched:     0           0           0           0                                ok
+mem-run: slot-gc:   segments:     0           0           0           0                                ok
+mem-run: slot-gc: -abandoned:     0           0           0           0                                ok
+mem-run: slot-gc:    -cached:     0           0           0           0                                ok
+mem-run: slot-gc:      pages:     0           0           0           0                                ok
+mem-run: slot-gc: -abandoned:     0           0           0           0                                ok
+mem-run: slot-gc:  -extended:     0      
+mem-run: slot-gc:  -noretire:     0      
+mem-run: slot-gc:      mmaps:     0      
+mem-run: slot-gc:    commits:     0      
+mem-run: slot-gc:     resets:     0      
+mem-run: slot-gc:     purges:     0      
+mem-run: slot-gc:    threads:     0           0           0           0                                ok
+mem-run: slot-gc:   searches:     0.0 avg
+mem-run: slot-gc: mimalloc: using 1 numa regions
+mem-run: slot-gc: numa nodes:     1
+mem-run: slot-gc:    elapsed:    59.632 s
+mem-run: slot-gc:    process: user: 22.882 s, system: 19.008 s, faults: 0, rss: 88.8 MiB
+mem-run: slot-gc: mimalloc: process done: 0x75b5ef6f0200
+mem-run: scope -p MemoryMax=12G -p MemorySwapMax=1G -p CPUQuota=800% -p CPUWeight=50 nice=19 exclusive=0 perf=0 cpus=all slice=solaris-heavy.slice target=/run/media/kaiserroman/games/solaris-work/targets/slot-d expect=12062MiB key='cargo test -p mc-core --lib villager::'
+mimalloc: option 'show_errors': 0
+mimalloc: option 'show_stats': 1
+mimalloc: option 'verbose': 1
+mimalloc: option 'eager_commit': 1
+mimalloc: option 'arena_eager_commit': 2
+mimalloc: option 'purge_decommits': 1
+mimalloc: option 'allow_large_os_pages': 0
+mimalloc: option 'reserve_huge_os_pages': 0
+mimalloc: option 'reserve_huge_os_pages_at': -1
+mimalloc: option 'reserve_os_memory': 0
+mimalloc: option 'deprecated_segment_cache': 0
+mimalloc: option 'deprecated_page_reset': 0
+mimalloc: option 'abandoned_page_purge': 0
+mimalloc: option 'deprecated_segment_reset': 0
+mimalloc: option 'eager_commit_delay': 1
+mimalloc: option 'purge_delay': 10
+mimalloc: option 'use_numa_nodes': 0
+mimalloc: option 'limit_os_alloc': 0
+mimalloc: option 'os_tag': 100
+mimalloc: option 'max_errors': 16
+mimalloc: option 'max_warnings': 16
+mimalloc: option 'max_segment_reclaim': 8
+mimalloc: option 'destroy_on_exit': 0
+mimalloc: option 'arena_reserve': 1048576
+mimalloc: option 'arena_purge_mult': 10
+mimalloc: option 'purge_extend_delay': 1
+mimalloc: process init: 0x7cd0667ac200
+mimalloc: secure level: 0
+mimalloc: mem tracking: none
+heap stats:     peak       total       freed     current        unit       count   
+  reserved:     0           0           0           0                                ok
+ committed:     0           0           0           0                                ok
+     reset:     0      
+    purged:     0      
+   touched:     0           0           0           0                                ok
+  segments:     0           0           0           0                                ok
+-abandoned:     0           0           0           0                                ok
+   -cached:     0           0           0           0                                ok
+     pages:     0           0           0           0                                ok
+-abandoned:     0           0           0           0                                ok
+ -extended:     0      
+ -noretire:     0      
+     mmaps:     0      
+   commits:     0      
+    resets:     0      
+    purges:     0      
+   threads:     0           0           0           0                                ok
+  searches:     0.0 avg
+mimalloc: using 1 numa regions
+numa nodes:     1
+   elapsed:     0.018 s
+   process: user: 0.012 s, system: 0.005 s, faults: 0, rss: 13.3 MiB
+mimalloc: process done: 0x7cd0667ac200
+warning: linker stderr: mimalloc: process init: 0x76F3A50B97C0
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x76F3A4C9C000, alignment: 0x10000, commit: 1)
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x76F3A4C2D000, alignment: 0x10000, commit: 1)
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x76F3A4C2D000, alignment: 0x10000, commit: 1)
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x76F3A4C2D000, alignment: 0x10000, commit: 1)
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x76F3A4C2D000, alignment: 0x10000, commit: 1)
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x76F3A4C2D000, alignment: 0x10000, commit: 1)
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x76F3A4C2D000, alignment: 0x10000, commit: 1)
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x76F3A4C2D000, alignment: 0x10000, commit: 1)
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x76F3A4C2D000, alignment: 0x10000, commit: 1)
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x76F3A4C2D000, alignment: 0x10000, commit: 1)
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x76F3A4C2D000, alignment: 0x10000, commit: 1)
+         v3.2.8, relwithdebinfo (built on Feb 23 2026, 20:29:59)
+         option 'show_errors': 0 
+         option 'show_stats': 1 
+         option 'verbose': 1 
+         option 'deprecated_eager_commit': 1 
+         option 'arena_eager_commit': 2 
+         option 'purge_decommits': 1 
+         option 'allow_large_os_pages': 0 
+         option 'reserve_huge_os_pages': 0 
+         option 'reserve_huge_os_pages_at': -1 
+         option 'reserve_os_memory': 0 KiB
+         option 'deprecated_segment_cache': 0 
+         option 'deprecated_page_reset': 0 
+         option 'deprecated_abandoned_page_purge': 0 
+         option 'deprecated_segment_reset': 0 
+         option 'deprecated_eager_commit_delay': 1 
+         option 'purge_delay': 1000 
+         option 'use_numa_nodes': 0 
+         option 'disallow_os_alloc': 0 
+         option 'os_tag': 100 
+         option 'max_errors': 32 
+         option 'max_warnings': 32 
+         option 'deprecated_max_segment_reclaim': 10 
+         option 'destroy_on_exit': 0 
+         option 'arena_reserve': 1048576 KiB
+         option 'arena_purge_mult': 1 
+         option 'deprecated_purge_extend_delay': 1 
+         option 'disallow_arena_alloc': 0 
+         option 'retry_on_oom': 400 
+         option 'visit_abandoned': 0 
+         option 'guarded_min': 0 
+         option 'guarded_max': 1073741824 
+         option 'guarded_precise': 0 
+         option 'guarded_sample_rate': 0 
+         option 'guarded_sample_seed': 0 
+         option 'generic_collect': 10000 
+         option 'page_reclaim_on_free': 0 
+         option 'page_full_retain': 2 
+         option 'page_max_candidates': 4 
+         option 'max_vabits': 0 
+         option 'pagemap_commit': 0 
+         option 'page_commit_on_demand': 0 
+         option 'page_max_reclaim': -1 
+         option 'page_cross_thread_max_reclaim': 32 
+         option 'allow_thp': 1 
+         option 'minimal_purge_size': 0 KiB
+         option 'arena_max_object_size': 2097152 KiB
+         debug level : 0
+         secure level: 0
+         mem tracking: none
+         mimalloc: reserved 1048576 KiB memory
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `workspace-features` (build script) generated 1 warning
+warning: linker stderr: mimalloc: process init: 0x75A6BF6D97C0
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x75A6BF6B9000, alignment: 0x10000, commit: 1)
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x75A6BED6D000, alignment: 0x10000, commit: 1)
+         v3.2.8, relwithdebinfo (built on Feb 23 2026, 20:29:59)
+         option 'show_errors': 0 
+         option 'show_stats': 1 
+         option 'verbose': 1 
+         option 'deprecated_eager_commit': 1 
+         option 'arena_eager_commit': 2 
+         option 'purge_decommits': 1 
+         option 'allow_large_os_pages': 0 
+         option 'reserve_huge_os_pages': 0 
+         option 'reserve_huge_os_pages_at': -1 
+         option 'reserve_os_memory': 0 KiB
+         option 'deprecated_segment_cache': 0 
+         option 'deprecated_page_reset': 0 
+         option 'deprecated_abandoned_page_purge': 0 
+         option 'deprecated_segment_reset': 0 
+         option 'deprecated_eager_commit_delay': 1 
+         option 'purge_delay': 1000 
+         option 'use_numa_nodes': 0 
+         option 'disallow_os_alloc': 0 
+         option 'os_tag': 100 
+         option 'max_errors': 32 
+         option 'max_warnings': 32 
+         option 'deprecated_max_segment_reclaim': 10 
+         option 'destroy_on_exit': 0 
+         option 'arena_reserve': 1048576 KiB
+         option 'arena_purge_mult': 1 
+         option 'deprecated_purge_extend_delay': 1 
+         option 'disallow_arena_alloc': 0 
+         option 'retry_on_oom': 400 
+         option 'visit_abandoned': 0 
+         option 'guarded_min': 0 
+         option 'guarded_max': 1073741824 
+         option 'guarded_precise': 0 
+         option 'guarded_sample_rate': 0 
+         option 'guarded_sample_seed': 0 
+         option 'generic_collect': 10000 
+         option 'page_reclaim_on_free': 0 
+         option 'page_full_retain': 2 
+         option 'page_max_candidates': 4 
+         option 'max_vabits': 0 
+         option 'pagemap_commit': 0 
+         option 'page_commit_on_demand': 0 
+         option 'page_max_reclaim': -1 
+         option 'page_cross_thread_max_reclaim': 32 
+         option 'allow_thp': 1 
+         option 'minimal_purge_size': 0 KiB
+         option 'arena_max_object_size': 2097152 KiB
+         debug level : 0
+         secure level: 0
+         mem tracking: none
+         mimalloc: reserved 1048576 KiB memory
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `mc-core` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.25s
+     Running unittests src/lib.rs (/run/media/kaiserroman/games/solaris-work/targets/slot-d/debug/deps/mc_core-37d29dd01cc9a649)
+
+running 436 tests
+test villager::brain::motion::tests::waypoint_approach_keeps_far_speed_and_does_not_clamp_external_impulse ... ok
+test villager::brain::motion::tests::an_idle_resident_descends_a_ledge_at_every_start_phase_without_livelock ... ok
+test villager::brain::motion::tests::a_far_committed_waypoint_keeps_full_work_and_idle_walking_speed ... ok
+test villager::brain::tests::acquisition_due_queue_retries_budget_denials_without_cooldown_or_slot_starvation ... ok
+test villager::brain::tests::baby_crossing_to_adult_during_budget_skip_updates_appearance ... ok
+test villager::brain::roster_tests::row_only_policy_changes_refresh_profiles_claims_and_preserve_cadence ... ok
+test villager::brain::tests::birth_bed_requires_two_air_blocks_above_both_halves ... ok
+test villager::brain::tests::baby_grows_to_adult_and_updates_metadata ... ok
+test villager::brain::roster_tests::nonresident_item_swap_tail_reprojects_without_a_resident_revision ... ok
+test villager::brain::roster_tests::new_resident_chunk_rebuilds_item_and_threat_sensors_in_the_same_frame ... ok
+test villager::brain::tests::birth_sequence_exhaustion_refuses_before_food_or_spawn ... ok
+test villager::brain::roster_tests::projection_idle_and_edit_heavy_costs ... ok
+test villager::brain::motion::tests::a_lower_committed_waypoint_does_not_reverse_horizontal_motion_while_falling ... ok
+test villager::brain::tests::bounded_gossip_window_reaches_actors_beyond_the_first_priority_prefix ... ok
+test villager::brain::tests::breeding_tests::bound_farmer_waits_for_a_certified_job_before_harvesting ... ok
+test villager::brain::tests::breeding_tests::a_bound_builder_takes_its_breeding_ration_after_its_shift ... ok
+test villager::brain::tests::breeding_tests::bound_miner_keeps_chest_ration_through_deposit_and_breeds ... ok
+test villager::brain::tests::breeding_tests::bound_workers_breed_from_real_bootstrap_chest_food ... ok
+test villager::brain::tests::breeding_tests::a_far_spare_bed_search_reaches_past_unreachable_nearer_beds ... ok
+test villager::brain::tests::breeding_tests::farmer_with_partial_room_leaves_the_crop_standing ... ok
+test villager::brain::tests::breeding_tests::bound_village_uses_reachable_food_when_nearest_chest_is_blocked ... ok
+test villager::brain::tests::breeding_tests::a_nearby_uncertified_bed_stays_the_spare_bed_over_a_far_certified_house ... ok
+test villager::brain::tests::breeding_tests::a_couple_that_loses_the_spare_bed_keeps_its_food ... ok
+test villager::brain::tests::breeding_tests::a_couple_breeds_into_the_far_bed_past_two_walled_ones ... ok
+test villager::brain::tests::breeding_tests::working_farmer_harvests_replants_and_bakes_bread ... ok
+test villager::brain::tests::breeding_tests::ration_trip_completes_when_storage_is_beyond_the_spare_bed_scan ... ok
+test villager::brain::tests::breeding_tests::residents_breed_into_a_certified_house_beyond_the_local_bed_scan ... ok
+test villager::brain::tests::canonical_ticks_finish_work_approach_through_a_raised_door ... ok
+test villager::brain::tests::claims_acquired_after_snapshot_are_released_on_death_conversion_or_removal ... ok
+test villager::brain::tests::committed_and_skipped_motion_resolve_next_geometry_after_a_route_edit ... ok
+test villager::brain::tests::courtship_birth_claims_a_third_bed_and_charges_each_parent ... ok
+test villager::brain::tests::breeding_tests::fed_residents_with_no_spare_bed_keep_their_bread ... ok
+test villager::brain::tests::courtship_without_bed_digests_food_but_does_not_spawn_or_cool_down ... ok
+test villager::brain::tests::breeding_tests::test_acceleration_scales_native_courtship_and_birth_cooldown ... ok
+test villager::brain::tests::city_with_ten_thousand_residents_forms_large_households_and_births_use_real_beds ... ok
+test villager::brain::tests::breeding_tests::stored_breeding_food_respects_spare_beds_and_stock_reservations ... ok
+test villager::brain::tests::door_tests::interrupted_route_closes_only_the_door_the_resident_opened ... ok
+test villager::brain::tests::door_tests::opener_waits_for_other_villager_body_and_next_path_cells_before_closing ... ok
+test villager::brain::tests::delivery_food_tests::paused_output_obligation_survives_sharing_and_courtship_consumption ... ok
+test villager::brain::tests::door_tests::night_shelter_does_not_override_panic_or_soldier_duty ... ok
+test villager::brain::tests::door_tests::opening_door_preserves_own_and_neighbour_routes_before_and_after_fold ... ok
+test villager::brain::tests::door_tests::poplar_door_route_reaches_other_side ... ok
+test villager::brain::tests::door_tests::overlay_sampled_shapes_expire_even_when_door_toggles_cancel_before_fold ... ok
+test villager::brain::tests::door_tests::resident_clears_wild_leaf_at_house_door_but_not_placed_leaf ... ok
+test villager::brain::tests::door_tests::resident_opens_both_door_halves_and_closes_after_entering_bed_at_night ... ok
+test villager::brain::tests::embedded_resident_recovers_to_nearest_free_standing_position ... ok
+test villager::brain::tests::exact_adult_and_baby_schedule_boundaries ... ok
+test villager::brain::tests::breeding_tests::bound_village_farmers_feed_the_village_and_it_has_births ... ok
+test villager::brain::tests::empty_allocator_search_updates_brain_deadline_without_marking_a_row ... ok
+test villager::brain::tests::door_tests::wooden_door_route_reaches_other_side_but_iron_remains_blocked ... ok
+test villager::brain::tests::far_service_deadline_includes_queueing ... ok
+test villager::brain::tests::exhausted_spare_bed_search_does_not_starve_a_lumber_delivery ... ok
+test villager::brain::tests::foreign_dimension_pois_do_not_steer_overworld_villagers ... ok
+test villager::brain::tests::full_brain_admission_spends_only_the_global_remaining_allowance ... ok
+test villager::brain::tests::full_brain_budget_caps_decisions_but_advances_every_resident_schedule ... ok
+test villager::brain::tests::door_tests::copper_door_routes_reach_other_side ... ok
+test villager::brain::tests::golem_detection_uses_resident_positions_after_brain_motion ... ok
+test villager::brain::tests::gossip_caps_decay_and_transfer_match_local_oracle ... ok
+test villager::brain::tests::golem_detection_uses_axis_aligned_range_and_ignores_dead_golems ... ok
+test villager::brain::tests::breeding_tests::open_air_only_settlement_gives_residents_no_home_rations_or_births ... ok
+test villager::brain::tests::delivery_pickup_tests::matching_ground_pickup_is_deferred_while_unrelated_pickup_still_works ... ok
+test villager::brain::tests::full_brain_rotation_is_id_fair_with_bounded_near_and_far_waits ... ok
+test villager::brain::tests::home_route_does_not_freeze_a_resident_in_a_loaded_inactive_detour ... ok
+test villager::brain::tests::golem_gossip_summoning_requires_five_recently_sleeping_villagers ... ok
+test villager::brain::tests::lost_workstation_releases_untraded_but_retains_traded_profession ... ok
+test villager::brain::tests::job_memory_tests::job_survives_site_unload_reload_but_not_destruction ... ok
+test villager::brain::tests::merchant_menu_stops_navigation_and_work_until_live_menu_closes ... ok
+test villager::brain::tests::missing_pois_are_not_searched_every_twenty_ticks ... ok
+test villager::brain::tests::job_memory_tests::job_survives_distant_sleep_unload_across_three_days ... ok
+test villager::brain::tests::motion_geometry_body_size_and_domain_fences_keep_live_shapes ... ok
+test villager::brain::tests::loaded_resource_workers_go_home_at_night_instead_of_hauling_to_storage ... ok
+test villager::brain::tests::navigation_routes_around_a_wall_instead_of_steering_through_it ... ok
+test villager::brain::tests::motion_geometry_hits_and_route_edits_match_live_collision ... ok
+test villager::brain::tests::numeric_food_table_matches_name_oracle_for_every_registered_item ... ok
+test villager::brain::tests::motion_geometry_on_and_off_match_every_physical_tick ... ok
+test villager::brain::tests::newly_arriving_threat_preempts_existing_protected_work ... ok
+test villager::brain::tests::numeric_food_pickup_and_sharing_preserve_unknown_items_and_farmer_seeds ... ok
+test villager::brain::tests::numeric_food_totals_and_birth_keep_inventory_order_and_unknown_items ... ok
+test villager::brain::tests::nitwits_and_babies_never_acquire_a_profession ... ok
+test villager::brain::tests::door_tests::bound_bedless_nitwit_enters_occupied_house_at_night ... ok
+test villager::brain::tests::numeric_food_table_refreshes_after_registry_extension_and_replacement ... ok
+test villager::brain::tests::ordinary_lifetime_and_nonconverting_passes_do_not_dirty_brain_profiles ... ok
+test villager::brain::tests::partial_pickup_preserves_exact_remainder_without_duplication ... ok
+test villager::brain::tests::panicking_villager_whose_flee_route_is_walled_off_retreats_home ... ok
+test villager::brain::tests::pickup_has_one_custodian_across_two_villagers ... ok
+test villager::brain::tests::pickup_sensor_filters_distant_items_and_preserves_slot_order_at_chunk_edges ... ok
+test villager::brain::tests::poi_claim_index_releases_dead_and_converting_owners_and_tracks_same_tick_claims ... ok
+test villager::brain::tests::player_chunk_crossing_only_reclassifies_changed_distance_classes ... ok
+test villager::brain::tests::poi_cache_tracks_changed_chunks_and_searches_only_local_candidates ... ok
+test villager::brain::tests::poi_validation_invalidates_pending_head_foot_job_and_meeting_edits ... ok
+test villager::brain::tests::poi_validation_keeps_claims_profession_dimensions_and_memory_authoritative ... ok
+test villager::brain::tests::poi_validation_rechecks_folded_relevant_changes_before_forgetting_memory ... ok
+test villager::brain::tests::poi_validation_preserves_unknown_heads_and_bed_feet_then_revalidates_reloads ... ok
+test villager::brain::tests::poi_validation_reuses_stable_geometry_and_ignores_unrelated_chunks ... ok
+test villager::brain::tests::poi_validation_runtime_metadata_is_reset_in_journal_and_serde_images ... ok
+test villager::brain::tests::production_food_hold_preserves_inputs_during_social_actions_and_pause_releases ... ok
+test villager::brain::tests::resident_inactive_brain_freezes_age_and_poi_acquisition_until_activation ... ok
+test villager::brain::tests::rest_sleeps_in_owned_bed_and_morning_wakes_metadata ... ok
+test villager::brain::tests::resting_villager_moves_onto_nearby_indoor_stair ... ok
+test villager::brain::tests::resting_villager_walks_to_its_own_bed_past_a_seat ... ok
+test villager::brain::tests::route_chunk_revisions_cover_boundary_halo_and_unloaded_target ... ok
+test villager::brain::tests::route_chunk_revisions_reject_pending_support_edits_without_renewing_deadline ... ok
+test villager::brain::tests::route_chunk_revisions_ignore_unrelated_admission_and_edits ... ok
+test villager::brain::tests::route_continuation_tests::changed_geometry_never_restores_budget_denied_route ... ok
+test villager::brain::tests::route_continuation_tests::changed_target_zero_step_route_drops_old_path ... ok
+test villager::brain::tests::route_continuation_tests::due_replan_search_failure_keeps_valid_progress_route ... ok
+test villager::brain::tests::route_continuation_tests::progressing_route_is_kept_at_due_check_without_a_new_search ... ok
+test villager::brain::tests::route_continuation_tests::pushed_off_route_replans_from_pushed_position_at_due_check ... ok
+test villager::brain::tests::route_continuation_tests::unchanged_waypoint_distance_is_stalled_not_progress ... ok
+test villager::brain::tests::short_wander_ignores_astar_budget_and_blocked_stroll_retries_after_forty_ticks ... ok
+test villager::brain::tests::sensor_refresh_ignores_remote_population_and_follows_resident_chunk_moves ... ok
+test villager::brain::tests::short_wander_matches_astar_step_drop_and_shaped_clearance ... ok
+test villager::brain::tests::route_continuation_tests::distant_settlement_job_is_claimed_beyond_vanilla_reach ... ok
+test villager::brain::tests::skipped_brain_stops_invalid_route_without_dirtying_row_or_renewing_target ... ok
+test villager::brain::tests::skipped_motion_geometry_and_journal_clones_stay_transient ... ok
+test villager::brain::tests::skipped_panic_path_consumes_reached_steps_without_cold_row_dirty_marks ... ok
+test villager::brain::tests::route_continuation_tests::distant_claim_keeps_walking_without_forty_tick_abandon ... ok
+test villager::brain::tests::sleeping_resident_does_not_flee_a_zombie_hidden_by_the_house_wall ... ok
+test villager::brain::tests::stair_under_a_solid_block_is_not_a_seat ... ok
+test villager::brain::tests::stable_idle_residents_do_not_reenter_dense_execution_or_rebuild_due_bands ... ok
+test villager::brain::tests::stroll_swim_tests::a_dry_body_above_its_waypoint_keeps_the_tight_vertical_band ... ok
+test villager::brain::tests::standing_memo_preserves_paths_budgets_and_resets_between_searches ... ok
+test villager::brain::tests::newly_populated_nether_brains_receive_actual_service_after_overworld_saturation ... ok
+test villager::brain::tests::stroll_swim_tests::a_resident_wading_a_ford_with_dirt_path_banks_climbs_out_onto_the_far_bank ... ok
+test villager::brain::tests::stroll_swim_tests::a_swimmer_over_a_bed_waypoint_advances_before_the_bob_dips ... ok
+test villager::brain::tests::stroll_swim_tests::a_skipped_swim_decision_advances_a_bed_waypoint_before_the_bob_dips ... ok
+test villager::brain::tests::stroll_swim_tests::a_swimming_resident_does_not_hover_over_its_waypoint ... ok
+test villager::brain::tests::stroll_swim_tests::idle_resident_outside_the_village_strolls_back_toward_it ... ok
+test villager::brain::tests::stroll_swim_tests::an_unsupported_waypoint_keeps_the_tight_band_for_a_wet_body ... ok
+test villager::brain::tests::stroll_swim_tests::meeting_arrival_stops_committed_motion_but_not_a_different_delivery ... ok
+test villager::brain::tests::stroll_swim_tests::resident_in_deep_water_swims_up_to_the_surface ... ok
+test villager::brain::tests::stroll_swim_tests::resident_wading_a_sunken_ford_climbs_out_onto_the_far_bank ... ok
+test villager::brain::tests::stroll_swim_tests::resident_in_a_pond_with_no_adjacent_bank_swims_to_the_bank ... ok
+test villager::brain::tests::threat_sensor_filters_distant_chunks_and_finds_nearest_across_boundaries ... ok
+test villager::brain::tests::poi_refresh_is_bounded_fair_and_never_offers_stale_pending_sites ... ok
+test villager::brain::tests::threat_sensor_preserves_exact_ranges_and_three_dimensional_distance ... ok
+test villager::brain::tests::threat_sensor_refresh_reuses_buckets_and_discards_moved_or_removed_threats ... ok
+test villager::brain::tests::threat_sensor_ties_follow_original_sensor_order_across_chunks ... ok
+test villager::brain::tests::threat_sensor_tracks_in_place_zombie_villager_infection_and_cure ... ok
+test villager::brain::tests::trade_combat_panic_pursuit_and_committed_paths_never_downgrade ... ok
+test villager::brain::tests::unloaded_villager_keeps_persisted_bed_and_workstation_custody ... ok
+test villager::brain::tests::village_control_fixture_layout_acquires_farmer_without_stalling_at_path_endpoint ... ok
+test villager::brain::tests::village_control_idle_wandering_reaches_published_entity_views ... ok
+test villager::brain::tests::village_control_reachable_adjacent_endpoint_acquires_farmer ... ok
+test villager::brain::tests::village_control_walks_to_composter_and_publishes_farmer_metadata ... ok
+test villager::brain::tests::village_control_claim_and_profession_survive_native_checkpoint_and_wal ... ok
+test villager::brain::tests::village_control_workers_keep_publishing_movement_after_arrival ... ok
+test villager::brain::tests::villager_brain_activity_scale_benchmark ... ignored, manual idle/moving 10k/50k brain gate, 240 measured samples
+test villager::brain::tests::villager_path_budget_scale_benchmark ... ignored, manual exhausted-A* node allowance cost, 200 samples per rung
+test villager::brain::tests::villager_walks_onto_one_block_rise_and_settles_at_target ... ok
+test villager::brain::tests::workstation_claim_is_exclusive_and_acquires_its_profession ... ok
+test villager::building::body_safety_tests::a_builder_arriving_anywhere_on_its_stand_settles_in_reach ... ok
+test villager::building::body_safety_tests::a_cell_clear_of_the_neighbour_body_still_places ... ok
+test villager::building::body_safety_tests::a_furnace_stand_skips_a_neighbour_side_and_keeps_searching ... ok
+test villager::building::body_safety_tests::a_head_height_block_over_a_neighbour_builder_is_refused ... ok
+test villager::building::body_safety_tests::a_neighbour_furnace_or_lamp_site_protects_itself ... ok
+test villager::building::body_safety_tests::a_road_stand_beside_the_next_segment_stays_a_target ... ok
+test villager::building::body_safety_tests::a_side_block_reaching_a_neighbour_builder_is_refused ... ok
+test villager::brain::tests::village_motion_survives_unrelated_world_revision_churn ... ok
+test villager::building::body_safety_tests::a_stand_is_never_chosen_inside_a_neighbour_lot_while_clearing ... ok
+test villager::building::body_safety_tests::a_street_cell_below_the_anchor_band_still_has_a_stand ... ok
+test villager::building::body_safety_tests::in_reach_refuses_a_builder_inside_a_neighbour_body_while_clearing ... ok
+test villager::building::body_safety_tests::in_reach_refuses_a_builder_inside_a_neighbour_body_on_infrastructure ... ok
+test villager::building::body_safety_tests::in_reach_uses_the_body_not_the_feet_column_at_a_blueprint_site ... ok
+test villager::building::body_safety_tests::site_target_never_picks_a_stand_whose_body_reaches_a_neighbour_lot ... ok
+test villager::building::body_safety_tests::the_measured_body_is_a_straddling_box ... ok
+test villager::building::site_reach_tests::a_builder_does_not_wait_beneath_a_neighbours_roof_stand ... ok
+test villager::brain::tests::stroll_swim_tests::short_stroll_rejects_a_roofed_well_but_keeps_a_dry_neighbor ... ok
+test villager::brain::tests::stroll_swim_tests::work_route_avoids_roofed_well_and_reaches_the_opposite_rim ... ok
+test villager::brain::tests::stroll_swim_tests::idle_strolls_stay_bound_to_the_village_over_many_decisions ... ok
+test villager::building::site_reach_tests::an_in_reach_builder_holds_position_instead_of_recentering_out_of_reach ... ok
+test villager::building::site_reach_tests::test_acceleration_scales_canonical_builder_steps ... ok
+test villager::building::site_reach_tests::builder_finishes_the_last_roof_cells_beside_a_lower_perimeter ... ok
+test villager::building::site_reach_tests::builder_already_inside_arrival_tolerance_takes_no_extra_step ... ok
+test villager::building_autonomy_tests::seed_100_builder_continues_after_first_storage_through_native_ticks ... ignored, requires the local vanilla 26.1.2 content cache
+test villager::building_autonomy_tests::seed_100_farmer_delivers_from_west_bridge ... ignored, requires the local vanilla 26.1.2 content cache
+test villager::building_autonomy_tests::seed_100_generated_village_builds_storage_with_player_simulation_distance ... ignored, requires the local vanilla 26.1.2 content cache
+test villager::building_autonomy_tests::seed_100_west_residents_can_route_to_founding_storage ... ignored, requires the local vanilla 26.1.2 content cache
+test villager::building_autonomy_tests::seed_100_west_unemployed_resident_is_assigned_to_funded_storage ... ignored, requires the local vanilla 26.1.2 content cache
+test villager::building::site_reach_tests::builder_finishes_an_exact_zero_waypoint_approach_from_outside_arrival_tolerance ... ok
+test villager::building::site_reach_tests::a_builder_keeps_its_supported_perimeter_goal_across_a_route_detour_and_finishes ... ok
+test villager::building_preparation_tests::clearing_stand_is_never_the_top_of_a_fence_post ... ok
+test villager::building_preparation_tests::clearing_stand_on_a_hill_edge_is_within_felling_reach_of_the_pit_footing ... ok
+test villager::building_tests::bound_farmer_keeps_raw_wheat_once_food_reserve_is_full ... ok
+test villager::building_tests::builder_profession_has_native_identity_and_mason_appearance ... ok
+test villager::building_tests::farmer_delivers_surplus_but_keeps_breeding_ration ... ok
+test villager::building_tests::farmer_refuses_harvest_if_net_seed_and_grain_do_not_both_fit ... ok
+test villager::building_tests::production_inputs_survive_farmer_work_and_deposit_until_completion_or_cancel ... ok
+test villager::brain::tests::stroll_swim_tests::meeting_route_stays_on_the_dry_rim_of_a_roofed_well ... ok
+test villager::building_housing_army_tests::barracks_levels_build_retain_identity_and_recruit_capped_soldiers ... ok
+test villager::building_worksite_tests::armorer ... ok
+test villager::building_housing_army_tests::house_levels_build_retain_identity_and_sleep_in_real_beds ... ok
+test villager::building_worksite_tests::destroying_a_worksite_station_breaks_the_follow_on_claim ... ok
+test villager::building_worksite_tests::butcher ... ok
+test villager::brain::tests::stroll_swim_tests::jobless_villager_walks_to_an_after_hours_claim_and_is_employed ... ok
+test villager::building_worksite_tests::cartographer ... ok
+test villager::building_worksite_tests::cleric ... ok
+test villager::building_worksite_tests::farm_levels_build_claim_farmer_and_certify_bounds ... ok
+test villager::building_worksite_tests::fletcher ... ok
+test villager::building_worksite_tests::fisherman ... ok
+test villager::building_worksite_tests::leatherworker ... ok
+test villager::building_worksite_tests::librarian ... ok
+test villager::building_autonomy_tests::empty_village_gathers_and_starts_storage_through_native_ticks ... ok
+test villager::building_worksite_tests::mason_levels_are_claimable_by_builder_despite_planner_role ... ok
+test villager::building_worksite_tests::mine_upgrade_finishes_while_the_miner_has_a_live_entrance_shaft ... ok
+test villager::building_worksite_tests::lumber_camp_levels_build_claim_lumberjack_and_certify_bounds ... ok
+test villager::conversion_tests::cure_requires_weakness_consumes_one_apple_once_and_restores_villager ... ok
+test villager::conversion_tests::easy_zombie_kill_does_not_infect ... ok
+test villager::conversion_tests::nearby_iron_bars_and_beds_accelerate_zombie_villager_curing ... ok
+test villager::conversion_tests::villager_infection_uses_lethal_hit_not_other_damage_in_batch ... ok
+test villager::conversion_tests::zombie_and_husk_infection_preserve_identity_trade_data_and_prevent_death_drops ... ok
+test villager::building_worksite_tests::mine_levels_build_claim_miner_and_extract_real_stone ... ok
+test villager::defense_tests::village_targets_match_linear_scan_on_random_layouts ... ok
+test villager::generated_tests::end_city_guard_claim_and_persistence_survive_checkpoint_restart ... ok
+test villager::generated_tests::disabled_mob_spawning_consumes_generation_groups_permanently ... ok
+test villager::generated_tests::end_ship_elytra_and_claim_survive_checkpoint_restart ... ok
+test villager::generated_tests::generated_brain_schedule_and_merchant_cover_adult_baby_and_unemployed ... ok
+test villager::generated_tests::generated_end_city_guard_is_persistent_and_never_reissued_after_death ... ok
+test villager::generated_tests::generated_end_ship_reward_is_obtainable_once ... ok
+test villager::generated_tests::generated_mineshaft_cart_has_unopened_loot_and_is_claimed_once ... ok
+test villager::generated_tests::generated_uuid_lookup_and_claim_survive_checkpoint_restart ... ok
+test villager::brain::tests::full_brain_visible_waits_at_mix_density_and_interactions_preempt_regular_admission ... ok
+test villager::generated_tests::preloaded_village_resident_spawns_once_and_claim_survives_death ... ok
+test villager::generated_tests::structure_monsters_use_native_blueprints_and_once_only_persistent_claims ... ok
+test villager::generated_tests::uuid_rekey_removes_old_alias_and_swap_remove_preserves_new_lookup ... ok
+test villager::building_worksite_tests::storage_levels_expose_usable_native_container_load ... ok
+test villager::harvest_tests::certified_farm_sweep_is_bounded_and_resets_with_the_certificate ... ok
+test villager::harvest_tests::certified_farmer_never_harvests_outside_bounds_or_after_work ... ok
+test villager::harvest_tests::certified_farmer_walks_to_the_nearest_crop_not_the_first_scanned ... ok
+test villager::harvest_tests::certified_farmer_walks_to_distant_crop_and_repeats ... ok
+test villager::building_worksite_tests::toolsmith ... ok
+test villager::generated_tests::fresh_overworld_admission_populates_passive_creatures_without_players ... ok
+test villager::harvest_tests::delivery_harvest::pending_bread_survives_farmer_autobake_and_unrelated_work_resumes_after_cancel_or_delivery ... ok
+test villager::harvest_tests::villager_farming_switch_stops_harvesting ... ok
+test villager::integration_tests::iron_golem_avoids_creepers_and_friendly_players_but_defends_villagers ... ok
+test villager::integration_tests::unchanged_villager_has_no_duplicate_journal_record ... ok
+test villager::harvest_tests::test_acceleration_scales_native_crop_yield ... ok
+test villager::harvest_tests::delivery_harvest::pending_wheat_defers_crop_before_mutation_but_farmer_selects_unrelated_crop ... ok
+test villager::building_worksite_tests::weaponsmith ... ok
+test villager::lumber::replant_tests::unused_street_does_not_discard_renewable_timber_or_the_last_house_lot ... ok
+test villager::lumber_autonomy_tests::lumberjack_abandons_unreachable_tree_and_delivers_reachable_logs_through_brain ... ok
+test villager::lumber_autonomy_tests::lumberjack_keeps_reachable_tree_when_brain_path_budget_is_denied ... ok
+test villager::lumber::replant_tests::replanting_respects_admitted_corridors_without_reserving_the_whole_world ... ok
+test villager::generated_tests::generation_creature_groups_follow_biomes_and_are_claimed_once ... ok
+test villager::lumber::replant_tests::repeated_lumber_replants_leave_a_reachable_funded_house_lot ... ok
+test villager::lumber_autonomy_tests::natural_grove_worker_starts_with_the_certified_tree_behind_its_entrance ... ok
+test villager::lumber_tests::deferred_tree_route_eventually_releases_the_lumberjack_for_another_tree ... ok
+test villager::lumber_tests::lumberjack_completes_trunk_and_replants_across_stack_haul ... ok
+test villager::lumber_tests::lumberjack_delivers_a_stack_sized_mixed_wood_load_during_work ... ok
+test villager::lumber_tests::lumberjack_delivers_substack_that_funds_first_storage ... ok
+test villager::lumber_tests::lumberjack_delivers_substack_that_funds_next_building_after_storage ... ok
+test villager::lumber_tests::lumberjack_deposits_at_day_end_and_resumes_trunk_cursor ... ok
+test villager::lumber_tests::lumberjack_drops_tree_target_when_radius_shrinks_or_camp_unbinds ... ok
+test villager::lumber_tests::lumberjack_harvests_own_natural_zone_but_keeps_built_camp_posts_protected ... ok
+test villager::lumber_tests::lumberjack_finds_a_simulated_tree_in_a_village_sized_radius_within_a_few_attempts ... ok
+test villager::lumber_tests::lumberjack_ignores_decorative_persistent_leaves ... ok
+test villager::lumber_tests::lumberjack_never_targets_trees_in_loaded_chunks_that_do_not_simulate ... ok
+test villager::lumber_tests::lumberjack_protects_its_own_certified_camp_footprint_too ... ok
+test villager::lumber_tests::lumberjack_restarts_nearby_search_after_harvest ... ok
+test villager::harvest_tests::farmer_with_nearby_storage_bakes_wheat_harvested_through_brain_ticks ... ok
+test villager::lumber_tests::lumberjack_scan_is_bounded_per_attempt_and_wraps_radius ... ok
+test villager::lumber_tests::lumberjack_honors_hours_griefing_state_and_camp_binding ... ok
+test villager::lumber_tests::lumberjack_searches_hillsides_and_finishes_tall_trunks_with_matching_replants ... ok
+test villager::lumber_tests::lumberjack_searches_near_worker_before_cross_village_sweep ... ok
+test villager::lumber_tests::lumberjack_skips_natural_tree_inside_certified_building_at_search ... ok
+test villager::lumber_tests::lumberjack_stops_mid_trunk_when_building_certified_over_target ... ok
+test villager::lumber_tests::lumberjack_stops_mid_trunk_when_crown_turns_persistent ... ok
+test villager::lumber_tests::a_tree_in_the_sweep_is_cut_instead_of_sowing_the_zone ... ok
+test villager::lumber_tests::a_wrap_on_an_unloaded_last_corner_still_counts_as_a_full_sweep ... ok
+test villager::lumber_tests::natural_grove_search_starts_near_its_certified_source_in_a_large_village ... ok
+test villager::lumber_tests::test_acceleration_scales_native_lumber_yield ... ok
+test villager::mining_tests::alternate_branch_never_starts_underground_in_a_column_above_the_zone ... ok
+test villager::mining_tests::built_mine_derives_underground_work_volume_inside_settlement_sphere ... ok
+test villager::mining_tests::alternate_lane_starts_on_a_floor_at_the_top_of_the_bounds ... ok
+test villager::mining_tests::exhausted_miner_delivers_what_it_carries ... ok
+test villager::mining_tests::higher_level_cells_stay_walkable_from_the_entrance ... ok
+test villager::mining_tests::higher_level_reuses_the_only_lane_with_ground_and_reaches_its_coal ... ok
+test villager::mining_tests::hostile_sealed_in_a_cave_under_the_quarry_does_not_stop_the_miner ... ok
+test villager::mining_tests::hostile_sealed_in_rock_outside_the_quarry_does_not_stop_the_miner ... ok
+test villager::mining_tests::miner_abandons_a_lane_whose_cell_it_cannot_reach ... ok
+test villager::mining_tests::miner_continues_with_a_higher_comb_after_the_first_and_reaches_ore_it_missed ... ok
+test villager::mining_tests::miner_delivers_a_mixed_load_without_a_full_stack ... ok
+test villager::mining_tests::miner_deposits_at_day_end_and_resumes_cursor_after_upgrade ... ok
+test villager::mining_tests::miner_far_from_its_tunnel_walks_to_the_open_end_not_the_solid_cell ... ok
+test villager::mining_tests::miner_digs_a_lane_beside_an_earlier_tunnel_of_its_own_mine ... ok
+test villager::mining_tests::miner_gives_up_a_lane_after_a_hostile_outstays_its_patience ... ok
+test villager::mining_tests::miner_full_inventory_routes_to_storage_without_digging_and_retains_when_full ... ok
+test villager::mining_tests::miner_opens_a_grass_surface_for_real_dirt_and_underlying_stone ... ok
+test villager::mining_tests::miner_keeps_digging_after_the_built_mine_is_upgraded_and_its_entrance_moves ... ok
+test villager::mining_tests::miner_pauses_for_unloaded_neighbor_then_resumes_the_same_cell ... ok
+test villager::lumber_tests::lumberjack_sows_its_own_zone_when_the_sweep_finds_no_tree ... ok
+test villager::mining_tests::miner_resets_cursor_on_bounds_change_but_not_level_only_upgrade ... ok
+test villager::lumber::replant_tests::replanting_respects_the_future_crown_around_an_active_house ... ok
+test villager::mining_tests::miner_skips_a_permanent_hazard_and_opens_a_different_safe_branch ... ok
+test villager::mining_tests::miner_refuses_fluids_adjacent_fluids_and_air_pockets_before_breaking ... ok
+test villager::mining_tests::miner_refuses_waterlogged_blocks_and_fluid_holding_neighbors ... ok
+test villager::mining_tests::miner_skips_cave_below_certified_surface_when_trying_alternate_lane ... ok
+test villager::mining_tests::miner_staircase_and_branches_stay_inside_zone_and_one_break_per_attempt ... ok
+test villager::mining_tests::miner_respects_work_hours_mob_griefing_and_wire_profession_looks ... ok
+test villager::mining_tests::miner_waits_clear_of_a_hostile_mob_and_resumes_when_it_is_gone ... ok
+test villager::mining_tests::natural_job_confirmation_works_with_the_real_villager_detached ... ok
+test villager::mining_tests::certified_miner_brain_uses_job_mapping_and_existing_navigation ... ok
+test villager::mining_tests::resource_workers_deliver_one_stack_without_waiting_for_all_eight_slots ... ok
+test villager::mining_tests::surface_mine_never_clears_solid_headroom_above_certificate ... ok
+test villager::mining_tests::native_miner_changes_publish_the_same_tick_chunk_afterimage ... ok
+test villager::mining_tests::surface_mine_uses_clear_headroom_without_digging_outside_certificate ... ok
+test villager::nameplate_tests::brain_activity_sleeping_and_profession_changes_refresh_outgoing_plate ... ok
+test villager::nameplate_tests::child_nameplate_changes_when_growing_up ... ok
+test villager::nameplate_tests::real_custom_name_including_generated_prefix_is_preserved ... ok
+test villager::mining_tests::miner_starts_a_deeper_flight_after_finishing_the_first ... ok
+test villager::mining_tests::test_acceleration_scales_native_mining_yield ... ok
+test villager::nameplate_tests::unchanged_motion_reuses_nameplate_arc_and_does_not_dirty_native_state ... ok
+test villager::nameplate_tests::uuid_name_profession_and_activity_are_visible_but_not_saved ... ok
+test villager::nameplate_tests::wandering_trader_has_plate_without_resident_subtype_metadata ... ok
+test villager::persistence::tests::custom_roles_are_rejected_in_vanilla_nbt_and_invalid_runtime_roles_fail_closed ... ok
+test villager::persistence::tests::default_worker_progress_omitted_and_invalid_present_data_fails_closed ... ok
+test villager::persistence::tests::entity_region_codec_preserves_species_fields_without_duplicate_age ... ok
+test villager::persistence::tests::journal_baseline_map_footprint ... ignored
+test villager::persistence::tests::journal_baseline_static_footprint ... ok
+test villager::persistence::tests::exact_vanilla_fields_roundtrip_components_gossip_pois_and_memories ... ok
+test villager::persistence::tests::golem_memory_ttl_matches_inclusive_brain_deadline_and_handles_expired_or_permanent ... ok
+test villager::persistence::tests::journal_image_runtime_fields_are_zeroed ... ok
+test villager::persistence::tests::journal_clock_projection_preserves_events_and_paused_brains ... ok
+test villager::persistence::tests::journal_images_ignore_only_navigation_cache ... ok
+test villager::persistence::tests::lumberjack_progress_persists_through_nbt_and_durable_projection ... ok
+test villager::persistence::tests::malformed_brain_values_and_known_component_shapes_fail_closed ... ok
+test villager::persistence::tests::legacy_worker_progress_shapes_still_decode ... ok
+test villager::persistence::tests::malformed_components_and_offer_prices_fail_before_saving ... ok
+test villager::persistence::tests::real_vanilla_level_seven_villager_preserves_body_and_master_trades ... ignored, requires local .analysis/maps/falcons-rock/vanilla-input real map
+test villager::persistence::tests::malformed_present_fields_never_decode_as_cleared_state ... ok
+test villager::persistence::tests::miner_progress_persists_through_nbt_and_durable_projection ... ok
+test villager::persistence::tests::retained_trade_and_inventory_counts_must_fit_one_to_sixty_four ... ok
+test villager::persistence::tests::vanilla_without_krasnokamen_fields_uses_compact_inventory_and_relative_ttl ... ok
+test villager::persistence::tests::worker_anvil_projection_is_vanilla_and_runtime_role_wins_on_import ... ok
+test villager::persistence::tests::vanilla_villager_level_minimum_normalizes_without_mutating_input ... ok
+test villager::persistence::tests::zombie_conversion_preserves_retained_villager_fields ... ok
+test villager::return_home::tests::a_day_long_freeze_keeps_the_native_return_segment_and_its_bed ... ok
+test villager::mining_tests::natural_mine_keeps_quarrying_below_its_certified_floor ... ok
+test villager::lumber_tests::lumberjack_routes_then_cuts_full_trunk_and_replants_matching_sapling ... ok
+test villager::return_home::tests::admission_denial_does_not_spend_a_failure_or_bypass_the_retry_deadline ... ok
+test villager::mining_tests::miner_stopped_diagonally_by_arrival_tolerance_still_reaches_the_next_cell ... ok
+test villager::return_home::tests::flapping_useful_targets_back_off_return_searches_until_a_quiet_stagger ... ok
+test villager::return_home::tests::capped_truncation_spends_three_retries_then_one_search_per_hold_cadence ... ok
+test villager::return_home::tests::arrival_wakes_one_observed_home_search_and_inside_no_beds_stays_normal ... ok
+test villager::return_home::tests::found_but_stalled_segment_fails_and_useful_work_preempts_without_searching ... ok
+test villager::return_home::tests::newly_claimed_home_outside_shrunk_radius_keeps_the_native_rest_target ... ok
+test villager::return_home::tests::restored_homeless_body_has_one_capped_search_per_twelve_hundred_ticks ... ok
+test villager::return_home::tests::persisted_membership_restarts_an_inside_edge_return_without_a_saved_intent ... ok
+test villager::return_home::tests::useful_preemption_never_shortens_an_existing_failure_retry ... ok
+test villager::return_home::tests::supported_waypoint_arrival_uses_native_tolerance_and_no_waypoint_is_a_failure ... ok
+test villager::shepherd_tests::allocator_and_brain_allow_unemployed_resident_to_shear_and_store_wool ... ok
+test villager::shepherd_tests::colored_sheep_and_iron_supply_the_pending_house_bed ... ok
+test villager::shepherd_tests::active_miner_job_takes_precedence_over_shearing ... ok
+test villager::shepherd_tests::economy_reserved_farmer_cannot_shear ... ok
+test villager::shepherd_tests::excluded_roles_and_children_never_shear_even_with_tools ... ok
+test villager::return_home::tests::actual_soldier_guard_goal_preempts_a_homeless_outside_return ... ok
+test villager::return_home::tests::two_hundred_returners_leave_an_ordinary_inside_route_available_within_eighty_ticks ... ok
+test villager::shepherd_tests::shepherd_full_carry_keeps_sheep_wool ... ok
+test villager::shepherd_tests::shepherd_refuses_baby_foreign_and_distant_sheep ... ok
+test villager::shepherd_tests::shepherd_shears_adult_sheep_for_matching_wool_once ... ok
+test villager::shepherd_tests::shepherd_stock_deposit_conserves_wool ... ok
+test villager::shepherd_tests::shepherd_uses_a_simulated_sheep_not_a_closer_inactive_one ... ok
+test villager::shepherd_tests::unemployed_resident_never_shears_without_tool_or_iron ... ok
+test villager::shepherd_tests::unemployed_worker_crafts_shears_from_stock_and_deposits_real_wool ... ok
+test villager::building_worksite_tests::wall_tower_and_gate_certify_with_intentionally_zero_worker_slots ... ok
+test villager::sleep_return_tests::allocator_job_loss_reaches_the_client_villager_data_at_once ... ok
+test villager::shepherd_tests::employed_worker_does_not_shear_when_wool_bill_is_satisfied ... ok
+test villager::sleep_return_tests::idle_lumberjack_walks_back_to_its_job_site_at_work_time ... ok
+test villager::sleep_return_tests::woken_bound_resident_stands_up_and_returns_to_its_job_site ... ok
+test villager::shepherd_tests::miner_brain_crafts_shears_and_delivers_wool_for_house_bill ... ok
+test villager::return_home::tests::spain_seed_one_hundred_native_return_segment_node_distribution ... ok
+test villager::shepherd_tests::miner_native_ticks_craft_shears_and_deliver_wool ... ok
+test villager::shepherd_tests::working_miner_crafts_shears_and_delivers_wool_during_house_demand ... ok
+test villager::smelting_tests::cache::admitted_decisions_share_town_slice_and_skip_demand_without_furnaces ... ok
+test villager::smelting_tests::cache::new_wool_supply_cancels_loading_before_furnace_insertion ... ok
+test villager::smelting_tests::cache::planner_demand_is_shared_for_the_construction_cadence_not_every_tick ... ok
+test villager::smelting_tests::cache::new_wool_supply_cancels_loading_before_the_next_fuel_debit ... ok
+test villager::return_home::tests::hold_retries_do_not_emit_native_entity_row_postimages ... ok
+test villager::smelting_tests::disk::furnace_phase_round_trips_nbt_and_changes_the_worker_journal ... ok
+test villager::smelting_tests::disk::saved_smelting_task_converts_only_absent_product_and_preserves_receipts ... ok
+test villager::smelting_tests::disk::provisioning::provisioned_workstation_custody_survives_checkpoint_and_rejects_removed_block ... ok
+test villager::smelting_tests::employed_miner_smelts_construction_iron_through_native_ticks ... ok
+test villager::smelting_tests::guards::another_towns_ingots_do_not_satisfy_our_iron_pipeline ... ok
+test villager::smelting_tests::employed_resident_delivers_owned_furnace_output_without_iron_demand ... ok
+test villager::smelting_tests::guards::failed_storage_approach_selects_and_keeps_an_alternate_source ... ok
+test villager::smelting_tests::guards::failed_furnace_approach_keeps_real_carry_and_selects_another_owned_furnace ... ok
+test villager::smelting_tests::guards::lumberjack_collects_output_without_starting_smelting_work ... ok
+test villager::smelting_tests::guards::nitwit_does_not_collect_owned_furnace_output ... ok
+test villager::smelting_tests::disk::checkpoint_reopen_preserves_ore_mid_cook_and_ingots_in_delivery_carry ... ok
+test villager::smelting_tests::guards::real_furnace_output_is_carried_to_storage_without_tender_crafting ... ok
+test villager::smelting_tests::guards::revoked_furnace_certificate_returns_loaded_carry_to_storage ... ok
+test villager::smelting_tests::guards::satisfied_bill_does_not_withdraw_or_load_iron ... ok
+test villager::smelting_tests::guards::reserved_ore_and_fuel_in_first_storage_do_not_block_a_free_second_source ... ok
+test villager::smelting_tests::guards::two_tenders_share_one_two_iron_demand ... ok
+test villager::smelting_tests::guards::uncertified_furnace_is_not_touched_or_supplied ... ok
+test villager::smelting_tests::review::fetched_ore_and_fuel_load_while_unrelated_carry_remains_untouched ... ok
+test villager::soldier::tests::faction_soldier_leaves_ordinary_brain_and_attack_pass_untouched ... ok
+test villager::building_autonomy_tests::adopted_village_with_resident_shears_produces_stock_and_builds ... ok
+test villager::smelting_tests::native_ticks_smelt_only_needed_iron_then_craft_shears_and_deliver_wool ... ok
+test villager::smelting_tests::review::fresh_task_inserts_only_fetched_fuel_not_other_carried_fuel ... ok
+test villager::smelting_tests::pending_wool_bill_bootstraps_furnace_and_delivers_entire_sheared_lot ... ok
+test villager::soldier::tests::full_tick_soldier_attack_never_leaks_slot_damage_to_next_tick ... ok
+test villager::soldier::tests::guard_soldier_with_iron_sword_kills_nearby_hostile_then_returns_to_post ... ok
+test villager::soldier::tests::follow_keeps_near_player_and_guard_returns_to_post ... ok
+test villager::trades::tests::empty_work_memo_survives_noai_resume_but_not_durable_projection ... ok
+test villager::trades::tests::level_up_sets_leveled_flag_for_regeneration ... ok
+test villager::trades::tests::librarian_tradeable_pool_and_exact_treasure_roll_are_reachable ... ok
+test villager::trades::tests::librarian_unlock_adds_enchanted_book_offer ... ok
+test villager::trades::tests::mending_book_uses_treasure_trade_price ... ok
+test villager::trades::tests::merchant_initialization_bypasses_failed_work_and_changed_items_retry ... ok
+test villager::trades::tests::offer_sampling_reaches_beyond_first_two_catalog_rows ... ok
+test villager::trades::tests::restock_reduces_demand_for_untraded_offers ... ok
+test villager::trades::tests::select_refills_payment_returned_to_offhand_without_duplication ... ok
+test villager::trades::tests::trade_close_returns_only_real_custody_never_projected_result ... ok
+test villager::trades::tests::trade_execution_is_atomic_with_two_costs_and_exact_result_components ... ok
+test villager::trades::tests::trade_generation_covers_every_old_profession_at_each_level ... ok
+test villager::trades::tests::trade_insufficient_second_cost_debits_nothing ... ok
+test villager::trades::tests::trade_levelling_preserves_used_offers_and_unlocks_new_level ... ok
+test villager::soldier::tests::patrol_goals_and_motion_stay_inside_settlement_radius ... ok
+test villager::trades::tests::trade_offers_nbt_roundtrip_preserves_counters_prices_and_components ... ok
+test villager::trades::tests::trade_prices_follow_demand_special_reputation_stack_clamp_order ... ok
+test villager::trades::tests::trade_restock_requires_job_and_respects_cooldown_two_per_day_and_demand ... ok
+test villager::trades::tests::trade_restock_new_day_resets_budget_without_carrying_previous_day_cooldown ... ok
+test villager::trades::tests::trade_select_moves_existing_items_and_generic_result_click_cannot_mint ... ok
+test villager::trades::tests::trade_shift_click_full_inventory_never_partially_delivers_or_debits ... ok
+test villager::trades::tests::trade_shift_click_stops_at_max_uses_and_replay_cannot_duplicate ... ok
+test villager::trades::tests::trade_swapped_inputs_consume_exact_payment ... ok
+test villager::trades::tests::work_initializes_once_and_preserves_live_used_offer_restocking ... ok
+test villager::trades::tests::work_memoizes_only_unchanged_empty_initialization_attempts ... ok
+test villager::trades::tests::unused_offer_demand_recovers_on_work_restock ... ok
+test villager::soldier::tests::guard_squad_kills_nearby_zombie_within_200_ticks ... ok
+test villager::soldier::tests::soldier_kills_zombie_attacking_a_villager_through_native_damage ... ok
+test villager::smelting_tests::disk::stone_smelting_wal_fetch_and_checkpoint_mid_cook_conserve_custody ... ok
+test villager::smelting_tests::review::legacy_load_does_not_burn_unrelated_carried_wool_or_planks ... ok
+test villager::smelting_tests::review::unfueled_furnace_without_fuel_does_not_park_fresh_or_legacy_task ... ok
+test villager::soldier::tests::full_tick_army_orders_cross_loaded_chunks ... ok
+
+test result: ok. 427 passed; 0 failed; 9 ignored; 0 measured; 5144 filtered out; finished in 49.98s
+

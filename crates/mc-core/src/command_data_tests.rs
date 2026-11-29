@@ -1368,7 +1368,7 @@ fn a_repeated_identical_owned_merge_reports_nothing_changed() {
     let merged = state.entities.row(slot).villager.clone().unwrap();
     assert_eq!(
         merged.data.profession,
-        crate::villager::VillagerProfession::Miner,
+        mc_villager::VillagerProfession::Miner,
         "the runtime role lands"
     );
     assert_eq!(

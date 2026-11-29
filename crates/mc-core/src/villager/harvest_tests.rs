@@ -1,6 +1,7 @@
-use super::{Activity, VillagerProfession, harvest};
+use super::harvest;
 use crate::boundary::{BlockPos, ChangeSet};
 use crate::settlements::buildings::{self, BuildingKind};
+use mc_villager::{Activity, VillagerProfession};
 
 fn fixture() -> (
     crate::tick::TickState,

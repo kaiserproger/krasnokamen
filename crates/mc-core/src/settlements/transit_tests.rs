@@ -337,11 +337,11 @@ fn departed() -> Departure {
     );
     let slot = state.entities.slot_of(librarian).unwrap();
     let v = state.entities.row_mut(slot).villager.as_mut().unwrap();
-    v.data.profession = crate::villager::VillagerProfession::Librarian;
+    v.data.profession = mc_villager::VillagerProfession::Librarian;
     v.data.level = 2;
     v.xp = 12;
     v.inventory[0] = Some(mc_data::ItemStack::new(bread, 5));
-    v.offers.push(crate::villager::VillagerTradeOffer {
+    v.offers.push(mc_villager::VillagerTradeOffer {
         cost_a: mc_data::ItemStack::new(emerald, 9),
         cost_b: Some(mc_data::ItemStack::new(book, 1)),
         result: mc_data::ItemStack::new(book, 1),
@@ -489,7 +489,7 @@ fn arrival_reenters_the_same_villagers_at_the_simulated_edge_and_joins() {
     let librarian = d.state.entities.row(librarian).villager.as_ref().unwrap();
     assert_eq!(
         librarian.data.profession,
-        crate::villager::VillagerProfession::Librarian
+        mc_villager::VillagerProfession::Librarian
     );
     assert_eq!((librarian.data.level, librarian.xp), (2, 12));
     assert_eq!(librarian.offers.len(), 1);
@@ -612,7 +612,7 @@ fn departure_refuses_a_member_with_wages_owed_without_mutation() {
 /// by departure, emigration and the operator command alike.
 #[test]
 fn a_member_with_construction_work_is_refused_without_mutation() {
-    use crate::villager::VillagerProfession as Profession;
+    use mc_villager::VillagerProfession as Profession;
     const REFUSAL: &str = "member has construction work; finish or release it first";
     let mut state = world(4);
     let source = town(&mut state, "source", ANCHOR, 48);

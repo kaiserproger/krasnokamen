@@ -3,9 +3,9 @@
 use super::{SettlementId, buildings, inventory};
 use crate::entities::EntitySlot;
 use crate::tick::TickState;
-use crate::villager::VillagerProfession;
 use buildings::{BuildingId, BuildingKind};
 use mc_data::ItemStack;
+use mc_villager::VillagerProfession;
 use uuid::Uuid;
 
 /// Death-drop chance above 1.0 is a guaranteed drop (see copper golem/piglin custody).

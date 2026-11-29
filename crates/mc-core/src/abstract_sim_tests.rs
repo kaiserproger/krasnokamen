@@ -370,7 +370,7 @@ fn restock_counters_catch_up_without_body_or_chunk_load() {
         .world
         .set_block(site.x, site.y, site.z, block(&state, "minecraft:composter"));
     let mut v = crate::villager::VillagerState::default();
-    v.data.profession = crate::villager::VillagerProfession::Farmer;
+    v.data.profession = mc_villager::VillagerProfession::Farmer;
     v.job_site = Some(site);
     v.job_site_dimension = state.dimension.name().into();
     crate::villager::trades::generate(&mut v, &state.registry);
@@ -664,7 +664,7 @@ fn restock_catch_up_never_rewinds_already_observed_live_work() {
         .world
         .set_block(site.x, site.y, site.z, block(&state, "minecraft:composter"));
     let mut v = crate::villager::VillagerState::default();
-    v.data.profession = crate::villager::VillagerProfession::Farmer;
+    v.data.profession = mc_villager::VillagerProfession::Farmer;
     v.job_site = Some(site);
     v.job_site_dimension = state.dimension.name().into();
     v.last_work = state.tick as i64;

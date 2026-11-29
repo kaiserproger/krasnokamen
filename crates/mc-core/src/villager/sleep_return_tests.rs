@@ -27,7 +27,7 @@ fn step(state: &mut TickState) {
 #[test]
 fn woken_bound_resident_stands_up_and_returns_to_its_job_site() {
     use crate::settlements::buildings::{BuildingKind, certify};
-    use crate::villager::VillagerProfession as Profession;
+    use mc_villager::VillagerProfession as Profession;
     let mut state = test_state();
     state.day_time = 3000;
     let composter = block(&state, "minecraft:composter", &[]);
@@ -105,7 +105,7 @@ fn woken_bound_resident_stands_up_and_returns_to_its_job_site() {
     }
     let v = state.entities.row(slot).villager.as_ref().unwrap();
     assert!(
-        !v.sleeping && v.activity == crate::villager::Activity::Work,
+        !v.sleeping && v.activity == mc_villager::Activity::Work,
         "the woken resident resumes Work, got {:?}",
         v.activity
     );
@@ -140,7 +140,7 @@ fn wire_profession(state: &TickState, slot: crate::entities::EntitySlot) -> Opti
 #[test]
 fn allocator_job_loss_reaches_the_client_villager_data_at_once() {
     use crate::settlements::buildings::{BuildingKind, certify};
-    use crate::villager::VillagerProfession as Profession;
+    use mc_villager::VillagerProfession as Profession;
     let mut state = test_state();
     state.day_time = 3000;
     let composter = block(&state, "minecraft:composter", &[]);
@@ -224,7 +224,7 @@ fn idle_lumberjack_walks_back_to_its_job_site_at_work_time() {
         }
     }
     let v = state.entities.row(slot).villager.as_ref().unwrap();
-    assert_eq!(v.activity, crate::villager::Activity::Work);
+    assert_eq!(v.activity, mc_villager::Activity::Work);
     assert_eq!(v.job_site, Some(job), "the camp claim is kept");
     assert!(
         returned,

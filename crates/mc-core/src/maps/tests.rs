@@ -756,7 +756,7 @@ fn saved_maps_cartographer_offer_and_map_share_replayed_wal_commit() {
     let row = state.entities.row_mut(slot);
     let uuid = row.uuid;
     let villager = row.villager.as_mut().unwrap();
-    villager.data.profession = crate::villager::VillagerProfession::Cartographer;
+    villager.data.profession = mc_villager::VillagerProfession::Cartographer;
     villager.data.level = 3;
     villager.xp = 70;
     villager.offers.clear();

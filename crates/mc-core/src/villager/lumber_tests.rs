@@ -1,11 +1,12 @@
 use super::mining_tests::{block, fixture, storage};
-use super::{Activity, VillagerProfession, VillagerState, lumber, mining};
+use super::{VillagerState, lumber, mining};
 use crate::boundary::{BlockPos, ChangeSet};
 use crate::entities::EntitySlot;
 use crate::settlements::buildings::{Building, BuildingId, BuildingKind};
 use crate::tick::TickState;
 use mc_data::ItemStack;
 use mc_script::ScriptWorldBounds;
+use mc_villager::{Activity, VillagerProfession};
 
 /// Oak tree on dirt: trunk `height` logs at 201.., leaf ring at the crown.
 fn tree(state: &mut TickState, x: i32, z: i32, height: i32) {

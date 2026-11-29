@@ -165,7 +165,7 @@ fn a_stalled_project_releases_only_its_own_builder() {
         .villager
         .as_mut()
         .unwrap()
-        .activity = crate::villager::Activity::Work;
+        .activity = mc_villager::Activity::Work;
     for x in 9..=11 {
         for z in 9..=11 {
             for y in 201..=203 {
@@ -524,7 +524,7 @@ fn a_lost_builder_keeps_its_binding_only_while_the_load_is_pending() {
         .as_mut()
         .unwrap()
         .data
-        .profession = crate::villager::VillagerProfession::Farmer;
+        .profession = mc_villager::VillagerProfession::Farmer;
     for stack in chest(&mut state) {
         *stack = mc_data::ItemStack::new(log, 64);
     }
@@ -688,7 +688,7 @@ fn an_infected_builder_releases_its_project_and_owes_its_load() {
             .villager
             .as_mut()
             .unwrap();
-        v.data.profession = crate::villager::VillagerProfession::Lumberjack;
+        v.data.profession = mc_villager::VillagerProfession::Lumberjack;
         v.inventory[0] = Some(mc_data::ItemStack::new(log, 3));
         v.inventory[1] = Some(mc_data::ItemStack::new(food, 2));
     }
@@ -891,8 +891,8 @@ fn a_debtor_is_not_hired_until_its_carry_is_delivered() {
             .as_mut()
             .expect("villager row");
         v.conversion_time = None;
-        v.data.profession = crate::villager::VillagerProfession::Builder;
-        v.activity = crate::villager::Activity::Work;
+        v.data.profession = mc_villager::VillagerProfession::Builder;
+        v.activity = mc_villager::Activity::Work;
     }
     push_neighbour(&mut state, id, "second-house", [24, 200, 24]);
     super::drain_carry_duties(&mut state, id);

@@ -30,8 +30,8 @@ use super::{SettlementId, building_discovery, economy_customization};
 use crate::boundary::PlayerChange;
 use crate::dialog::{Button, ClickPayload, Dialog, Input};
 use crate::tick::TickState;
-use crate::villager::VillagerProfession as Profession;
 use mc_domain::ConnectionId;
+use mc_villager::VillagerProfession as Profession;
 
 pub(crate) const OWNER: &str = "settlement";
 

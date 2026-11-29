@@ -335,7 +335,7 @@ fn village_control_walks_to_composter_and_publishes_farmer_metadata() {
             && view.appearance.extra.contains(&(
                 19,
                 mc_data::entity_data_value::EntityDataValue::VillagerData {
-                    kind: super::super::VillagerKind::Plains as i32,
+                    kind: mc_villager::VillagerKind::Plains as i32,
                     profession: Profession::Farmer.profession_id(),
                     level: 1,
                 },

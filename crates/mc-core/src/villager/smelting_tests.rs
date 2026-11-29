@@ -1,9 +1,10 @@
 //! Furnace tending must use the native furnace tick and conserve physical stock.
-use super::{VillagerProfession, mining, mining_tests};
+use super::{mining, mining_tests};
 use crate::settlements::buildings::BuildingKind;
 use crate::tick::TickState;
 use mc_data::ItemStack;
 use mc_domain::EntityId;
+use mc_villager::VillagerProfession;
 use std::collections::BTreeMap;
 
 pub(crate) const CHEST: (i32, i32, i32) = (4, 201, 3);

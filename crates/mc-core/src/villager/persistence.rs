@@ -3,10 +3,7 @@
 //! Canonical item codecs retain every mc-data component. Decoding is transactional:
 //! malformed present fields return an error, never a partially cleared villager.
 
-use super::{
-    Activity, Gossip, VillagerData, VillagerKind, VillagerProfession, VillagerState,
-    VillagerTradeOffer,
-};
+use super::VillagerState;
 use crate::boundary::BlockPos;
 use mc_data::{
     ItemStack,
@@ -15,6 +12,9 @@ use mc_data::{
 };
 use mc_domain::EntityId;
 use mc_nbt::{ListTag, Tag, tag_type};
+use mc_villager::{
+    Activity, Gossip, VillagerData, VillagerKind, VillagerProfession, VillagerTradeOffer,
+};
 
 #[derive(Debug)]
 pub(crate) enum VillagerNbtError {

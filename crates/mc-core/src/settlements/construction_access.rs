@@ -10,7 +10,7 @@ use super::{OwnerOrder, Project, blueprints, executor, funded_variant, selected_
 use crate::settlements::buildings::BuildingId;
 use crate::settlements::{Registry, SettlementId, SettlementRecord};
 use crate::tick::TickState;
-use crate::villager::VillagerProfession;
+use mc_villager::VillagerProfession;
 
 /// Every active project, in admission order.
 pub(crate) fn projects(record: &SettlementRecord) -> impl Iterator<Item = &Project> {

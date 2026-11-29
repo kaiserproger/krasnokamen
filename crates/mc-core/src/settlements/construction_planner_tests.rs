@@ -893,13 +893,13 @@ fn inactive_incumbent_yields_to_an_active_builder_and_construction_advances() {
         .villager
         .as_mut()
         .unwrap()
-        .activity = crate::villager::Activity::Idle;
+        .activity = mc_villager::Activity::Idle;
     let candidate = villager(&mut state, [1.5, 201.0, 2.5]);
     let entity = state.entities.body(candidate).id;
     crate::settlements::bind(&mut state, id, entity).unwrap();
     let v = state.entities.row_mut(candidate).villager.as_mut().unwrap();
     v.data.profession = Profession::Mason;
-    v.activity = crate::villager::Activity::Work;
+    v.activity = mc_villager::Activity::Work;
     assert!(!state.world.is_active(inactive.x, inactive.z));
     assert!(state.world.is_active(0, 0));
     start(&mut state, id, "storage", 1, None);

@@ -10,14 +10,15 @@
 //! search and rechecked before every cut. Target and cursor survive
 //! full-inventory and day-end deposit trips through the shared
 //! [`super::mining`] helpers.
+use super::VillagerState;
 use super::mining;
-use super::{Activity, VillagerProfession, VillagerState};
 use crate::boundary::{BlockPos, ChangeSet};
 use crate::entities::EntitySlot;
 use crate::settlements::buildings;
 use crate::tick::TickState;
 use mc_data::ItemStack;
 use mc_script::ScriptWorldBounds;
+use mc_villager::{Activity, VillagerProfession};
 
 const PERIOD: u64 = 20;
 /// Zone cells examined for sowing per work attempt (review D123Civ6 blocker 2).

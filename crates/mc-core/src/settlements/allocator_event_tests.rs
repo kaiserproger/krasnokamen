@@ -5,8 +5,9 @@ use super::tests::{bed, block, test_state, villager};
 use super::{Poi, PoiKind};
 use crate::boundary::{BlockPos, ChunkPos};
 use crate::tick::TickState;
-use crate::villager::{VillagerProfession as Profession, VillagerState};
+use crate::villager::VillagerState;
 use mc_domain::EntityId;
+use mc_villager::VillagerProfession as Profession;
 
 const OVERWORLD: &str = "minecraft:overworld";
 const NETHER: &str = "minecraft:the_nether";

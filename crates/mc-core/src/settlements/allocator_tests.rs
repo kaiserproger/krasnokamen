@@ -5,7 +5,8 @@ use crate::boundary::{BlockPos, ChangeSet};
 use crate::entities::EntitySlot;
 use crate::registry::CoreRegistry;
 use crate::tick::TickState;
-use crate::villager::{VillagerProfession as Profession, VillagerState};
+use crate::villager::VillagerState;
+use mc_villager::VillagerProfession as Profession;
 use std::sync::Arc;
 
 pub(crate) fn test_state() -> TickState {

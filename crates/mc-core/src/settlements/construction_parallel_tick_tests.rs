@@ -19,8 +19,8 @@ use crate::settlements::allocator::tests::{block, test_state, villager};
 use crate::settlements::persistence::{
     checkpoint_rows, hydrate_dimension, journal_entries, row_key,
 };
-use crate::villager::Activity;
 use mc_data::ItemStack;
+use mc_villager::Activity;
 
 const CHEST: (i32, i32, i32) = (1, 201, 1);
 const SHIFT_DAY_TIME: i64 = 3_000;

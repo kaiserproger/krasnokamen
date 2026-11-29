@@ -1,7 +1,8 @@
 use super::*;
 use crate::entities::EntitySlot;
-use crate::villager::{VillagerProfession, VillagerState};
+use crate::villager::VillagerState;
 use mc_data::{Identifier, ItemStack};
+use mc_villager::VillagerProfession;
 
 pub(crate) fn fixture() -> (TickState, SettlementId, EntitySlot) {
     let registry = std::sync::Arc::new(crate::registry::CoreRegistry::load(None).unwrap());

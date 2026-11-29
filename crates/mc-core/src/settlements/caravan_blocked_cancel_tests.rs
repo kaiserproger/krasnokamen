@@ -100,7 +100,7 @@ fn production_after_cancel(f: &mut Fixture) {
         .unwrap();
     assert!(sequence <= u64::from(u32::MAX));
     let bid = buildings::BuildingId((f.settlement.0 << 32) | sequence);
-    let kind = buildings::BuildingKind::Workshop(crate::villager::VillagerProfession::Farmer);
+    let kind = buildings::BuildingKind::Workshop(mc_villager::VillagerProfession::Farmer);
     let record = f.state.settlements.get_mut(f.settlement).unwrap();
     assert!(!record.buildings.contains_key(&bid));
     record.building_sequence = sequence;

@@ -339,7 +339,7 @@ fn setup_in(mut world: TickState) -> ProductionFixture {
 fn production_command_accepts_only_own_native_workshop_without_district() {
     use crate::settlements::buildings::{Building, BuildingId, BuildingKind};
     use crate::settlements::commands::EconomyDomain;
-    use crate::villager::VillagerProfession;
+    use mc_villager::VillagerProfession;
 
     let (mut world, id, body, worker, table, _, _) = setup();
     let building_id = BuildingId(42);

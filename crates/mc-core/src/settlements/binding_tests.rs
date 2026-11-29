@@ -427,7 +427,7 @@ fn soldier_must_be_dismissed_before_unbind_and_settlement_removal_clears_orders(
     let slot = state.entities.slot_of(entity).unwrap();
     let uuid = state.entities.row(slot).uuid;
     let villager = state.entities.row_mut(slot).villager.as_mut().unwrap();
-    villager.data.profession = crate::villager::VillagerProfession::Soldier;
+    villager.data.profession = mc_villager::VillagerProfession::Soldier;
     villager.soldier = Some(army::Soldier {
         barracks: buildings::BuildingId((town.0 << 32) | 1),
         order: army::Order::Patrol,
@@ -453,7 +453,7 @@ fn soldier_must_be_dismissed_before_unbind_and_settlement_removal_clears_orders(
     assert!(villager.soldier.is_none());
     assert_eq!(
         villager.data.profession,
-        crate::villager::VillagerProfession::None
+        mc_villager::VillagerProfession::None
     );
     assert_eq!(state.entities.row(slot).uuid, uuid);
 }
@@ -473,7 +473,7 @@ fn builder_membership_changes_release_profession_without_replacing_the_resident(
         .as_mut()
         .unwrap()
         .data
-        .profession = crate::villager::VillagerProfession::Builder;
+        .profession = mc_villager::VillagerProfession::Builder;
     unbind(&mut state, entity).unwrap();
     assert_eq!(
         state
@@ -484,7 +484,7 @@ fn builder_membership_changes_release_profession_without_replacing_the_resident(
             .unwrap()
             .data
             .profession,
-        crate::villager::VillagerProfession::None
+        mc_villager::VillagerProfession::None
     );
     bind(&mut state, town, entity).unwrap();
     state
@@ -494,7 +494,7 @@ fn builder_membership_changes_release_profession_without_replacing_the_resident(
         .as_mut()
         .unwrap()
         .data
-        .profession = crate::villager::VillagerProfession::Builder;
+        .profession = mc_villager::VillagerProfession::Builder;
     assert!(remove(&mut state, town));
     assert_eq!(
         state
@@ -505,7 +505,7 @@ fn builder_membership_changes_release_profession_without_replacing_the_resident(
             .unwrap()
             .data
             .profession,
-        crate::villager::VillagerProfession::None
+        mc_villager::VillagerProfession::None
     );
     assert_eq!(state.entities.row(slot).uuid, uuid);
 }

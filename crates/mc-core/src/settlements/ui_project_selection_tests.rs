@@ -33,7 +33,7 @@ fn admitted_sites() -> (TickState, SettlementId, Vec<construction::Project>) {
         .as_mut()
         .unwrap();
     worker.data.profession = Profession::Builder;
-    worker.activity = crate::villager::Activity::Work;
+    worker.activity = mc_villager::Activity::Work;
     construction_tests::request_started(&mut state, id, "house");
     let first = construction::projects_of(&state.settlements, id)
         .next()

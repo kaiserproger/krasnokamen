@@ -1,8 +1,8 @@
 use super::*;
 use crate::entities::EntitySlot;
 use crate::villager::smelting_tests::{CHEST, FURNACE, arrive, counts, setup, tend};
-use crate::villager::{Activity, VillagerProfession};
 use mc_data::ItemStack;
+use mc_villager::{Activity, VillagerProfession};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 

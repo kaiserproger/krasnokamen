@@ -1,12 +1,13 @@
 //! Builder navigation and physical hauling. The shared structure executor is
 //! the sole placement/progress authority; resident carry is real native stock.
-use super::{Activity, VillagerProfession, VillagerState};
+use super::VillagerState;
 use crate::boundary::{BlockPos, ChangeSet};
 use crate::entities::EntitySlot;
 use crate::plugin_structures::settlement_builds as executor;
 use crate::settlements::construction::preparation::terrain;
 use crate::settlements::{SettlementId, blueprints, construction, layout};
 use crate::tick::TickState;
+use mc_villager::{Activity, VillagerProfession};
 
 /// Perimeter goals sit this many cells outside the future footprint. The
 /// brain accepts arrival within 0.3 of a cell centre, and the body half-width

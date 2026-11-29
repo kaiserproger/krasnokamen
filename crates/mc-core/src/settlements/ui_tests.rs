@@ -1351,8 +1351,8 @@ fn blueprint_build(state: &mut TickState, id: SettlementId, blueprint: &str) -> 
     state.settlements.get_mut(id).unwrap().bootstrap_storage = Some([1, 201, 1]);
     {
         let villager = state.entities.row_mut(slot).villager.as_mut().unwrap();
-        villager.data.profession = crate::villager::VillagerProfession::Builder;
-        villager.activity = crate::villager::Activity::Work;
+        villager.data.profession = mc_villager::VillagerProfession::Builder;
+        villager.activity = mc_villager::Activity::Work;
     }
     state.day_time = 3000;
     state.world.fold_overlay();
@@ -2594,7 +2594,7 @@ fn d8_upgrade_pending_bill_and_started_level_match_the_confirmed_level() {
     crate::settlements::bind(&mut state, id, entity).unwrap();
     let actor = state.entities.row_mut(slot).villager.as_mut().unwrap();
     actor.data.profession = Profession::Builder;
-    actor.activity = crate::villager::Activity::Work;
+    actor.activity = mc_villager::Activity::Work;
     state.day_time = 3000;
     construction::tests::complete(&mut state, id, slot);
     assert_eq!(

@@ -776,7 +776,7 @@ fn sleeping_villager(rig: &mut Rig) -> (crate::entities::EntitySlot, EntityId) {
         .expect("villager");
     v.home = Some(head);
     v.home_dimension = dimension;
-    v.activity = crate::villager::Activity::Rest;
+    v.activity = mc_villager::Activity::Rest;
     v.sleeping = true;
     crate::villager::sync_appearance(&mut rig.state, slot);
     assert_eq!(rig.pose(villager), SLEEPING_POSE);

@@ -586,7 +586,7 @@ fn settlement_ledger_recovers_from_checkpoint_and_wal_tail_with_its_physical_eff
                 .row(*slot)
                 .villager
                 .as_ref()
-                .is_some_and(|v| v.data.profession == crate::villager::VillagerProfession::Builder)
+                .is_some_and(|v| v.data.profession == mc_villager::VillagerProfession::Builder)
         })
         .unwrap();
     let recovered = snapshot(&restored, id, &handle);

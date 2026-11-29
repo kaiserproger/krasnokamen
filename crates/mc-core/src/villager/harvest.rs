@@ -7,13 +7,14 @@
 //! selected crop becomes the normal navigation target, and it is broken and
 //! replanted within [`FARM_REACH`]. Unbound farmers keep the original
 //! [`REACH`]-block local scan.
-use super::{Activity, VillagerProfession, VillagerState};
+use super::VillagerState;
 use crate::boundary::{BlockChange, BlockPos, ChangeSet};
 use crate::entities::EntitySlot;
 use crate::settlements::buildings::{self, BuildingKind};
 use crate::tick::TickState;
 use mc_data::ItemStack;
 use mc_script::ScriptWorldBounds;
+use mc_villager::{Activity, VillagerProfession};
 
 /// Block scan radius of an unbound farmer around its feet.
 const REACH: i32 = 4;

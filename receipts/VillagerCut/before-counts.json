@@ -1,0 +1,11 @@
+{
+  "all_mc_core": {
+    "assertions": 27812,
+    "test_attributes": 5500
+  },
+  "files": 913,
+  "villager_family": {
+    "assertions": 2089,
+    "test_attributes": 414
+  }
+}

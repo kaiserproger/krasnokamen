@@ -10,7 +10,7 @@ use crate::settlements::buildings::{self, BuildingKind};
 use crate::tick::TickState;
 use mc_script::ScriptWorldBounds;
 
-use crate::villager::VillagerProfession as Profession;
+use mc_villager::VillagerProfession as Profession;
 
 type Cell = (
     [i32; 3],

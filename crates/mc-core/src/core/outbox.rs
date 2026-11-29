@@ -258,7 +258,7 @@ fn scoreboard_event_heap(event: &crate::scoreboard::ScoreboardEvent) -> usize {
     }
 }
 
-fn villager_offer_heap(offer: &crate::villager::VillagerTradeOffer) -> usize {
+fn villager_offer_heap(offer: &mc_villager::VillagerTradeOffer) -> usize {
     item_stack_heap(&offer.cost_a)
         + offer.cost_b.as_ref().map_or(0, item_stack_heap)
         + item_stack_heap(&offer.result)

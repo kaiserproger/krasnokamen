@@ -3612,8 +3612,8 @@ fn settlement_build_upgrade_owner_command_starts_a_real_blueprint_upgrade() {
     let entity = state.entities.body(builder).id;
     crate::settlements::bind(&mut state, id, entity).unwrap();
     let v = state.entities.row_mut(builder).villager.as_mut().unwrap();
-    v.data.profession = crate::villager::VillagerProfession::Builder;
-    v.activity = crate::villager::Activity::Work;
+    v.data.profession = mc_villager::VillagerProfession::Builder;
+    v.activity = mc_villager::Activity::Work;
     state.day_time = 3000;
     state.world.fold_overlay();
     start(&mut state, id, "house", 1, None);

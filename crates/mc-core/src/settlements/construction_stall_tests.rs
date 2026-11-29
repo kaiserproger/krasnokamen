@@ -2,8 +2,8 @@ use super::builders::assign_builder;
 use super::growth_tests::Warnings;
 use super::tests::fixture;
 use super::*;
-use crate::villager::Activity;
 use mc_data::ItemStack;
+use mc_villager::Activity;
 
 fn bed_project() -> (TickState, SettlementId, crate::entities::EntitySlot) {
     let (mut state, id, builder) = fixture();

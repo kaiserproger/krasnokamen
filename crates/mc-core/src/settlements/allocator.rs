@@ -13,8 +13,9 @@ use crate::entities::EntitySlot;
 use crate::registry::CoreRegistry;
 use crate::tick::TickState;
 use crate::tick_budget::{Consumer, Kind};
-use crate::villager::{VillagerProfession as Profession, VillagerState};
+use crate::villager::VillagerState;
 use mc_domain::EntityId;
+use mc_villager::VillagerProfession as Profession;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::cmp::Reverse;
 use std::collections::{BTreeSet, BinaryHeap, VecDeque};
@@ -127,7 +128,7 @@ pub(crate) struct PoiCache {
     pub(crate) next_player_chunks: Vec<(i32, i32)>,
     pub(crate) previous_merchants: Vec<EntityId>,
     pub(crate) previous_urgent_chunks: FxHashSet<(i32, i32)>,
-    pub(crate) schedules: Option<[crate::villager::Activity; 3]>,
+    pub(crate) schedules: Option<[mc_villager::Activity; 3]>,
     pub(crate) admission_order: Vec<usize>,
     pub(crate) brain_cursors: [Option<EntityId>; 8],
     pub(crate) residents: Vec<EntitySlot>,

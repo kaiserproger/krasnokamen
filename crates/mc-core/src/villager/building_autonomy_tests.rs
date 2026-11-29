@@ -2,11 +2,12 @@
 //! storage, real renewable/extracted stock, vanilla crafting and native builds.
 //! Movement follows admitted navigation targets; graphical movement is a
 //! separate integration gate, not claimed by this deterministic unit fixture.
-use super::{VillagerProfession, generated};
+use super::generated;
 use crate::boundary::{ChangeSet, ChunkPos};
 use crate::registry::CoreRegistry;
 use crate::settlements::buildings::BuildingKind;
 use crate::tick::TickState;
+use mc_villager::VillagerProfession;
 use std::sync::Arc;
 
 struct VillageGenerator {

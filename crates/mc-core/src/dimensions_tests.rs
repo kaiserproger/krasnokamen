@@ -2847,7 +2847,7 @@ fn data_edits_an_entity_for_senders_in_the_nether_and_the_end() {
 
 #[test]
 fn data_edit_of_a_villager_keeps_trades_gossip_inventory_and_replays_from_the_wal() {
-    use crate::villager::{Gossip, VillagerTradeOffer};
+    use mc_villager::{Gossip, VillagerTradeOffer};
     let (mut state, _, _) = worlds();
     let (_, summoned) = command(
         &mut state,

@@ -6,8 +6,8 @@ use crate::settlements::allocator::tests::villager;
 use crate::settlements::buildings::BuildingKind;
 use crate::settlements::construction::tests::{complete, fixture};
 use crate::settlements::layout::{GATE, PERIMETER, RING, WELL};
-use crate::villager::Activity;
 use mc_data::ItemStack;
+use mc_villager::Activity;
 use std::collections::{HashSet, VecDeque};
 
 const ANCHOR: [i32; 3] = [8, 201, 8];

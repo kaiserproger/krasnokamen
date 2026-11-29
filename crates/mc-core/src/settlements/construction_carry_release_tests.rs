@@ -1,8 +1,8 @@
 use super::*;
 use crate::entities::EntitySlot;
 use crate::settlements::allocator::tests::{block, villager};
-use crate::villager::Activity;
 use mc_data::ItemStack;
+use mc_villager::Activity;
 use std::collections::BTreeMap;
 
 pub(crate) fn item(state: &TickState, name: &str) -> u32 {

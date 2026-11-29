@@ -1023,11 +1023,11 @@ fn prove_natural(
             && villager.settlement == Some(settlement)
             && villager.age >= 0
             && ((villager.job_site.is_none()
-                && villager.data.profession == crate::villager::VillagerProfession::None)
+                && villager.data.profession == mc_villager::VillagerProfession::None)
                 || (matches!(
                     villager.data.profession,
-                    crate::villager::VillagerProfession::Miner
-                        | crate::villager::VillagerProfession::Lumberjack
+                    mc_villager::VillagerProfession::Miner
+                        | mc_villager::VillagerProfession::Lumberjack
                 ) && !super::allocator::traded(villager))))
         .then(|| {
             (
@@ -1354,7 +1354,7 @@ pub(crate) fn piece_kinds(
     }
     if template.contains("farm") || template.contains("field") || template.contains("crop") {
         return Some(vec![BuildingKind::Workshop(
-            crate::villager::VillagerProfession::Farmer,
+            mc_villager::VillagerProfession::Farmer,
         )]);
     }
     use super::allocator::{PoiKind, poi_kind};

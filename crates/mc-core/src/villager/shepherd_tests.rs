@@ -1,10 +1,11 @@
 use super::mining_tests::{fixture, storage};
-use super::{VillagerProfession, VillagerState, mining, shepherd};
+use super::{VillagerState, mining, shepherd};
 use crate::boundary::ChangeSet;
 use crate::entities::EntitySlot;
 use crate::settlements::buildings::BuildingKind;
 use crate::tick::TickState;
 use mc_data::ItemStack;
+use mc_villager::VillagerProfession;
 
 fn setup() -> (TickState, EntitySlot, Box<VillagerState>) {
     let (state, slot, mut v) = fixture(BuildingKind::Mine);

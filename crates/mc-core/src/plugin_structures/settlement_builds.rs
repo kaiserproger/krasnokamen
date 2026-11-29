@@ -916,8 +916,7 @@ pub(super) fn debit(
     }
     let slot = state.entities.slot_of_uuid(uuid).ok_or(Failure::NotFound)?;
     if !state.entities.row(slot).villager.as_ref().is_some_and(|v| {
-        v.settlement == Some(id)
-            && v.data.profession == crate::villager::VillagerProfession::Builder
+        v.settlement == Some(id) && v.data.profession == mc_villager::VillagerProfession::Builder
     }) {
         return Err(Failure::Forbidden);
     }

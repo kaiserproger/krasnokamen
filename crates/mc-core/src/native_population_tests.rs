@@ -418,7 +418,7 @@ fn assert_house(state: &TickState, origin: [i32; 3], blocks: &HouseBlocks) {
     ));
     assert!(matches!(
         poi_kind(&state.registry, blocks.job),
-        Some(PoiKind::Job(crate::villager::VillagerProfession::Farmer))
+        Some(PoiKind::Job(mc_villager::VillagerProfession::Farmer))
     ));
 }
 
@@ -551,7 +551,7 @@ fn native_offline_population_save_kill_reopen() {
                 });
                 villager.home_dimension = state.dimension.name().into();
                 villager.job_site_dimension = state.dimension.name().into();
-                villager.data.profession = crate::villager::VillagerProfession::Farmer;
+                villager.data.profession = mc_villager::VillagerProfession::Farmer;
                 villager.data_finalized = true;
                 crate::villager::sync_appearance(&mut state, slot);
             } else {
@@ -804,7 +804,7 @@ fn native_offline_population_save_kill_reopen() {
             assert_eq!(villager.job_site_dimension, state.dimension.name());
             assert_eq!(
                 villager.data.profession,
-                crate::villager::VillagerProfession::Farmer
+                mc_villager::VillagerProfession::Farmer
             );
             assert!(villager.data_finalized && !row.controls.no_ai);
             assert_house(&state, grid.house(index), &blocks);

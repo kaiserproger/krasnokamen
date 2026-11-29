@@ -2,8 +2,8 @@
 //! Two buying, two uncommon and five common offers; no resident restocking.
 use crate::natural_spawn::Rng;
 use crate::registry::CoreRegistry;
-use crate::villager::VillagerTradeOffer;
 use mc_data::{Identifier, ItemStack};
+use mc_villager::VillagerTradeOffer;
 
 type Spec = (&'static str, i32, &'static str, i32, i32, f32);
 const BUYING: &[Spec] = &[

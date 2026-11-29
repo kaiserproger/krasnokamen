@@ -1,5 +1,5 @@
 //! Trade tables and atomic payment/result transitions on the tick owner.
-use super::{Gossip, VillagerProfession, VillagerState, VillagerTradeOffer};
+use super::VillagerState;
 use crate::registry::CoreRegistry;
 use mc_data::ItemStack;
 use mc_data::inventory_semantics_26_1_2::{can_stack, take_from_stack};
@@ -9,101 +9,8 @@ use mc_data::villager_trades_26_1_2::{
 use mc_domain::EntityId;
 use mc_inventory::ClickMode;
 use mc_inventory::{ItemRules, Menu, PlayerInventory};
+use mc_villager::{Gossip, VillagerProfession, VillagerTradeOffer, has_predicate};
 use uuid::Uuid;
-
-pub(crate) fn hero_discount(base: i32, hero: Option<u8>) -> i32 {
-    hero.map_or(0, |amplifier| {
-        ((base as f32 * (0.3 + 0.0625 * f32::from(amplifier))).floor() as i32).max(1)
-    })
-}
-
-fn has_predicate(cost: &ItemStack) -> bool {
-    !can_stack(cost, &ItemStack::new(cost.item_id, cost.count))
-}
-
-impl VillagerTradeOffer {
-    pub fn valid(&self) -> bool {
-        !self.cost_a.is_empty()
-            && self.cost_a.count <= 64
-            && self
-                .cost_b
-                .as_ref()
-                .is_none_or(|s| !s.is_empty() && s.count <= 64)
-            && !self.result.is_empty()
-            && self.result.count <= 64
-            && self.uses >= 0
-            && self.max_uses > 0
-            && self.uses <= self.max_uses
-            && self.xp >= 0
-            && self.price_multiplier.is_finite()
-            && self.price_multiplier >= 0.0
-    }
-
-    /// Matches the protocol owner's currently supported ItemCost codec.
-    /// Imported exact predicates are retained in NBT, never advertised as an
-    /// empty predicate (which would accept the wrong item variant).
-    pub(crate) fn wire_supported(&self) -> bool {
-        self.valid()
-            && !has_predicate(&self.cost_a)
-            && self.cost_b.as_ref().is_none_or(|cost| !has_predicate(cost))
-    }
-
-    pub fn price(&self, rules: &ItemRules<'_>, reputation: i32) -> i32 {
-        self.customer_price(rules, reputation, None)
-    }
-
-    pub(crate) fn customer_price(
-        &self,
-        rules: &ItemRules<'_>,
-        reputation: i32,
-        hero: Option<u8>,
-    ) -> i32 {
-        let demand = (self.cost_a.count as f32 * self.demand as f32 * self.price_multiplier)
-            .floor()
-            .max(0.0) as i32;
-        let discount = (reputation as f32 * self.price_multiplier).floor() as i32;
-        self.cost_a
-            .count
-            .saturating_add(demand)
-            .saturating_add(self.special_price)
-            .saturating_sub(discount)
-            .saturating_sub(hero_discount(self.cost_a.count, hero))
-            .clamp(1, rules.max_stack(&self.cost_a).clamp(1, 64))
-    }
-
-    fn payment_order(
-        &self,
-        rules: &ItemRules<'_>,
-        inputs: &[ItemStack],
-        reputation: i32,
-        hero: Option<u8>,
-    ) -> Option<bool> {
-        if !self.valid() || self.uses >= self.max_uses || inputs.len() != 2 {
-            return None;
-        }
-        let matches = |stack: &ItemStack, cost: &ItemStack, count: i32| {
-            stack.item_id == cost.item_id && stack.count >= count
-                // Empty ItemCost predicate matches all variants of its item.
-                && (!has_predicate(cost) || can_stack(stack, cost))
-        };
-        let order = |a: usize, b: usize| {
-            matches(
-                &inputs[a],
-                &self.cost_a,
-                self.customer_price(rules, reputation, hero),
-            ) && self.cost_b.as_ref().map_or(inputs[b].is_empty(), |cost| {
-                matches(&inputs[b], cost, cost.count)
-            })
-        };
-        if order(0, 1) {
-            Some(false)
-        } else if order(1, 0) {
-            Some(true)
-        } else {
-            None
-        }
-    }
-}
 
 /// Wire view in stored order. Its index travels only in the view: retained
 /// offers (including exact predicates the codec cannot publish) stay untouched.

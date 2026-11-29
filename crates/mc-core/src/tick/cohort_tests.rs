@@ -96,7 +96,7 @@ fn cohort_arrival_benchmark() {
                 z: z + 2,
             });
             villager.job_site = Some(BlockPos { x, y: 64, z });
-            villager.data.profession = crate::villager::VillagerProfession::Farmer;
+            villager.data.profession = mc_villager::VillagerProfession::Farmer;
         }
         for index in 0..200 {
             state.world.set_block(

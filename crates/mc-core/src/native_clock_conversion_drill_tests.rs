@@ -32,7 +32,7 @@ fn legacy_game_clock_conversion_folds_tail_anchors_active_and_drops_phantom_debt
     let tail_climate = legacy.climate.unwrap();
     let villager = crate::villager::VillagerState {
         brain_clock: true,
-        activity: crate::villager::Activity::Work,
+        activity: mc_villager::Activity::Work,
         last_work: game.saturating_sub(1) as i64,
         sleeping: true,
         home: Some(mc_world::BlockPos {
@@ -233,7 +233,7 @@ fn legacy_game_clock_conversion_held_tail_preserves_checkpoint_items_and_fresh_m
         drill.state.entities.row_mut(slot).villager =
             Some(Box::new(crate::villager::VillagerState {
                 brain_clock: true,
-                activity: crate::villager::Activity::Work,
+                activity: mc_villager::Activity::Work,
                 last_work: last_running.saturating_sub(1) as i64,
                 sleeping: true,
                 home: Some(mc_world::BlockPos {

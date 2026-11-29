@@ -3,7 +3,7 @@ use super::SettlementRecord;
 use super::allocator::PoiKind;
 use crate::boundary::BlockPos;
 use crate::tick::TickState;
-use crate::villager::VillagerProfession as Profession;
+use mc_villager::VillagerProfession as Profession;
 use rustc_hash::FxHashMap;
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};

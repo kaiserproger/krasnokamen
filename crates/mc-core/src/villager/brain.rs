@@ -1,6 +1,6 @@
 //! Villager schedules and owner-thread transactions. Constants follow the local
 //! 26.1.2 villager brain, population, gossip, and village-defense oracle modules.
-use super::{Activity, Gossip, VillagerProfession as Profession, VillagerState};
+use super::VillagerState;
 use crate::boundary::{BlockPos, ChangeSet, ChunkPos, EntityEvent};
 use crate::entities::{EntityKind, EntitySlot};
 #[cfg(test)]
@@ -17,6 +17,7 @@ use crate::tick_budget::{Consumer, Kind};
 use mc_data::ItemStack;
 use mc_domain::EntityId;
 use mc_physics::mth;
+use mc_villager::{Activity, Gossip, VillagerProfession as Profession};
 #[cfg(test)]
 use rustc_hash::FxHashSet;
 use std::cmp::Reverse;

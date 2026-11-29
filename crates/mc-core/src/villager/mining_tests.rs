@@ -1,10 +1,11 @@
-use super::{Activity, VillagerProfession, VillagerState, mining};
+use super::{VillagerState, mining};
 use crate::boundary::{BlockPos, ChangeSet, ChunkPos};
 use crate::entities::EntitySlot;
 use crate::settlements::buildings::{Building, BuildingId, BuildingKind};
 use crate::tick::TickState;
 use mc_data::ItemStack;
 use mc_script::ScriptWorldBounds;
+use mc_villager::{Activity, VillagerProfession};
 
 pub(super) fn fixture(kind: BuildingKind) -> (TickState, EntitySlot, Box<VillagerState>) {
     let mut state = super::conversion_tests::state();

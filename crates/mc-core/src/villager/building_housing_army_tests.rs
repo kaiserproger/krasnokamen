@@ -26,8 +26,8 @@ use crate::settlements::blueprints::Rotation;
 use crate::settlements::buildings::{Building, BuildingId, BuildingKind};
 use crate::settlements::construction::tests as site;
 use crate::tick::TickState;
-use crate::villager::VillagerProfession;
 use mc_script::ScriptWorldBounds;
+use mc_villager::VillagerProfession;
 use mc_world::BlockStateId;
 use uuid::Uuid;
 
@@ -305,7 +305,7 @@ fn house_levels_build_retain_identity_and_sleep_in_real_beds() {
         state.day_time = 3000;
         for _ in 0..PROOF_TICKS {
             let worker = state.entities.row(builder).villager.as_ref().unwrap();
-            if !worker.sleeping && worker.activity == crate::villager::Activity::Work {
+            if !worker.sleeping && worker.activity == mc_villager::Activity::Work {
                 break;
             }
             resident_step(&mut state);
@@ -318,7 +318,7 @@ fn house_levels_build_retain_identity_and_sleep_in_real_beds() {
                 .as_ref()
                 .unwrap()
                 .activity,
-            crate::villager::Activity::Work,
+            mc_villager::Activity::Work,
             "the real brain resumes Builder work after night"
         );
         site::start(&mut state, id, "house", level, bid);

@@ -1,5 +1,6 @@
-use super::{VillagerKind, VillagerProfession, conversion_tests::state, generated};
+use super::{conversion_tests::state, generated};
 use crate::boundary::{ChangeSet, ChunkPos};
+use mc_villager::{VillagerKind, VillagerProfession};
 use std::sync::Arc;
 struct MarkerGenerator(mc_worldgen::TerrainGenerator, &'static str, bool);
 impl mc_world::ChunkGenerator for MarkerGenerator {
@@ -660,11 +661,11 @@ fn generated_brain_schedule_and_merchant_cover_adult_baby_and_unemployed() {
             assert_eq!(
                 resident.activity,
                 if age < 0 {
-                    super::Activity::Play
+                    mc_villager::Activity::Play
                 } else if profession == VillagerProfession::Nitwit {
-                    super::Activity::Idle
+                    mc_villager::Activity::Idle
                 } else {
-                    super::Activity::Work
+                    mc_villager::Activity::Work
                 }
             );
             let offers = resident.offers.clone();

@@ -328,7 +328,7 @@ fn admit(
         if v.wandering || v.conversion_time.is_some() || v.smelting.is_some() {
             return Err("a member is converting, wandering or smelting");
         }
-        if v.data.profession == crate::villager::VillagerProfession::Builder
+        if v.data.profession == mc_villager::VillagerProfession::Builder
             || super::construction::bound_builder(&state.settlements, row.uuid)
         {
             return Err("member has construction work; finish or release it first");

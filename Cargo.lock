@@ -1833,6 +1833,7 @@ dependencies = [
  "mc-plugin-host",
  "mc-script",
  "mc-survival",
+ "mc-villager",
  "mc-world",
  "mc-worldgen",
  "parking_lot",
@@ -1902,6 +1903,7 @@ dependencies = [
  "mc-script",
  "mc-survival",
  "mc-vanilla",
+ "mc-villager",
  "mc-world",
  "mc-world-conversion",
  "mc-world-tools",
@@ -2099,6 +2101,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "mc-villager"
+version = "1.0.0-rc.5"
+dependencies = [
+ "mc-data",
+ "mc-inventory",
+ "serde",
+ "uuid",
+]
+
+[[package]]
 name = "mc-world"
 version = "1.0.0-rc.5"
 dependencies = [
@@ -2133,6 +2145,7 @@ dependencies = [
  "mc-nbt",
  "mc-plugin-host",
  "mc-survival",
+ "mc-villager",
  "mc-world",
  "rustix",
  "serde",

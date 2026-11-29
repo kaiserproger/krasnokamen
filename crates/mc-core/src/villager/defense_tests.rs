@@ -191,7 +191,7 @@ fn village_targets_match_linear_scan_on_random_layouts() {
                 } else {
                     uuids[rng.below(uuids.len() as u64) as usize]
                 };
-                record.gossips.push(crate::villager::Gossip {
+                record.gossips.push(mc_villager::Gossip {
                     target,
                     kind: kinds[rng.below(kinds.len() as u64) as usize].to_owned(),
                     value: rng.below(40) as i32,

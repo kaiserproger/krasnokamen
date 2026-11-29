@@ -329,7 +329,7 @@ fn growing_nested_containers_reserve_their_heap_and_block_the_sender_body() {
         custom_data: Some(vec![0; DATA]),
         ..Default::default()
     }));
-    let offer = crate::villager::VillagerTradeOffer {
+    let offer = mc_villager::VillagerTradeOffer {
         cost_a: mc_data::ItemStack::new(1, 1),
         cost_b: None,
         result,

@@ -11,8 +11,8 @@ use crate::settlements::SettlementId;
 use crate::settlements::allocator::tests::{test_state, villager};
 use crate::settlements::buildings::{Building, BuildingId, BuildingKind};
 use crate::tick::TickState;
-use crate::villager::{Activity, VillagerProfession};
 use mc_script::ScriptWorldBounds;
+use mc_villager::{Activity, VillagerProfession};
 
 fn state() -> TickState {
     test_state()

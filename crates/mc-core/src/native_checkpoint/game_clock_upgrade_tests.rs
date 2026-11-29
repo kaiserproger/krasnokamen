@@ -3,7 +3,7 @@ use super::*;
 fn villager(value: u64) -> crate::villager::VillagerState {
     crate::villager::VillagerState {
         brain_clock: true,
-        activity: crate::villager::Activity::Work,
+        activity: mc_villager::Activity::Work,
         last_work: value as i64,
         sleeping: true,
         last_slept: Some(value),
@@ -54,7 +54,7 @@ fn conversion_memory_inclusive_boundaries_and_future_refusal() {
     };
     assert!(normalize_villager(&mut villager(20), 10, &mut report).is_err());
     let mut sleep_only = villager(20);
-    sleep_only.activity = crate::villager::Activity::Idle;
+    sleep_only.activity = mc_villager::Activity::Idle;
     assert!(normalize_villager(&mut sleep_only, 10, &mut report).is_err());
 }
 
@@ -67,7 +67,7 @@ fn conversion_normalizes_only_the_live_law_gate() {
             1 => state.wandering = true,
             2 => state.conversion_time = Some(73),
             _ => {
-                state.activity = crate::villager::Activity::Idle;
+                state.activity = mc_villager::Activity::Idle;
                 state.sleeping = false;
             }
         }

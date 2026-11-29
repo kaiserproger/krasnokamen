@@ -1,12 +1,13 @@
 //! Physical settlement extraction: a resumable staircase followed by 1x2
 //! serpentine branches. One block is removed per work attempt; probes are fixed.
-use super::{Activity, VillagerProfession, VillagerState};
+use super::VillagerState;
 use crate::boundary::{BlockChange, BlockPos, ChangeSet};
 use crate::entities::EntitySlot;
 use crate::settlements::{buildings, inventory};
 use crate::tick::TickState;
 use mc_data::ItemStack;
 use mc_script::ScriptWorldBounds;
+use mc_villager::{Activity, VillagerProfession};
 
 const PERIOD: u64 = 20;
 /// Most open cells a connected tunnel may have to still count as the mine's own

@@ -278,7 +278,7 @@ fn raids_heap(raids: &crate::raids::Raids) -> usize {
 
 fn villager_heap(villager: &crate::villager::VillagerState) -> usize {
     std::mem::size_of_val(villager)
-        + villager.offers.capacity() * std::mem::size_of::<crate::villager::VillagerTradeOffer>()
+        + villager.offers.capacity() * std::mem::size_of::<mc_villager::VillagerTradeOffer>()
         + villager
             .offers
             .iter()
@@ -286,7 +286,7 @@ fn villager_heap(villager: &crate::villager::VillagerState) -> usize {
                 item_heap(&offer.cost_a) + opt_item_heap(&offer.cost_b) + item_heap(&offer.result)
             })
             .sum::<usize>()
-        + villager.gossips.capacity() * std::mem::size_of::<crate::villager::Gossip>()
+        + villager.gossips.capacity() * std::mem::size_of::<mc_villager::Gossip>()
         + villager
             .gossips
             .iter()

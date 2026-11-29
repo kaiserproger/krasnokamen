@@ -264,8 +264,9 @@ fn game_clock_shared_overworld_envelope_gates_untouched_dimension_children() {
 
 #[test]
 fn game_clock_mid_hold_checkpoint_bridges_fresh_memories_not_stale_or_expired_ones() {
-    use crate::villager::{Activity, VillagerState};
+    use crate::villager::VillagerState;
     use crate::weather::GameClockImage::{Held, Running};
+    use mc_villager::Activity;
     let state = fixture();
     for (activity, stale) in [
         (Activity::Work, false),
