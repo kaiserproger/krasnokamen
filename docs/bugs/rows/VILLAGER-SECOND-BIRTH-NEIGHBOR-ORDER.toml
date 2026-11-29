@@ -1,11 +1,11 @@
 [[bug]]
 id = "VILLAGER-SECOND-BIRTH-NEIGHBOR-ORDER"
-title = "A village never has a second birth: the courtship initiator's neighbor screen excludes every lower-indexed resident instead of excluding only itself, so all 953 willing checks stop before the spare-bed search"
+title = "A willing resident cannot initiate courtship when its only eligible partner has a lower entity slot"
 area = "gameplay"
 repro = "cargo"
 severity = "major"
 status = "open"
-source = "CivPlanner seed-24 trace (receipts/CivPlanner/FINDING.md): 953 individually willing checks yielded no eligible neighbor and never reached the spare-bed search; at tick 106,200 the grown first child was awake 1.08 blocks from an awake Weaponsmith. Diagnosed and fixed by CourtshipFix (receipts/CourtshipFix/FINDING.md): `crates/mc-core/src/villager/brain/social.rs:890-908` excluded all lower slots rather than self, so a neighbor could be willing but never eligible to initiate."
+source = "CivPlanner seed-24 trace (receipts/CivPlanner/FINDING.md): 953 individually willing checks yielded no eligible neighbor and never reached the spare-bed search; at tick 106,200 the grown first child was awake 1.08 blocks from an awake Weaponsmith. The aggregate did not identify why each check failed. CourtshipFix independently reproduced the lower-slot exclusion in `crates/mc-core/src/villager/brain/social.rs:890-908` with food and a reachable spare bed (receipts/CourtshipFix/FINDING.md)."
 regression = ["cargo:mc-core:villager::breeding_tests::sixth_resident_can_initiate_the_second_birth"]
 fix_commit = "eb3df754173031d179d028141286c2563295f297"
 repro_check = "Actual preimage plus the final regression: exit 101, six residents instead of seven (breeding_tests.rs:213). Fix plus the same regression: exit 0, 149 brain tests pass including the regression, which starts with five founders and six roofed beds and observes a second birth once a nearby founder has food and a seventh bed is reachable. The original seed-24 run never supplied that bed, so the gate was not retried and no claim is made that the whole civilization scenario now passes."
