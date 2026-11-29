@@ -1,0 +1,87 @@
+{
+  "id": "HARNESS-SCENE-SHOT-MISSING-SUBJECT",
+  "verdict": "promoted",
+  "fix_commit": "patch:fbb8facb723d5909e5a514c43c31cad2bf6fe634d947f1683756eafac5d64941",
+  "fix_commit_full": "patch:fbb8facb723d5909e5a514c43c31cad2bf6fe634d947f1683756eafac5d64941",
+  "promoted_at": "2026-11-29T22:57:44+00:00",
+  "tree_head": "4798da7e9afe6519db23f6b9fb78db6c2ec80c0e",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "06e65507e12f87de2aacf0e2f64c9dfff66bbdb66b36c05965a1d6c399ac1729",
+  "control_tree_head": "4798da7e9afe6519db23f6b9fb78db6c2ec80c0e",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "fbb8facb723d5909e5a514c43c31cad2bf6fe634d947f1683756eafac5d64941",
+  "reversed_files": [
+    "tools/harness/backends/scene_shot_execute.py"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "harness:scene-shot:scene-shot-requires-subject": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario scene-shot-requires-subject --client native --windowed exited 1; see /run/media/kaiserroman/games/solaris-work/wt/BattleSceneProofs/.analysis/validation/20261129T225315-ledger-promote-p2dh8cnn/regressions-client-4.log",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/BattleSceneProofs/.analysis/validation/20261129T225315-ledger-promote-p2dh8cnn/client-artifacts/20261129T225642-scene-shot-requires-subject-7ery4e73/result.json",
+      "assertion": {
+        "name": "missing_subject_refused_before_capture"
+      }
+    },
+    "python:tools.harness.test_scene_shot:SceneShotTests.test_require_entities_fails_before_shot_when_summon_did_not_create_subject": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/tools/harness/test_scene_shot.py",
+        "line": 136,
+        "error": "AssertionError"
+      }
+    },
+    "python:tools.harness.test_scene_shot:SceneShotTests.test_require_entities_rejects_empty_or_invalid_type_lists": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "restored": {
+    "harness:scene-shot:scene-shot-requires-subject": {
+      "state": "green",
+      "detail": "",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/BattleSceneProofs/.analysis/validation/20261129T225315-ledger-promote-p2dh8cnn/client-artifacts/20261129T225705-scene-shot-requires-subject-mlwh4y44/result.json"
+    },
+    "python:tools.harness.test_scene_shot:SceneShotTests.test_require_entities_fails_before_shot_when_summon_did_not_create_subject": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_scene_shot:SceneShotTests.test_require_entities_rejects_empty_or_invalid_type_lists": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/BattleSceneProofs/.analysis/validation/20261129T224843-scene-shot-requires-subject-ia0837dg/result.json",
+    "tree_head": "4798da7e9afe6519db23f6b9fb78db6c2ec80c0e",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "88efaca5286b32297b407ef3cf0c2716cf05be06a52552d63782d5b3f5728257",
+    "covers": [
+      "harness:scene-shot:scene-shot-requires-subject"
+    ],
+    "profile": "scene-shot"
+  },
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19676,
+      "after": 19676,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/BattleSceneProofs/.analysis/validation/20261129T225315-ledger-promote-p2dh8cnn"
+}

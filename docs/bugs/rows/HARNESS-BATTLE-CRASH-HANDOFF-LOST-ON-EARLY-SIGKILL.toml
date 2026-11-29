@@ -3,7 +3,7 @@ id = "HARNESS-BATTLE-CRASH-HANDOFF-LOST-ON-EARLY-SIGKILL"
 title = "Battle runner crash handoff exits on telemetry closure without preserving the SIGKILLed world"
 area = "harness"
 severity = "major"
-status = "open"
+status = "fixed"
 source = "A11SigkillBreaker 2026-11-16: run-battle.py --crash-handoff exited 1 with 'telemetry exporter failed: Remote end closed connection without response' and no crash-handoff.json/crash-copy in 2/5 pre-stage/staged SIGKILL cuts. The crash watcher thread blocks in Popen.wait() holding the waitpid lock, so the except branch's poll() returned None and re-raised. Work-root receipts/A11SigkillBreaker/REPORT.md; fixed-runner real-client verification receipts/BattleResume/runner-sigkill-race/RECEIPT.txt (0/6 failures)."
 repro = "client"
 proving_assertions = { "harness:battle-crash-recovery:battle-crash-handoff-stalled" = "crash_handoff_preserved_stalled" }
@@ -11,3 +11,4 @@ regression = ["python:tools.battle.test_run_battle:BattleRunnerTests.test_crash_
 fix_commit = "patch:2855347b0693a86d7d07d0c99798469007a57f0f1933585c43686dc85b502f8b"
 failing_first = "reported"
 repro_check = "Reverse docs/bugs/promotions/HARNESS-BATTLE-CRASH-HANDOFF-LOST-ON-EARLY-SIGKILL.preimage.patch and run `python3 -m tools.harness run scenario battle-crash-handoff-stalled --client native --windowed` with the battle fixture and a non-incremental pin of each arm. This uses the exporter-first cut from the full recovery drill but does not depend on the staged battle camera and strike checks. The control must fail `crash_handoff_preserved_stalled`; the candidate must preserve the stopped world and reopen it successfully."
+promotion = "docs/bugs/promotions/HARNESS-BATTLE-CRASH-HANDOFF-LOST-ON-EARLY-SIGKILL.json"

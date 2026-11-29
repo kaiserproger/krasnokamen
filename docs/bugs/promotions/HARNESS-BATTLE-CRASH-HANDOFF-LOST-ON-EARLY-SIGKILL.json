@@ -1,0 +1,79 @@
+{
+  "id": "HARNESS-BATTLE-CRASH-HANDOFF-LOST-ON-EARLY-SIGKILL",
+  "verdict": "promoted",
+  "fix_commit": "patch:2855347b0693a86d7d07d0c99798469007a57f0f1933585c43686dc85b502f8b",
+  "fix_commit_full": "patch:2855347b0693a86d7d07d0c99798469007a57f0f1933585c43686dc85b502f8b",
+  "promoted_at": "2026-11-29T22:48:33+00:00",
+  "tree_head": "4798da7e9afe6519db23f6b9fb78db6c2ec80c0e",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "5d7637bbd968228b0a3889bf76d6c999006391a4e57d3afb7d6196a503ce4604",
+  "control_tree_head": "4798da7e9afe6519db23f6b9fb78db6c2ec80c0e",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "2855347b0693a86d7d07d0c99798469007a57f0f1933585c43686dc85b502f8b",
+  "reversed_files": [
+    "tools/battle/run-battle.py"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "harness:battle-crash-recovery:battle-crash-handoff-stalled": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario battle-crash-handoff-stalled exited 1; see /run/media/kaiserroman/games/solaris-work/wt/BattleSceneProofs/.analysis/validation/20261129T224342-ledger-promote-n2dfu5as/regressions-client-4.log",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/BattleSceneProofs/.analysis/validation/20261129T224342-ledger-promote-n2dfu5as/client-artifacts/20261129T224711-battle-crash-handoff-stalled-g7fexomz/result.json",
+      "assertion": {
+        "name": "crash_handoff_preserved_stalled"
+      }
+    },
+    "python:tools.battle.test_run_battle:BattleRunnerTests.test_crash_handoff_sees_sigkill_while_crash_watcher_holds_waitpid": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/tools/battle/test_run_battle.py",
+        "line": 745,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "harness:battle-crash-recovery:battle-crash-handoff-stalled": {
+      "state": "green",
+      "detail": "",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/BattleSceneProofs/.analysis/validation/20261129T224342-ledger-promote-n2dfu5as/client-artifacts/20261129T224748-battle-crash-handoff-stalled-3h3a8nj6/result.json"
+    },
+    "python:tools.battle.test_run_battle:BattleRunnerTests.test_crash_handoff_sees_sigkill_while_crash_watcher_holds_waitpid": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/BattleSceneProofs/.analysis/validation/20261129T223817-battle-crash-handoff-stalled-4ucbwtm9/result.json",
+    "tree_head": "4798da7e9afe6519db23f6b9fb78db6c2ec80c0e",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "88efaca5286b32297b407ef3cf0c2716cf05be06a52552d63782d5b3f5728257",
+    "covers": [
+      "harness:battle-crash-recovery:battle-crash-handoff-stalled"
+    ],
+    "profile": "battle-crash-recovery"
+  },
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19676,
+      "after": 19676,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/BattleSceneProofs/.analysis/validation/20261129T224342-ledger-promote-n2dfu5as"
+}
