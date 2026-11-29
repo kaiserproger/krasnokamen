@@ -121,3 +121,13 @@ Both rows (`ENTITY-STYLED-CUSTOM-NAME-REFUSED`, `ENTITY-NAME-TAG-STYLED-COMPONEN
 `ANVIL-IMPORT-STYLED-CUSTOM-NAME-SILENTLY-DROPPED`, `CLIENT-SERVER-RESOURCE-PACK-PUSH-DECLINED`)
 stay open, and no promote was run for them. Unblocking needs either a DeepSeek/Kimi quota reset or an
 explicit owner exception naming the evidence to accept instead of the other-vendor review.
+
+## Also held: the cavalry yaw fix
+
+`cavalry-pending` (`cd524ca56`, lane commit `a26ea5a2bd`) is the accepted cavalry repair: 29 sway
+windows on 24 horses → 6 on 4 in the matched field take, 259 → 0 consecutive near-90° windows in the
+direct tick trace, 484 ordinary-turn windows retained. It is **not on main**: `cavalry.rs` adds a
+persisted `Charge.run_out` and changes battle-core, so `docs/RULES.md:68-69` again requires a
+different-vendor review that tonight's provider limits make impossible. The merge was reset out of
+main (`cfc3a1d40` is the published head) and no promote was run for
+`BATTLE-CAVALRY-HORSE-YAW-SWAY`.
