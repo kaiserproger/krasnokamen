@@ -1,0 +1,27 @@
+diff --git a/crates/mc-core/src/command_summon.rs b/crates/mc-core/src/command_summon.rs
+--- a/crates/mc-core/src/command_summon.rs
++++ b/crates/mc-core/src/command_summon.rs
+@@ -412,14 +412,16 @@ fn authored_fields(
+         if fields.iter().any(|(seen, _)| seen == key) {
+             return Err(error(format!("Duplicate summon NBT field {key}")));
+         }
+-        // Vanilla `EntityType.create` decodes only the fields the spawned entity's
+-        // codec declares: a key another species owns (`supports` false) or one no
+-        // entity reads (`None`) is ignored, and the entity keeps its default. The
+-        // fields it does read stay validated and typed below.
+-        match supports(state, type_id, name, key) {
+-            Some(true) => {}
+-            Some(false) | None => continue,
++        let Some(supported) = supports(state, type_id, name, key) else {
++            return Err(error(format!(
++                "Unknown or unsupported summon NBT field {key}"
++            )));
++        };
++        if !supported {
++            return Err(error(format!(
++                "Entity does not support summon NBT field {key}"
++            )));
+         }
+         let value = match key.as_str() {
+             "id" | "Pos" => continue,
+             "Tags" => {
