@@ -1,0 +1,69 @@
+{
+  "id": "NATIVE-FRAMED-MAP",
+  "verdict": "promoted",
+  "fix_commit": "client:7c8cd7e0b6dff6598ccf3f556798314e5973a671",
+  "fix_commit_full": "7c8cd7e0b6dff6598ccf3f556798314e5973a671",
+  "promoted_at": "2026-11-29T08:47:39+00:00",
+  "tree_head": "ec6926b3f4a608334b65e56a71e9cf7753b5c9ec",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "client_fix": true,
+  "control_tree": "client",
+  "control": "client_receipt_pair",
+  "negative_control": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/ClientRelandCandidate/.analysis/validation/20261129T084128-native-v2-map-framed-render-3kphcxnv/result.json",
+    "client_head": "959303f92f8e685191509b4b8ac001286ddcc044",
+    "server_binary_sha256": "3231eb46ae524bf8abebb33e4985cf0af317dbdfacc6bdbcab7df48405c8d8ca",
+    "red": [
+      "harness:entities:native-v2-map-framed-render"
+    ],
+    "states": {
+      "harness:entities:native-v2-map-framed-render": "red"
+    }
+  },
+  "restored": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/ClientRelandCandidate/.analysis/validation/20261129T084243-native-v2-map-framed-render-awblj_lb/result.json",
+    "client_head": "7c8cd7e0b6dff6598ccf3f556798314e5973a671",
+    "server_binary_sha256": "3231eb46ae524bf8abebb33e4985cf0af317dbdfacc6bdbcab7df48405c8d8ca",
+    "green": [
+      "harness:entities:native-v2-map-framed-render"
+    ],
+    "states": {
+      "harness:entities:native-v2-map-framed-render": "green"
+    },
+    "tree_head": "ec6926b3f4a608334b65e56a71e9cf7753b5c9ec",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/ClientRelandCandidate/.analysis/validation/20261129T084243-native-v2-map-framed-render-awblj_lb/result.json",
+    "client_head": "7c8cd7e0b6dff6598ccf3f556798314e5973a671",
+    "server_binary_sha256": "3231eb46ae524bf8abebb33e4985cf0af317dbdfacc6bdbcab7df48405c8d8ca",
+    "green": [
+      "harness:entities:native-v2-map-framed-render"
+    ],
+    "states": {
+      "harness:entities:native-v2-map-framed-render": "green"
+    },
+    "tree_head": "ec6926b3f4a608334b65e56a71e9cf7753b5c9ec",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "client_control_delta": {
+    "fix_patch_id": "99c4de494e9d6c211fdc4bce37654280c625e0ce",
+    "paths": [
+      "src/entities/render_special/item_frame.rs"
+    ]
+  },
+  "candidate_refs": {
+    "client:krasnokamen-client:entities::render_special::item_frame::map_tests::framed_map_quarter_turns_face_outward_on_all_surfaces": {
+      "state": "green",
+      "detail": ""
+    },
+    "client:krasnokamen-client:entities::render_special::item_frame::map_tests::framed_map_uses_received_identity_replacement_and_removal": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/MainScenePromote/.analysis/validation/20261129T084738-ledger-promote-3kq252d5"
+}

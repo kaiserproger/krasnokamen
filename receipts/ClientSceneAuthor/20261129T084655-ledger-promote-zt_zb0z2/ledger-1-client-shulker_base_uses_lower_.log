@@ -1,0 +1,25 @@
+mem-run: scope -p MemoryMax=12G -p MemorySwapMax=1G -p CPUQuota=800% -p CPUWeight=500 nice=19 exclusive=0 perf=0 cpus=all slice=solaris-heavy.slice target=/run/media/kaiserroman/games/solaris-work/targets/slot-d expect=4787MiB key='cargo test -p krasnokamen-client --lib -- entities::asset_model_regression_tests::shulker_base_uses_lower_shell_and_spiral_floor_not_lid_texels'
+   Compiling winit v0.30.12 (/run/media/kaiserroman/games/solaris-work/solaris-client/vendor/winit)
+   Compiling krasnokamen-client v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/solaris-client)
+   Compiling krasnokamen-paths v0.1.0 (/run/media/kaiserroman/games/solaris-work/solaris-client/paths)
+warning: direct cast of function item into an integer
+   --> vendor/winit/src/platform_impl/linux/x11/ime/context.rs:161:40
+    |
+161 |                 preedit_start_callback as usize,
+    |                                        ^^^^^^^^
+    |
+    = note: `#[warn(function_casts_as_integer)]` on by default
+help: first cast to a pointer `as *const ()`
+    |
+161 |                 preedit_start_callback as *const () as usize,
+    |                                        ++++++++++++
+
+warning: `winit` (lib) generated 1 warning (run `cargo fix --lib -p winit` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 39.90s
+     Running unittests src/lib.rs (/run/media/kaiserroman/games/solaris-work/targets/slot-d/debug/deps/krasnokamen_client-eb3997f52dc3a36d)
+
+running 1 test
+test entities::asset_model_regression_tests::shulker_base_uses_lower_shell_and_spiral_floor_not_lid_texels ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1415 filtered out; finished in 0.02s
+

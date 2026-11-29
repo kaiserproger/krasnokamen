@@ -1,0 +1,69 @@
+{
+  "id": "MODEL-OPUS-N9",
+  "verdict": "promoted",
+  "fix_commit": "client:7bb0365f48ee86a7678548b41061fb93b52599eb",
+  "fix_commit_full": "7bb0365f48ee86a7678548b41061fb93b52599eb",
+  "promoted_at": "2026-11-29T08:47:37+00:00",
+  "tree_head": "ec6926b3f4a608334b65e56a71e9cf7753b5c9ec",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "client_fix": true,
+  "control_tree": "client",
+  "control": "client_receipt_pair",
+  "negative_control": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/ClientRelandCandidate/.analysis/validation/20261129T084024-native-shulker-box-uv-rlpq4vs9/result.json",
+    "client_head": "fc35baf2cf0484f4709f32c5199d87678b11729f",
+    "server_binary_sha256": "3231eb46ae524bf8abebb33e4985cf0af317dbdfacc6bdbcab7df48405c8d8ca",
+    "red": [
+      "harness:scene-shot:native-shulker-box-uv"
+    ],
+    "states": {
+      "harness:scene-shot:native-shulker-box-uv": "red"
+    }
+  },
+  "restored": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/ClientRelandCandidate/.analysis/validation/20261129T084039-native-shulker-box-uv-skisk_qo/result.json",
+    "client_head": "7bb0365f48ee86a7678548b41061fb93b52599eb",
+    "server_binary_sha256": "3231eb46ae524bf8abebb33e4985cf0af317dbdfacc6bdbcab7df48405c8d8ca",
+    "green": [
+      "harness:scene-shot:native-shulker-box-uv"
+    ],
+    "states": {
+      "harness:scene-shot:native-shulker-box-uv": "green"
+    },
+    "tree_head": "ec6926b3f4a608334b65e56a71e9cf7753b5c9ec",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/ClientRelandCandidate/.analysis/validation/20261129T084039-native-shulker-box-uv-skisk_qo/result.json",
+    "client_head": "7bb0365f48ee86a7678548b41061fb93b52599eb",
+    "server_binary_sha256": "3231eb46ae524bf8abebb33e4985cf0af317dbdfacc6bdbcab7df48405c8d8ca",
+    "green": [
+      "harness:scene-shot:native-shulker-box-uv"
+    ],
+    "states": {
+      "harness:scene-shot:native-shulker-box-uv": "green"
+    },
+    "tree_head": "ec6926b3f4a608334b65e56a71e9cf7753b5c9ec",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "client_control_delta": {
+    "fix_patch_id": "7fe7de8959abc4b924f64279580f639485d449fc",
+    "paths": [
+      "assets/krasnokamen/models/entity/shulker_box.json"
+    ]
+  },
+  "candidate_refs": {
+    "client:krasnokamen-client:entities::asset_model_regression_tests::shulker_base_uses_lower_shell_and_spiral_floor_not_lid_texels": {
+      "state": "green",
+      "detail": ""
+    },
+    "client:krasnokamen-client:entities::render_blocks::village_tests::static_shulker_box_renders_and_opening_moves_lid": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/MainScenePromote/.analysis/validation/20261129T084655-ledger-promote-zt_zb0z2"
+}
