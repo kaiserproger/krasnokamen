@@ -88,6 +88,10 @@ keybind metadata with packets captured from a local vanilla 26.3 server.
 Exact `name=` selectors and command display names include styled components'
 siblings and substitute arguments in translatable names using server English.
 See the [styled names receipt](../receipts/StyledNames/LEDGER.md).
+Villagers leaving a one-cell plaza basin under a low leaf crown are tested in
+process with an available worksite; the shallower exit-clearance probe is a
+deliberate vanilla deviation. Trial-4 Builder escape and construction progress
+have not yet been observed with a real client.
 
 ## Coverage by client
 
