@@ -402,7 +402,7 @@ async fn run_connection(
         .or(stream_peer_ip(&peer))
         .ok_or_else(|| anyhow::anyhow!("cannot admit player {peer}: remote IP unavailable"))?;
     lifecycle.native = Some(admit_native_session(
-        &server, id, outcome.uuid, outcome.name.clone(), outcome.properties.clone(), ip,
+        &server, id, outcome.uuid, outcome.name.clone(), outcome.properties, ip,
         mc_core::boundary::ClientSettings {
             view_distance: view_distance as u8,
             locale: config_outcome.client_language.clone(),
