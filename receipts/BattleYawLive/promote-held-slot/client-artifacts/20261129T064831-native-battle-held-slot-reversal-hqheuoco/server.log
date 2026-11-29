@@ -1,0 +1,37 @@
+test_acceleration gathering_yield=1 construction_speed=1 birth_chance=1 migration_rate=1
+2026-11-29T06:48:32.649980Z  INFO mc_core::registry: Loading game registries and loot stage="registries"
+2026-11-29T06:48:32.857289Z  INFO mc_core::registry: Loading item components stage="item_components"
+2026-11-29T06:48:32.887090Z  INFO mc_core::registry: Loading registries and tags stage="tags"
+2026-11-29T06:48:32.924903Z  INFO mc_core::registry: Loading block loot stage="loot"
+2026-11-29T06:48:32.950914Z  INFO mc_core::registry: Loading crafting recipes stage="recipes"
+2026-11-29T06:48:32.992068Z  INFO mc_core::registry: Game data ready stage="game_data_ready"
+2026-11-29T06:48:33.914166Z  WARN mc_worldgen::village::closure: missing jigsaw template; using vanilla empty-template semantics template=minecraft:ancient_city/walls/intact_horizontal_wall_stairs_5 referrer=minecraft:ancient_city/walls/no_corners
+2026-11-29T06:48:38.782383Z  INFO mc_edge::translation: client version enabled release="26.1.2" protocol=775
+2026-11-29T06:48:38.818525Z  INFO mc_edge::translation: client version enabled release="26.2" protocol=776
+2026-11-29T06:48:38.821029Z  INFO krasnokamen: Krasnokamen is listening (edge v2) addr=127.0.0.1:37259 name=krasnokamen-playable
+2026-11-29T06:48:38.824478Z  WARN mc_edge::server::connection: connection closed peer=127.0.0.1:53328 connection=1 stage="handshake" error=connection closed (EOF)
+2026-11-29T06:48:43.437422Z  INFO mc_edge::server::connection: login admitted peer=127.0.0.1:34750 connection=2 name=SceneShot protocol=777 release="26.3"
+2026-11-29T06:48:43.536113Z  INFO mc_edge::server::connection: screen service started for admitted loader session connection=2 platform=Some(Native)
+2026-11-29T06:48:46.310953Z  INFO mc_edge::plan::camera: Set Camera planned on world FIFO viewer=1 target=1
+2026-11-29T06:48:46.563892Z  INFO mc_edge::plan::camera: Set Camera planned on world FIFO viewer=1 target=1
+2026-11-29T06:48:47.007802Z  INFO mc_edge::plan::camera: Set Camera planned on world FIFO viewer=1 target=1
+2026-11-29T06:48:48.930653Z  INFO mc_edge::plan::camera: Set Camera planned on world FIFO viewer=1 target=1
+2026-11-29T06:48:53.441363Z  WARN mc_edge::server::connection: connection closed peer=127.0.0.1:34756 connection=3 stage="status" error=read timed out in Status
+2026-11-29T06:48:54.893093Z  WARN mc_core::tick::entity_lifecycle: spawned body already overlaps a collision box tick=394 slot=152 type_id=68 entity_type="minecraft:husk" position=[-17.2, 71.0, 92.5] half_width=0.30000001192092896 height=1.9500000476837158 writer="TickState::spawn_mob"
+2026-11-29T06:48:54.893172Z  WARN mc_core::tick::entity_lifecycle: spawned body already overlaps a collision box tick=394 slot=153 type_id=68 entity_type="minecraft:husk" position=[-16.2, 71.0, 92.5] half_width=0.30000001192092896 height=1.9500000476837158 writer="TickState::spawn_mob"
+2026-11-29T06:48:54.893203Z  WARN mc_core::tick::entity_lifecycle: spawned body already overlaps a collision box tick=394 slot=154 type_id=68 entity_type="minecraft:husk" position=[-15.2, 71.0, 92.5] half_width=0.30000001192092896 height=1.9500000476837158 writer="TickState::spawn_mob"
+2026-11-29T06:48:54.893231Z  WARN mc_core::tick::entity_lifecycle: spawned body already overlaps a collision box tick=394 slot=155 type_id=68 entity_type="minecraft:husk" position=[34.2, 71.0, 92.5] half_width=0.30000001192092896 height=1.9500000476837158 writer="TickState::spawn_mob"
+2026-11-29T06:48:54.893295Z  WARN mc_core::tick::entity_lifecycle: spawned body already overlaps a collision box tick=394 slot=158 type_id=68 entity_type="minecraft:husk" position=[-15.5, 71.0, 164.5] half_width=0.30000001192092896 height=1.9500000476837158 writer="TickState::spawn_mob"
+2026-11-29T06:48:54.893324Z  WARN mc_core::tick::entity_lifecycle: spawned body already overlaps a collision box tick=394 slot=159 type_id=68 entity_type="minecraft:husk" position=[-16.5, 71.0, 164.5] half_width=0.30000001192092896 height=1.9500000476837158 writer="TickState::spawn_mob"
+2026-11-29T06:48:54.893354Z  WARN mc_core::tick::entity_lifecycle: spawned body already overlaps a collision box tick=394 slot=160 type_id=68 entity_type="minecraft:husk" position=[34.9, 71.0, 164.5] half_width=0.30000001192092896 height=1.9500000476837158 writer="TickState::spawn_mob"
+2026-11-29T06:48:54.893390Z  WARN mc_core::tick::entity_lifecycle: spawned body already overlaps a collision box tick=394 slot=161 type_id=68 entity_type="minecraft:husk" position=[9.0, 71.0, 248.5] half_width=0.30000001192092896 height=1.9500000476837158 writer="TickState::spawn_mob"
+2026-11-29T06:49:09.901400Z  WARN mc_edge::server::connection: connection closed peer=127.0.0.1:34750 connection=2 stage="play-read" name=SceneShot error=Connection reset by peer (os error 104)
+2026-11-29T06:49:09.901436Z  WARN mc_edge::server::connection: connection closed peer=127.0.0.1:34750 connection=2 stage="play" exit="read-frame" name=SceneShot
+2026-11-29T06:49:10.024950Z  INFO krasnokamen: shutdown requested; stopping core cause="SIGINT"
+2026-11-29T06:49:10.031190Z  INFO mc_core::core::tick_loop: core tick owner stopping tick=696 cause="shutdown requested"
+2026-11-29T06:49:10.031249Z  INFO mc_edge::server::pump: core tick broadcast closed after shutdown request connections=0
+2026-11-29T06:49:10.033669Z  INFO mc_core::battle::exposure: Battle exposure summary: start=585 episodes=0 bodies=0 member_ticks=0 excess_episodes=0 suppressed=0 capped=false
+2026-11-29T06:49:10.038276Z  INFO mc_core::core::journal: core journal owner stopped cause="shutdown requested"
+2026-11-29T06:49:10.551319Z  INFO mc_core::core::journal: checkpoint committed tick=696 total_ms=516 chunk_ms=498 entity_ms=2 db_commit_ms=8 entities_visited=299 rewritten_entities=164 entity_payload_bytes=188485 rewritten_chunks=720 chunk_payload_bytes=825955 sections_encoded=88 section_records_written=88
+2026-11-29T06:49:10.585662Z  INFO mc_core::core::journal: native checkpoint writer stopped cause="shutdown requested"
+2026-11-29T06:49:10.596495Z  INFO krasnokamen: shutdown requested; core stopped cause="SIGINT"

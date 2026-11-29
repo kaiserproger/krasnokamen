@@ -1,0 +1,37 @@
+{
+  "id": "scene-shot",
+  "passed": true,
+  "assertions": {
+    "in_play": true,
+    "chat_received_Battle staged: 5 per side": true,
+    "chat_received_Battle started tick=": true,
+    "held_archer_does_not_undo_step": true
+  },
+  "fixture_commands": [],
+  "held_slot_motion": {
+    "uuid": "6cd818c7-dd9e-4d14-a4be-3b40e98c70e8",
+    "steps_xz": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.67041015625,
+        0.67041015625
+      ]
+    ],
+    "blocked_reversals": 0
+  }
+}

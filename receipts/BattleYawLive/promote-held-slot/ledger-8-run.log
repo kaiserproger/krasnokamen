@@ -1,0 +1,8 @@
+mem-run: scope -p MemoryMax=12G -p MemorySwapMax=1G -p CPUQuota=800% -p CPUWeight=500 nice=19 exclusive=0 perf=0 cpus=all slice=solaris-heavy.slice target=/run/media/kaiserroman/games/solaris-work/targets/slot-g expect=4096MiB key='cargo nextest run -p mc-core -E (package(mc-core) & test(=battle::tests::held_foot_soldier_does_not_undo_each_terrain_step)) --ignore-default-filter --no-fail-fast --no-tests=fail --status-level pass'
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.13s
+────────────
+ Nextest run ID 8653c440-eea9-4d5b-89ee-c88aa07af0f7 with nextest profile: default
+    Starting 1 test across 2 binaries (5582 tests skipped)
+        PASS [   1.202s] (1/1) mc-core battle::tests::held_foot_soldier_does_not_undo_each_terrain_step
+────────────
+     Summary [   1.210s] 1 test run: 1 passed, 5582 skipped

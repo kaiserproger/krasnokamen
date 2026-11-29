@@ -1,0 +1,38 @@
+{
+  "id": "scene-shot",
+  "passed": false,
+  "assertions": {
+    "in_play": true,
+    "chat_received_Battle staged: 5 per side": true,
+    "chat_received_Battle started tick=": true,
+    "held_archer_does_not_undo_step": false
+  },
+  "fixture_commands": [],
+  "held_slot_motion": {
+    "uuid": "1d412f93-2a9b-4a56-91ed-ba65a4d941b9",
+    "steps_xz": [
+      [
+        -0.055908203125,
+        0.055908203125
+      ],
+      [
+        0.055908203125,
+        -0.055908203125
+      ],
+      [
+        -0.055908203125,
+        0.055908203125
+      ],
+      [
+        0.055908203125,
+        -0.055908203125
+      ],
+      [
+        0.67041015625,
+        0.67041015625
+      ]
+    ],
+    "blocked_reversals": 3
+  },
+  "error": "RuntimeError: scene-shot assertion failed: held_archer_does_not_undo_step"
+}
