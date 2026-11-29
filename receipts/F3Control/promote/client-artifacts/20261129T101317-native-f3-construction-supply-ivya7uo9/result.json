@@ -1,0 +1,168 @@
+{
+  "client": "native",
+  "client_binary": {
+    "dirty": false,
+    "head": "ff677dfca12f88f43761a906b44787ca9ebb0a51",
+    "manifest_path": "/run/media/kaiserroman/games/solaris-work/pins/ff677dfca12f-client-x86_64-unknown-linux-gnu-incr/manifest.json",
+    "path": "/run/media/kaiserroman/games/solaris-work/pins/ff677dfca12f-client-x86_64-unknown-linux-gnu-incr/krasnokamen-client",
+    "sha256": "efde6b9008b45f41d734e4089f62596f870720597c86a3b15e4e2820b3ed4b13"
+  },
+  "commands": [
+    [
+      "/run/media/kaiserroman/games/solaris-work/pins/0dda5931f45b-server-x86_64-unknown-linux-gnu-incr/krasnokamen",
+      "--config",
+      "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T101317-native-f3-construction-supply-ivya7uo9/scene-shot.toml",
+      "--no-console"
+    ],
+    [
+      "/run/media/kaiserroman/games/solaris-work/pins/ff677dfca12f-client-x86_64-unknown-linux-gnu-incr/krasnokamen-client",
+      "play",
+      "--profile",
+      "offline-test",
+      "--server",
+      "127.0.0.1:58835",
+      "--username",
+      "SpainCulture",
+      "--automation",
+      "--mcp-http",
+      "127.0.0.1:0",
+      "--windowed",
+      "--data-dir",
+      "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data",
+      "--runtime-dir",
+      "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-hm1x1sje/runtime",
+      "--artifact-dir",
+      "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-hm1x1sje/artifacts"
+    ]
+  ],
+  "details": {
+    "artifact_dir": "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-hm1x1sje/artifacts",
+    "binary_path": "/run/media/kaiserroman/games/solaris-work/pins/ff677dfca12f-client-x86_64-unknown-linux-gnu-incr/krasnokamen-client",
+    "binary_sha256": "efde6b9008b45f41d734e4089f62596f870720597c86a3b15e4e2820b3ed4b13",
+    "binary_status": "ready",
+    "client_latency_ms": 0,
+    "command_index": 1,
+    "descriptor": {
+      "endpoint": "http://127.0.0.1:39351/mcp",
+      "instance_id": "native-3954415-1795947205797992669",
+      "pid": 3954415,
+      "profile": "offline-test",
+      "protocol_versions": [
+        "2025-11-25"
+      ],
+      "started_unix_ms": "1795947207669",
+      "token_file": "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-hm1x1sje/runtime/native-3954415-1795947205797992669.token"
+    },
+    "descriptor_path": "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-hm1x1sje/runtime/native-3954415-1795947205797992669.json",
+    "headless": false,
+    "initialized": true,
+    "launch_status": "ready",
+    "log": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T101317-native-f3-construction-supply-ivya7uo9/native-client.log",
+    "named_scenario": {
+      "commands_cwd": [
+        "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate",
+        "/run/media/kaiserroman/games/solaris-work/solaris-client"
+      ],
+      "does_not_prove": "One retained world and furnace, accelerated ticks and a chosen work shift; does not independently prove fuel reservation, builder admission, or construction completion.",
+      "evidence": "graphical",
+      "expected_tests": [],
+      "fixture": "Private copy of the hash-checked run-2 checkpoint 309939, supplied by KRASNOKAMEN_F3_SCENE_WORLD; the owner views its active Spanish fortress and initially empty owned furnace. Day time is set to 3000 and the server sprints 3000 ticks.",
+      "id": "native-f3-construction-supply",
+      "manifest": null,
+      "prerequisites": [
+        "xvfb"
+      ],
+      "profile": "scene-shot",
+      "proves": "The client sees the unfinished fortress project and a newly recorded minecraft:stone recipe on the previously empty furnace, after autonomous residents tend it.",
+      "repo_revisions": {
+        "krasnokamen": "0dda5931f45be312860ab395ae0dcf93ae919ebe",
+        "krasnokamen-default-plugins": "635a05dc93552df3e0e69c96970cf3402c94caf7",
+        "krasnokamen-loader": "d508697926173402fb8b52ca4a2d90492127c675"
+      },
+      "scenario_id": "native-f3-construction-supply",
+      "seed": null,
+      "selector": [],
+      "sources": [
+        "tools/harness/backends/f3_construction_supply.py",
+        "tools/harness/f3_construction_supply_scene.json"
+      ]
+    },
+    "operator_fixture": [
+      {
+        "bypassesPlayerLimit": false,
+        "level": 4,
+        "name": "SpainCulture",
+        "uuid": "92d85888-0a61-32ea-a81c-8fb0e6b7e267"
+      }
+    ],
+    "operator_fixture_path": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T101317-native-f3-construction-supply-ivya7uo9/ops.json",
+    "pid": 3954415,
+    "protocol_version": "2025-11-25",
+    "resource_paths": {
+      "KRASNOKAMEN_CLIENT_ASSET_INDEX": "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data/assets/asset-index.json",
+      "KRASNOKAMEN_CLIENT_ASSET_ROOT": "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data/assets",
+      "KRASNOKAMEN_CLIENT_DATA_DIR": "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data/data/vanilla",
+      "KRASNOKAMEN_CLIENT_RESOURCE_ROOT": "/run/media/kaiserroman/games/solaris-work/qa-armada/template-data/resources"
+    },
+    "root": "/run/media/kaiserroman/games/solaris-work/solaris-client",
+    "runtime_dir": "/run/media/kaiserroman/games/solaris-work/solaris-client/.analysis/harness-runs/native-hm1x1sje/runtime",
+    "scenario": {
+      "assertions": {
+        "chat_received_Sprint completed with": true,
+        "chat_received_f3_after_fence": true,
+        "chat_received_f3_baseline_fence": true,
+        "f3_active_fortress_bill": true,
+        "f3_empty_furnace_contains_0": true,
+        "f3_stone_smelted_contains_0": true,
+        "in_play": true,
+        "project_status_dialog_open": true,
+        "project_status_page": true,
+        "projects_menu_open": true,
+        "teleport_arrived": true
+      },
+      "f3_project_dialog": "Active projects: 3/8\nPending orders: 0/8\nHead: none\nSpanish fortress L1 \u00b7 Building\n261/426\n91 71 76\nBuilder: \u0414\u0430\u0440\u044c\u044f\nRoad L1 \u00b7 Prepared\n0/15\n105 63 4\nBuilder: \u041f\u0430\u0432\u0435\u043b\nRoad L1 \u00b7 Prepared\n0/4\n95 62 4\nBuilder: \u0421\u043e\u0444\u044c\u044f",
+      "fixture_commands": [],
+      "id": "scene-shot",
+      "passed": true
+    },
+    "screenshots": [
+      "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T101317-native-f3-construction-supply-ivya7uo9/screenshots/f3-active-fortress.png",
+      "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T101317-native-f3-construction-supply-ivya7uo9/screenshots/f3-furnace.png"
+    ],
+    "seed": 100,
+    "server_binary_path": "/run/media/kaiserroman/games/solaris-work/pins/0dda5931f45b-server-x86_64-unknown-linux-gnu-incr/krasnokamen",
+    "server_binary_sha256": "da67480edfc373ca689b3f0664420f89826452b30f29cb15f1de22623849fa41",
+    "settings": {},
+    "settings_path": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T101317-native-f3-construction-supply-ivya7uo9/xdg/krasnokamen-client/client-settings.json",
+    "settings_sha256": "760e77013809907b4444c29b41ba6cb28163ba547ccee2a2ed7f938f21980a99",
+    "validation_mode": "graphical",
+    "window_focus": {
+      "display": ":110",
+      "mechanism": "XRaiseWindow+XSetInputFocus",
+      "pid": 3954415,
+      "window_id": 2097154,
+      "x_server_focus_verified": true
+    }
+  },
+  "duration_seconds": 50.862,
+  "ended_at": "2026-11-29T10:14:08+00:00",
+  "error": null,
+  "exits": [
+    0,
+    -15
+  ],
+  "logs": [
+    "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T101317-native-f3-construction-supply-ivya7uo9/server.log",
+    "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T101317-native-f3-construction-supply-ivya7uo9/xvfb.log",
+    ".analysis/validation/20261129T101317-native-f3-construction-supply-ivya7uo9/native-client.log"
+  ],
+  "profile": "scene-shot",
+  "scope": "real-client",
+  "started_at": "2026-11-29T10:13:17+00:00",
+  "status": "passed",
+  "tree": {
+    "dirty": false,
+    "head": "0dda5931f45be312860ab395ae0dcf93ae919ebe",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}

@@ -1,0 +1,68 @@
+mem-run: 298G free, below 300G: running slot-gc --delete on idle slots
+mem-run: slot-gc: slot-a: BUSY (pool lock held), skipped
+mem-run: slot-gc: slot-aa: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-ab: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-ac: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-ad: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-ae: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-af: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-ag: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-b: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 3 superseded incremental sessions (2.2 GiB); kept units by reason: foreign 2718, live 17, none 653; 220 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-c: BUSY (pool lock held), skipped
+mem-run: slot-gc: slot-d: BUSY (pool lock held), skipped
+mem-run: slot-gc: slot-e: BUSY (pool lock held), skipped
+mem-run: slot-gc: slot-f: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: foreign 224, none 46; 23 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-g: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-h: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-i: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-j: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-k: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-l: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-m: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-n: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-o: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-p: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-q: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-r: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-s: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-t: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-u: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-v: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-w: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-x: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-y: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: slot-z: deleted 0 dead units (0.0 GiB), 0 dead incremental dirs (0.0 GiB) and 0 superseded incremental sessions (0.0 GiB); kept units by reason: -; 0 incremental dirs unattributed (kept)
+mem-run: slot-gc: total: deleted 2.2 GiB
+mem-run: slot-gc: rotation: evicted slot-f incremental dirs (3.3 GiB): free 298.7G < 300G; last use 0.0d ago
+mem-run: scope -p MemoryMax=12G -p MemorySwapMax=1G -p CPUQuota=800% -p CPUWeight=500 nice=19 exclusive=0 perf=0 cpus=all slice=solaris-heavy.slice target=/run/media/kaiserroman/games/solaris-work/targets/slot-b expect=4096MiB key='cargo nextest run -p mc-core -E (package(mc-core) & test(=datapacks::settlement_smelting_tests::recipe_install_refreshes_settlement_smelting_facts)) | (package(mc-core) & test(=settlements::construction::smelting_tests::cancelling_the_bill_returns_the_batch_remainder)) | (package(mc-core) & test(=settlements::construction::smelting_tests::smelting_bricks_unblocks_strict_joint_house_funding)) | (package(mc-core) & test(=settlements::construction::smelting_tests::smelting_iron_and_stone_race_for_one_furnace_without_losing_custody)) | (package(mc-core) & test(=settlements::construction::smelting_tests::smelting_keeps_iron_running_when_an_active_bill_is_unreadable)) | (package(mc-core) & test(=settlements::construction::smelting_tests::smelting_larger_masonry_bill_stalls_at_the_unplaced_torch_reservation)) | (package(mc-core) & test(=settlements::construction::smelting_tests::smelting_needs_active_demand_and_shares_the_exact_gap_across_tenders)) | (package(mc-core) & test(=settlements::construction::smelting_tests::smelting_prefers_charcoal_in_another_bank_and_refuses_bill_fuel)) | (package(mc-core) & test(=settlements::construction::smelting_tests::smelting_reserves_bill_fuel_by_plain_identity_not_modelled_stacks)) | (package(mc-core) & test(=settlements::construction::smelting_tests::smelting_returns_stone_supplies_and_waits_when_the_active_bill_is_unreadable)) | (package(mc-core) & test(=settlements::construction::smelting_tests::smelting_rounds_explicit_bricks_and_derived_bricks_together)) | (package(mc-core) & test(=settlements::construction::smelting_tests::smelting_spends_surplus_coal_while_unplaced_torches_stay_funded)) | (package(mc-core) & test(=settlements::construction::smelting_tests::smelting_uses_stocked_stairs_walls_and_bricks_before_expanding_batches)) | (package(mc-core) & test(=villager::smelting_tests::disk::saved_smelting_task_converts_only_absent_product_and_preserves_receipts)) | (package(mc-core) & test(=villager::smelting_tests::disk::stone_smelting_wal_fetch_and_checkpoint_mid_cook_conserve_custody)) --ignore-default-filter --no-fail-fast --no-tests=fail --status-level pass'
+warning: unused variable: `record`
+    --> crates/mc-core/src/settlements/construction.rs:1709:14
+     |
+1709 |     let Some(record) = state.settlements.get(id) else {
+     |              ^^^^^^ help: if this is intentional, prefix it with an underscore: `_record`
+     |
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `mc-core` (lib) generated 1 warning (run `cargo fix --lib -p mc-core` to apply 1 suggestion)
+warning: `mc-core` (lib test) generated 1 warning (1 duplicate)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.25s
+────────────
+ Nextest run ID 81c7c037-24eb-4d12-b7cb-d09864f2dad5 with nextest profile: default
+    Starting 15 tests across 2 binaries (5576 tests skipped)
+        PASS [   1.673s] ( 1/15) mc-core datapacks::settlement_smelting_tests::recipe_install_refreshes_settlement_smelting_facts
+        PASS [   4.185s] ( 2/15) mc-core settlements::construction::smelting_tests::cancelling_the_bill_returns_the_batch_remainder
+        PASS [   4.226s] ( 3/15) mc-core settlements::construction::smelting_tests::smelting_keeps_iron_running_when_an_active_bill_is_unreadable
+        PASS [   4.246s] ( 4/15) mc-core settlements::construction::smelting_tests::smelting_bricks_unblocks_strict_joint_house_funding
+        PASS [   4.249s] ( 5/15) mc-core settlements::construction::smelting_tests::smelting_prefers_charcoal_in_another_bank_and_refuses_bill_fuel
+        PASS [   4.494s] ( 6/15) mc-core settlements::construction::smelting_tests::smelting_needs_active_demand_and_shares_the_exact_gap_across_tenders
+        PASS [   4.061s] ( 7/15) mc-core settlements::construction::smelting_tests::smelting_reserves_bill_fuel_by_plain_identity_not_modelled_stacks
+        PASS [   6.289s] ( 8/15) mc-core settlements::construction::smelting_tests::smelting_iron_and_stone_race_for_one_furnace_without_losing_custody
+        PASS [   3.668s] ( 9/15) mc-core settlements::construction::smelting_tests::smelting_returns_stone_supplies_and_waits_when_the_active_bill_is_unreadable
+        PASS [   7.898s] (10/15) mc-core settlements::construction::smelting_tests::smelting_larger_masonry_bill_stalls_at_the_unplaced_torch_reservation
+        PASS [   3.900s] (11/15) mc-core settlements::construction::smelting_tests::smelting_uses_stocked_stairs_walls_and_bricks_before_expanding_batches
+        PASS [   3.966s] (12/15) mc-core settlements::construction::smelting_tests::smelting_spends_surplus_coal_while_unplaced_torches_stay_funded
+        PASS [   3.743s] (13/15) mc-core villager::smelting_tests::disk::saved_smelting_task_converts_only_absent_product_and_preserves_receipts
+        PASS [   4.029s] (14/15) mc-core settlements::construction::smelting_tests::smelting_rounds_explicit_bricks_and_derived_bricks_together
+        PASS [  10.272s] (15/15) mc-core villager::smelting_tests::disk::stone_smelting_wal_fetch_and_checkpoint_mid_cook_conserve_custody
+────────────
+     Summary [  16.013s] 15 tests run: 15 passed, 5576 skipped

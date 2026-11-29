@@ -1,0 +1,998 @@
+{
+  "boat_ground_scan": null,
+  "client_settings": {
+    "damage_tilt_strength": 1.0,
+    "desktop_computer": false,
+    "entity_distance_scaling": 1.0,
+    "fov": 70.0,
+    "fullscreen": false,
+    "gamma": 0.5,
+    "graphics_preset": "low",
+    "key_bindings": {
+      "attack": {
+        "Mouse": "Left"
+      },
+      "backward": {
+        "Key": "KeyS"
+      },
+      "chat": {
+        "Key": "KeyT"
+      },
+      "command": {
+        "Key": "Slash"
+      },
+      "debug": {
+        "Key": "F3"
+      },
+      "drop": {
+        "Key": "KeyQ"
+      },
+      "forward": {
+        "Key": "KeyW"
+      },
+      "hotbar_1": {
+        "Key": "Digit1"
+      },
+      "hotbar_2": {
+        "Key": "Digit2"
+      },
+      "hotbar_3": {
+        "Key": "Digit3"
+      },
+      "hotbar_4": {
+        "Key": "Digit4"
+      },
+      "hotbar_5": {
+        "Key": "Digit5"
+      },
+      "hotbar_6": {
+        "Key": "Digit6"
+      },
+      "hotbar_7": {
+        "Key": "Digit7"
+      },
+      "hotbar_8": {
+        "Key": "Digit8"
+      },
+      "hotbar_9": {
+        "Key": "Digit9"
+      },
+      "inventory": {
+        "Key": "KeyE"
+      },
+      "jump": {
+        "Key": "Space"
+      },
+      "left": {
+        "Key": "KeyA"
+      },
+      "perspective": {
+        "Key": "F5"
+      },
+      "pick": {
+        "Mouse": "Middle"
+      },
+      "player_list": {
+        "Key": "Tab"
+      },
+      "right": {
+        "Key": "KeyD"
+      },
+      "screenshot": {
+        "Key": "F2"
+      },
+      "sneak": {
+        "Key": "ShiftLeft"
+      },
+      "sprint": {
+        "Key": "ControlLeft"
+      },
+      "swap_offhand": {
+        "Key": "KeyF"
+      },
+      "use": {
+        "Mouse": "Right"
+      }
+    },
+    "language": "en_us",
+    "main_arm_right": true,
+    "max_fps": 120,
+    "monitor_apps": null,
+    "mouse_sensitivity": 1.0,
+    "render_distance": 4,
+    "ui_scale": 0.0,
+    "voice_chat": false,
+    "voice_deafen": false,
+    "voice_mic_volume": 1.0,
+    "voice_mute": false,
+    "voice_volume": 1.0,
+    "volume": 1.0,
+    "vsync": true
+  },
+  "client_tick": 693,
+  "command": {
+    "permission_level": 4
+  },
+  "container": {
+    "carried": {
+      "count": 0,
+      "enchantments": [],
+      "item_id": "minecraft:air",
+      "origin": "server_observed"
+    },
+    "container_id": 0,
+    "container_state_id": 0,
+    "menu_class": "net.minecraft.world.inventory.InventoryMenu",
+    "slot_count": 46,
+    "slots": []
+  },
+  "debug_overlay": false,
+  "dialog": {
+    "buttons": 3,
+    "inputs": [],
+    "open": false,
+    "rejected": [],
+    "skipped": [],
+    "title": "Status",
+    "waiting": false
+  },
+  "dimension": "minecraft:overworld",
+  "far_terrain": {
+    "cache_loads": 0,
+    "cache_writes": 140,
+    "chunks_ingested": 159,
+    "desired_tiles": 789,
+    "distance": 256,
+    "generation": {
+      "program": false
+    },
+    "inflight": 0,
+    "program_offered": false,
+    "requests_sent": 815,
+    "resident_bytes": 1666368,
+    "resident_tiles": 789,
+    "server_offer": true,
+    "tiles_received": 815
+  },
+  "in_play": true,
+  "inputs": {
+    "held": []
+  },
+  "inventory": [
+    {
+      "count": null,
+      "item_id": null,
+      "origin": "server_observed",
+      "selected": false,
+      "slot": 41,
+      "state": "unknown"
+    },
+    {
+      "count": null,
+      "item_id": null,
+      "origin": "server_observed",
+      "selected": false,
+      "slot": 42,
+      "state": "unknown"
+    }
+  ],
+  "loader": {
+    "accepted_permissions": [],
+    "acknowledged": true,
+    "activated_assets": [],
+    "admitted_content": [],
+    "cached_bundles": [],
+    "declared_views": [],
+    "gated_content": {
+      "input_bindings": "native Loader keyboard bindings unsupported",
+      "overlay": "native Loader overlays unsupported"
+    },
+    "loader_version": "1.0.0-rc.5",
+    "origin": "hash_verified_received_bundle",
+    "platform": "native",
+    "protocol": 3,
+    "registered_blocks": [],
+    "registered_items": [],
+    "registered_sounds": [],
+    "supported_content": [
+      "views",
+      "view_actions",
+      "assets",
+      "items",
+      "blocks",
+      "world_selection",
+      "world_previews",
+      "sounds"
+    ],
+    "transfer_pending": false,
+    "view": null,
+    "world_previews": []
+  },
+  "loading_readiness": {
+    "phase": "play",
+    "spawn_meshes_presented": true,
+    "spawn_meshes_ready": true,
+    "world_ready": true
+  },
+  "movement_blocked": null,
+  "offhand_map": null,
+  "origin": "received_state_and_explicit_local_player_prediction",
+  "overlay": {
+    "class": "none",
+    "open": false
+  },
+  "player": {
+    "abilities_flying": false,
+    "air_supply": 300,
+    "below_block_loaded": true,
+    "block_motions": 0,
+    "camera_position": [
+      99.0,
+      81.62000000476837,
+      70.0
+    ],
+    "camera_roll_deg": 0.0,
+    "corrections": 1,
+    "entity_id": 3838,
+    "entity_motion": {
+      "glancing": 0,
+      "squashing": 0,
+      "strongest_glance": null,
+      "waiting": 41
+    },
+    "entity_type": "minecraft:player",
+    "entity_uuid": "92d85888-0a61-32ea-a81c-8fb0e6b7e267",
+    "experience_level": 0,
+    "experience_progress": 0.0,
+    "eye_medium": "air",
+    "feet_block_loaded": true,
+    "food": 20,
+    "game_mode": 1,
+    "gliding": false,
+    "health": 20.0,
+    "horizontal_collision": false,
+    "hurt_direction": 0.0,
+    "hurt_tick": null,
+    "hurt_tilt_deg": 0.0,
+    "last_branch": 6,
+    "last_correction_distance": 59.14309528254366,
+    "last_stage": 104,
+    "local_position": [
+      99.0,
+      80.0,
+      70.0
+    ],
+    "max_air_supply": 300,
+    "max_health": 20.0,
+    "motion": {
+      "eat_blend": 0.0,
+      "hand_offset": [
+        -0.0,
+        0.0,
+        -0.0
+      ],
+      "hand_roll_deg": -0.0,
+      "landing_dip": 0.0,
+      "strafe_roll_deg": 0.0,
+      "swing_is_use": false,
+      "use_bump": 0.0
+    },
+    "on_ground": true,
+    "origin": "locally_predicted_reconciled_by_server",
+    "pitch": 0.0,
+    "pose": "standing",
+    "pose_known": true,
+    "predict_ticks": 692,
+    "received_metadata": {
+      "0": {
+        "kind": "byte",
+        "value": 0
+      },
+      "1": {
+        "kind": "int",
+        "value": 300
+      },
+      "10": {
+        "kind": "particles",
+        "value": []
+      },
+      "11": {
+        "kind": "bool",
+        "value": false
+      },
+      "12": {
+        "kind": "int",
+        "value": 0
+      },
+      "13": {
+        "kind": "int",
+        "value": 0
+      },
+      "17": {
+        "kind": "float",
+        "value": 0.0
+      },
+      "2": {
+        "kind": "optional_component",
+        "value": "SpainCulture"
+      },
+      "3": {
+        "kind": "bool",
+        "value": false
+      },
+      "6": {
+        "kind": "pose",
+        "value": 0
+      },
+      "9": {
+        "kind": "float",
+        "value": 20.0
+      }
+    },
+    "saturation": 5.0,
+    "selected_hotbar_slot": 0,
+    "server_position": [
+      99.0,
+      80.0,
+      70.0
+    ],
+    "swimming": false,
+    "terrain_waits": 0,
+    "total_experience": 0,
+    "velocity": {
+      "x": 0.0,
+      "y": -0.0784000015258789,
+      "z": 0.0
+    },
+    "x": 99.0,
+    "y": 80.0,
+    "yaw": 0.0,
+    "z": 70.0
+  },
+  "recent_chat": [
+    "[SpainCulture] f3_after_fence",
+    "79, 71, 76 has the following block data: {Items: [{Slot: 0b, count: 17, id: \"minecraft:cobblestone\"}, {Slot: 1b, count: 2, id: \"minecraft:coal\"}], RecipesUsed: {\"minecraft:stone\": 7}, cooking_time_spent: 184s, cooking_total_time: 200s, id: \"minecraft:furnace\", lit_time_remaining: 17s, lit_total_time: 1600s, x: 79, y: 71, z: 76}",
+    "Sprint completed with 115 ticks per second, or 8.69 ms per tick",
+    "The game is sprinting",
+    "[SpainCulture] f3_baseline_fence",
+    "79, 71, 76 has the following block data: {Items: [], RecipesUsed: {}, cooking_time_spent: 0s, cooking_total_time: 0s, id: \"minecraft:furnace\", lit_time_remaining: 0s, lit_total_time: 0s, x: 79, y: 71, z: 76}",
+    "Set minecraft:overworld to 3000 tick(s)",
+    "Teleported SpainCulture to 99, 80, 70",
+    "Set own game mode to Creative Mode",
+    "Settlements: /settlement guide",
+    "SpainCulture joined the game"
+  ],
+  "recent_chat_components": [
+    {
+      "events": [],
+      "style": {
+        "color": null
+      },
+      "text": "[SpainCulture] f3_after_fence",
+      "truncated": false
+    },
+    {
+      "events": [],
+      "style": {
+        "color": null
+      },
+      "text": "79, 71, 76 has the following block data: {Items: [{Slot: 0b, count: 17, id: \"minecraft:cobblestone\"}, {Slot: 1b, count: 2, id: \"minecraft:coal\"}], RecipesUsed: {\"minecraft:stone\": 7}, cooking_time_spent: 184s, cooking_total_time: 200s, id: \"minecraft:furnace\", lit_time_remaining: 17s, lit_total_time: 1600s, x: 79, y: 71, z: 76}",
+      "truncated": false
+    },
+    {
+      "events": [],
+      "style": {
+        "color": null
+      },
+      "text": "Sprint completed with 115 ticks per second, or 8.69 ms per tick",
+      "truncated": false
+    },
+    {
+      "events": [],
+      "style": {
+        "color": null
+      },
+      "text": "The game is sprinting",
+      "truncated": false
+    },
+    {
+      "events": [],
+      "style": {
+        "color": null
+      },
+      "text": "[SpainCulture] f3_baseline_fence",
+      "truncated": false
+    },
+    {
+      "events": [],
+      "style": {
+        "color": null
+      },
+      "text": "79, 71, 76 has the following block data: {Items: [], RecipesUsed: {}, cooking_time_spent: 0s, cooking_total_time: 0s, id: \"minecraft:furnace\", lit_time_remaining: 0s, lit_total_time: 0s, x: 79, y: 71, z: 76}",
+      "truncated": false
+    },
+    {
+      "events": [],
+      "style": {
+        "color": null
+      },
+      "text": "Set minecraft:overworld to 3000 tick(s)",
+      "truncated": false
+    },
+    {
+      "events": [],
+      "style": {
+        "color": null
+      },
+      "text": "Teleported SpainCulture to 99, 80, 70",
+      "truncated": false
+    },
+    {
+      "events": [],
+      "style": {
+        "color": null
+      },
+      "text": "Set own game mode to Creative Mode",
+      "truncated": false
+    },
+    {
+      "events": [],
+      "style": {
+        "color": null
+      },
+      "text": "Settlements: /settlement guide",
+      "truncated": false
+    },
+    {
+      "events": [],
+      "style": {
+        "color": "#ffff55"
+      },
+      "text": "SpainCulture joined the game",
+      "truncated": false
+    }
+  ],
+  "render": {
+    "adapter": {
+      "backend": "Vulkan",
+      "crowd_instancing_enabled": true,
+      "device": 0,
+      "device_type": "Cpu",
+      "driver": "llvmpipe",
+      "driver_info": "Mesa 26.0.8-1ubuntu0.3 (LLVM 21.1.8)",
+      "enabled_features": "Features { features_wgpu: FeaturesWGPU(MULTI_DRAW_INDIRECT_COUNT), features_webgpu: FeaturesWebGPU(TIMESTAMP_QUERY | INDIRECT_FIRST_INSTANCE) }",
+      "features": "Features { features_wgpu: FeaturesWGPU(SHADER_FLOAT32_ATOMIC | TEXTURE_FORMAT_16BIT_NORM | TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES | PIPELINE_STATISTICS_QUERY | TIMESTAMP_QUERY_INSIDE_ENCODERS | TIMESTAMP_QUERY_INSIDE_PASSES | MAPPABLE_PRIMARY_BUFFERS | TEXTURE_BINDING_ARRAY | BUFFER_BINDING_ARRAY | STORAGE_RESOURCE_BINDING_ARRAY | SAMPLED_TEXTURE_AND_STORAGE_BUFFER_ARRAY_NON_UNIFORM_INDEXING | STORAGE_TEXTURE_ARRAY_NON_UNIFORM_INDEXING | PARTIALLY_BOUND_BINDING_ARRAY | MULTI_DRAW_INDIRECT_COUNT | PUSH_CONSTANTS | ADDRESS_MODE_CLAMP_TO_ZERO | ADDRESS_MODE_CLAMP_TO_BORDER | POLYGON_MODE_LINE | POLYGON_MODE_POINT | VERTEX_WRITABLE_STORAGE | CLEAR_TEXTURE | MULTIVIEW | TEXTURE_ATOMIC | TEXTURE_FORMAT_NV12 | TEXTURE_FORMAT_P010 | EXPERIMENTAL_RAY_QUERY | SHADER_F64 | SHADER_I16 | SHADER_PRIMITIVE_INDEX | SHADER_EARLY_DEPTH_TEST | SHADER_INT64 | SUBGROUP | SUBGROUP_BARRIER | PIPELINE_CACHE | SHADER_INT64_ATOMIC_MIN_MAX | SHADER_INT64_ATOMIC_ALL_OPS | TEXTURE_INT64_ATOMIC | EXPERIMENTAL_MESH_SHADER | EXPERIMENTAL_RAY_HIT_VERTEX_RETURN | EXTENDED_ACCELERATION_STRUCTURE_VERTEX_FORMATS | EXPERIMENTAL_PASSTHROUGH_SHADERS), features_webgpu: FeaturesWebGPU(DEPTH_CLIP_CONTROL | DEPTH32FLOAT_STENCIL8 | TEXTURE_COMPRESSION_BC | TEXTURE_COMPRESSION_BC_SLICED_3D | TIMESTAMP_QUERY | INDIRECT_FIRST_INSTANCE | SHADER_F16 | RG11B10UFLOAT_RENDERABLE | BGRA8UNORM_STORAGE | FLOAT32_FILTERABLE | DUAL_SOURCE_BLENDING | CLIP_DISTANCES) }",
+      "hiz_occlusion_enabled": true,
+      "indirect_first_instance_available": true,
+      "limits": {
+        "max_bind_groups": 8,
+        "max_buffer_size": 2147483647,
+        "max_compute_workgroups_per_dimension": 65535,
+        "max_storage_buffer_binding_size": 134217728,
+        "max_texture_dimension_2d": 16384
+      },
+      "limits_debug": "Limits { max_texture_dimension_1d: 16384, max_texture_dimension_2d: 16384, max_texture_dimension_3d: 4096, max_texture_array_layers: 2048, max_bind_groups: 8, max_bindings_per_bind_group: 1000, max_dynamic_uniform_buffers_per_pipeline_layout: 500000, max_dynamic_storage_buffers_per_pipeline_layout: 500000, max_sampled_textures_per_shader_stage: 1000000, max_samplers_per_shader_stage: 1000000, max_storage_buffers_per_shader_stage: 1000000, max_storage_textures_per_shader_stage: 1000000, max_uniform_buffers_per_shader_stage: 1000000, max_binding_array_elements_per_shader_stage: 1000000, max_binding_array_sampler_elements_per_shader_stage: 1000000, max_uniform_buffer_binding_size: 65536, max_storage_buffer_binding_size: 134217728, max_vertex_buffers: 16, max_buffer_size: 2147483647, max_vertex_attributes: 32, max_vertex_buffer_array_stride: 2048, min_uniform_buffer_offset_alignment: 32, min_storage_buffer_offset_alignment: 32, max_inter_stage_shader_components: 128, max_color_attachments: 8, max_color_attachment_bytes_per_sample: 128, max_compute_workgroup_storage_size: 32768, max_compute_invocations_per_workgroup: 1024, max_compute_workgroup_size_x: 1024, max_compute_workgroup_size_y: 1024, max_compute_workgroup_size_z: 1024, max_compute_workgroups_per_dimension: 65535, min_subgroup_size: 8, max_subgroup_size: 8, max_push_constant_size: 256, max_non_sampler_bindings: 4294967295, max_task_workgroup_total_count: 4194304, max_task_workgroups_per_dimension: 65536, max_mesh_output_layers: 9, max_mesh_multiview_count: 1, max_blas_primitive_count: 536870911, max_blas_geometry_count: 16777215, max_tlas_instance_count: 16777215, max_acceleration_structures_per_shader_stage: 1000000 }",
+      "multi_draw_indirect_enabled": true,
+      "name": "llvmpipe (LLVM 21.1.8, 256 bits)",
+      "surface_present_modes": [
+        "Immediate",
+        "Mailbox",
+        "Fifo",
+        "FifoRelaxed"
+      ],
+      "tier": "portable_indexed",
+      "timestamp_query_available": true,
+      "timestamp_query_enabled": true,
+      "timestamp_query_nonblocking": true,
+      "vendor": 65541
+    },
+    "block_entities_extracted": 48,
+    "block_entity_geometry_indices": 5148,
+    "client_publish_skipped": 1,
+    "collect_completed_ms": 0.0,
+    "cpu_client_advance_ms": 2.346314,
+    "cpu_client_drain_ms": 0.00091,
+    "cpu_client_draw_ms": 59.306426,
+    "cpu_client_publish_ms": 0.34722200000000003,
+    "cpu_client_sync_window_ms": 0.0027199999999999998,
+    "cpu_client_tasks_ms": 0.0,
+    "cpu_draw_encode_ms": 0.056471,
+    "cpu_prepare_submit_ms": 1.2960879999999975,
+    "cpu_session_events_ms": 0.0,
+    "cpu_session_prepare_frame_ms": 0.818125,
+    "cpu_session_tick_detail_ms": {
+      "block_effects": 0.04285,
+      "commands_effects_atlas": 0.750125,
+      "entities_block_sources": 0.04081,
+      "entities_presentation": 0.10953,
+      "environment": 0.00206,
+      "events": 0.264641,
+      "player": 0.058481000000000005,
+      "player_environment_context": 0.0007799999999999999,
+      "refresh_scene": 0.429713,
+      "ui_synchronize": 0.00045000000000000004,
+      "world_border": 0.00044
+    },
+    "cpu_session_tick_ms": 1.7057799999999999,
+    "cpu_upload_ms": 0.838525,
+    "cpu_visibility_sort_ms": 0.108721,
+    "crowd_draw_calls": 0,
+    "crowd_instances": 0,
+    "crowd_upload_bytes": 0,
+    "culled_chunks": 591,
+    "desired_maximum_frame_latency": 2,
+    "draw_calls": 437,
+    "dynamic_upload_bytes": 3192200,
+    "encoder_finish_ms": 0.172421,
+    "entity_draws": 400,
+    "entity_extracted": 24,
+    "entity_geometry_indices": 69024,
+    "entity_submitted_indices": 78690,
+    "first_person_upload_bytes": 2064,
+    "fog_rejected_chunks": 0,
+    "fps": 14.802565527367967,
+    "frame_id": "469",
+    "frame_wall_ms": 58.37605,
+    "frustum_rejected_chunks": 8,
+    "gpu_activated_texture_revision": "1",
+    "gpu_completed_frame_id": "468",
+    "gpu_failed": false,
+    "gpu_time_ms": 56.06941499999999,
+    "gpu_time_status": "measured_completed",
+    "gpu_timestamps": {
+      "frame_id": "468",
+      "frame_span_measurement": "first_to_last_render_or_compute_pass_includes_interpass_depth_copy_excludes_queue_wait_and_capture_copy",
+      "frame_span_ms": 57.489235,
+      "measurement": "sum_of_render_and_compute_pass_device_timestamps_excludes_queue_wait_and_capture_copy",
+      "passes_ms": {
+        "aces_tonemap": 0.772895,
+        "bloom_horizontal": null,
+        "bloom_vertical": null,
+        "cutout": 2.215783,
+        "directional_shadow": null,
+        "directional_shadow_cascade1": null,
+        "directional_shadow_cascade2": null,
+        "dynamic_geometry": 3.744934,
+        "far_terrain": 30.8315,
+        "far_terrain_generate": null,
+        "god_rays": null,
+        "hiz_pyramid_build": 1.017406,
+        "opaque": 12.529927,
+        "outline_horizontal_blur": null,
+        "outline_identity_blit": null,
+        "outline_mask": null,
+        "outline_rgb_composite": null,
+        "outline_silhouette": null,
+        "outline_vertical_blur": null,
+        "present_blit": 0.667194,
+        "sky": 2.292834,
+        "taa_resolve": null,
+        "terrain_frustum_cull": 0.154111,
+        "terrain_occlusion_cull": 0.114541,
+        "terrain_occlusion_draw": 0.07951,
+        "translucent": 0.592934,
+        "ui_overlay": 1.055846
+      },
+      "status": "measured_completed",
+      "timestamp_period_ns": 1.0,
+      "total_ms": 56.06941499999999
+    },
+    "graph_rejected_chunks": 583,
+    "graphics_preset": "low",
+    "height": 720,
+    "index_count": 229677,
+    "occlusion_graph_available": true,
+    "occlusion_graph_enabled": true,
+    "occlusion_graph_reached_sections": 133,
+    "offscreen_only": false,
+    "other_dynamic_indices": 4518,
+    "present_call_ms": 57.069302,
+    "present_mode": "fifo",
+    "present_requested_frame_id": "469",
+    "present_thread_cpu_ms": 0.025080000000343716,
+    "queue_submit_ms": 0.01925,
+    "render_mode": "optimized",
+    "render_target": "actual_window_scene_target",
+    "render_thread_cpu_ms": 1.3305959999998507,
+    "resident": {
+      "camera_reserved_bytes": 1568,
+      "dynamic_reserved_bytes": 4718592,
+      "entity_overlay_reserved_bytes": 1024,
+      "fancy_target_active_bytes": 7372836,
+      "first_person_depth_bytes": 3686400,
+      "first_person_reserved_bytes": 2304,
+      "index_largest_free_bytes": 139472,
+      "index_reserved_bytes": 8388608,
+      "index_used_bytes": 6980760,
+      "instance_reserved_bytes": 2097184,
+      "lightmap_reserved_bytes": 1024,
+      "lightmap_revision": "687",
+      "outline_target_active_bytes": 11059200,
+      "retired_mesh_bytes": 0,
+      "scene_target_active_bytes": 7372800,
+      "shadow_instance_reserved_bytes": 2097184,
+      "star_reserved_bytes": 56160,
+      "sunrise_reserved_bytes": 8,
+      "terrain_index_budget_bytes": 536870912,
+      "terrain_indirect_reserved_bytes": 19579116,
+      "terrain_vertex_budget_bytes": 1073741824,
+      "texture_active_bytes": 223479808,
+      "texture_retired_bytes": 0,
+      "ui_reserved_bytes": 557056,
+      "vertex_largest_free_bytes": 6403680,
+      "vertex_reserved_bytes": 33554560,
+      "vertex_used_bytes": 23064960
+    },
+    "resident_chunks": 798,
+    "resource_activation_frame_id": "147",
+    "scene_revision": "1446",
+    "shadow_indirect_reserved_bytes": 15728760,
+    "shadow_terrain_api_calls": 0,
+    "shadow_terrain_indices": 0,
+    "shadow_terrain_logical_draws": [
+      0,
+      0
+    ],
+    "submitted_frame_id": "469",
+    "submitted_frame_interval_ms": 61.733941,
+    "surface_acquire_ms": 0.01066,
+    "terrain_cutout_api_calls": 1,
+    "terrain_cutout_indices": 26472,
+    "terrain_cutout_logical_draws": 118,
+    "terrain_freed_chunks": 0,
+    "terrain_gpu_culling_latest": {
+      "cutout": {
+        "drawn_draws": 109,
+        "drawn_indices": 24072,
+        "final_visible_draws": 109,
+        "final_visible_indices": 24072,
+        "frustum_visible_draws": 118,
+        "frustum_visible_indices": 26472,
+        "hiz_rejected_draws": 9,
+        "hiz_rejected_indices": 2400,
+        "late_hidden_draws": 0,
+        "late_hidden_indices": 0,
+        "phase1_draws": 109,
+        "phase1_indices": 24072,
+        "phase2_draws": 0,
+        "phase2_indices": 0
+      },
+      "frame_id": "468",
+      "hiz": true,
+      "opaque": {
+        "drawn_draws": 127,
+        "drawn_indices": 101622,
+        "final_visible_draws": 127,
+        "final_visible_indices": 101622,
+        "frustum_visible_draws": 148,
+        "frustum_visible_indices": 113136,
+        "hiz_rejected_draws": 21,
+        "hiz_rejected_indices": 11514,
+        "late_hidden_draws": 0,
+        "late_hidden_indices": 0,
+        "phase1_draws": 127,
+        "phase1_indices": 101622,
+        "phase2_draws": 0,
+        "phase2_indices": 0
+      }
+    },
+    "terrain_hiz_occlusion": true,
+    "terrain_indirect_candidates": 266,
+    "terrain_indirect_candidates_cutout": 118,
+    "terrain_indirect_candidates_opaque": 148,
+    "terrain_multi_draw_indirect": true,
+    "terrain_opaque_api_calls": 1,
+    "terrain_opaque_indices": 113136,
+    "terrain_opaque_logical_draws": 148,
+    "terrain_phase2_api_calls": 2,
+    "terrain_translucent_draws": 24,
+    "terrain_translucent_indices": 9096,
+    "terrain_upload_bytes": 0,
+    "terrain_uploaded_chunks": 0,
+    "texture_layers": 10,
+    "texture_upload_bytes": 708940,
+    "timestamp_missed_samples": 0,
+    "ui_upload_bytes": 129228,
+    "unknown_section_fade_policy_count": 0,
+    "upload_bytes": 4048496,
+    "uploaded_texture_revision": "1",
+    "visible_chunks": 82,
+    "width": 1280
+  },
+  "screen": {
+    "class": "none",
+    "open": false,
+    "title": ""
+  },
+  "screen_audio": {
+    "capturing": false,
+    "heard": [],
+    "packets_sent": 0,
+    "unavailable": false
+  },
+  "screen_sharing": {
+    "cancelled_grants_left": 0,
+    "decoded_frames": 0,
+    "permission_answers": {
+      "allowed": 0,
+      "denied": 0
+    },
+    "received_frames": 0,
+    "registered": false,
+    "screens": []
+  },
+  "selected_item": {
+    "count": 0,
+    "enchantments": [],
+    "item_id": "minecraft:air",
+    "origin": "server_observed"
+  },
+  "selected_map": null,
+  "sent_actions": {
+    "drop_item": 0,
+    "drop_stack": 0,
+    "player_action": {}
+  },
+  "state_version": 47559,
+  "statistics": {
+    "counters": [],
+    "received": false
+  },
+  "target": {
+    "block_id": "minecraft:red_sandstone_stairs",
+    "face": "up",
+    "location": {
+      "x": 99.0,
+      "y": 81.62000000476837,
+      "z": 70.0
+    },
+    "type": "block",
+    "x": 99,
+    "y": 81,
+    "z": 70
+  },
+  "tick_path": {
+    "detail_ms": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "server_frozen": false,
+    "step_ticks": 0,
+    "world_tick": 693
+  },
+  "time": {
+    "clock_time": 6110,
+    "day": 0,
+    "game_time": 291962
+  },
+  "ui_nodes": [
+    {
+      "bounds": [
+        0.0,
+        717.0,
+        3.0,
+        3.0
+      ],
+      "enabled": true,
+      "focused": false,
+      "id": "hud/status",
+      "label": "Health 20/20; Food 20; Armor 0; Air 300; Experience level 0",
+      "role": "status"
+    },
+    {
+      "bounds": [
+        367.5,
+        654.0,
+        546.0,
+        66.0
+      ],
+      "enabled": true,
+      "focused": false,
+      "id": "hud/hotbar",
+      "label": "",
+      "role": "image"
+    },
+    {
+      "bounds": [
+        364.5,
+        651.0,
+        72.0,
+        69.0
+      ],
+      "enabled": true,
+      "focused": false,
+      "id": "hud/selection",
+      "label": "",
+      "role": "image"
+    },
+    {
+      "bounds": [
+        373.5,
+        660.0,
+        54.0,
+        54.0
+      ],
+      "enabled": true,
+      "focused": false,
+      "id": "hud/slot/0",
+      "label": "",
+      "role": "slot"
+    },
+    {
+      "bounds": [
+        433.5,
+        660.0,
+        54.0,
+        54.0
+      ],
+      "enabled": true,
+      "focused": false,
+      "id": "hud/slot/1",
+      "label": "",
+      "role": "slot"
+    },
+    {
+      "bounds": [
+        493.5,
+        660.0,
+        54.0,
+        54.0
+      ],
+      "enabled": true,
+      "focused": false,
+      "id": "hud/slot/2",
+      "label": "",
+      "role": "slot"
+    },
+    {
+      "bounds": [
+        553.5,
+        660.0,
+        54.0,
+        54.0
+      ],
+      "enabled": true,
+      "focused": false,
+      "id": "hud/slot/3",
+      "label": "",
+      "role": "slot"
+    },
+    {
+      "bounds": [
+        613.5,
+        660.0,
+        54.0,
+        54.0
+      ],
+      "enabled": true,
+      "focused": false,
+      "id": "hud/slot/4",
+      "label": "",
+      "role": "slot"
+    },
+    {
+      "bounds": [
+        673.5,
+        660.0,
+        54.0,
+        54.0
+      ],
+      "enabled": true,
+      "focused": false,
+      "id": "hud/slot/5",
+      "label": "",
+      "role": "slot"
+    },
+    {
+      "bounds": [
+        733.5,
+        660.0,
+        54.0,
+        54.0
+      ],
+      "enabled": true,
+      "focused": false,
+      "id": "hud/slot/6",
+      "label": "",
+      "role": "slot"
+    },
+    {
+      "bounds": [
+        793.5,
+        660.0,
+        54.0,
+        54.0
+      ],
+      "enabled": true,
+      "focused": false,
+      "id": "hud/slot/7",
+      "label": "",
+      "role": "slot"
+    },
+    {
+      "bounds": [
+        853.5,
+        660.0,
+        54.0,
+        54.0
+      ],
+      "enabled": true,
+      "focused": false,
+      "id": "hud/slot/8",
+      "label": "",
+      "role": "slot"
+    },
+    {
+      "bounds": [
+        618.0,
+        337.5,
+        45.0,
+        45.0
+      ],
+      "enabled": true,
+      "focused": false,
+      "id": "hud/crosshair",
+      "label": "",
+      "role": "image"
+    },
+    {
+      "bounds": [
+        12.0,
+        513.0,
+        960.0,
+        27.0
+      ],
+      "enabled": true,
+      "focused": false,
+      "id": "chat/line/11",
+      "label": "[SpainCulture] f3_after_fence",
+      "role": "text"
+    },
+    {
+      "bounds": [
+        12.0,
+        351.0,
+        960.0,
+        162.0
+      ],
+      "enabled": true,
+      "focused": false,
+      "id": "chat/line/10",
+      "label": "79, 71, 76 has the following block data: {Items: [{Slot: 0b, count: 17, id: \"minecraft:cobblestone\"}, {Slot: 1b, count: 2, id: \"minecraft:coal\"}], RecipesUsed: {\"minecraft:stone\": 7}, cooking_time_spent: 184s, cooking_total_time: 200s, id: \"minecraft:furnace\", lit_time_remaining: 17s, lit_total_time: 1600s, x: 79, y: 71, z: 76}",
+      "role": "text"
+    },
+    {
+      "bounds": [
+        12.0,
+        324.0,
+        960.0,
+        27.0
+      ],
+      "enabled": true,
+      "focused": false,
+      "id": "chat/line/9",
+      "label": "Sprint completed with 115 ticks per second, or 8.69 ms per tick",
+      "role": "text"
+    }
+  ],
+  "using": null,
+  "voice": {
+    "listening": false,
+    "registered": false,
+    "server_enabled": true
+  },
+  "water_tag_entries": 2,
+  "water_tag_fluids": [
+    "minecraft:flowing_water",
+    "minecraft:water"
+  ]
+}

@@ -1,0 +1,28 @@
+test_acceleration gathering_yield=1 construction_speed=1 birth_chance=1 migration_rate=1
+2026-11-29T10:13:18.525422Z  INFO mc_core::registry: Loading game registries and loot stage="registries"
+2026-11-29T10:13:18.770542Z  INFO mc_core::registry: Loading item components stage="item_components"
+2026-11-29T10:13:18.802069Z  INFO mc_core::registry: Loading registries and tags stage="tags"
+2026-11-29T10:13:18.841057Z  INFO mc_core::registry: Loading block loot stage="loot"
+2026-11-29T10:13:18.868103Z  INFO mc_core::registry: Loading crafting recipes stage="recipes"
+2026-11-29T10:13:18.909255Z  INFO mc_core::registry: Game data ready stage="game_data_ready"
+2026-11-29T10:13:20.113385Z  WARN mc_worldgen::village::closure: missing jigsaw template; using vanilla empty-template semantics template=minecraft:ancient_city/walls/intact_horizontal_wall_stairs_5 referrer=minecraft:ancient_city/walls/no_corners
+2026-11-29T10:13:25.505217Z  INFO mc_edge::translation: client version enabled release="26.1.2" protocol=775
+2026-11-29T10:13:25.685971Z  INFO mc_edge::translation: client version enabled release="26.2" protocol=776
+2026-11-29T10:13:25.690192Z  INFO krasnokamen: Krasnokamen is listening (edge v2) addr=127.0.0.1:58835 name=krasnokamen-playable
+2026-11-29T10:13:25.691663Z  WARN mc_edge::server::connection: connection closed peer=127.0.0.1:43250 connection=1 stage="handshake" error=connection closed (EOF)
+2026-11-29T10:13:32.523105Z  INFO mc_edge::server::connection: login admitted peer=127.0.0.1:43258 connection=2 name=SpainCulture protocol=777 release="26.3"
+2026-11-29T10:13:32.636525Z  INFO mc_edge::server::connection: screen service started for admitted loader session connection=2 platform=Some(Native)
+2026-11-29T10:13:42.524405Z  WARN mc_edge::server::connection: connection closed peer=127.0.0.1:43268 connection=3 stage="status" error=read timed out in Status
+2026-11-29T10:13:45.664767Z  INFO mc_core::core::journal: checkpoint committed tick=311139 total_ms=254 chunk_ms=225 entity_ms=5 db_commit_ms=7 entities_visited=133 rewritten_entities=123 entity_payload_bytes=129514 rewritten_chunks=160 chunk_payload_bytes=252611 sections_encoded=21 section_records_written=20
+2026-11-29T10:13:57.456752Z  INFO mc_core::core::journal: checkpoint committed tick=312339 total_ms=66 chunk_ms=43 entity_ms=3 db_commit_ms=5 entities_visited=119 rewritten_entities=103 entity_payload_bytes=118184 rewritten_chunks=29 chunk_payload_bytes=57842 sections_encoded=20 section_records_written=20
+2026-11-29T10:14:06.053851Z  WARN mc_core::settlements::construction: settlement_construction_stalled settlement=1 blueprint=spanish_fortress origin=[91, 71, 76] stage=3 work=145 next=Some([99, 74, 77]) cause="collecting_material" recovery="builder_released" preparation=None builder=Some(734bf6f8-c9d0-4291-9b53-b6c0e08ad7d2) position=Some([117.50000018419387, 74.9375, 24.350004386256618]) navigation=Some(BlockPos { x: 117, y: 70, z: 5 }) navigation_failed=Some(false) material=Some(Identifier { full: "minecraft:stone_bricks", colon: 9 }) required=Some(1) carried=Some(0) pickup=Some([117, 70, 5]) last_refusal=None shift_ticks=3000
+2026-11-29T10:14:07.089283Z  INFO mc_core::tick_control: tick sprint finished ticks_per_second=115 millis_per_tick=8.69
+2026-11-29T10:14:08.094515Z  WARN mc_edge::server::connection: connection closed peer=127.0.0.1:43258 connection=2 stage="play-read" name=SpainCulture error=Connection reset by peer (os error 104)
+2026-11-29T10:14:08.094553Z  WARN mc_edge::server::connection: connection closed peer=127.0.0.1:43258 connection=2 stage="play" exit="read-frame" name=SpainCulture
+2026-11-29T10:14:08.241917Z  INFO krasnokamen: shutdown requested; stopping core cause="SIGINT"
+2026-11-29T10:14:08.248648Z  INFO mc_core::core::tick_loop: core tick owner stopping tick=313348 cause="shutdown requested"
+2026-11-29T10:14:08.248712Z  INFO mc_edge::server::pump: core tick broadcast closed after shutdown request connections=0
+2026-11-29T10:14:08.254947Z  INFO mc_core::core::journal: core journal owner stopped cause="shutdown requested"
+2026-11-29T10:14:08.368799Z  INFO mc_core::core::journal: checkpoint committed tick=313348 total_ms=116 chunk_ms=101 entity_ms=2 db_commit_ms=3 entities_visited=117 rewritten_entities=106 entity_payload_bytes=117442 rewritten_chunks=95 chunk_payload_bytes=140103 sections_encoded=12 section_records_written=12
+2026-11-29T10:14:08.394908Z  INFO mc_core::core::journal: native checkpoint writer stopped cause="shutdown requested"
+2026-11-29T10:14:08.405983Z  INFO krasnokamen: shutdown requested; core stopped cause="SIGINT"

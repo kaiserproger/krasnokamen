@@ -1,0 +1,218 @@
+{
+  "id": "SPAININTEG-F3-CONSTRUCTION-SUPPLY",
+  "verdict": "promoted",
+  "fix_commit": "patch:98ca096bc4d56b141849a80c4692c72500bcffddcaf00daccc945f0daf1f685a",
+  "fix_commit_full": "patch:98ca096bc4d56b141849a80c4692c72500bcffddcaf00daccc945f0daf1f685a",
+  "promoted_at": "2026-11-29T10:14:10+00:00",
+  "tree_head": "0dda5931f45be312860ab395ae0dcf93ae919ebe",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "8be1cd5762d1705084feaab6f50d4400f71bddbc45e4fa871dc3722444c915d7",
+  "control_tree_head": "0dda5931f45be312860ab395ae0dcf93ae919ebe",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "98ca096bc4d56b141849a80c4692c72500bcffddcaf00daccc945f0daf1f685a",
+  "reversed_files": [
+    "crates/mc-core/src/settlements/construction_crafting.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:villager::smelting_tests::disk::stone_smelting_wal_fetch_and_checkpoint_mid_cook_conserve_custody": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:datapacks::settlement_smelting_tests::recipe_install_refreshes_settlement_smelting_facts": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::smelting_tests::smelting_iron_and_stone_race_for_one_furnace_without_losing_custody": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::smelting_tests::smelting_larger_masonry_bill_stalls_at_the_unplaced_torch_reservation": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/construction_smelting_tests.rs",
+        "line": 626,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "cargo:mc-core:settlements::construction::smelting_tests::smelting_returns_stone_supplies_and_waits_when_the_active_bill_is_unreadable": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::smelting_tests::smelting_uses_stocked_stairs_walls_and_bricks_before_expanding_batches": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/construction_smelting_tests.rs",
+        "line": 445,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "cargo:mc-core:settlements::construction::smelting_tests::smelting_rounds_explicit_bricks_and_derived_bricks_together": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/construction_smelting_tests.rs",
+        "line": 919,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "cargo:mc-core:settlements::construction::smelting_tests::smelting_needs_active_demand_and_shares_the_exact_gap_across_tenders": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::smelting_tests::smelting_bricks_unblocks_strict_joint_house_funding": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/construction_smelting_tests.rs",
+        "line": 316,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "cargo:mc-core:settlements::construction::smelting_tests::smelting_reserves_bill_fuel_by_plain_identity_not_modelled_stacks": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:villager::smelting_tests::disk::saved_smelting_task_converts_only_absent_product_and_preserves_receipts": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::smelting_tests::smelting_prefers_charcoal_in_another_bank_and_refuses_bill_fuel": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::smelting_tests::smelting_spends_surplus_coal_while_unplaced_torches_stay_funded": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/construction_smelting_tests.rs",
+        "line": 576,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "cargo:mc-core:settlements::construction::smelting_tests::smelting_keeps_iron_running_when_an_active_bill_is_unreadable": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::smelting_tests::cancelling_the_bill_returns_the_batch_remainder": {
+      "state": "green",
+      "detail": ""
+    },
+    "harness:scene-shot:native-f3-construction-supply": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-f3-construction-supply --client native --windowed exited 1; see /run/media/kaiserroman/games/solaris-work/wt/MainF3Promote/.analysis/validation/20261129T100454-ledger-promote-0z0go4tp/regressions-client-6.log",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/MainF3Promote/.analysis/validation/20261129T100454-ledger-promote-0z0go4tp/client-artifacts/20261129T101056-native-f3-construction-supply-rv9m1koe/result.json",
+      "assertion": {
+        "name": "f3_stone_smelted_contains_0"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:villager::smelting_tests::disk::stone_smelting_wal_fetch_and_checkpoint_mid_cook_conserve_custody": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:datapacks::settlement_smelting_tests::recipe_install_refreshes_settlement_smelting_facts": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::smelting_tests::smelting_iron_and_stone_race_for_one_furnace_without_losing_custody": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::smelting_tests::smelting_larger_masonry_bill_stalls_at_the_unplaced_torch_reservation": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::smelting_tests::smelting_returns_stone_supplies_and_waits_when_the_active_bill_is_unreadable": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::smelting_tests::smelting_uses_stocked_stairs_walls_and_bricks_before_expanding_batches": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::smelting_tests::smelting_rounds_explicit_bricks_and_derived_bricks_together": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::smelting_tests::smelting_needs_active_demand_and_shares_the_exact_gap_across_tenders": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::smelting_tests::smelting_bricks_unblocks_strict_joint_house_funding": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::smelting_tests::smelting_reserves_bill_fuel_by_plain_identity_not_modelled_stacks": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:villager::smelting_tests::disk::saved_smelting_task_converts_only_absent_product_and_preserves_receipts": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::smelting_tests::smelting_prefers_charcoal_in_another_bank_and_refuses_bill_fuel": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::smelting_tests::smelting_spends_surplus_coal_while_unplaced_torches_stay_funded": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::smelting_tests::smelting_keeps_iron_running_when_an_active_bill_is_unreadable": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::smelting_tests::cancelling_the_bill_returns_the_batch_remainder": {
+      "state": "green",
+      "detail": ""
+    },
+    "harness:scene-shot:native-f3-construction-supply": {
+      "state": "green",
+      "detail": "",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/MainF3Promote/.analysis/validation/20261129T100454-ledger-promote-0z0go4tp/client-artifacts/20261129T101317-native-f3-construction-supply-ivya7uo9/result.json"
+    }
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/MainF3Promote/.analysis/validation/20261129T094309-native-f3-construction-supply-f0ap4282/result.json",
+    "tree_head": "0dda5931f45be312860ab395ae0dcf93ae919ebe",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "da67480edfc373ca689b3f0664420f89826452b30f29cb15f1de22623849fa41",
+    "covers": [
+      "harness:scene-shot:native-f3-construction-supply"
+    ],
+    "profile": "scene-shot"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11182,
+      "after": 11182,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/MainF3Promote/.analysis/validation/20261129T100454-ledger-promote-0z0go4tp"
+}
