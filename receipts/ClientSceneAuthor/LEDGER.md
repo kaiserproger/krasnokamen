@@ -16,3 +16,18 @@ The control worktree `wt/ClientSceneAuthorClient` replaces only `assets/krasnoka
 Scoped tests: `python3 -m unittest tools.harness.test_scene_shot.NamedFixtureClientTests tools.harness.test_scene_shot.HeldScreenshotSchemaTests tools.harness.test_scene_shot.SceneShotTests.test_every_registered_scene_runs_its_own_fixture_without_an_override`, through `mem-run.sh -m 12G`: 5 passed on `eea0a6d25f`.
 
 These are scene evidence, not promotion receipts: the server pin predates the harness-only commit, the control is dirty, and `f4bd26d4` bundles many other client changes. The ledger's client-delta matching requires an appropriate clean control/restore commit pair and ledger-built server. Recording this receipt in a later commit also changes core HEAD; rerun the pair at the eventual integration tree before promotion. Row status remains open.
+
+## MODEL-OPUS-2
+
+`harness:scene-shot:native-pig-silhouette` holds the pig side-on and observes `pig_head_above_torso`, the visible head-height difference in the historical row note. Both screenshots were inspected: both show a horizontal body, but the control head is level with the torso while the fixed head projects above it. This check does not establish exact body proportions or animation parity.
+
+Both runs used clean core `327a9cd7ba9c8f2de1903157fbc5254fc701631a`, the same server pin and client base as above, and this scene's fixed camera. The control `wt/ClientSceneAuthorPig` reverses the pig rig geometry changes from `4092ac53` only; its JSON was reformatted by the editor. Client pin `085bbf0bceca-c11148ad-client-x86_64-unknown-linux-gnu-incr`, SHA-256 `078e9cc49fd7d65da15129b2efae124f7c7b547da6ad157648f219b15dcec4c3`.
+
+| Arm | Run under `.analysis/validation/` | Result | Head pixels | Body pixels |
+| --- | --- | --- | ---: | ---: |
+| Control | `20261129T054832-native-pig-silhouette-_e5syz22` | failed at `pig_head_above_torso` | 0 | 11859 |
+| Fixed | `20261129T054851-native-pig-silhouette-gyryea4b` | passed | 1125 | 11859 |
+
+The fixed binary is the one listed above. The original saddle scene passed on both pins (`20261129T054359-native-pig-saddle-7gi46i4v`, `20261129T054421-native-pig-saddle-q12ilmde`); side-view exploratory frames are `20261129T054652-scene-shot-gsuig26i` and `20261129T054711-scene-shot-ft4dz5tf`. Scoped scene tests listed above passed again (5 tests) on `327a9cd7ba`.
+
+As with the pot, this pair is diagnostic scene evidence, not a ledger promotion pair: the control is dirty, its original fix bundles other rigs, and the receipt commit changes core HEAD. A clean matching client control/restore and ledger-built server are still required. Row status remains open.
