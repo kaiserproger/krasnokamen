@@ -123,3 +123,16 @@ On clean core `492aec0b08d358286081ddee02a1b297da90fa7e` and the same server pin
 | Fixed | `20261129T065702-native-player-head-item-listed-g3thrd5l` | passed |
 
 The earlier exploratory runs (`20261129T065411-scene-shot-e6vhtuw0`, `20261129T065444-scene-shot-6xjnwixd`) showed 0 versus 26919 changed held-item pixels, respectively, and 0 versus 23498 blue hood pixels; the two idle frames matched. Both screenshots were inspected. The five scoped scene tests described above passed on this core tree. The proxy logged connection resets during teardown. These are diagnostic scene runs, not promotion receipts: control is dirty, server was not ledger-built, and this receipt commit changes core HEAD. Row remains open.
+
+## NATIVE-FRAMED-MAP
+
+`harness:entities:native-v2-map-framed-render` waits for a full traversal of the real map-data stream, inserts the map into an ordinary frame, lets chat fade, and measures green terrain in the upper frame interior. The control draws only the small baked map icon; the fixed frame draws the full terrain. The wire receipt establishes that map updates arrived, and the pixel check is confined to an area outside the old icon. One map, camera and orientation are covered.
+
+On clean core `6286f537e16ee4bca7a46230888caa1b80647280`, control `wt/ClientSceneAuthorMap` restores the `83994480` item-frame rendering behavior while retaining the current resource interface (dirty pin `085bbf0bceca-8892971e-client-x86_64-unknown-linux-gnu-incr`). The fixed client pin is `0941b137f48d-client-x86_64-unknown-linux-gnu-incr`, and the same server pin is used.
+
+| Arm | Run under `.analysis/validation/` | Result |
+| --- | --- | --- |
+| Control | `20261129T070706-native-v2-map-framed-render-s0xi44g8` | failed at `framed_map_terrain_drawn` |
+| Fixed | `20261129T070828-native-v2-map-framed-render-guhhplwv` | passed |
+
+Exploratory frames `20261129T070235-native-v2-map-framed-render-b5cyzu3k` and `20261129T070354-native-v2-map-framed-render-mv83d2fk` were inspected; their upper-region green counts were 0 and 9958. Scoped `python3 -m unittest tools.harness.test_native_promotion_maps` passed 5 tests on this core tree. Earlier setup attempts lacked a real `KRASNOKAMEN_SERVER_VANILLA_DATA_DIR`, and an initial fixture used an out-of-range 510-tick wait; neither reached the repro. The corrected runs use this worktree's actual `data/vanilla` and two 255-tick waits. These are diagnostic, not promotion receipts: the control is dirty, the fix bundles other work, the server was not ledger-built, and this receipt changes core HEAD. The row remains open.
