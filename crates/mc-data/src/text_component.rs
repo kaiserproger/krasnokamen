@@ -156,7 +156,9 @@ fn project_component(tag: &Tag, out: &mut String) -> bool {
             } else if !(string("selector").is_some()
                 || string("nbt").is_some()
                 || string("object").is_some()
-                || matches!(field(fields, "score"), Some(Tag::Compound(_))))
+                || matches!(field(fields, "score"), Some(Tag::Compound(score))
+                if matches!(field(score, "name"), Some(Tag::String(_)))
+                    && matches!(field(score, "objective"), Some(Tag::String(_)))))
             {
                 return false;
             }

@@ -911,6 +911,11 @@ fn unsupported_custom_name_component_without_text_is_refused() {
     rejected_tag_reaches_sender("cow", "CustomName", "{color:'red'}");
 }
 
+#[test]
+fn summon_rejects_custom_name_score_without_name_or_objective() {
+    rejected_tag_reaches_sender("cow", "CustomName", "{score:{}}");
+}
+
 /// ENTITY-STYLED-CUSTOM-NAME-REFUSED: summon accepts the styled compound
 /// vanilla 26.3 accepts (`{text:"NamedCow",color:"red"}`) and the style reaches
 /// both the live appearance and the checkpoint.

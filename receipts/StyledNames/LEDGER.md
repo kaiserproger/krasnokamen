@@ -3,6 +3,30 @@
 Base: `4d6c584cde7df2b3e1f188dbfa4add8235f58de3`; branch: `wt/StyledNames`.
 All three rows remain open for Main's review and promotion.
 
+## Final review scope
+
+- Malformed score is a batch regression: base `4d6c584cde` refused the
+  compound at `crates/mc-core/src/command_summon.rs:651-665` and at the literal
+  entity wire decoder (`crates/mc-protocol/src/packets/play.rs:773-794`).
+  The new Name decoder now requires `score.name` and `score.objective` to be
+  strings before a score component can enter an entity. The exact
+  `command_summon::tests::summon_rejects_custom_name_score_without_name_or_objective`
+  test was red on `d694a8d0e2` plus the test only (exit 101, 3 entities
+  instead of 2) and green with the validation hunk (exit 0). On restore the
+  six name-codec tests, including the valid unresolved score round trip,
+  and the captured-wire test also passed. These commands used Main's
+  12 GiB runner; logs are in `.analysis/styled-names/final-review/`.
+  Tracked diff SHA-256: red
+  `85d0178ed13b039a40e829b65157b89407290be7be5bdf87e7ae4b7e62c59a39`;
+  green `7ba9c3cb23649a3853d196ae19d812c6812c4f0329899051396fd48997b77297`.
+- Atlas sprite support is pre-existing missing behavior. On base
+  `4d6c584cde`, summon and import did not admit any atlas CustomName compound,
+  and the unchanged item validator
+  (`crates/mc-data/src/item_component_values.rs:106-109,267`) refused both
+  `{sprite:"block/emerald_block"}` and the explicit `object:"atlas"` form.
+  Filed as an [open atlas sprite row](../../docs/bugs/rows/CUSTOM-NAME-ATLAS-SPRITE-COMPONENT-REFUSED.toml);
+  this batch does not change atlas decoding.
+
 ## Review amendment and isolated controls
 
 Tested candidate `99cc0c5edc7d1b62234529a41a56a025c0b82734`. A component no

@@ -1,0 +1,19 @@
+[[bug]]
+id = "CUSTOM-NAME-ATLAS-SPRITE-COMPONENT-REFUSED"
+title = "Vanilla atlas sprite components are not admitted as custom names"
+area = "gameplay"
+severity = "minor"
+status = "open"
+source = """StyledNames follow-up review. Vanilla 26.3's ObjectInfos codec uses fuzzy dispatch when the
+`object` discriminator is omitted; its atlas variant requires a `sprite` identifier. The item command
+path at `crates/mc-core/src/command_items.rs:54` invokes the component validator via
+`crates/mc-data/src/item_nbt.rs:135`. At base `4d6c584cde7df2b3e1f188dbfa4add8235f58de3`,
+`crates/mc-data/src/item_component_values.rs:106-109,267` already rejected both the implicit and
+explicit atlas forms: neither `sprite` nor `object` counts as content. The same base only admitted
+literal CustomName on summon (`crates/mc-core/src/command_summon.rs:651-665`) and ignored compound
+names on import (`crates/mc-core/src/core/capture.rs:118`). See receipts/StyledNames/LEDGER.md."""
+repro = "source"
+regression = []
+repro_check = """Give a name tag with `minecraft:custom_name={sprite:'block/emerald_block'}`, then try the
+same patch with `object:'atlas'` added. Both forms lack any content field recognized by the old item
+validator. The implicit form is also refused on `/summon cow ~ ~ ~ {CustomName:{sprite:'block/emerald_block'}}`."""
