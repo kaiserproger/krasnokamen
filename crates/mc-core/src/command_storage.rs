@@ -159,7 +159,7 @@ pub(crate) fn mutate(
     Ok(match action {
         "merge" => {
             let previous = root.clone();
-            let patch = crate::command_snbt::parse(input.trim()).map_err(str::to_owned)?;
+            let patch = mc_command_snbt::parse(input.trim()).map_err(str::to_owned)?;
             validate_source(&patch)?;
             let (Tag::Compound(fields), Tag::Compound(patch)) = (&mut *root, patch) else {
                 return Err("Expected compound".into());
@@ -200,8 +200,8 @@ pub(crate) fn mutate(
             };
             let value = match word(input)? {
                 "value" => {
-                    let (value, consumed) = crate::command_snbt::parse_prefix(input.trim_start())
-                        .map_err(str::to_owned)?;
+                    let (value, consumed) =
+                        mc_command_snbt::parse_prefix(input.trim_start()).map_err(str::to_owned)?;
                     *input = &input.trim_start()[consumed..];
                     value
                 }

@@ -42,7 +42,7 @@ fn item(state: &TickState, name: &str, count: i32) -> ItemStack {
 }
 #[test]
 fn data_paths_cover_filters_quoted_keys_arrays_and_result_types() {
-    let root = crate::command_snbt::parse("{Inventory:[{Slot:0b,id:'minecraft:stone',count:3},{Slot:1b,id:'minecraft:dirt',count:4}],Pos:[-1.25d,60.0d,2.0d],UUID:[I;1,2,3,4],foo:{'a.b':{text:'a😀'}}}").unwrap();
+    let root = mc_command_snbt::parse("{Inventory:[{Slot:0b,id:'minecraft:stone',count:3},{Slot:1b,id:'minecraft:dirt',count:4}],Pos:[-1.25d,60.0d,2.0d],UUID:[I;1,2,3,4],foo:{'a.b':{text:'a😀'}}}").unwrap();
     assert_eq!(
         *get(&root, "Inventory[{Slot:1b}].count").unwrap(),
         Tag::Int(4)

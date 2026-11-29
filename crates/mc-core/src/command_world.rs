@@ -85,7 +85,7 @@ fn message(text: impl Into<String>) -> CommandError {
 
 pub(crate) fn block_spec(word: &str) -> Result<BlockSpec, CommandError> {
     let (word, nbt) = if let Some(start) = word.find('{') {
-        let tag = crate::command_snbt::parse(&word[start..]).map_err(message)?;
+        let tag = mc_command_snbt::parse(&word[start..]).map_err(message)?;
         if !matches!(tag, mc_nbt::Tag::Compound(_)) {
             return Err(message("Expected block entity compound"));
         }

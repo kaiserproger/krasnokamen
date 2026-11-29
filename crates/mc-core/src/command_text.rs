@@ -14,7 +14,7 @@ use mc_domain::EntityId;
 /// Parse a vanilla text-component argument (SNBT: a quoted/unquoted string, a
 /// `{..}` compound or a `[..]` list) into a network component tag.
 pub(crate) fn parse_component(text: &str) -> Result<Tag, CommandError> {
-    let value = crate::command_snbt::parse(text.trim())
+    let value = mc_command_snbt::parse(text.trim())
         .map_err(|error| CommandError::Message(format!("Invalid chat component: {error}")))?;
     match value {
         Tag::String(_) | Tag::Compound(_) | Tag::List(_) => Ok(value),

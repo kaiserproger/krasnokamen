@@ -355,6 +355,16 @@ grammar, coordinate frames, session checks and execution stay in core; every
 caller uses the crate directly, with no old-path re-export. Existing command
 tests retain their `mc-core` registration.
 
+### Bounded command SNBT reader
+
+`mc_command_snbt::{parse, parse_prefix}`
+(`crates/mc-command-snbt/src/lib.rs:1-234`) owns the bounded SNBT compound,
+list, array, string and numeric reader plus prefix consumption for item
+arguments. The owner depends only on `mc-nbt` and names no core runtime state.
+Command-specific grammar, session checks and authoritative execution stay in
+core; every caller uses the crate directly, with no old-path re-export.
+Existing command and persistence tests retain their `mc-core` registration.
+
 ### Entity view pages are a boundary child, motion gate is an entity child
 
 The dense COW page container `entity_views` had only `boundary` as referrer

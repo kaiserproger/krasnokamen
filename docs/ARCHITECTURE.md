@@ -27,6 +27,9 @@ installs ([ADR 0015](decisions/0015-multiversion-protocol-translation.md)).
   `crates/mc-command-feedback` owns neutral literal/translated command component
   construction and translation-key classification. It depends only on `mc-nbt`;
   `mc-core` retains command parsing, session checks and player delivery.
+  `crates/mc-command-snbt` owns the bounded SNBT value and prefix reader shared
+  by command grammars. It depends only on `mc-nbt`; command-specific parsing,
+  session checks and authoritative execution stay in `mc-core`.
   `crates/mc-villager` owns the serializable villager value types: kind,
   profession, activity, trade offers and gossip, together with trade-offer
   validation and pricing; runtime tick state and other owner-thread behaviour

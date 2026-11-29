@@ -102,14 +102,13 @@ fn recovered_fields(config: &crate::CoreConfig, id: EntityId) -> Result<Vec<u8>,
 
 #[test]
 fn duplicate_tags_checkpoint_and_wal_recovery_is_idempotent() {
-    let (_dir, config, state, id) = checkpoint(
-        crate::command_snbt::parse("{Tags:['base','base'],Other:'checkpoint'}").unwrap(),
-    );
+    let (_dir, config, state, id) =
+        checkpoint(mc_command_snbt::parse("{Tags:['base','base'],Other:'checkpoint'}").unwrap());
     let mut expected = Vec::new();
     mc_nbt::write_named(
         &mut expected,
         "",
-        &crate::command_snbt::parse("{Tags:['base'],Other:'checkpoint'}").unwrap(),
+        &mc_command_snbt::parse("{Tags:['base'],Other:'checkpoint'}").unwrap(),
     )
     .unwrap();
     for _ in 0..2 {
@@ -119,13 +118,13 @@ fn duplicate_tags_checkpoint_and_wal_recovery_is_idempotent() {
         &config,
         &state,
         id,
-        &crate::command_snbt::parse("{Tags:['tail','tail'],Other:'wal'}").unwrap(),
+        &mc_command_snbt::parse("{Tags:['tail','tail'],Other:'wal'}").unwrap(),
     );
     expected.clear();
     mc_nbt::write_named(
         &mut expected,
         "",
-        &crate::command_snbt::parse("{Tags:['tail'],Other:'wal'}").unwrap(),
+        &mc_command_snbt::parse("{Tags:['tail'],Other:'wal'}").unwrap(),
     )
     .unwrap();
     for _ in 0..2 {
@@ -137,15 +136,15 @@ fn repeated_keys() -> Tag {
     // Binary NBT admits repeated names; the SNBT command parser already
     // refuses them, so build the corrupt persisted image directly.
     Tag::Compound(vec![
-        ("Tags".into(), crate::command_snbt::parse("['a']").unwrap()),
-        ("Tags".into(), crate::command_snbt::parse("['b']").unwrap()),
+        ("Tags".into(), mc_command_snbt::parse("['a']").unwrap()),
+        ("Tags".into(), mc_command_snbt::parse("['b']").unwrap()),
     ])
 }
 
 #[test]
 fn duplicate_tags_keys_in_checkpoint_refuse_recovery() {
     use redb::ReadableTable;
-    let (_dir, config, state, id) = checkpoint(crate::command_snbt::parse("{Tags:['a']}").unwrap());
+    let (_dir, config, state, id) = checkpoint(mc_command_snbt::parse("{Tags:['a']}").unwrap());
     let uuid = state.entities.row(state.entities.slot_of(id).unwrap()).uuid;
     // The normal checkpoint writer already rejects duplicate compound names.
     // Inject corrupt bytes below that fence to exercise actual recovery.
@@ -170,7 +169,7 @@ fn duplicate_tags_keys_in_checkpoint_refuse_recovery() {
         else {
             unreachable!()
         };
-        fields.push(("Tags".into(), crate::command_snbt::parse("['b']").unwrap()));
+        fields.push(("Tags".into(), mc_command_snbt::parse("['b']").unwrap()));
         bytes.truncate(HEADER);
         mc_nbt::write_named(&mut bytes, "", &Tag::Compound(fields)).unwrap();
         table
@@ -191,7 +190,7 @@ fn duplicate_tags_keys_in_checkpoint_refuse_recovery() {
 #[test]
 fn duplicate_tags_keys_in_wal_refuse_recovery() {
     let (_dir, config, state, id) =
-        checkpoint(crate::command_snbt::parse("{Tags:['checkpoint']}").unwrap());
+        checkpoint(mc_command_snbt::parse("{Tags:['checkpoint']}").unwrap());
     tail(&config, &state, id, &repeated_keys());
     for _ in 0..2 {
         // A tree without the fence accepts the duplicate key, so recovery returns Ok
@@ -206,14 +205,14 @@ fn duplicate_tags_keys_in_wal_refuse_recovery() {
 #[test]
 fn opaque_wal_trailing_bytes_refuse_offline_and_live_recovery() {
     let (_dir, config, state, id) =
-        checkpoint(crate::command_snbt::parse("{Tags:['checkpoint']}").unwrap());
+        checkpoint(mc_command_snbt::parse("{Tags:['checkpoint']}").unwrap());
     let slot = state.entities.slot_of(id).unwrap();
     let mut image = EntityStateImage::from_row(state.entities.body(slot), state.entities.row(slot));
     image.opaque_entity_fields.clear();
     mc_nbt::write_named(
         &mut image.opaque_entity_fields,
         "",
-        &crate::command_snbt::parse("{Tags:['tail']}").unwrap(),
+        &mc_command_snbt::parse("{Tags:['tail']}").unwrap(),
     )
     .unwrap();
     image.opaque_entity_fields.extend_from_slice(&[0, 42]);
@@ -255,8 +254,8 @@ fn player_tail(tags: &Tag) -> (tempfile::TempDir, crate::CoreConfig, uuid::Uuid)
 #[test]
 fn duplicate_player_tags_in_wal_normalize_before_offline_export_and_live_recovery() {
     let (_dir, config, uuid) =
-        player_tail(&crate::command_snbt::parse("{Tags:['tail','tail'],Other:'player'}").unwrap());
-    let expected = crate::command_snbt::parse("{Tags:['tail'],Other:'player'}").unwrap();
+        player_tail(&mc_command_snbt::parse("{Tags:['tail','tail'],Other:'player'}").unwrap());
+    let expected = mc_command_snbt::parse("{Tags:['tail'],Other:'player'}").unwrap();
     for _ in 0..2 {
         let world = crate::native_checkpoint::recover_offline(&config).unwrap();
         for replay in world.dimensions.values() {
@@ -278,7 +277,7 @@ fn duplicate_player_tags_in_wal_normalize_before_offline_export_and_live_recover
         };
         assert_eq!(
             mc_data::item_nbt::field(&fields, "Tags"),
-            Some(&crate::command_snbt::parse("['tail']").unwrap()),
+            Some(&mc_command_snbt::parse("['tail']").unwrap()),
         );
         drop(world);
         let live =

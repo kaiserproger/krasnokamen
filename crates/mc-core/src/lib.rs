@@ -84,7 +84,6 @@ pub mod command_locate;
 pub mod command_loot;
 mod command_nbt_path;
 pub mod command_rules;
-pub(crate) mod command_snbt;
 mod command_store;
 mod command_summon;
 pub mod command_swing;

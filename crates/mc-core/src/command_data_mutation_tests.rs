@@ -83,7 +83,7 @@ fn data_mutation_sources_read_live_entity_and_block_owners_atomically() {
 #[test]
 fn data_mutation_preparation_does_not_commit_partial_nbt_edits() {
     let (state, _, context) = fixture();
-    let original = crate::command_snbt::parse("{values:[1,2],nested:{keep:3}}").unwrap();
+    let original = mc_command_snbt::parse("{values:[1,2],nested:{keep:3}}").unwrap();
     let (count, candidate) = prepare(
         &state,
         context,
@@ -109,7 +109,7 @@ fn data_mutation_preparation_does_not_commit_partial_nbt_edits() {
         assert_eq!(*get(&original, "nested.keep").unwrap(), Tag::Int(3));
         assert_eq!(
             *get(&original, "values").unwrap(),
-            crate::command_snbt::parse("[1,2]").unwrap()
+            mc_command_snbt::parse("[1,2]").unwrap()
         );
     }
 }
@@ -253,7 +253,7 @@ fn data_mutation_block_preserves_campfire_progress_on_metadata_edits() {
     let (mut state, _, context) = fixture();
     let pos = BlockPos { x: 4, y: 60, z: 4 };
     run(&mut state, context, "setblock 4 60 4 minecraft:campfire");
-    let Tag::Compound(fields) = crate::command_snbt::parse(
+    let Tag::Compound(fields) = mc_command_snbt::parse(
         "{Items:[{Slot:0b,id:'minecraft:beef',count:1}],CookingTimes:[I;13,0,0,0],CookingTotalTimes:[I;600,0,0,0]}"
     ).unwrap() else { panic!("compound"); };
     let campfire =
@@ -539,7 +539,7 @@ fn data_mutation_vibration_owners_preserve_live_deadlines_and_reject_partial_upd
             &format!("setblock {} {} {} minecraft:{name}", pos.x, pos.y, pos.z),
         );
         state.tick = 50;
-        let Tag::Compound(mut fields) = crate::command_snbt::parse(&format!(
+        let Tag::Compound(mut fields) = mc_command_snbt::parse(&format!(
             "{{id:'minecraft:{name}',{scalar}:1,'{deadline}':90L,listener:{{selector:{{tick:-1L}},event_delay:10,event:{{game_event:'minecraft:step',distance:4.0f,pos:[4.0d,60.0d,4.0d]}}}}}}"
         )).unwrap() else { panic!("compound"); };
         // Seed an admitted resident image without updating the stale disk image:
@@ -637,7 +637,7 @@ fn data_mutation_catalyst_updates_live_cursors_without_resetting_bloom() {
         "setblock 4 60 4 minecraft:sculk_catalyst",
     );
     crate::sculk::removed(&mut state, pos);
-    let Tag::Compound(mut fields) = crate::command_snbt::parse(
+    let Tag::Compound(mut fields) = mc_command_snbt::parse(
         "{id:'minecraft:sculk_catalyst','krasnokamen:bloom_until':90L,cursors:[{pos:[I;4,60,4],charge:12,decay_delay:1,update_delay:3}]}"
     ).unwrap() else { panic!("compound"); };
     let prepared = crate::sculk::prepare_data(&state, pos, &mut fields, false).unwrap();

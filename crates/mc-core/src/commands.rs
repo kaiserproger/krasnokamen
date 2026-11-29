@@ -800,7 +800,7 @@ pub(crate) fn target_of(word: &str) -> Result<Target, CommandError> {
             "nbt" => {
                 let negated = value.starts_with('!');
                 let value = value.strip_prefix('!').unwrap_or(value);
-                let nbt = crate::command_snbt::parse(value).map_err(|_| invalid())?;
+                let nbt = mc_command_snbt::parse(value).map_err(|_| invalid())?;
                 if !matches!(nbt, mc_nbt::Tag::Compound(_)) {
                     return Err(invalid());
                 }
@@ -1256,8 +1256,7 @@ fn parse_summon(args: &[&str]) -> Result<Command, CommandError> {
             mc_nbt::Tag::Compound(Vec::new()),
         ),
         [x, y, z, raw] => {
-            let nbt =
-                crate::command_snbt::parse(raw).map_err(|e| CommandError::Message(e.into()))?;
+            let nbt = mc_command_snbt::parse(raw).map_err(|e| CommandError::Message(e.into()))?;
             if !matches!(nbt, mc_nbt::Tag::Compound(_)) {
                 return Err(CommandError::Message(
                     "Summon NBT must be a compound".into(),

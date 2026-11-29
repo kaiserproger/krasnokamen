@@ -17,6 +17,7 @@ mc-blueprint = { path = "../mc-blueprint" }
 mc-books = { path = "../mc-books" }
 mc-command-args = { path = "../mc-command-args" }
 mc-command-feedback = { path = "../mc-command-feedback" }
+mc-command-snbt = { path = "../mc-command-snbt" }
 mc-block-ticks = { path = "../mc-block-ticks" }
 mc-villager = { path = "../mc-villager" }
 mc-domain = { path = "../mc-domain" }
