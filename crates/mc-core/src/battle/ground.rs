@@ -692,12 +692,12 @@ pub(crate) fn deflect_mounted(
     side: f64,
     escape: &mut Option<Escape>,
     tick: u64,
+    keep_bypass: bool,
 ) -> [f64; 2] {
     let speed = mc_physics::mth::length2(drive[0], drive[1]);
     if let Some(Escape { way, until }) = *escape {
-        if tick < until
-            && speed >= 1e-9
-            && let Ok(out) = steer(
+        if tick < until && speed >= 1e-9 {
+            match steer_branch(
                 world,
                 registry,
                 pos,
@@ -705,9 +705,20 @@ pub(crate) fn deflect_mounted(
                 way.map(|v| v * speed),
                 way,
                 side,
-            )
-        {
-            return out;
+            ) {
+                Steered::Bypass(out) if keep_bypass => {
+                    // Follow the new bypass rather than re-asking for the
+                    // blocked way on the next step. Keep the original deadline.
+                    let moved = mc_physics::mth::length2(out[0], out[1]);
+                    *escape = Some(Escape {
+                        way: out.map(|v| v / moved),
+                        until,
+                    });
+                    return out;
+                }
+                Steered::Direct(out) | Steered::Bypass(out) => return out,
+                Steered::Boxed(_) => {}
+            }
         }
         *escape = None;
     }

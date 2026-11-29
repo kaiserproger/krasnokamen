@@ -234,6 +234,88 @@ fn mounted_kernel_veers_away_from_steady_front_and_commits_to_wavering_front() {
 }
 
 #[test]
+fn horse_keeps_its_run_out_when_the_combat_target_drops_or_swaps() {
+    let (mut state, _, pos) = fixture();
+    let horse = spawn(&mut state, "horse", pos);
+    let rider = spawn(&mut state, "husk", pos);
+    let rider_slot = slot(&state, rider);
+    state.entities.set_faction(rider_slot, 1);
+    mount(&mut state, rider, horse).unwrap();
+
+    let enemy_pos = [
+        [pos[0] + 5.0, pos[1], pos[2] - 0.2],
+        [pos[0] + 5.0, pos[1], pos[2] + 0.2],
+    ];
+    let foes = enemy_pos.map(|at| {
+        let id = spawn(&mut state, "husk", at);
+        let s = slot(&state, id);
+        state.entities.set_faction(s, 2);
+        id
+    });
+    let mut battle = BattleState::default();
+    battle
+        .formation
+        .add_regiment(
+            super::super::formation::RegimentSpec {
+                id: 2,
+                faction: 2,
+                origin: enemy_pos[0],
+                facing: [-1.0, 0.0],
+                files: 2,
+                frontage: 1.0,
+                order: super::super::formation::Order::Hold,
+            },
+            &foes,
+        )
+        .unwrap();
+    prepare(&state, &mut battle, 0);
+    let rider_bi = index(&state, &battle, rider);
+    let horse_bi = index(&state, &battle, horse);
+    let mut combat = CombatRuntime::default();
+    combat.prepare(&battle.columns.ids);
+    let targets = [Some(0), None, Some(1), Some(0), None];
+    let mut heading = 0.0;
+    for (tick, flank) in targets.into_iter().enumerate() {
+        if tick == 1 {
+            let charge = &mut combat.fighters[rider_bi].charge;
+            *charge = serde_json::from_value(serde_json::to_value(&*charge).unwrap()).unwrap();
+        }
+        let frame = Frame {
+            entities: &state.entities,
+            registry: &state.registry,
+            world: &state.world,
+            tick: tick as u64,
+        };
+        battle.columns.targets[rider_bi] = flank.map(|i| super::super::EnemyTarget {
+            id: foes[i],
+            pos: enemy_pos[i],
+            distance: 5.0,
+        });
+        battle.columns.drive[rider_bi] = [1.0, 0.0, 0.0];
+        step(&frame, &mut battle, &mut combat);
+        let [x, _, z] = battle.columns.drive[horse_bi];
+        if tick == 0 {
+            heading = z.signum();
+        }
+        assert!(
+            x < -1.0 && z * heading > 1.0,
+            "refusal must keep running clear of the line and toward one flank: tick {tick}, {x}, {z}"
+        );
+    }
+    assert_eq!(combat.work.charge_checks, 1);
+    // A horse that never reached the exit (e.g. fenced in) can resume its approach.
+    let frame = Frame {
+        entities: &state.entities,
+        registry: &state.registry,
+        world: &state.world,
+        tick: 60,
+    };
+    battle.columns.drive[rider_bi] = [1.0, 0.0, 0.0];
+    step(&frame, &mut battle, &mut combat);
+    assert!(battle.columns.drive[horse_bi][0] > 1.0);
+}
+
+#[test]
 fn mounted_speed_and_charge_remain_inside_loaded_bounds() {
     let (mut state, _, pos) = fixture();
     let horse = spawn(&mut state, "horse", pos);
