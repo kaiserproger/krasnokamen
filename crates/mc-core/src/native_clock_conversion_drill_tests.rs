@@ -113,8 +113,13 @@ fn legacy_game_clock_conversion_folds_tail_anchors_active_and_drops_phantom_debt
     let report = crate::native_checkpoint::game_clock_upgrade::write_converted_checkpoint(
         &config,
         Arc::clone(&store),
-    )
-    .unwrap();
+    );
+    assert!(
+        report.is_ok(),
+        "legacy game-clock conversion must succeed, got {:?}",
+        report.as_ref().err()
+    );
+    let report = report.unwrap();
     assert_eq!(report.tick, tick);
     assert_eq!(report.held_ticks, tick - game);
     assert_eq!(report.held_since, Some(tick));
