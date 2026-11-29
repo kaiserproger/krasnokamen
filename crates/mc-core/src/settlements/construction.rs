@@ -1706,9 +1706,9 @@ fn plan_pass_observed(
     if founding::plan(state, id) {
         finish!("founding", false);
     }
-    let Some(record) = state.settlements.get(id) else {
+    if state.settlements.get(id).is_none() {
         finish!("missing_town", false);
-    };
+    }
     // Autonomous work opens a site only when every active project has its
     // builder and a resident could take one more: a site nobody can build only
     // parks a slot and a lot and holds the planner (Spain seed 100: eight
