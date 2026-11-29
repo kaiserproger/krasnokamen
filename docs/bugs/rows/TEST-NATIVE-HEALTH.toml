@@ -6,8 +6,15 @@ repro = "cargo"
 severity = "minor"
 status = "open"
 source = "/run/media/kaiserroman/games/solaris-work/BUGS.md#TEST-NATIVE-HEALTH"
-regression = ["python:tools.harness.test_native_matrix:NativeMatrixTests.test_health_interval_requires_live_complete_below_budget_samples_and_clean_log", "python:tools.harness.test_native_matrix:NativeMatrixTests.test_health_checks_before_and_after_restart_and_discloses_gap", "python:tools.harness.test_native_matrix:NativeMatrixTests.test_health_rejects_frozen_server_despite_client_ticks", "python:tools.harness.test_native_matrix:NativeMatrixTests.test_wave_never_credits_missing_slow_or_restart_gap_health"]
-repro_check = "Assertion-level control evidence exists (receipts/HarnessFix4/TEST-NATIVE-HEALTH.red.log/.green.log) but is not the row's acceptance: the row needs one passed full native-matrix wave whose health intervals cover the restart boundary. The boundary cannot be closed today: NativeMatrix.restart() records restart_boundaries[].unobserved_shutdown_gap = 'between final metrics read and server stop', and mc-edge aborts the load-metrics task on both shutdown paths (crates/mc-edge/src/server.rs load_metrics.abort()), so no final metrics document survives the stop. Producing the receipt therefore needs (a) the server to persist one final load-metrics snapshot at shutdown and (b) a full wave run (~hours, one gate slot); neither is in this pack."
+regression = [
+    "python:tools.harness.test_native_matrix:NativeMatrixTests.test_health_interval_requires_live_complete_below_budget_samples_and_clean_log",
+    "python:tools.harness.test_native_matrix:NativeMatrixTests.test_health_checks_before_and_after_restart_and_discloses_gap",
+    "python:tools.harness.test_native_matrix:NativeMatrixTests.test_health_rejects_frozen_server_despite_client_ticks",
+    "python:tools.harness.test_native_matrix:NativeMatrixTests.test_wave_never_credits_missing_slow_or_restart_gap_health",
+    "python:tools.harness.test_native_matrix:NativeMatrixTests.test_unoverridden_wave_uses_frozen_matrix_and_receipt_paths",
+    "python:tools.harness.test_native_matrix:NativeMatrixTests.test_shared_domain_restarts_keep_metrics_on_both_sides_of_the_gap",
+]
+repro_check = "A passed full native-matrix wave must cover the restart boundary. The canonical no-override invocation and the health checks around adapter-initiated restarts have focused controls (receipts/NativeHealthPort/red.log and green.log), but neither observes the ticks from the final HTTP metrics read to process exit. The restart receipt still records that gap; mc-edge has no terminal metrics document and SIGKILL cannot flush one. Closure needs a loss-detecting process-boundary observation and a passing full real-client wave, not just green harness tests."
 fix_commit = "ef67d139e"
 failing_first = "reported"
 # REVERSAL WITHDRAWN (Main, 2026-11-28): the rebuilt patch's minus side does not exist in

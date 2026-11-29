@@ -1,17 +1,53 @@
 """Fail-closed native wave selection and canonical receipt-to-ledger tests."""
+import hashlib
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from tools.harness.matrix_api import MissingCapability
-
 from tools.harness.backends import native_matrix
+from tools.harness.backends.protocol_lifecycle import ProtocolServer
+from tools.harness.matrix_api import MatrixContext, MissingCapability
 
 
 class NativeMatrixTests(unittest.TestCase):
+    def test_unoverridden_wave_uses_frozen_matrix_and_receipt_paths(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            specs = root / 'tools/harness/matrix_specs'
+            specs.mkdir(parents=True)
+            binary = root / 'server'
+            binary.write_bytes(b'server')
+            row = {'id': 'case', 'subject': 'containers.chest', 'origin': 'full', 'context': {
+                'client_kind': 'native_windows', 'network_condition': 'normal',
+                'server_lifecycle': 'steady', 'player_count': '1',
+                'game_mode': 'survival', 'dimension': 'overworld'}}
+            matrix = json.dumps({'scenarios': [row]}).encode()
+            (specs / 'matrix.yaml').write_bytes(matrix)
+            (specs / 'MATRIX_FREEZE.json').write_text(json.dumps({
+                'matrix_yaml_sha256': hashlib.sha256(matrix).hexdigest(), 'wave1_ids': ['case']}))
+            artifact = root / 'artifact'
+            ctx = SimpleNamespace(extra_args=[], client='native', windowed=True, server_bin=binary,
+                plugins_dir=root, timeout_seconds=5, artifact_dir=artifact, client_evidence={})
+            with patch.dict(os.environ, clear=True), \
+                 patch.object(native_matrix.runtime, 'REPO_ROOT', root), \
+                 patch.object(native_matrix.native_client, 'resolve_binary', return_value=binary):
+                try:
+                    with self.assertRaisesRegex(RuntimeError, 'native matrix incomplete'):
+                        native_matrix.run(ctx)
+                except SystemExit as error:
+                    self.fail(f'canonical wave refused to start without matrix/path overrides: {error}')
+            self.assertIs(ctx.client_evidence['matrix_full_run'], True)
+            self.assertEqual(ctx.client_evidence['verdicts'], {'26.3.case': False, 'all': False})
+            matrix_receipt = ctx.client_evidence['matrix']
+            self.assertEqual(matrix_receipt['ledger'], str(artifact / 'matrix-ledger.jsonl'))
+            self.assertEqual(matrix_receipt['run_root'], str(artifact / 'matrix-runs'))
+            native_matrix.record_receipt({'details': ctx.client_evidence}, artifact / 'result.json')
+            self.assertEqual(json.loads((artifact / 'matrix-ledger.jsonl').read_text())['status'], 'blocked')
+
     def test_wave_never_credits_missing_slow_or_restart_gap_health(self):
         from unittest.mock import MagicMock
 
@@ -236,21 +272,23 @@ class NativeMatrixTests(unittest.TestCase):
 
     def test_health_checks_before_and_after_restart_and_discloses_gap(self):
         from unittest.mock import Mock, call
-        lane = object.__new__(native_matrix.Lane)
+        lane = native_matrix.Lane(SimpleNamespace(), {'context': {'server_lifecycle': 'steady'}},
+                                  Path('/unused'), Path('/unused/server'), Path('/unused/client'), 26301, 30)
         events = Mock()
         lane.health = Mock(restart_boundaries=[])
-        lane.host = Mock()
-        lane.host.kill9_restart.return_value = {}
+        kill9 = Mock(return_value={})
         lane._record_server = Mock()
         events.attach_mock(lane.health, 'health')
-        events.attach_mock(lane.host, 'host')
+        events.attach_mock(kill9, 'kill9')
         lane.steps = SimpleNamespace(report={}, deadline=0)
-        lane.clients, lane.names = [], []
-        lane.wal_checkpoint_baseline = None
-        lane.timeout = 30
-        lane.restart(crash=True)
+
+        def restart_process(host, *args, **kwargs):
+            return kill9()
+
+        with patch.object(ProtocolServer, 'kill9_restart', restart_process):
+            lane.restart(crash=True)
         self.assertEqual(events.mock_calls, [call.health.finish(), call.health.verify_log(),
-                                            call.host.kill9_restart(), call.health.begin()])
+                                            call.kill9(), call.health.begin()])
         self.assertEqual(lane.health.restart_boundaries, [{
             'kind': 'kill9', 'unobserved_shutdown_gap': 'between final metrics read and server stop'}])
         health = object.__new__(native_matrix.HealthInterval)
@@ -260,10 +298,62 @@ class NativeMatrixTests(unittest.TestCase):
         health.restart_boundaries = []
         health.require_complete()
         lane.health.finish.side_effect = RuntimeError('bad health')
-        lane.host.kill9_restart.reset_mock()
-        with self.assertRaisesRegex(RuntimeError, 'bad health'):
-            lane.restart(crash=True)
-        lane.host.kill9_restart.assert_not_called()
+        kill9.reset_mock()
+        with patch.object(ProtocolServer, 'kill9_restart', restart_process):
+            with self.assertRaisesRegex(RuntimeError, 'bad health'):
+                lane.restart(crash=True)
+        kill9.assert_not_called()
+
+    def test_shared_domain_restarts_keep_metrics_on_both_sides_of_the_gap(self):
+        def baseline(tick, instance):
+            return {'latest_tick': tick, 'source_skipped_ticks_total': 0,
+                    'instance_started_unix_ns': instance}
+
+        def sample(after, instance):
+            return dict(baseline(after + 1, instance), after_tick=after, overrun=False,
+                        samples=[{'tick': after + 1, 'wall_us': 1000}])
+
+        for operation, kind in (('clean_restart', 'clean'), ('reconfigure', 'clean'),
+                                ('kill9_restart', 'kill9')):
+            with self.subTest(operation=operation), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                run = SimpleNamespace(commands=[], cwds=[], exits=[], logs=[])
+                row = {'context': {'server_lifecycle': 'steady'}}
+                lane = native_matrix.Lane(run, row, root, root/'server', root/'client', 26301, 30)
+                ctx = MatrixContext(row, lane.host, [], root)
+                ctx.server.log_path.write_text('INFO ready\n')
+
+                def start(host, timeout=None):
+                    host._process = SimpleNamespace(poll=lambda: None)
+
+                def stop(host, timeout=None):
+                    host._process = None
+                    return 0
+
+                def kill9(host, timeout=None, *, mutation_tick_bounds=None):
+                    stop(host)
+                    start(host)
+                    return {'old_exit': -9}
+
+                start(ctx.server)
+                with patch.object(ProtocolServer, 'start', start), \
+                     patch.object(ProtocolServer, 'stop', stop), \
+                     patch.object(ProtocolServer, 'kill9_restart', kill9), \
+                     patch.object(native_matrix.HealthInterval, '_snapshot',
+                                  side_effect=[baseline(10, 42), sample(10, 42),
+                                               baseline(11, 43), sample(11, 43)]):
+                    lane.health = native_matrix.HealthInterval(ctx.server)
+                    if operation == 'reconfigure':
+                        ctx.server.reconfigure({'server': {'max_players': 4}})
+                    else:
+                        getattr(ctx.server, operation)()
+                    self.assertEqual(lane.health.restart_boundaries, [{
+                        'kind': kind, 'unobserved_shutdown_gap': 'between final metrics read and server stop'}])
+                    lane.health.finish()
+                    self.assertEqual([segment['samples'] for segment in lane.health.segments],
+                                     [[{'tick': 11, 'wall_us': 1000}], [{'tick': 12, 'wall_us': 1000}]])
+                    with self.assertRaisesRegex(MissingCapability, 'final_tick_to_server_stop_unobservable'):
+                        lane.health.require_complete()
 
 
     def test_native_selection_preserves_windows_as_explicit_blockers(self):

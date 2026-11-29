@@ -124,9 +124,10 @@ other incomplete outcomes. A false or absent verdict is not a pass.
 Native action intervals require a live server, a clean server log and contiguous
 raw `/load-metrics` samples with every owner tick below 50 ms. Missing, skipped
 or overwritten samples are blocked, not passed; the receipt retains the ticks.
-At an intentional restart the oracle checks immediately before shutdown and
-again after restart; `result.json` records the unobserved interval between the
-last metrics read and server stop. Such cells remain blocked, not passed.
+Clean restart, SIGKILL/WAL replay and configuration-driven restart all close
+the outgoing native health segment and open a new one on the replacement
+process. `result.json` still records the unobserved interval between the last
+metrics read and server stop. Such cells remain blocked, not passed.
 Health evidence never replaces the row's gameplay oracle.
 
 ## Readiness, JSON state and plugin lanes

@@ -346,8 +346,11 @@ python3 -m tools.harness run protocol-matrix \
 The 26.3 cache's version metadata selects the wire protocol. Select a frozen
 protocol row with `--matrix tools/harness/matrix_specs/matrix.yaml --matrix-id ID`
 instead of `--subject`. Java takes `--matrix`, `--id`, `--ledger`, `--data-dir`;
-native takes `--client native --windowed --matrix`, `--only-id`, `--ledger`,
-`--run-root`. Both graphical lanes need `--plugins-dir`. The native lane runs
+native takes `--client native --windowed` and uses the checked-in frozen matrix
+with a receipt-local ledger and run root. `--matrix`, `--only-id`, `--ledger`
+and `--run-root` are explicit overrides and do not produce full-wave evidence.
+Both graphical lanes need a plugin directory. Native accepts `--plugins-dir`
+or `KRASNOKAMEN_MATRIX_PLUGINS_DIR`. The native lane runs
 inside the private hardware-free `tools/harness/screen_audio_graph.sh` wrapper,
 which points `XDG_DATA_HOME` at its own graph where the client finds no content:
 run `sh -c 'XDG_DATA_HOME=<client data XDG> exec python3 -m tools.harness run native-matrix ...'`

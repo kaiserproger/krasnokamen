@@ -25,6 +25,7 @@ from typing import Any
 from .. import runtime
 from . import native_client
 from .probe_steps import ProbeSteps, container_slot, item_count
+from .protocol_lifecycle import ProtocolServer
 
 
 def select(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -287,12 +288,48 @@ class HealthInterval:
             raise MissingCapability('always_oracle:final_tick_to_server_stop_unobservable')
 
 
+class _NativeServer(ProtocolServer):
+    """Fence the native health interval for both lane and adapter restarts."""
+
+    def __init__(self, lane: Lane, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.lane = lane
+
+    def _before_stop(self, kind: str) -> None:
+        health = self.lane.health
+        if health is not None:
+            health.finish()
+            health.verify_log()
+            health.restart_boundaries.append({
+                'kind': kind,
+                'unobserved_shutdown_gap': 'between final metrics read and server stop',
+            })
+
+    def _after_start(self) -> None:
+        self.lane._record_server()
+        if self.lane.health is not None:
+            self.lane.health.begin()
+
+    def start(self, timeout: float | None = None) -> None:
+        super().start(timeout)
+        self._after_start()
+
+    def stop(self, timeout: float | None = None) -> int:
+        self._before_stop('clean')
+        return super().stop(timeout)
+
+    def kill9_restart(self, timeout: float | None = None, *,
+                      mutation_tick_bounds: tuple[int, int] | None = None) -> dict[str, Any]:
+        self._before_stop('kill9')
+        proof = super().kill9_restart(timeout, mutation_tick_bounds=mutation_tick_bounds)
+        self._after_start()
+        return proof
+
+
 class Lane:
     """Native clients around the shared ProtocolServer lifecycle primitive."""
     def __init__(self, ctx: Any, scenario: dict[str, Any], directory: Path, binary: Path,
                  native: Path, port: int, timeout: float, exclude_plugins: tuple[str,...]=()) -> None:
-        from .protocol_lifecycle import ProtocolServer
-
         self.ctx, self.scenario, self.directory = ctx, scenario, directory
         self.binary, self.native, self.port, self.timeout = binary, native, port, timeout
         self.address = f'127.0.0.1:{port}'
@@ -310,7 +347,7 @@ class Lane:
         self.chunk_fences: list[dict[str,Any]]=[]
         self.wal_checkpoint_baseline: str | None=None
         self.health: HealthInterval | None = None
-        self.host = ProtocolServer(binary=binary, run_dir=directory, port=port,
+        self.host = _NativeServer(self, binary=binary, run_dir=directory, port=port,
             vanilla_data=Path(os.environ.get('KRASNOKAMEN_VANILLA_DATA', runtime.REPO_ROOT/'data/vanilla')), seed=81,
             plugins_dir=directory/'plugins', server_name='RunNative', view_distance=VIEW_DISTANCE,
             startup_timeout_seconds=timeout, command_timeout_seconds=timeout,
@@ -376,7 +413,6 @@ class Lane:
         prepare_access(self.directory,[f'NativeMx{index}' for index in range(count)],context['permission'])
         try:
             self.host.start()
-            self._record_server()
             self.xvfb,self.display,handle=runtime.start_xvfb(self.directory)
             self.handles.append(handle)
             for index in range(count):
@@ -406,17 +442,7 @@ class Lane:
         self.settle(self.clients[0],self.names[0])
 
     def restart(self, crash: bool=False) -> None:
-        if self.health is not None:
-            self.health.finish()
-            self.health.verify_log()
-            self.health.restart_boundaries.append({
-                'kind': 'kill9' if crash else 'clean',
-                'unobserved_shutdown_gap': 'between final metrics read and server stop',
-            })
         proof=self.host.kill9_restart() if crash else self.host.clean_restart()
-        self._record_server()
-        if self.health is not None:
-            self.health.begin()
         self.steps.report.setdefault('restarts',[]).append(proof)
         if crash and self.wal_checkpoint_baseline is not None:
             proof['checkpoint_sha256_before_action']=self.wal_checkpoint_baseline
@@ -687,12 +713,12 @@ def storage(lane: Lane, scenario: dict[str, Any]) -> None:
 
 def run(ctx: Any) -> dict[str, Any]:
     parser = argparse.ArgumentParser(prog='native-matrix')
-    parser.add_argument('--matrix',type=Path,default=os.environ.get('KRASNOKAMEN_MATRIX_PATH'),
-                        required=not os.environ.get('KRASNOKAMEN_MATRIX_PATH'))
-    parser.add_argument('--ledger',type=Path,default=os.environ.get('KRASNOKAMEN_MATRIX_LEDGER'),
-                        required=not os.environ.get('KRASNOKAMEN_MATRIX_LEDGER'))
-    parser.add_argument('--run-root',type=Path,default=os.environ.get('KRASNOKAMEN_MATRIX_RUN_ROOT'),
-                        required=not os.environ.get('KRASNOKAMEN_MATRIX_RUN_ROOT'))
+    parser.add_argument('--matrix', type=Path, default=os.environ.get('KRASNOKAMEN_MATRIX_PATH')
+                        or runtime.REPO_ROOT / 'tools/harness/matrix_specs/matrix.yaml')
+    parser.add_argument('--ledger', type=Path, default=os.environ.get('KRASNOKAMEN_MATRIX_LEDGER')
+                        or ctx.artifact_dir / 'matrix-ledger.jsonl')
+    parser.add_argument('--run-root', type=Path, default=os.environ.get('KRASNOKAMEN_MATRIX_RUN_ROOT')
+                        or ctx.artifact_dir / 'matrix-runs')
     parser.add_argument('--only-id',action='append',default=[])
     parser.add_argument('--limit',type=int)
     parser.add_argument('--pending',action='store_true')
