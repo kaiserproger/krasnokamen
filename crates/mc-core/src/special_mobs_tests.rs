@@ -882,7 +882,7 @@ fn wither_ritual_spawn_phase_restart_three_heads_armor_grief_and_star() {
         source: None,
     };
     assert!(!damage_allowed(state.entities.row(slot), &piece));
-    state.entities.body_mut(slot).hurt_at = Some(270);
+    state.entities.body_mut(slot).set_hurt_at(Some(270));
     let at = state.entities.pos(slot).map(|value| value.floor() as i32);
     state
         .world
@@ -1179,7 +1179,7 @@ fn wither_los_range_spawn_immunity_and_grief_rule_are_enforced() {
     );
     advance(&mut state, wither, 80, GoalKind::WitherBarrage, player);
     assert!(missiles(&state, ProjectileKind::WitherSkull).is_empty());
-    state.entities.body_mut(slot).hurt_at = Some(80);
+    state.entities.body_mut(slot).set_hurt_at(Some(80));
     state.world.set_block(
         pos[0] as i32,
         pos[1] as i32,
@@ -1204,7 +1204,7 @@ fn wither_block_damage_switch_stops_the_hurt_break() {
     let slot = state.entities.slot_of(wither).unwrap();
     state.entities.row_mut(slot).special_mob = Some(Box::new(Retained::Wither { invulnerable: 0 }));
     state.mob_griefing.wither_block_damage = false;
-    state.entities.body_mut(slot).hurt_at = Some(80);
+    state.entities.body_mut(slot).set_hurt_at(Some(80));
     state.world.set_block(
         pos[0] as i32,
         pos[1] as i32,

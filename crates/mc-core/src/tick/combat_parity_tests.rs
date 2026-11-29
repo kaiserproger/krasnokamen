@@ -156,7 +156,7 @@ fn parity_creative_and_spectator_ignore_damage_but_not_void() {
                 state
                     .entities
                     .body(state.entities.slot_of(player).unwrap())
-                    .hurt_at,
+                    .hurt_at(),
                 None
             );
         }

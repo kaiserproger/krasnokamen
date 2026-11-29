@@ -63,7 +63,7 @@ fn both_custody_paths_enqueue_and_steady_prepare_is_quiet() {
     // Body is the single owner: identity/dimensions read straight from it.
     let body = store.body(slot);
     assert_eq!(
-        (body.id, body.half_width, body.hurt_at),
+        (body.id, body.half_width, body.hurt_at()),
         (EntityId(7), 0.3, None)
     );
     assert!(store.motion_hint(slot).swell_metadata_neutral);
@@ -257,8 +257,8 @@ fn special_and_swell_inputs_refresh_from_row() {
 
     // Half width and hurt tick refresh with the body.
     store.set_half_width(plain, 0.9);
-    store.body_mut(plain).hurt_at = Some(77);
+    store.body_mut(plain).set_hurt_at(Some(77));
     store.prepare_motion_hints(&registry);
     let body = store.body(plain);
-    assert_eq!((body.half_width, body.hurt_at), (0.9, Some(77)));
+    assert_eq!((body.half_width, body.hurt_at()), (0.9, Some(77)));
 }

@@ -645,7 +645,7 @@ fn sword_sweep_uses_target_box_and_strict_unbuffered_reach_and_requires_primary_
         if blocked {
             let slot = state.entities.slot_of(primary).unwrap();
             let (body, row) = state.entities.parts_mut(slot);
-            body.hurt_at = Some(19);
+            body.set_hurt_at(Some(19));
             row.last_hurt = 10.0;
         }
         state.day_time = 14_000;
@@ -5491,7 +5491,7 @@ fn damage_rules_only_bypass_their_player_damage_types() {
             state.players[&player].vitals.health, 20.0,
             "{rule} {kind:?}"
         );
-        assert!(state.entities.body(slot).hurt_at.is_none());
+        assert!(state.entities.body(slot).hurt_at().is_none());
         assert!(
             !events
                 .iter()
@@ -6121,7 +6121,7 @@ fn accepted_mob_hits_push_players_once_per_hurt_window() {
         .collect();
     assert_eq!(motions, vec![[-8.0, 8.0, 0.0]]);
     assert_eq!(state.entities.vel(victim), motions[0]);
-    let hurt_at = state.entities.body(victim).hurt_at.unwrap();
+    let hurt_at = state.entities.body(victim).hurt_at().unwrap();
 
     // Equal damage is refused, stronger damage lands only its excess.
     // Neither starts another hurt event or motion impulse.
@@ -6142,7 +6142,7 @@ fn accepted_mob_hits_push_players_once_per_hurt_window() {
                 .flat_map(|(_, changes)| changes)
                 .any(|change| matches!(change, PlayerChange::Motion { .. }),)
         );
-        assert_eq!(state.entities.body(victim).hurt_at, Some(hurt_at));
+        assert_eq!(state.entities.body(victim).hurt_at(), Some(hurt_at));
     }
     state.tick = hurt_at + crate::entities::HURT_INVULNERABLE_TICKS;
     state.entities.body_mut(attacker).attack_cooldown = 0;
@@ -6587,7 +6587,7 @@ fn shield_raise_delay_front_arc_and_durability_gate_zombie_hits() {
         );
         if blocked {
             assert_eq!(
-                state.entities.body(victim).hurt_at,
+                state.entities.body(victim).hurt_at(),
                 None,
                 "blocking never starts hurt invulnerability"
             );
@@ -6829,7 +6829,7 @@ fn team_join_and_friendly_fire_block_melee_and_projectiles_without_hurt_side_eff
         let (_, events, _, _) = state.commit_merge_effects();
         assert!(events.is_empty());
         assert_eq!(state.players[&victim].vitals.health, before);
-        assert_eq!(state.entities.body(slot).hurt_at, None);
+        assert_eq!(state.entities.body(slot).hurt_at(), None);
     }
     let command = crate::scoreboard::ScoreboardCommand::parse(
         "team",

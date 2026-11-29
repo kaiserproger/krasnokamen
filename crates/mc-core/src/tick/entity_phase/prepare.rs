@@ -612,7 +612,7 @@ fn read_row_with(
     let panic_multiplier = if !battle
         && (body.burn_ticks > 0
             || body
-                .hurt_at
+                .hurt_at()
                 .is_some_and(|at| view.tick.saturating_sub(at) < 100))
         && blueprint.is_some_and(|blueprint| blueprint.has_goal(mc_blueprint::GoalKind::FleeFire))
     {

@@ -235,7 +235,7 @@ pub(crate) fn run(state: &mut TickState) {
                     || state
                         .entities
                         .body(slot)
-                        .hurt_at
+                        .hurt_at()
                         .is_some_and(|at| tick.saturating_sub(at) < 100)
                 {
                     let sniffer = sniffer_mut(state, slot);

@@ -142,7 +142,7 @@ fn effect_trigger_infested_admitted_hit_spawns_one_or_two_silverfish_but_refusal
         let slot = state.entities.slot_of(victim).unwrap();
         let (body, row) = state.entities.parts_mut(slot);
         row.protected_until = 0;
-        body.hurt_at = None;
+        body.set_hurt_at(None);
         hit(&mut state, victim, 0.1);
         let (_, _, spawned, _) = state.commit_merge_effects();
         let silverfish = names(&state, "minecraft:silverfish");

@@ -1619,7 +1619,7 @@ fn body_retained_fields_preserve_image_bytes_and_transient_fields_stay_out() {
         body.burn_ticks = expected.burn_ticks;
         body.pickup_delay = 19;
         body.attack_cooldown = 11;
-        body.hurt_at = Some(0);
+        body.set_hurt_at(Some(0));
     }
     let image = crate::journal::EntityStateImage::from_row(
         state.entities.body(slot),

@@ -46,7 +46,7 @@ fn sitting_suppresses_wander_and_panic_without_disabling_gravity() {
     let cat = spawn(&mut state, "cat", pos);
     let c = slot(&state, cat);
     state.entities.row_mut(c).entity_life.sitting = true;
-    state.entities.body_mut(c).hurt_at = Some(state.tick);
+    state.entities.body_mut(c).set_hurt_at(Some(state.tick));
     for _ in 0..10 {
         run_tick(&mut state, &[]);
     }

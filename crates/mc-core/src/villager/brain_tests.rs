@@ -2451,7 +2451,10 @@ fn full_brain_visible_waits_at_mix_density_and_interactions_preempt_regular_admi
             hero: None,
         });
         state.players.values_mut().next().unwrap().open = Some(menu);
-        state.entities.body_mut(actors[1]).hurt_at = Some(state.tick);
+        state
+            .entities
+            .body_mut(actors[1])
+            .set_hurt_at(Some(state.tick));
         state
             .entities
             .row_mut(actors[2])
@@ -2548,7 +2551,10 @@ fn trade_combat_panic_pursuit_and_committed_paths_never_downgrade() {
     });
     player.open = Some(menu);
     state.players.insert(EntityId(99), player);
-    state.entities.body_mut(slots[1]).hurt_at = Some(state.tick);
+    state
+        .entities
+        .body_mut(slots[1])
+        .set_hurt_at(Some(state.tick));
     state
         .entities
         .row_mut(slots[2])
@@ -4761,7 +4767,7 @@ fn panicking_villager_whose_flee_route_is_walled_off_retreats_home() {
     }
     // The attacker is now behind the wall, but its recent hit still causes
     // panic. Hidden hostiles alone must not empty a safe house.
-    state.entities.body_mut(slot).hurt_at = Some(state.tick);
+    state.entities.body_mut(slot).set_hurt_at(Some(state.tick));
     state.entities.row_mut(slot).last_player_hit = Some((attacker, state.tick));
     for _ in 0..80 {
         step(&mut state);

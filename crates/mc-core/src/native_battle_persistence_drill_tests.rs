@@ -424,7 +424,7 @@ fn charged_push(drill: &mut Drill, charged: u64) -> f32 {
         }
         let position = state.entities.pos(slot);
         let struck_at = bearing(position, state.entities.pos(victim_slot));
-        let hurt = state.entities.body(victim_slot).hurt_at;
+        let hurt = state.entities.body(victim_slot).hurt_at();
         state.entities.set_vel(victim_slot, [0.0; 3]);
         state.merge_damage.push((
             victim_slot,
@@ -447,7 +447,7 @@ fn charged_push(drill: &mut Drill, charged: u64) -> f32 {
             },
         ));
         state.commit_merge_effects();
-        if state.entities.body(victim_slot).hurt_at == hurt {
+        if state.entities.body(victim_slot).hurt_at() == hurt {
             // Inside its hurt window: no knockback to read.
             continue;
         }
@@ -1175,7 +1175,7 @@ fn fresh_soldier(state: &TickState, side: u16) -> crate::entities::EntitySlot {
         .filter(|member| formation.regiments[member.regiment].spec.faction == side)
         .find_map(|member| {
             let slot = state.entities.slot_of(member.id)?;
-            let hurt = state.entities.body(slot).hurt_at;
+            let hurt = state.entities.body(slot).hurt_at();
             hurt.is_none_or(|at| {
                 state.tick.saturating_sub(at) >= crate::entities::HURT_INVULNERABLE_TICKS
             })

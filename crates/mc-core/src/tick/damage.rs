@@ -982,7 +982,7 @@ impl TickState {
         if crate::physical_defense::block_damage(self, slot, piece) {
             return false;
         }
-        let fresh = self.entities.body(slot).hurt_at.is_none_or(|at| {
+        let fresh = self.entities.body(slot).hurt_at().is_none_or(|at| {
             self.tick.saturating_sub(at) >= crate::entities::HURT_INVULNERABLE_TICKS
         });
         piece.amount = self
