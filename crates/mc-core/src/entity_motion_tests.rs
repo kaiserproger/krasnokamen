@@ -1449,7 +1449,7 @@ fn native_flee_fire_goal_panics_after_hurt_or_while_burning_even_during_wander_i
         if burning {
             body.burn_ticks = 20;
         } else {
-            body.hurt_at = Some(60);
+            body.set_hurt_at(Some(60));
         }
         state.entities.set_ground(cow, true);
         crate::tick::run_tick(&mut state, &[]);

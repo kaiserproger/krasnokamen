@@ -222,7 +222,7 @@ fn early_rest_retains_breeding_partners_and_suppressed_ai_in_the_snapshot() {
     state.entities.row_mut(slot).controls.no_ai = true;
     assert!(!can_early_rest(&mut state, slot));
     state.entities.row_mut(slot).controls.no_ai = false;
-    state.entities.body_mut(slot).hurt_at = Some(state.tick);
+    state.entities.body_mut(slot).set_hurt_at(Some(state.tick));
     assert!(!can_early_rest(&mut state, slot));
 }
 
@@ -1676,10 +1676,10 @@ fn idle_wander_decision_proof_keeps_air_support_and_goal_changes_live() {
     state.entities.prepare_motion_hints(&state.registry);
     assert!(!can_rest(&state), "breeding must execute");
     state.entities.row_mut(slot).love = 0;
-    state.entities.body_mut(slot).hurt_at = Some(state.tick);
+    state.entities.body_mut(slot).set_hurt_at(Some(state.tick));
     state.entities.prepare_motion_hints(&state.registry);
     assert!(!can_rest(&state), "panic must execute");
-    state.entities.body_mut(slot).hurt_at = None;
+    state.entities.body_mut(slot).set_hurt_at(None);
     state
         .entities
         .row_mut(slot)

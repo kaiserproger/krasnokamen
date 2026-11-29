@@ -137,7 +137,7 @@ pub(crate) fn run(
     if state
         .entities
         .body(slot)
-        .hurt_at
+        .hurt_at()
         .is_some_and(|tick| state.tick.saturating_sub(tick) == 20)
         && crate::command_rules::mob_griefing(state, crate::command_rules::MobGrief::Wither)
     {

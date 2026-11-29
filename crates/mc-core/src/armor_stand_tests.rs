@@ -366,7 +366,7 @@ fn armor_stand_recent_environmental_damage_does_not_count_as_the_first_punch() {
         },
     ));
     state.commit_merge_effects();
-    assert_eq!(state.entities.body(slot).hurt_at, Some(state.tick));
+    assert_eq!(state.entities.body(slot).hurt_at(), Some(state.tick));
     let attack = PlayerInput::Attack {
         connection: ConnectionId(1),
         target: stand,

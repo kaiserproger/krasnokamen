@@ -109,7 +109,7 @@ pub(crate) fn replace_type(state: &mut TickState, slot: EntitySlot, type_id: u32
     row.attack_damage = blueprint.params.attack_damage;
     row.sight_range = blueprint.sensors.sight_range;
     row.attack_reach = blueprint.sensors.attack_reach;
-    body.hurt_at = None;
+    body.set_hurt_at(None);
     row.last_hurt = 0.0;
     row.last_player_hit = None;
     std::sync::Arc::make_mut(&mut row.appearance).health = row.health;

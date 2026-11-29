@@ -119,7 +119,7 @@ impl ResidentBrain {
             search_due: u64::MAX,
             panic_until: 0,
             protected_until: 0,
-            hurt_at: body.hurt_at,
+            hurt_at: body.hurt_at(),
             wake: false,
             reactive: false,
             motion: false,
@@ -163,7 +163,7 @@ impl ResidentBrain {
         brain.panic_until = v.panic_until;
         brain.protected_until = v
             .panic_until
-            .max(body.hurt_at.map_or(0, |at| at.saturating_add(100)));
+            .max(body.hurt_at().map_or(0, |at| at.saturating_add(100)));
         brain.reactive = v.partner.is_some() || !v.navigation_path.is_empty();
         brain.motion = !v.opened_doors.is_empty()
             || (!v.sleeping
@@ -1123,7 +1123,7 @@ pub(crate) fn tick(state: &mut TickState, changes: &mut ChangeSet) {
         if v.data.profession == Profession::Soldier {
             v.panic_until = 0;
         } else {
-            if let Some(hurt_at) = state.entities.body(slot).hurt_at {
+            if let Some(hurt_at) = state.entities.body(slot).hurt_at() {
                 v.panic_until = v.panic_until.max(hurt_at.saturating_add(100));
             }
             if threat.is_some() {

@@ -43,12 +43,12 @@ pub enum EntityKind {
 }
 
 /// Hot single-owner contact column: identity, kind, liveness, dimensions and
-/// the timers the contact/motion hot path reads every tick. `#[repr(C)]` keeps
-/// the contact set (`id`, `kind`, `alive`, `half_width`, `height`,
-/// `burn_ticks`) inside the first 64 bytes.
+/// the timers the contact/motion hot path reads every tick. `#[repr(C, align(64))]`
+/// and the 64-byte size keep the contact set (`id`, `kind`, `alive`, `half_width`,
+/// `height`, `burn_ticks`) inside one cache line for every row.
 /// Full [`EntityKind`] is retained here as the sole kind/type authority.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[repr(C)]
+#[repr(C, align(64))]
 pub struct Body {
     /// Change through `EntityStore::set_kind` to retain tick memberships.
     pub kind: EntityKind,
@@ -66,7 +66,22 @@ pub struct Body {
     /// Ticks until this mob may melee again (vanilla `MeleeAttackGoal`).
     pub attack_cooldown: u32,
     /// Tick of the last hit that started hurt invulnerability.
-    pub hurt_at: Option<u64>,
+    /// Zero is no hit; every other value is the hit tick plus one.
+    hurt_at: u64,
+}
+
+impl Body {
+    #[must_use]
+    pub fn hurt_at(&self) -> Option<u64> {
+        self.hurt_at.checked_sub(1)
+    }
+
+    pub fn set_hurt_at(&mut self, tick: Option<u64>) {
+        self.hurt_at = tick.map_or(0, |tick| {
+            tick.checked_add(1)
+                .expect("entity hurt tick must be below u64::MAX")
+        });
+    }
 }
 
 /// Cold per-entity state kept out of the hot path.
@@ -798,7 +813,7 @@ impl EntityStore {
             air_supply: 300,
             pickup_delay: cold.pickup_delay,
             attack_cooldown: 0,
-            hurt_at: None,
+            hurt_at: 0,
         });
         self.impulse.push([0.0; 2]);
         self.cold.push(ColdRow {
@@ -1427,7 +1442,7 @@ impl EntityStore {
             return 0.0;
         }
         if body
-            .hurt_at
+            .hurt_at()
             .is_some_and(|at| tick.saturating_sub(at) < HURT_INVULNERABLE_TICKS)
         {
             if amount <= row.last_hurt {
@@ -1437,7 +1452,7 @@ impl EntityStore {
             row.last_hurt = amount;
             return excess;
         }
-        body.hurt_at = Some(tick);
+        body.set_hurt_at(Some(tick));
         row.last_hurt = amount;
         amount
     }
