@@ -1,0 +1,16 @@
+[package]
+name = "mc-command-nbt-path"
+description = "Vanilla NBT command paths, mutation, results and SNBT feedback (Krasnokamen)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+mc-command-snbt = { path = "../mc-command-snbt" }
+mc-nbt = { path = "../mc-nbt" }

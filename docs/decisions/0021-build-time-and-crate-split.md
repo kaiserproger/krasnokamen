@@ -365,6 +365,16 @@ Command-specific grammar, session checks and authoritative execution stay in
 core; every caller uses the crate directly, with no old-path re-export.
 Existing command and persistence tests retain their `mc-core` registration.
 
+### Vanilla command NBT paths
+
+`mc_command_nbt_path::{argument, get, matches, modify, number, result, snbt}`
+(`crates/mc-command-nbt-path/src/lib.rs:1-519`) owns NBT path argument and
+node parsing, compound/list selection and mutation, result projection and SNBT
+feedback. The owner depends only on `mc-nbt` and `mc-command-snbt` and names no
+core runtime state. Session checks and authoritative execution stay in core;
+every caller uses the crate directly, with no old-path re-export. Existing
+command and persistence tests retain their `mc-core` registration.
+
 ### Entity view pages are a boundary child, motion gate is an entity child
 
 The dense COW page container `entity_views` had only `boundary` as referrer

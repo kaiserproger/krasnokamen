@@ -1,0 +1,19 @@
+ M Cargo.lock
+RM crates/mc-core/src/command_nbt_path.rs -> crates/mc-command-nbt-path/src/lib.rs
+ M crates/mc-core/Cargo.toml
+ M crates/mc-core/src/command_data.rs
+ M crates/mc-core/src/command_data/block.rs
+ M crates/mc-core/src/command_data/entity.rs
+ M crates/mc-core/src/command_execution/selectors.rs
+ M crates/mc-core/src/command_storage.rs
+ M crates/mc-core/src/command_store.rs
+ M crates/mc-core/src/command_tag.rs
+ M crates/mc-core/src/command_world.rs
+ M crates/mc-core/src/core_tests.rs
+ M crates/mc-core/src/lib.rs
+ M crates/mc-core/src/native_checkpoint.rs
+ M crates/xtask/src/code_health/ratchet.rs
+ M docs/ARCHITECTURE.md
+ M docs/decisions/0021-build-time-and-crate-split.md
+?? crates/mc-command-nbt-path/Cargo.toml
+?? receipts/NinthCrateCut/

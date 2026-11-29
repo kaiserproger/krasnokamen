@@ -1265,9 +1265,9 @@ mod tests {
         .unwrap();
         run_tick(&mut state, &[]);
         let image = crate::command_data::block(&state, pos).unwrap();
-        let item = crate::command_nbt_path::get(&image, "Items[0]").unwrap();
+        let item = mc_command_nbt_path::get(&image, "Items[0]").unwrap();
         assert_eq!(
-            *crate::command_nbt_path::get(
+            *mc_command_nbt_path::get(
                 &image,
                 "Items[0].components.\"minecraft:custom_data\".probe"
             )
@@ -1398,11 +1398,11 @@ mod tests {
         );
         let saved = crate::command_data::block(&state, pos).unwrap();
         assert_eq!(
-            *crate::command_nbt_path::get(&saved, "LootTable").unwrap(),
+            *mc_command_nbt_path::get(&saved, "LootTable").unwrap(),
             Tag::String("minecraft:archaeology/desert_well".into())
         );
         assert_eq!(
-            *crate::command_nbt_path::get(&saved, "LootTableSeed").unwrap(),
+            *mc_command_nbt_path::get(&saved, "LootTableSeed").unwrap(),
             Tag::Long(42)
         );
     }
@@ -1439,16 +1439,16 @@ mod tests {
 
             let image = crate::command_data::block(&state, pos).unwrap();
             assert_eq!(
-                *crate::command_nbt_path::get(&image, "item.id").unwrap(),
+                *mc_command_nbt_path::get(&image, "item.id").unwrap(),
                 mc_nbt::Tag::String("minecraft:diamond".into()),
                 "{old} -> sand must retain the commanded item"
             );
             assert_eq!(
-                *crate::command_nbt_path::get(&image, "item.count").unwrap(),
+                *mc_command_nbt_path::get(&image, "item.count").unwrap(),
                 mc_nbt::Tag::Int(1)
             );
             assert_eq!(
-                *crate::command_nbt_path::get(&image, "hit_direction").unwrap(),
+                *mc_command_nbt_path::get(&image, "hit_direction").unwrap(),
                 mc_nbt::Tag::Int(3)
             );
         }

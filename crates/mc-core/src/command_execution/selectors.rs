@@ -135,7 +135,7 @@ pub(super) fn options_match(
     }
     if let Some(actual) = &entity_data {
         for (expected, inverted) in &selector.nbt {
-            if crate::command_nbt_path::matches(expected, actual) == *inverted {
+            if mc_command_nbt_path::matches(expected, actual) == *inverted {
                 return false;
             }
         }

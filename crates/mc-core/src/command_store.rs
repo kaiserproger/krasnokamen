@@ -10,7 +10,7 @@ pub(crate) struct Store {
     success: bool,
 }
 fn word<'a>(input: &mut &'a str) -> Result<&'a str, String> {
-    crate::command_nbt_path::argument(input)
+    mc_command_nbt_path::argument(input)
 }
 fn holder(state: &TickState, id: EntityId) -> Result<String, String> {
     let (dimension, slot) =

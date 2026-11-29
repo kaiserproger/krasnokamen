@@ -13,7 +13,7 @@ enum Node {
 }
 
 /// Consume one argument, retaining quoted whitespace and compound/list selectors.
-pub(crate) fn argument<'a>(input: &mut &'a str) -> Result<&'a str, String> {
+pub fn argument<'a>(input: &mut &'a str) -> Result<&'a str, String> {
     *input = input.trim_start();
     let mut quote = None;
     let mut escaped = false;
@@ -114,7 +114,7 @@ fn nodes(mut path: &str) -> Result<Vec<Node>, String> {
     Ok(result)
 }
 
-pub(crate) fn matches(pattern: &Tag, value: &Tag) -> bool {
+pub fn matches(pattern: &Tag, value: &Tag) -> bool {
     match (pattern, value) {
         (Tag::Compound(pattern), Tag::Compound(value)) => pattern.iter().all(|(key, expected)| {
             value
@@ -160,7 +160,7 @@ fn indexed(tag: &Tag, index: i32) -> Option<Cow<'_, Tag>> {
     }
 }
 
-pub(crate) fn get<'a>(root: &'a Tag, path: &str) -> Result<Cow<'a, Tag>, String> {
+pub fn get<'a>(root: &'a Tag, path: &str) -> Result<Cow<'a, Tag>, String> {
     let mut values = vec![Cow::Borrowed(root)];
     for node in nodes(path)? {
         let mut next = Vec::new();
@@ -211,7 +211,7 @@ pub(crate) fn get<'a>(root: &'a Tag, path: &str) -> Result<Cow<'a, Tag>, String>
 }
 
 /// Mutate selected NBT path values. Callers apply this to a copy before commit.
-pub(crate) fn modify(
+pub fn modify(
     root: &mut Tag,
     path: &str,
     operation: &str,
@@ -380,7 +380,7 @@ pub(crate) fn modify(
     Ok(count)
 }
 
-pub(crate) fn number(tag: &Tag) -> Option<f64> {
+pub fn number(tag: &Tag) -> Option<f64> {
     Some(match tag {
         Tag::Byte(v) => f64::from(*v),
         Tag::Short(v) => f64::from(*v),
@@ -392,7 +392,7 @@ pub(crate) fn number(tag: &Tag) -> Option<f64> {
     })
 }
 
-pub(crate) fn result(tag: &Tag) -> i32 {
+pub fn result(tag: &Tag) -> i32 {
     if let Some(value) = number(tag) {
         return value.floor() as i32;
     }
@@ -427,7 +427,7 @@ fn quoted(value: &str, out: &mut String) {
     out.push(quote);
 }
 
-pub(crate) fn snbt(tag: &Tag) -> String {
+pub fn snbt(tag: &Tag) -> String {
     fn render(tag: &Tag, out: &mut String) {
         match tag {
             Tag::Byte(v) => {

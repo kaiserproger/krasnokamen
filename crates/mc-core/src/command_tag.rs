@@ -93,7 +93,7 @@ pub(crate) fn execute(state: &mut TickState, context: Context, input: &str) -> C
 
 fn run(state: &mut TickState, context: Context, input: &str) -> Result<(i32, String), String> {
     let mut input = input;
-    let word = crate::command_nbt_path::argument;
+    let word = mc_command_nbt_path::argument;
     if word(&mut input)? != "tag" {
         return Err("Expected tag command".into());
     }

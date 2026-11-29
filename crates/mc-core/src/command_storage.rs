@@ -44,14 +44,14 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<Storage, String> {
     from_tag(tag)
 }
 fn id(input: &mut &str) -> Result<String, String> {
-    let name = crate::command_nbt_path::argument(input)?;
+    let name = mc_command_nbt_path::argument(input)?;
     Ok(mc_data::Identifier::parse(name)
         .map_err(|e| e.to_string())?
         .as_str()
         .to_owned())
 }
 fn source(state: &TickState, context: Context, input: &mut &str) -> Result<Tag, String> {
-    let kind = crate::command_nbt_path::argument(input)?;
+    let kind = mc_command_nbt_path::argument(input)?;
     let root = match kind {
         "storage" => {
             let name = id(input)?;
@@ -67,8 +67,8 @@ fn source(state: &TickState, context: Context, input: &mut &str) -> Result<Tag, 
     if input.trim().is_empty() {
         Ok(root)
     } else {
-        let path = crate::command_nbt_path::argument(input)?;
-        Ok(crate::command_nbt_path::get(&root, path)?.into_owned())
+        let path = mc_command_nbt_path::argument(input)?;
+        Ok(mc_command_nbt_path::get(&root, path)?.into_owned())
     }
 }
 pub(crate) fn command(state: &mut TickState, context: Context, input: &str) -> CommandResult {
@@ -92,7 +92,7 @@ pub(crate) fn command(state: &mut TickState, context: Context, input: &str) -> C
     }
 }
 fn run(state: &mut TickState, context: Context, mut input: &str) -> Result<(i32, String), String> {
-    let word = crate::command_nbt_path::argument;
+    let word = mc_command_nbt_path::argument;
     if word(&mut input)? != "data" {
         return Err("Expected data".into());
     }
@@ -108,22 +108,21 @@ fn run(state: &mut TickState, context: Context, mut input: &str) -> Result<(i32,
         .unwrap_or_else(|| Tag::Compound(Vec::new()));
     if action == "get" {
         let (result, message) = if input.trim().is_empty() {
-            (1, crate::command_nbt_path::snbt(&root))
+            (1, mc_command_nbt_path::snbt(&root))
         } else {
             let path = word(&mut input)?;
-            let value = crate::command_nbt_path::get(&root, path)?;
+            let value = mc_command_nbt_path::get(&root, path)?;
             if input.trim().is_empty() {
                 (
-                    crate::command_nbt_path::result(&value),
-                    crate::command_nbt_path::snbt(&value),
+                    mc_command_nbt_path::result(&value),
+                    mc_command_nbt_path::snbt(&value),
                 )
             } else {
                 let scale: f64 = word(&mut input)?.parse().map_err(|_| "Invalid scale")?;
                 if !scale.is_finite() {
                     return Err("Invalid scale".into());
                 }
-                let result = (crate::command_nbt_path::number(&value)
-                    .ok_or("Expected numeric NBT")?
+                let result = (mc_command_nbt_path::number(&value).ok_or("Expected numeric NBT")?
                     * scale)
                     .floor() as i32;
                 (result, result.to_string())
@@ -155,7 +154,7 @@ pub(crate) fn mutate(
     input: &mut &str,
     validate_source: impl Fn(&Tag) -> Result<(), String>,
 ) -> Result<i32, String> {
-    let word = crate::command_nbt_path::argument;
+    let word = mc_command_nbt_path::argument;
     Ok(match action {
         "merge" => {
             let previous = root.clone();
@@ -185,7 +184,7 @@ pub(crate) fn mutate(
             if !input.trim().is_empty() {
                 return Err("Trailing arguments".into());
             }
-            crate::command_nbt_path::modify(root, path, "remove", None, 0)?
+            mc_command_nbt_path::modify(root, path, "remove", None, 0)?
         }
         "modify" => {
             let path = word(input)?;
@@ -212,7 +211,7 @@ pub(crate) fn mutate(
             if !input.trim().is_empty() {
                 return Err("Trailing arguments".into());
             }
-            crate::command_nbt_path::modify(root, path, operation, Some(&value), index)?
+            mc_command_nbt_path::modify(root, path, operation, Some(&value), index)?
         }
         _ => return Err("Expected data get, merge, modify or remove".into()),
     })

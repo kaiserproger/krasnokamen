@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 /// Format projected NBT exactly as the native `/data` command does.
 pub fn format_census_tag(tag: &Tag) -> String {
-    crate::command_nbt_path::snbt(tag)
+    mc_command_nbt_path::snbt(tag)
 }
 
 /// Anvil import keeps vanilla tolerance for `variant`: the game ignores a

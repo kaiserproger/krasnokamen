@@ -82,7 +82,6 @@ mod command_item_replace;
 pub mod command_items;
 pub mod command_locate;
 pub mod command_loot;
-mod command_nbt_path;
 pub mod command_rules;
 mod command_store;
 mod command_summon;

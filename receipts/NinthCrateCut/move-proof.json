@@ -1,0 +1,30 @@
+{
+  "source_span": {
+    "path": "crates/mc-core/src/command_nbt_path.rs",
+    "start_line": 1,
+    "end_line": 519
+  },
+  "destination_span": {
+    "path": "crates/mc-command-nbt-path/src/lib.rs",
+    "start_line": 1,
+    "end_line": 519
+  },
+  "original_sha256": "17449ffdc789f07c35a809395b4d17fe4f8e34b2fbd3d004b81b015f1a15ab6c",
+  "moved_sha256": "c8910b6b3874acbead882c43842cae072d8e0ec08903691308d4bee666524086",
+  "moved_bytes": 18460,
+  "visibility_only_changes": [
+    "pub(crate) fn argument -> pub fn argument",
+    "pub(crate) fn get -> pub fn get",
+    "pub(crate) fn matches -> pub fn matches",
+    "pub(crate) fn modify -> pub fn modify",
+    "pub(crate) fn number -> pub fn number",
+    "pub(crate) fn result -> pub fn result",
+    "pub(crate) fn snbt -> pub fn snbt"
+  ],
+  "normalized_byte_exact": true,
+  "post_format_normalized_byte_exact": true,
+  "unwrap_count": 9,
+  "expect_count": 1,
+  "panic_count": 0,
+  "new_unwrap_expect_panic": 0
+}
