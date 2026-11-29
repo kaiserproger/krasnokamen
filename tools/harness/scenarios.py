@@ -1656,6 +1656,17 @@ SCENARIOS: dict[str, Scenario] = {
         limits="the two plain-SIGKILL cuts keep the runner race timing-dependent: one green run does not prove "
                "every interleaving; the stalled cut is deterministic",
     ),
+    "battle-crash-handoff-stalled": _entry(
+        id="battle-crash-handoff-stalled",
+        summary="An exporter-first SIGKILL preserves the stopped battle world before recovery",
+        owner="core:harness", evidence="graphical", profile="battle-crash-recovery",
+        scenario_id="battle-crash-handoff-stalled", requires=("xvfb",),
+        sources=("tools/harness/backends/battle_recovery.py", "tools/battle/run-battle.py"),
+        fixture="the exporter-first cut from battle-crash-handoff, with real Horizon clients",
+        proves="the stopped server times out telemetry, then the runner records the SIGKILL and copies the world "
+               "before reopening it; the recovered world has no staged battle and stops cleanly",
+        limits="the separate battle-crash-handoff drill also tests pre-stage and staged recovery with client rejoin",
+    ),
     "transit-crash": _entry(
         id="transit-crash", summary="Migration transit custody survives SIGKILL at departure, in transit and arrival",
         owner="core:settlements", evidence="persistence", profile="transit-crash",
@@ -1700,6 +1711,17 @@ SCENARIOS: dict[str, Scenario] = {
         fixture="private native client on the scene's own fixture world, windowed capture",
         proves="checks the captured frames against the expected context",
         limits="one fixture and one camera per shot; the visual review of each frame stays with the operator",
+    ),
+    "scene-shot-requires-subject": _entry(
+        id="scene-shot-requires-subject",
+        summary="A scene refuses to take a frame when a required subject is absent",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="scene-shot-requires-subject", requires=("xvfb",), client="native",
+        sources=("tools/harness/issue1_01_villager_leg_scene.json",
+                 "tools/harness/backends/scene_shot_scenario.py"),
+        fixture="try a real window capture with an absent giant, then summon and capture the fixture villager",
+        proves="a missing-subject assertion aborts before capture; the same guard allows the present villager",
+        limits="tests one absent and one present entity type; not a pixel-orientation oracle",
     ),
     "issue1-01-villager-leg": _entry(
         id="issue1-01-villager-leg", summary="A villager's legs are opaque in the native client (ISSUE-1-01)",

@@ -6,26 +6,28 @@ scene shot of nothing passed. The fix adds a `require_entities` step: it lists t
 the snapshot, fails closed when the snapshot omits entities, and asserts every declared type is
 present — before any capture.
 
-Port: `scene_shot.py` was split by `1cadb5c0a`; the execute branch now lives in
-`tools/harness/backends/scene_shot_execute.py` and the validation/mcp branches in
-`scene_shot_steps.py` (`validate_steps`, `scene_mcp_calls`). The committed patch
-(`patch:…`) carries the HEAD equivalent of the **execute** branch, which is the guard the row names.
+`1cadb5c0a` split the scene executor out of `scene_shot.py`. The control
+reverses the three lines of the original hunk which test that every requested
+type is present. Its old side has no presence predicate. It keeps the later
+tree's parser, dispatch, real `minecraft_list_entities` call, and snapshot shape
+check. Reversing the entire dispatch block only produced `invalid scene step`
+before any capture, which does not reproduce the reported empty frame.
 
-| original hunk (`259649f7c`) | HEAD equivalent | note |
-|---|---|---|
-| `tools/harness/backends/scene_shot.py` `@@ -672,6 +681,15 @@` — the `execute` branch that lists entities, raises `entity snapshot omitted entities`, and checks each type | `tools/harness/backends/scene_shot_execute.py` `@@ -410,9 +410,18 @@` (same block, same text) | (c) `1cadb5c0a` moved the function; the a/-side is the commit's own pre-image (absent) |
-| `@@ -244,7 +244,7 @@` — `scene_mcp_calls` also yields the list call for `require_entities` | `tools/harness/backends/scene_shot_steps.py` `@@ -41,7 +41,7 @@`, now `("timed_entities", "require_entities", "assert_entities")` | (a) a later row added `assert_entities` to the same line; reversing it would also remove that row's branch |
-| `@@ -357,6 +357,15 @@` — `validate_steps` accepted the step shape | `scene_shot_steps.py` `@@ -256,9 +256,18 @@` | (a) another row's `assert_entities` shares the resolver; the shape check alone does not red this row |
-| the commit's test and docs hunks | — | tests kept at HEAD; docs never reversed |
+The focused graphical `scene-shot-requires-subject` uses the same executor and
+capture path as ordinary scenes. In a private real client it first requests a
+shot with an absent giant. The candidate must refuse at the actual subject
+assertion without writing a frame, then the same guard must admit the fixture's
+real villager and capture it. With the assertion hunk reversed, the expected
+result is a retained empty-subject frame and
+`missing_subject_refused_before_capture` red.
 
-Proving ref: `python:tools.harness.test_scene_shot:SceneShotTests.test_require_entities_fails_before_shot_when_summon_did_not_create_subject`.
-Control observed 2026-11-24 in a copy with the patch reversed: the test fails
-(`assertRaisesRegex(AssertionError, "subjects_minecraft:slime")` did not raise — the step is a no-op
-and the capture runs); green at HEAD. The sibling
-`test_require_entities_rejects_empty_or_invalid_type_lists` stays green either way (its ValueError
-comes from the generic unknown-step refusal), which is why the execute branch is the narrowest control.
+Python proving ref:
+`SceneShotTests.test_require_entities_fails_before_shot_when_summon_did_not_create_subject`.
+The type-list validator is a shape check and remains green in both arms.
 
-Missing proof for promotion: a passed graphical receipt (the row registers
-`harness:scene-shot:issue1-01-villager-leg`, whose fixture uses `require_entities`) and its control on
-the reversed tree. The scene stays green under this reversal (the summon succeeds in the fixture), so
-the control's red is the python ref; record it as such.
+On `7555a1d80383` with the focused fixture, both Python refs passed. On the
+predicate-only reversal, both native and Java presence subtests failed because
+the assertion did not fire; the validator still passed. See work-root
+`receipts/CrashHandoffBatch/scene-requires-subject-python-*.log`.
+The live batch did not acquire a scene slot. `scene-shot-requires-subject`
+still needs the real-client pass, assertion-red reversal, and green restore.

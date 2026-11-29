@@ -146,6 +146,7 @@ NAMED_FIXTURES = {
     "native-settlement-radius-growth": "settlement_radius_scene.json",
     "native-settlement-buildings-upgrade": "settlement_buildings_scene.json",
     "issue1-01-villager-leg": "issue1_01_villager_leg_scene.json",
+    "scene-shot-requires-subject": "issue1_01_villager_leg_scene.json",
     "issue1-02-held-tool": "held_tool_rest_scene.json",
     "issue1-03-drawn-index": "issue1_03_drawn_index_scene.json",
     "issue1-21-tool-clip": "tool_clipping_scene.json",
@@ -295,6 +296,26 @@ def validate_scenario(ctx: ProfileContext, scenario: dict[str, Any] | None = Non
     return scenario, seed, server_view, spawn_protection, operator, username, client_latency_ms, settings, timeout
 
 
+def _missing_subject_then_capture(probe: ProbeSteps, artifact: Path,
+                                  steps: list[dict[str, Any]], client: str) -> list[str]:
+    """First try capturing an absent subject, then capture the fixture's real villager."""
+    absent = artifact / "missing-subject"
+    absent.mkdir()
+    missing = {"name": "subject", "args": {"radius": 16}, "types": ["minecraft:giant"]}
+    attempted = [{"require_entities": missing}, {"shot": "missing-subject"}]
+    refused = False
+    try:
+        with ProbeSteps(probe.client, absent, probe.remaining(), "missing-subject") as attempt:
+            execute(attempt, absent, attempted, client)
+    except RuntimeError as error:
+        if str(error) != "missing-subject assertion failed: subject_minecraft:giant":
+            raise
+        refused = True
+    probe.check("missing_subject_refused_before_capture",
+                refused and not (absent / "screenshots" / "missing-subject.png").exists())
+    return execute(probe, artifact, steps, client)
+
+
 def run(
     ctx: ProfileContext,
     scenario: dict[str, Any] | None = None,
@@ -310,6 +331,8 @@ def run(
         scenario["world"] = retained_world()
     if ctx.scenario_id == "native-basin-builder":
         from .basin_builder import execute as script
+    if ctx.scenario_id == "scene-shot-requires-subject":
+        script = _missing_subject_then_capture
     binary_text = os.environ.get("KRASNOKAMEN_SERVER_BINARY")
     if not binary_text:
         raise RuntimeError("scene-shot requires KRASNOKAMEN_SERVER_BINARY")
