@@ -1,0 +1,212 @@
+{
+  "client": "java",
+  "client_binary": null,
+  "commands": [
+    [
+      "/usr/bin/python3",
+      "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/tools/battle/run-battle.py",
+      "--pin",
+      "/run/media/kaiserroman/games/solaris-work/pins/9a8b1a7c3930-079e131a-server-x86_64-unknown-linux-gnu",
+      "--client",
+      "/run/media/kaiserroman/games/solaris-work/pins/c879f0ae38b7-client-x86_64-unknown-linux-gnu-incr/krasnokamen-client",
+      "--client-data",
+      "/run/media/kaiserroman/games/solaris-work/receipts/G2/host-kit/client-data",
+      "--cache",
+      "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/data/vanilla",
+      "--run-dir",
+      "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T150131-battle-live-dismounted-rider-walk-zh3xfnx4/battle-dismount/run",
+      "--world",
+      "/run/media/kaiserroman/games/solaris-work/receipts/BattleYawLive/natural-site-935/world",
+      "--world-seed",
+      "935",
+      "--seed",
+      "42",
+      "--scenario",
+      "field-1k",
+      "--count",
+      "1500",
+      "--duration",
+      "1800",
+      "--view-distance",
+      "18",
+      "--pre-stage-ticks",
+      "1200",
+      "--port",
+      "51331",
+      "--dashboard-port",
+      "52607",
+      "--live-player",
+      "PovRed:red",
+      "--live-spectator",
+      "CamSpec",
+      "--live-timeout",
+      "600",
+      "--crash-handoff",
+      "--console-fifo",
+      "--allow-marker-gaps",
+      "--no-phase-log"
+    ],
+    [
+      "/run/media/kaiserroman/games/solaris-work/receipts/HzBattlePrep/client-pin/horizon-client",
+      "--resources",
+      "/run/media/kaiserroman/games/solaris-work/targets/hzbattleprep-hz/.local/horizon-client/26.3",
+      "--offscreen",
+      "--control-socket",
+      "/tmp/battle-recovery-ca3d8156830a4fd79ea7d70262f81e23.sock"
+    ],
+    [
+      "/run/media/kaiserroman/games/solaris-work/receipts/HzBattlePrep/client-pin/horizon-client",
+      "--resources",
+      "/run/media/kaiserroman/games/solaris-work/targets/hzbattleprep-hz/.local/horizon-client/26.3",
+      "--offscreen",
+      "--control-socket",
+      "/tmp/battle-recovery-5d2f5eb0387d4e55920909672e8cac0e.sock"
+    ]
+  ],
+  "details": {
+    "battle_inputs": {
+      "KRASNOKAMEN_BATTLE_HORIZON_CLIENT": {
+        "path": "/run/media/kaiserroman/games/solaris-work/receipts/HzBattlePrep/client-pin/horizon-client",
+        "sha256": "ac184266f83a910d2455da8ee75c23d66a227bc4cb3aee707492dea60094abf3"
+      },
+      "KRASNOKAMEN_BATTLE_HORIZON_CTL": {
+        "path": "/run/media/kaiserroman/games/solaris-work/receipts/HzBattlePrep/client-pin/horizon-ctl",
+        "sha256": "fd8645c539d39ac615c0553614fa59b7a985f9633ad437b940b356e016279e05"
+      },
+      "KRASNOKAMEN_BATTLE_HORIZON_RESOURCES": {
+        "path": "/run/media/kaiserroman/games/solaris-work/targets/hzbattleprep-hz/.local/horizon-client/26.3"
+      },
+      "KRASNOKAMEN_BATTLE_RECORDER_DATA": {
+        "path": "/run/media/kaiserroman/games/solaris-work/receipts/G2/host-kit/client-data"
+      },
+      "KRASNOKAMEN_BATTLE_WORLD": {
+        "path": "/run/media/kaiserroman/games/solaris-work/receipts/BattleYawLive/natural-site-935/world"
+      },
+      "KRASNOKAMEN_BATTLE_WORLD_SEED": 935,
+      "KRASNOKAMEN_CLIENT_BINARY": {
+        "path": "/run/media/kaiserroman/games/solaris-work/pins/c879f0ae38b7-client-x86_64-unknown-linux-gnu-incr/krasnokamen-client",
+        "sha256": "b9acdc363f2176e8ec64005249786814d06f908ddb16d0184b4577b6584b60a2"
+      },
+      "KRASNOKAMEN_SERVER_BINARY": {
+        "path": "/run/media/kaiserroman/games/solaris-work/pins/9a8b1a7c3930-079e131a-server-x86_64-unknown-linux-gnu/krasnokamen",
+        "sha256": "7e65735715d23d3cd768f7145c9d8d7bfa9b3a34b327280462670909ec3517d8"
+      }
+    },
+    "failure": {
+      "client_binary": {
+        "path": null,
+        "sha256": null
+      },
+      "exit_code": null,
+      "logs": [
+        "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T150131-battle-live-dismounted-rider-walk-zh3xfnx4/battle-dismount/run-runner.log",
+        "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T150131-battle-live-dismounted-rider-walk-zh3xfnx4/battle-dismount/run/PovRed/before-client.log",
+        "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T150131-battle-live-dismounted-rider-walk-zh3xfnx4/battle-dismount/run/CamSpec/before-client.log"
+      ],
+      "phase": "unknown",
+      "server_binary": {
+        "path": "/run/media/kaiserroman/games/solaris-work/pins/9a8b1a7c3930-079e131a-server-x86_64-unknown-linux-gnu/krasnokamen",
+        "sha256": "7e65735715d23d3cd768f7145c9d8d7bfa9b3a34b327280462670909ec3517d8"
+      },
+      "signal": null
+    },
+    "named_scenario": {
+      "commands_cwd": [
+        "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate",
+        "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T150131-battle-live-dismounted-rider-walk-zh3xfnx4/battle-dismount/run/PovRed",
+        "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T150131-battle-live-dismounted-rider-walk-zh3xfnx4/battle-dismount/run/CamSpec"
+      ],
+      "does_not_prove": "one rider and one horse; no sweep exposure makes the scene incomplete",
+      "evidence": "graphical",
+      "expected_tests": [],
+      "fixture": "field-1k with 1500 a side; kill the horse of a steady, untargeted rider once its army's foot line closes and its mounted regiment sweeps the flank",
+      "id": "battle-live-dismounted-rider-walk",
+      "manifest": null,
+      "prerequisites": [
+        "xvfb"
+      ],
+      "profile": "battle-dismount",
+      "proves": "the exposure log attests the dismounted rider still had a sweep opportunity; 100 published ticks of positions measure whether he keeps walking speed",
+      "repo_revisions": {
+        "krasnokamen": "9a8b1a7c393035d6c019631610303a8b4db461b6",
+        "krasnokamen-default-plugins": "635a05dc93552df3e0e69c96970cf3402c94caf7",
+        "krasnokamen-loader": "d508697926173402fb8b52ca4a2d90492127c675"
+      },
+      "scenario_id": "battle-live-dismounted-rider-walk",
+      "seed": null,
+      "selector": [],
+      "sources": [
+        "tools/harness/backends/battle_dismount.py",
+        "tools/harness/backends/battle_recovery.py",
+        "tools/harness/backends/battle_fixture.py",
+        "tools/battle/run-battle.py"
+      ]
+    },
+    "scenario": {
+      "assertions": {
+        "dismounted_rider_keeps_walk_speed": false,
+        "horse_killed_under_the_rider": true,
+        "rider_sample_window_complete": true
+      },
+      "observations": {
+        "charging_rider": {
+          "battle_elapsed": 369,
+          "horse_horizontal_speed": 4.599999999999795,
+          "id": 1654,
+          "mount_id": 1655,
+          "mount_uuid": "30fd7978-51de-4d03-9328-4d0ad04d1dbd",
+          "plan": "flank",
+          "pos": [
+            -161.92999999999998,
+            97.74375003576279,
+            216.17492957770824
+          ],
+          "regiment": 100,
+          "wal_tick": 4186
+        },
+        "dismounted_rider_keeps_walk_speed": {
+          "max_blocks_per_second": 19.775705056801662,
+          "walk_blocks_per_second": 4.317
+        },
+        "horse_killed_under_the_rider": "Killed Horse\n[Server] A11DismountHorseKilled\n",
+        "kill_reply": "Killed Horse\n[Server] A11DismountHorseKilled\n",
+        "max_blocks_per_second": 19.775705056801662,
+        "max_speed": 0.9887852528400831,
+        "rider_sample_window_complete": {
+          "samples": 11,
+          "speeds": 10,
+          "ticks": 100
+        },
+        "samples": 11,
+        "steps": 10,
+        "sweep_exposure": "Battle exposure: id=1654 tick=4188 ticks=102 motion=4189-4290 plan=flank from=[-160.892,97.000,216.175] to=[-184.700,100.000,216.175] travel=23.808 peak=1.777 excess=0 outcome=stopped",
+        "walk_blocks_per_second": 4.317
+      },
+      "scenario": "battle-live-dismounted-rider-walk"
+    },
+    "server_binary_path": "/run/media/kaiserroman/games/solaris-work/pins/9a8b1a7c3930-079e131a-server-x86_64-unknown-linux-gnu/krasnokamen",
+    "server_binary_sha256": "7e65735715d23d3cd768f7145c9d8d7bfa9b3a34b327280462670909ec3517d8"
+  },
+  "duration_seconds": 104.87,
+  "ended_at": "2026-11-29T15:03:16+00:00",
+  "error": "battle-live-dismounted-rider-walk assertion failed: dismounted_rider_keeps_walk_speed: {\"max_blocks_per_second\": 19.775705056801662, \"walk_blocks_per_second\": 4.317}",
+  "exits": [
+    143,
+    0,
+    0
+  ],
+  "logs": [
+    "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T150131-battle-live-dismounted-rider-walk-zh3xfnx4/battle-dismount/run-runner.log",
+    "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T150131-battle-live-dismounted-rider-walk-zh3xfnx4/battle-dismount/run/PovRed/before-client.log",
+    "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T150131-battle-live-dismounted-rider-walk-zh3xfnx4/battle-dismount/run/CamSpec/before-client.log"
+  ],
+  "profile": "battle-dismount",
+  "scope": "real-client",
+  "started_at": "2026-11-29T15:01:31+00:00",
+  "status": "failed",
+  "tree": {
+    "dirty": true,
+    "head": "9a8b1a7c393035d6c019631610303a8b4db461b6",
+    "sha256": "079e131ab3cfa23e32e05772cedf5ad0ab45cdf31ea44dd6ad87ac1326abd61b"
+  }
+}

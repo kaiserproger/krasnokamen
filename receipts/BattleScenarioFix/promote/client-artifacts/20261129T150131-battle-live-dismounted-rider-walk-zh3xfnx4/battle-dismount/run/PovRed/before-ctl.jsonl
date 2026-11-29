@@ -1,0 +1,4 @@
+{"tool": "connect", "args": {"address": "127.0.0.1:51331", "name": "PovRed"}, "error": false}
+{"tool": "wait_for", "args": {"condition": "loaded", "timeout": 400}, "error": false}
+{"tool": "wait_ready", "args": {"seconds": 400}, "error": false}
+{"tool": "quit", "args": {}, "error": false}

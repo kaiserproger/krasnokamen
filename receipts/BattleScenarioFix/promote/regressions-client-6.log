@@ -1,0 +1,3 @@
+[harness] run scenario=battle-live-dismounted-rider-walk profile=battle-dismount evidence=graphical artifact=/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T150131-battle-live-dismounted-rider-walk-zh3xfnx4
+[harness] FAIL profile=battle-dismount status=failed artifact=/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T150131-battle-live-dismounted-rider-walk-zh3xfnx4 in 104.9s
+[harness] error: battle-live-dismounted-rider-walk assertion failed: dismounted_rider_keeps_walk_speed: {"max_blocks_per_second": 19.775705056801662, "walk_blocks_per_second": 4.317}

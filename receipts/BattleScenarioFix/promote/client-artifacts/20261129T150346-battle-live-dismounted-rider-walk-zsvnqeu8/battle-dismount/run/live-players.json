@@ -1,0 +1,57 @@
+{
+  "players": [
+    [
+      "PovRed",
+      "red"
+    ]
+  ],
+  "spectators": [
+    [
+      "CamSpec",
+      "PovRed"
+    ]
+  ],
+  "names": [
+    "CamSpec",
+    "PovRed"
+  ],
+  "barrier_passed": "2026-11-29T15:03:58.858+00:00",
+  "events": [
+    {
+      "event": "player_online",
+      "name": "PovRed",
+      "utc": "2026-11-29T15:03:56.134+00:00",
+      "line": "2026-11-29T15:03:56.133714Z  INFO mc_core::battle::live_players: Battle player online: PovRed entity=1"
+    },
+    {
+      "event": "player_online",
+      "name": "CamSpec",
+      "utc": "2026-11-29T15:03:58.858+00:00",
+      "line": "2026-11-29T15:03:58.858506Z  INFO mc_core::battle::live_players: Battle player online: CamSpec entity=2"
+    },
+    {
+      "event": "live_placed",
+      "name": "PovRed",
+      "utc": "2026-11-29T15:05:05.095+00:00",
+      "line": "Battle live placed: PovRed side=1 regiment=1 file=35 rank=0 at=-159.20,95.00,108.50 yaw=-0.0 kit_slots=5 kit_from=c6c241d7-ff26-448c-814c-bd94971ee188"
+    },
+    {
+      "event": "spectator_placed",
+      "name": "CamSpec",
+      "utc": "2026-11-29T15:05:05.135+00:00",
+      "line": "Battle spectator placed: CamSpec target=PovRed camera=1 gamemode=spectator"
+    },
+    {
+      "event": "player_offline",
+      "name": "PovRed",
+      "utc": "2026-11-29T15:05:29.677+00:00",
+      "line": "2026-11-29T15:05:29.676722Z  INFO mc_core::battle::live_players: Battle player offline: PovRed"
+    },
+    {
+      "event": "player_offline",
+      "name": "CamSpec",
+      "utc": "2026-11-29T15:05:30.276+00:00",
+      "line": "2026-11-29T15:05:30.276637Z  INFO mc_core::battle::live_players: Battle player offline: CamSpec"
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+battle watch PovRed CamSpec
+battle status
+battle status
+battle status
+battle status
+battle status
+battle status
+battle status
+battle status
+battle status
+battle status
+battle status
+battle status
+battle status
+battle status
+battle setup 42 field-1k 1500
+battle roster
+battle status
+battle live PovRed red
+battle spectate CamSpec PovRed
+battle status
+battle start
+battle status
+battle status
+battle status
+kill e2cce5fe-4b71-4916-888c-7ba11cc97df5
+say A11DismountHorseKilled
+battle status
+battle pause
+battle status

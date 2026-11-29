@@ -1,0 +1,50 @@
+{
+  "primary_traceback": "Traceback (most recent call last):\n  File \"/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/tools/harness/backends/battle_dismount.py\", line 155, in run\n    battle_recovery.check(report, \"dismounted_rider_keeps_walk_speed\",\n    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n                          bool(speeds) and max(speeds) <= TICK_SPEED * 1.35,\n                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n                          {\"max_blocks_per_second\": report[\"observations\"][\"max_blocks_per_second\"],\n                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n                           \"walk_blocks_per_second\": WALK_SPEED})\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/tools/harness/backends/battle_recovery.py\", line 134, in check\n    raise AssertionError(f\"{report['scenario']} assertion failed: {name}: {_short(detail)}\")\nAssertionError: battle-live-dismounted-rider-walk assertion failed: dismounted_rider_keeps_walk_speed: {\"max_blocks_per_second\": 19.775705056801662, \"walk_blocks_per_second\": 4.317}\n",
+  "before_cleanup": {
+    "runner": {
+      "pid": 648894,
+      "exit": null
+    },
+    "recovery_server": null,
+    "client:PovRed": {
+      "pid": 648966,
+      "exit": null
+    },
+    "control:PovRed": {
+      "pid": 649053,
+      "exit": null
+    },
+    "client:CamSpec": {
+      "pid": 649203,
+      "exit": null
+    },
+    "control:CamSpec": {
+      "pid": 649290,
+      "exit": null
+    }
+  },
+  "after_cleanup": {
+    "runner": {
+      "pid": 648894,
+      "exit": 143
+    },
+    "recovery_server": null,
+    "client:PovRed": {
+      "pid": 648966,
+      "exit": 0
+    },
+    "control:PovRed": {
+      "pid": 649053,
+      "exit": 0
+    },
+    "client:CamSpec": {
+      "pid": 649203,
+      "exit": 0
+    },
+    "control:CamSpec": {
+      "pid": 649290,
+      "exit": 0
+    }
+  },
+  "cleanup_errors": []
+}

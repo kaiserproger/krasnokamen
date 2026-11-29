@@ -1,0 +1,2 @@
+[harness] run scenario=battle-live-dismounted-rider-walk profile=battle-dismount evidence=graphical artifact=/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T150346-battle-live-dismounted-rider-walk-zsvnqeu8
+[harness] PASS profile=battle-dismount status=passed artifact=/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T150346-battle-live-dismounted-rider-walk-zsvnqeu8 in 104.6s

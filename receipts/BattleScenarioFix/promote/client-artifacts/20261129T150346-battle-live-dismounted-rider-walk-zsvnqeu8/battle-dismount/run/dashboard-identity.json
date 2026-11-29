@@ -1,0 +1,68 @@
+{
+  "version": "1.0.0-rc.5",
+  "uptime_secs": 9,
+  "simulation_tick": 2502,
+  "world": {
+    "name": "battle-8a7a05cd8b7e4cdb9319ac0f4dd83b49",
+    "motd": "Krasnokamen edge v2",
+    "seed": 935,
+    "view_distance": 18,
+    "simulation_distance": 12,
+    "max_players": 20
+  },
+  "players": {
+    "count": 3,
+    "max": 20,
+    "names": [
+      "BattleRecorder",
+      "CamSpec",
+      "PovRed"
+    ]
+  },
+  "tps": 19.925318285146364,
+  "tick": {
+    "source_tick": 2502,
+    "p50_us": 25898,
+    "p95_us": 32513,
+    "p99_us": 35986,
+    "max_us": 40966,
+    "samples": 101
+  },
+  "publish": {
+    "source_tick": 2502,
+    "p50_us": 1907,
+    "p95_us": 6762,
+    "p99_us": 14090,
+    "max_us": 14768,
+    "samples": 101
+  },
+  "pump_skipped_ticks": 0,
+  "pump_stale_skipped_ticks": 0,
+  "chunks": {
+    "loaded_total": 761
+  },
+  "entities": {
+    "total": 3
+  },
+  "coreperf_visibility": null,
+  "coreperf_visibility_proof": null,
+  "network": {
+    "bytes_written": 3922888,
+    "reliable_drops": 0,
+    "input_drops": 0,
+    "close_causes": {}
+  },
+  "journal": {
+    "prune_failures_total": 0,
+    "prune_retained_bytes": 0,
+    "append_bytes_total": 787190,
+    "batch_bytes_last": 6972,
+    "file_fsyncs_total": 178,
+    "dir_fsyncs_total": 17,
+    "fsync_nanos_total": 1291317124,
+    "fsync_nanos_max": 239224448
+  },
+  "plugin": null,
+  "autoscale": false,
+  "warnings": []
+}

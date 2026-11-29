@@ -1,0 +1,26 @@
+[server]
+name = "battle-952ced0f989840a4a0a9d3ad3ba30ca8"
+view_distance = 18
+simulation_distance = 12
+pause_when_empty_seconds = 0
+[network]
+bind_address = "127.0.0.1"
+port = 51331
+[auth]
+online_mode = false
+[dashboard]
+enabled = true
+bind_address = "127.0.0.1"
+port = 52607
+[recorder]
+players = ["BattleRecorder"]
+world_queue_bytes = 16777216
+[data]
+world_dir = "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T150131-battle-live-dismounted-rider-walk-zh3xfnx4/battle-dismount/run/world"
+vanilla_data_dir = "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/data/vanilla"
+seed = 935
+checkpoint_every_ticks = 1200
+backup_dir = "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T150131-battle-live-dismounted-rider-walk-zh3xfnx4/battle-dismount/run/backups"
+
+[plugins]
+directory = "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T150131-battle-live-dismounted-rider-walk-zh3xfnx4/battle-dismount/run/empty-plugins"
