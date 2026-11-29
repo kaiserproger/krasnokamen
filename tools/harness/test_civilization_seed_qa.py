@@ -22,7 +22,7 @@ class CivilizationEvidenceTests(unittest.TestCase):
                 "id": "minecraft:villager", "Health": 20,
                 "krasnokamen:VillagerRuntime": runtime}}
         snapshot = {"read_only": True, "checkpoint_tick": 200, "globals": {
-            "settlement/1": {"payload": {"value": {"id": 1, "name": "Test"}}}},
+            "settlement/1": {"payload": {"value": {"id": 1, "name": "Test", "household_sequence": 3}}}},
             "entities": [member("a"), member("b"), member("baby", 150), member("child", 160)]}
         log = ("INFO settlement_audit: settlement_claim settlement=1 tick=100\n"
                "INFO settlement_audit: settlement_birth child=baby settlement=1 household=1-1 tick=150\n"
@@ -36,11 +36,51 @@ class CivilizationEvidenceTests(unittest.TestCase):
         self.assertFalse(verify(log, {**snapshot, "entities": snapshot["entities"][:-1]})["verified"])
         self.assertFalse(verify(log.replace("settlement_claim", "missing_claim"))["verified"])
         self.assertFalse(qa.verify_birth_snapshot(snapshot, "Test", 2, 4, "baby", 155, log)["verified"])
-        for field, foreign in (("settlement", 2), ("household", "1-2")):
-            with self.subTest(foreign_binding=field):
-                rebound = copy.deepcopy(snapshot)
-                rebound["entities"][-1]["payload"]["krasnokamen:VillagerRuntime"][field] = foreign
-                self.assertFalse(verify(log, rebound)["verified"])
+        rebound = copy.deepcopy(snapshot)
+        rebound["entities"][-1]["payload"]["krasnokamen:VillagerRuntime"]["settlement"] = 2
+        self.assertFalse(verify(log, rebound)["verified"])
+        # The event's household is the household at birth, and membership moves:
+        # a child later split into 1-2 (D44) still proves its own birth.
+        moved = copy.deepcopy(snapshot)
+        moved["entities"][-1]["payload"]["krasnokamen:VillagerRuntime"]["household"] = "1-2"
+        self.assertTrue(verify(log, moved)["verified"])
+        # The id itself must be one this settlement allocated: a foreign
+        # settlement's household, a sequence past the record's counter, a
+        # non-canonical id, or a zero sequence proves nothing.
+        for household in ("2-1", "1-4", "1-01", "1-0", "1-", "x-1"):
+            with self.subTest(foreign_household=household):
+                self.assertFalse(verify(log.replace("household=1-1", f"household={household}"))["verified"])
+
+    def test_birth_provenance_survives_a_later_household_split(self):
+        # Run 20261128T184023 (seed 24): the pictured baby was born into 1-1 at
+        # tick 8704 and, as the member D44 split out of that household when it
+        # had a child of its own at 57536, moved into 1-2. Comparing the event's
+        # household with today's membership refused a run whose population grew
+        # by two and whose audit log named both births.
+        def member(uuid, household, birth_tick=None):
+            runtime = {"settlement": 1, "household": household}
+            if birth_tick is not None:
+                runtime.update(birth_tick=birth_tick, birth_sequence=birth_tick * 65536 + 1,
+                               birth_parents=["24360612", "63c408b1"])
+            return {"uuid": uuid, "active": True, "payload": {
+                "id": "minecraft:villager", "Health": 20,
+                "krasnokamen:VillagerRuntime": runtime}}
+        snapshot = {"read_only": True, "checkpoint_tick": 79846, "globals": {
+            "settlement/1": {"payload": {"value": {"id": 1, "name": "village_00000001",
+                                                   "household_sequence": 2}}}},
+            "entities": [member("24360612", "1-1"), member("63c408b1", "1-1"),
+                         member("baby", "1-2", 8704), member("grandchild", "1-2", 57536)]}
+        log = ("INFO settlement_audit: settlement_claim settlement=1 tick=2907\n"
+               "INFO settlement_audit: settlement_birth child=baby settlement=1 household=1-1 tick=8704\n"
+               "INFO settlement_audit: settlement_birth child=grandchild settlement=1 household=1-2 tick=57536\n")
+        proof = qa.verify_birth_snapshot(snapshot, "village_00000001", 2, 4, "baby", 3142, log)
+        self.assertTrue(proof["verified"], proof)
+        self.assertEqual(proof["births"], ["baby", "grandchild"])
+        # The tick still binds the event: a household move cannot excuse a birth
+        # record from another tick.
+        self.assertFalse(qa.verify_birth_snapshot(
+            snapshot, "village_00000001", 2, 4, "baby", 3142,
+            log.replace("tick=8704", "tick=8705"))["verified"])
 
     def test_house_capture_opens_both_halves_before_exact_bed_and_returns_outside(self):
         for already_open in (False, True):
