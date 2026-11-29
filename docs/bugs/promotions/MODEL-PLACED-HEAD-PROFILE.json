@@ -1,0 +1,105 @@
+{
+  "id": "MODEL-PLACED-HEAD-PROFILE",
+  "verdict": "promoted",
+  "fix_commit": "patch:966df15d400164571c636b0b9d15d0d2c4b82555896c71e68959d263272b5370",
+  "fix_commit_full": "patch:966df15d400164571c636b0b9d15d0d2c4b82555896c71e68959d263272b5370",
+  "promoted_at": "2026-11-29T05:20:48+00:00",
+  "tree_head": "1d147f4a5d88079c7be2dc00fc8b95bc16a6ff16",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "dcb09b0b8f83630407885f279b901742f61ee55830cc598a479471329085e211",
+  "control_tree_head": "1d147f4a5d88079c7be2dc00fc8b95bc16a6ff16",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "966df15d400164571c636b0b9d15d0d2c4b82555896c71e68959d263272b5370",
+  "reversed_files": [
+    "crates/mc-edge/src/lib.rs",
+    "crates/mc-edge/src/plan/player_changes.rs",
+    "crates/mc-edge/src/plan/viewer.rs",
+    "crates/mc-edge/src/profile_store.rs",
+    "crates/mc-edge/src/server.rs",
+    "crates/mc-edge/src/server/connection.rs",
+    "crates/mc-edge/src/server/pump.rs",
+    "crates/mc-edge/src/server_lifecycle.rs"
+  ],
+  "kept_test_files": [
+    "crates/mc-edge/src/admin_tests.rs",
+    "crates/mc-edge/src/auth_edge_fence_tests.rs",
+    "crates/mc-edge/src/plan_tests.rs",
+    "crates/mc-edge/src/server_duplicate_login_tests.rs",
+    "crates/mc-edge/src/server_lifecycle_tests.rs",
+    "crates/mc-edge/src/transfer_tests.rs"
+  ],
+  "negative_control": {
+    "cargo:mc-core:block_entity_defaults::tests::placed_head_and_pot_preserve_their_item_components": {
+      "state": "green",
+      "detail": ""
+    },
+    "harness:scene-shot:native-placed-head-listed": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-placed-head-listed --client native --windowed exited 1; see /run/media/kaiserroman/games/solaris-work/wt/CapeHead/.analysis/validation/20261129T051622-ledger-promote-n58m9g1p/regressions-client-6.log",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/CapeHead/.analysis/validation/20261129T051622-ledger-promote-n58m9g1p/client-artifacts/20261129T051903-native-placed-head-listed-bjhpit17/result.json",
+      "assertion": {
+        "name": "head_listed_published_skin"
+      }
+    },
+    "client:krasnokamen-client:entities::render_blocks::village_tests::listed_player_head_profile_renders_skin_with_hat_layer": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "restored": {
+    "cargo:mc-core:block_entity_defaults::tests::placed_head_and_pot_preserve_their_item_components": {
+      "state": "green",
+      "detail": ""
+    },
+    "harness:scene-shot:native-placed-head-listed": {
+      "state": "green",
+      "detail": "",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/CapeHead/.analysis/validation/20261129T051622-ledger-promote-n58m9g1p/client-artifacts/20261129T052020-native-placed-head-listed-za8cqwov/result.json"
+    },
+    "client:krasnokamen-client:entities::render_blocks::village_tests::listed_player_head_profile_renders_skin_with_hat_layer": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/CapeHead/.analysis/validation/20261129T045209-native-placed-head-listed-hsrjj0hi/result.json",
+    "tree_head": "1d147f4a5d88079c7be2dc00fc8b95bc16a6ff16",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "16374eadfbbf9bd300c86523eb101288af6e8186a99bf6f13b036e0706b5983c",
+    "covers": [
+      "harness:scene-shot:native-placed-head-listed"
+    ],
+    "profile": "scene-shot"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-edge"
+    ],
+    "tests": {
+      "baseline": 2150,
+      "after": 2156,
+      "lost": [],
+      "newly_ignored": [],
+      "added": [
+        "ci/mc-edge::plan::plan_tests::roster_player_info_forwards_the_admitted_login_properties",
+        "ci/mc-edge::profile_store::tests::rows_are_per_connection_so_a_duplicate_or_stale_drop_cannot_cross_them",
+        "ci/mc-edge::server::duplicate_login_tests::refused_duplicate_login_drop_preserves_the_incumbent_roster_properties",
+        "mc-edge::plan::plan_tests::roster_player_info_forwards_the_admitted_login_properties",
+        "mc-edge::profile_store::tests::rows_are_per_connection_so_a_duplicate_or_stale_drop_cannot_cross_them",
+        "mc-edge::server::duplicate_login_tests::refused_duplicate_login_drop_preserves_the_incumbent_roster_properties"
+      ]
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/CapeHead/.analysis/validation/20261129T051622-ledger-promote-n58m9g1p"
+}

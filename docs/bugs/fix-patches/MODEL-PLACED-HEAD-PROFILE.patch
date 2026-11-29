@@ -1,0 +1,745 @@
+diff --git a/crates/mc-edge/src/admin_tests.rs b/crates/mc-edge/src/admin_tests.rs
+index 2e0d73582..cd5c640e7 100644
+--- a/crates/mc-edge/src/admin_tests.rs
++++ b/crates/mc-edge/src/admin_tests.rs
+@@ -83,6 +83,7 @@ fn server_at(dir: &std::path::Path) -> EdgeServer {
+         dashboard: dashboard_state(&cfg),
+         cfg,
+         connections: Arc::new(ConnectionRegistry::new()),
++        profile_properties: Arc::new(crate::profile_store::ProfileProperties::default()),
+         pre_play_addresses: crate::conn_limit::AddressLimiter::new(0, 8),
+         pre_play: Arc::new(PrePlayLimit::new(64)),
+         tick_stats: Arc::new(TickStats::new()),
+@@ -300,6 +301,7 @@ async fn deop_reaches_rejoining_native_session() {
+         new,
+         uuid,
+         "Alex".into(),
++        Vec::new(),
+         "127.0.0.1".parse().unwrap(),
+         mc_core::boundary::ClientSettings {
+             view_distance: 2,
+@@ -337,6 +339,7 @@ async fn deop_reaches_every_registered_session_for_one_uuid() {
+         native,
+         uuid,
+         "Alex".into(),
++        Vec::new(),
+         "127.0.0.1".parse().unwrap(),
+         mc_core::boundary::ClientSettings {
+             view_distance: 2,
+@@ -387,6 +390,7 @@ async fn joining_session_and_deop_keep_native_permission_order() {
+         id,
+         uuid,
+         "Alex".into(),
++        Vec::new(),
+         "127.0.0.1".parse().unwrap(),
+         mc_core::boundary::ClientSettings {
+             view_distance: 2,
+@@ -516,6 +520,7 @@ async fn deop_between_snapshot_and_registration_reaches_native_join() {
+         id,
+         uuid,
+         "Alex".into(),
++        Vec::new(),
+         "127.0.0.1".parse().unwrap(),
+         mc_core::boundary::ClientSettings {
+             view_distance: 2,
+@@ -555,6 +560,7 @@ async fn deop_between_join_submission_and_late_registration_keeps_native_level()
+         id,
+         uuid,
+         subject.into(),
++        Vec::new(),
+         "127.0.0.1".parse().unwrap(),
+         mc_core::boundary::ClientSettings {
+             view_distance: 2,
+diff --git a/crates/mc-edge/src/auth_edge_fence_tests.rs b/crates/mc-edge/src/auth_edge_fence_tests.rs
+index 6109bb004..7731d8ba0 100644
+--- a/crates/mc-edge/src/auth_edge_fence_tests.rs
++++ b/crates/mc-edge/src/auth_edge_fence_tests.rs
+@@ -37,6 +37,7 @@ fn fixture(require_plugin_login: bool) -> (EdgeServer, std::path::PathBuf) {
+         dashboard: dashboard_state(&cfg),
+         cfg,
+         connections: Arc::new(ConnectionRegistry::new()),
++        profile_properties: Arc::new(crate::profile_store::ProfileProperties::default()),
+         pre_play_addresses: crate::conn_limit::AddressLimiter::new(0, 8),
+         pre_play: Arc::new(PrePlayLimit::new(64)),
+         tick_stats: Arc::new(TickStats::new()),
+diff --git a/crates/mc-edge/src/lib.rs b/crates/mc-edge/src/lib.rs
+index f20233b0f..a4c0a2705 100644
+--- a/crates/mc-edge/src/lib.rs
++++ b/crates/mc-edge/src/lib.rs
+@@ -58,6 +58,7 @@ pub mod operator_cli;
+ pub mod plan;
+ pub mod play;
+ mod plugin_loader;
++pub(crate) mod profile_store;
+ pub mod proxy;
+ pub mod recipes;
+ pub mod recorder;
+diff --git a/crates/mc-edge/src/plan/player_changes.rs b/crates/mc-edge/src/plan/player_changes.rs
+index dba605f08..14c2b2fec 100644
+--- a/crates/mc-edge/src/plan/player_changes.rs
++++ b/crates/mc-edge/src/plan/player_changes.rs
+@@ -802,7 +802,16 @@ fn plan_roster(
+                     .map(|player| PlayerInfoEntry {
+                         profile_id: player.uuid,
+                         name: player.name.clone(),
+-                        properties: Vec::new(),
++                        // Vanilla enumerates `ServerPlayer.getGameProfile()`: the login's
++                        // signed `textures` property is what a client decodes its skin,
++                        // cape and elytra from, so it must ride the roster entry. Keyed by
++                        // the session's connection: a UUID alone is shared by a refused
++                        // duplicate login.
++                        properties: viewer
++                            .profile_properties
++                            .as_ref()
++                            .and_then(|store| store.get(player.connection))
++                            .map_or_else(Vec::new, |properties| properties.to_vec()),
+                         listed: true,
+                         latency: 0,
+                         game_mode: i32::from(player.game_mode),
+diff --git a/crates/mc-edge/src/plan/viewer.rs b/crates/mc-edge/src/plan/viewer.rs
+index 1682c92db..f3d78be86 100644
+--- a/crates/mc-edge/src/plan/viewer.rs
++++ b/crates/mc-edge/src/plan/viewer.rs
+@@ -109,6 +109,10 @@ pub struct ViewerState {
+     /// Player-only identity baselines, changed by reliable roster events, not
+     /// per-entity tick work. Authentication may replace a provisional UUID.
+     pub(crate) player_profiles: HashMap<EntityId, uuid::Uuid>,
++    /// Admitted login profile properties by UUID (the pump's view of
++    /// [`crate::profile_store::ProfileProperties`]); `None` in tests keeps the
++    /// pre-forwarding shape, an empty property list per entry.
++    pub(crate) profile_properties: Option<Arc<crate::profile_store::ProfileProperties>>,
+     /// Per entity-plan stamp, not snapshot tick: repeated snapshots are normal.
+     pub(super) plan_stamp: u64,
+     /// Last evaluated snapshot tick, for reconciling a due phase skipped by the pump.
+@@ -211,6 +215,7 @@ impl ViewerState {
+             tracked_entities: HashMap::default(),
+             vehicles: HashMap::default(),
+             player_profiles: HashMap::default(),
++            profile_properties: None,
+             plan_stamp: 0,
+             entity_tick: None,
+             entity_interest: entity_interest::EntityInterest::default(),
+diff --git a/crates/mc-edge/src/plan_tests.rs b/crates/mc-edge/src/plan_tests.rs
+index e2d04087d..45e3bbaa3 100644
+--- a/crates/mc-edge/src/plan_tests.rs
++++ b/crates/mc-edge/src/plan_tests.rs
+@@ -100,6 +100,109 @@ fn authenticated_roster_replaces_a_provisional_player_object_once() {
+     assert!(!is_undelivered(&viewer, entity));
+ }
+ 
++/// MODEL-OPUS-CAPES / MODEL-PLACED-HEAD-PROFILE: the roster entry must carry the
++/// login's signed `textures` property. Vanilla enumerates
++/// `ServerPlayer.getGameProfile()`, and the client decodes its skin, cape, elytra
++/// and the listed-profile head skin from exactly this property; an empty list
++/// leaves every player on the default skin.
++///
++/// The second half is the refused-duplicate shape: a second login of the same profile
++/// (same UUID) registers on its own connection, so neither the active session's entry
++/// nor a teardown of the refused one can cross rows.
++#[test]
++fn roster_player_info_forwards_the_admitted_login_properties() {
++    use mc_protocol::packets::play::PlayerInfoUpdate;
++
++    let mut viewer = viewer_at(1, [8.0, 64.0, 8.0]);
++    let store = Arc::new(crate::profile_store::ProfileProperties::default());
++    let self_uuid = uuid::Uuid::from_u128(1);
++    let other_uuid = uuid::Uuid::from_u128(2);
++    let textures = mc_protocol::packets::login::GameProfileProperty {
++        name: "textures".into(),
++        value: "eyJ0ZXh0dXJlcyI6e30=".into(),
++        signature: Some("c2ln".into()),
++    };
++    store.set(ConnectionId(1), vec![textures.clone()]);
++    viewer.profile_properties = Some(Arc::clone(&store));
++    let roster = PlayerChange::Roster {
++        players: vec![
++            mc_core::dimensions::RosterPlayer {
++                connection: ConnectionId(1),
++                entity: EntityId(1),
++                uuid: self_uuid,
++                name: "Self".into(),
++                game_mode: 0,
++            },
++            mc_core::dimensions::RosterPlayer {
++                connection: ConnectionId(2),
++                entity: EntityId(2),
++                uuid: other_uuid,
++                name: "Other".into(),
++                game_mode: 0,
++            },
++        ]
++        .into(),
++        removed: Arc::from([]),
++    };
++    let packets = plan_player_changes(&[roster], &mut viewer);
++    let update = packets
++        .iter()
++        .find(|packet| packet.id == PlayerInfoUpdate::ID)
++        .expect("roster update is planned");
++    let decoded = PlayerInfoUpdate::decode(&mut &body_of(update)[..]).unwrap();
++    let entry = |uuid: uuid::Uuid| {
++        decoded
++            .entries
++            .iter()
++            .find(|entry| entry.profile_id == uuid)
++            .expect("every roster player is listed")
++    };
++    assert_eq!(
++        entry(self_uuid).properties,
++        vec![textures.clone()],
++        "the admitted login property rides its own tab-list entry"
++    );
++    assert!(
++        entry(other_uuid).properties.is_empty(),
++        "a player without an admitted profile keeps the pre-forwarding shape"
++    );
++
++    // A duplicate login of the same profile on a second connection: the refused session's
++    // row belongs to its own connection, so the active entry keeps its property even after
++    // that connection's teardown.
++    let duplicate = mc_protocol::packets::login::GameProfileProperty {
++        name: "textures".into(),
++        value: "ZHVwbGljYXRl".into(),
++        signature: None,
++    };
++    store.set(ConnectionId(2), vec![duplicate]);
++    store.remove(ConnectionId(2));
++    let packets = plan_player_changes(
++        &[PlayerChange::Roster {
++            players: vec![mc_core::dimensions::RosterPlayer {
++                connection: ConnectionId(1),
++                entity: EntityId(1),
++                uuid: self_uuid,
++                name: "Self".into(),
++                game_mode: 0,
++            }]
++            .into(),
++            removed: Arc::from([]),
++        }],
++        &mut viewer,
++    );
++    let update = packets
++        .iter()
++        .find(|packet| packet.id == PlayerInfoUpdate::ID)
++        .expect("roster update is planned");
++    let decoded = PlayerInfoUpdate::decode(&mut &body_of(update)[..]).unwrap();
++    assert_eq!(
++        decoded.entries[0].properties,
++        vec![textures],
++        "a duplicate login's registration and teardown never touch the active session's row"
++    );
++}
++
+ #[test]
+ fn player_air_supply_is_reliable_own_metadata_without_world_credit() {
+     let mut viewer = viewer_at(1, [8.0, 64.0, 8.0]);
+diff --git a/crates/mc-edge/src/profile_store.rs b/crates/mc-edge/src/profile_store.rs
+new file mode 100644
+index 000000000..ed421a0ea
+--- /dev/null
++++ b/crates/mc-edge/src/profile_store.rs
+@@ -0,0 +1,83 @@
++//! Login profile properties (the signed `textures` payload) kept per session.
++//!
++//! Vanilla's `ServerPlayer.getGameProfile()` carries every property the login
++//! produced and `ServerPlayer` enumerates it into `ClientboundPlayerInfoUpdate`
++//! (`PlayerInfoEntry.fromPlayer`), so a skin, cape or elytra published by the
++//! session service reaches the tab list. The core is a simulation and keeps no
++//! transport profile, so the edge owns that row: registered when the session is
++//! admitted, read by the roster planner, dropped with the connection.
++//!
++//! Keyed by [`ConnectionId`], never by UUID: a refused duplicate login, or an
++//! earlier connection's late teardown, must not touch the active player's row
++//! (`verifyLoginAndFinishConnectionSetup` refuses a duplicate profile before the
++//! session is created, and the roster entry names the connection, not just the
++//! profile).
++use mc_domain::ConnectionId;
++use mc_protocol::packets::login::GameProfileProperty;
++use parking_lot::Mutex;
++use std::collections::BTreeMap;
++use std::sync::Arc;
++
++#[derive(Debug, Default)]
++pub(crate) struct ProfileProperties(Mutex<BTreeMap<ConnectionId, Arc<[GameProfileProperty]>>>);
++
++impl ProfileProperties {
++    /// Store one admitted session's properties. An empty list stores nothing:
++    /// offline logins without forwarding keep the previous shape (no entry).
++    pub(crate) fn set(&self, connection: ConnectionId, properties: Vec<GameProfileProperty>) {
++        let mut rows = self.0.lock();
++        if properties.is_empty() {
++            rows.remove(&connection);
++        } else {
++            rows.insert(connection, Arc::from(properties));
++        }
++    }
++
++    pub(crate) fn get(&self, connection: ConnectionId) -> Option<Arc<[GameProfileProperty]>> {
++        self.0.lock().get(&connection).cloned()
++    }
++
++    pub(crate) fn remove(&self, connection: ConnectionId) {
++        self.0.lock().remove(&connection);
++    }
++
++    #[cfg(test)]
++    pub(crate) fn len(&self) -> usize {
++        self.0.lock().len()
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn texture(name: &str) -> GameProfileProperty {
++        GameProfileProperty {
++            name: "textures".into(),
++            value: name.into(),
++            signature: Some("signature".into()),
++        }
++    }
++
++    #[test]
++    fn rows_are_per_connection_so_a_duplicate_or_stale_drop_cannot_cross_them() {
++        let store = ProfileProperties::default();
++        let (first, second) = (ConnectionId(1), ConnectionId(2));
++        assert!(store.get(first).is_none());
++        store.set(first, vec![texture("first")]);
++        // A second session with the same profile keeps its own row.
++        store.set(second, vec![texture("second")]);
++        assert_eq!(store.get(first).unwrap()[0].value, "first");
++        assert_eq!(store.get(second).unwrap()[0].value, "second");
++        // The earlier connection's teardown removes only its own row.
++        store.remove(first);
++        assert!(store.get(first).is_none());
++        assert_eq!(store.get(second).unwrap()[0].value, "second");
++        // A re-admission replaces the same connection's row; an empty list clears it.
++        store.set(second, vec![texture("third")]);
++        assert_eq!(store.get(second).unwrap()[0].value, "third");
++        store.set(second, Vec::new());
++        assert!(store.get(second).is_none());
++        assert_eq!(store.len(), 0);
++    }
++}
+diff --git a/crates/mc-edge/src/server.rs b/crates/mc-edge/src/server.rs
+index cea2f5086..13da060e8 100644
+--- a/crates/mc-edge/src/server.rs
++++ b/crates/mc-edge/src/server.rs
+@@ -261,6 +261,10 @@ pub struct EdgeServer {
+     pub cfg: EdgeConfig,
+     /// Live connection registry (for pump routing + dashboard roster).
+     pub connections: Arc<ConnectionRegistry>,
++    /// Admitted login profile properties (the signed `textures` payload), keyed by
++    /// player UUID, forwarded into every roster `PlayerInfoUpdate` like vanilla
++    /// `ServerPlayer.getGameProfile()`.
++    pub(crate) profile_properties: Arc<crate::profile_store::ProfileProperties>,
+     pre_play_addresses: crate::conn_limit::AddressLimiter,
+     /// Server-wide cap on concurrent pre-play connections, independent of the
+     /// per-address limits above.
+@@ -493,6 +497,7 @@ impl EdgeServer {
+             wire,
+             cfg,
+             connections,
++            profile_properties: Arc::new(crate::profile_store::ProfileProperties::default()),
+             pre_play_addresses,
+             pre_play,
+             dashboard,
+diff --git a/crates/mc-edge/src/server/connection.rs b/crates/mc-edge/src/server/connection.rs
+index c4e6a62c4..44acd3f02 100644
+--- a/crates/mc-edge/src/server/connection.rs
++++ b/crates/mc-edge/src/server/connection.rs
+@@ -59,16 +59,23 @@ pub(super) async fn admit_native_session(
+     id: ConnectionId,
+     uuid: uuid::Uuid,
+     name: String,
++    properties: Vec<mc_protocol::packets::login::GameProfileProperty>,
+     ip: std::net::IpAddr,
+     settings: mc_core::boundary::ClientSettings,
+ ) -> Result<mc_core::core::PlayerSession, mc_core::CoreError> {
+     let _guard = server.operator_updates.lock().await;
+     server.admin.register(id, uuid, name.clone(), ip);
++    // Vanilla `ServerPlayer.getGameProfile()` keeps the login's properties and the tab-list
++    // entry enumerates them. Registering after the refusal and inside this fence means a
++    // refused duplicate login never reaches the active player's row; the row is keyed by
++    // this connection, so its teardown can only remove its own.
++    server.profile_properties.set(id, properties);
+     let session = server
+         .hub
+         .join_session(id, uuid, name, server.admin.session_level(id), settings);
+     if session.is_err() {
+         server.admin.remove(id);
++        server.profile_properties.remove(id);
+     }
+     drop(_guard);
+     #[cfg(test)]
+@@ -155,7 +162,12 @@ pub(super) async fn handle_connection(
+         .map(|a| a.to_string())
+         .unwrap_or_else(|_| "<unknown>".to_owned());
+     let id = server.connections.alloc_id();
+-    let mut lifecycle = ConnectionLifecycle::new(&server.connections, &server.admin, id);
++    let mut lifecycle = ConnectionLifecycle::new(
++        &server.connections,
++        &server.admin,
++        &server.profile_properties,
++        id,
++    );
+     let cancelled = lifecycle.cancelled.take().expect("one connection owner");
+     let result = tokio::select! {
+         biased;
+@@ -390,7 +402,7 @@ async fn run_connection(
+         .or(stream_peer_ip(&peer))
+         .ok_or_else(|| anyhow::anyhow!("cannot admit player {peer}: remote IP unavailable"))?;
+     lifecycle.native = Some(admit_native_session(
+-        &server, id, outcome.uuid, outcome.name.clone(), ip,
++        &server, id, outcome.uuid, outcome.name.clone(), outcome.properties, ip,
+         mc_core::boundary::ClientSettings {
+             view_distance: view_distance as u8,
+             locale: config_outcome.client_language.clone(),
+diff --git a/crates/mc-edge/src/server/pump.rs b/crates/mc-edge/src/server/pump.rs
+index 8e9a51d65..5c38ab72f 100644
+--- a/crates/mc-edge/src/server/pump.rs
++++ b/crates/mc-edge/src/server/pump.rs
+@@ -377,6 +377,7 @@ pub(super) fn configured_viewer(
+         viewer.recorder = registry.recorders.contains(&connection);
+     }
+     viewer.dimension_type_ids = server.wire.dimension_type_ids;
++    viewer.profile_properties = Some(Arc::clone(&server.profile_properties));
+     if let Some(packets) = crate::recipes::packets_for(&server.hub.current_registry()) {
+         viewer.advancements = Arc::clone(&packets.advancements);
+     }
+diff --git a/crates/mc-edge/src/server_duplicate_login_tests.rs b/crates/mc-edge/src/server_duplicate_login_tests.rs
+index 58edb9fec..bc65b3ea7 100644
+--- a/crates/mc-edge/src/server_duplicate_login_tests.rs
++++ b/crates/mc-edge/src/server_duplicate_login_tests.rs
+@@ -11,13 +11,19 @@ use mc_protocol::packets::configuration::{
+     AcknowledgeFinishConfiguration, ClientboundKnownPacks, ConfigurationDisconnect,
+     FinishConfiguration, ServerboundKnownPacks,
+ };
+-use mc_protocol::packets::play::{LoginPlay, PlayDisconnect};
++use mc_protocol::packets::handshake::{Handshake, NextState};
++use mc_protocol::packets::login::{
++    GameProfileProperty, LoginAcknowledged, LoginPluginRequest, LoginPluginResponse, LoginStart,
++    LoginSuccess, SetCompression,
++};
++use mc_protocol::packets::play::{LoginPlay, PlayDisconnect, PlayerInfoActions, PlayerInfoUpdate};
+ use mc_vanilla::wire_client::Client;
+ 
+ const REASON: &str = "You logged in from another location";
+ const WAIT: Duration = Duration::from_secs(60);
++const VELOCITY_SECRET: &str = "duplicate-profile-test-secret";
+ 
+-fn server(root: &std::path::Path, max_players: u32) -> Arc<EdgeServer> {
++fn server(root: &std::path::Path, max_players: u32, velocity: bool) -> Arc<EdgeServer> {
+     let content = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla");
+     let mut config = mc_core::CoreConfig::new(root.join("world"), 82);
+     config.vanilla_data_dir = Some(content.clone());
+@@ -37,7 +43,11 @@ fn server(root: &std::path::Path, max_players: u32) -> Arc<EdgeServer> {
+     cfg.auth.online_mode = false;
+     let data = crate::server::load_vanilla_data(&cfg).unwrap();
+     let tags = crate::server::load_tags(&cfg, &data).unwrap();
+-    Arc::new(EdgeServer::new(core, data, tags, cfg).unwrap())
++    let mut server = EdgeServer::new(core, data, tags, cfg).unwrap();
++    if velocity {
++        server.velocity = Some(crate::proxy::VelocityForwarding::new(VELOCITY_SECRET).unwrap());
++    }
++    Arc::new(server)
+ }
+ 
+ /// Real listener and connection pipeline plus the pump that routes the core's output.
+@@ -51,17 +61,21 @@ async fn listen(
+         let server = Arc::clone(server);
+         async move {
+             while let Ok((stream, _)) = listener.accept().await {
+-                let server = Arc::clone(&server);
+-                tokio::spawn(async move {
+-                    let slot = server.pre_play.try_acquire().expect("pre-play slot");
+-                    let _ = super::handle_connection(stream, server, slot).await;
+-                });
++                drop(spawn_connection(stream, &server));
+             }
+         }
+     });
+     (addr, vec![pump, accept])
+ }
+ 
++fn spawn_connection(
++    stream: tokio::net::TcpStream,
++    server: &Arc<EdgeServer>,
++) -> tokio::task::JoinHandle<anyhow::Result<()>> {
++    let slot = server.pre_play.try_acquire().expect("pre-play slot");
++    tokio::spawn(super::handle_connection(stream, Arc::clone(server), slot))
++}
++
+ /// Read until a Play disconnect arrives and return its reason bytes.
+ async fn play_disconnect_reason(client: &mut Client, wait: Duration) -> String {
+     let mut frame = client
+@@ -107,7 +121,7 @@ async fn login_held_in_configuration(addr: std::net::SocketAddr, name: &str) ->
+ #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+ async fn newer_login_of_the_same_account_kicks_the_session_in_play_and_reaches_play() {
+     let dir = tempfile::tempdir().unwrap();
+-    let server = server(dir.path(), 20);
++    let server = server(dir.path(), 20, false);
+     let (addr, tasks) = listen(&server).await;
+     let mut first = enter_play(addr, "Dup").await;
+     let _second = enter_play(addr, "Dup").await;
+@@ -126,7 +140,7 @@ async fn newer_login_of_the_same_account_kicks_the_session_in_play_and_reaches_p
+ #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+ async fn late_configuration_finisher_receives_the_duplicate_login_reason() {
+     let dir = tempfile::tempdir().unwrap();
+-    let server = server(dir.path(), 20);
++    let server = server(dir.path(), 20, false);
+     let (addr, tasks) = listen(&server).await;
+     let mut held = login_held_in_configuration(addr, "Dup").await;
+     let mut playing = enter_play(addr, "Dup").await;
+@@ -156,7 +170,7 @@ async fn late_configuration_finisher_receives_the_duplicate_login_reason() {
+ #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+ async fn full_server_refuses_a_same_account_login_before_kicking_the_session_in_play() {
+     let dir = tempfile::tempdir().unwrap();
+-    let server = server(dir.path(), 1);
++    let server = server(dir.path(), 1, false);
+     let (addr, tasks) = listen(&server).await;
+     let mut playing = enter_play(addr, "Dup").await;
+     let mut refused = Client::connect(addr).await.unwrap();
+@@ -186,3 +200,146 @@ async fn full_server_refuses_a_same_account_login_before_kicking_the_session_in_
+     server.hub.shutdown();
+     tasks.into_iter().for_each(|task| task.abort());
+ }
++
++/// Run the real Velocity login, returning each accepted connection's task so the test can
++/// await server-side teardown rather than racing TCP EOF against `ConnectionLifecycle::drop`.
++async fn forwarded_login(
++    listener: &tokio::net::TcpListener,
++    server: &Arc<EdgeServer>,
++    name: &str,
++    uuid: uuid::Uuid,
++    property: &GameProfileProperty,
++) -> (Client, tokio::task::JoinHandle<anyhow::Result<()>>) {
++    use mc_protocol::codec::WriteMc;
++
++    let addr = listener.local_addr().unwrap();
++    let mut client = Client::connect(addr).await.unwrap();
++    let (stream, _) = listener.accept().await.unwrap();
++    let task = spawn_connection(stream, server);
++    client
++        .write_packet(&Handshake {
++            protocol_version: mc_protocol::PROTOCOL_VERSION,
++            server_address: "127.0.0.1".into(),
++            server_port: addr.port(),
++            next_state: NextState::Login,
++        })
++        .await
++        .unwrap();
++    client
++        .write_packet(&LoginStart {
++            name: name.into(),
++            player_uuid: uuid::Uuid::nil(),
++        })
++        .await
++        .unwrap();
++    let request: LoginPluginRequest = client.read_typed().await.unwrap();
++    assert_eq!(request.channel.as_str(), crate::proxy::CHANNEL);
++    let mut body = Vec::new();
++    body.write_varint(i32::from(crate::proxy::MAX_FORWARDING_VERSION));
++    body.write_string("127.0.0.1", 255).unwrap();
++    body.write_uuid(uuid);
++    body.write_string(name, 16).unwrap();
++    body.write_varint(1);
++    body.write_string(&property.name, 32_767).unwrap();
++    body.write_string(&property.value, 32_767).unwrap();
++    body.write_bool(false);
++    let mut data = crate::proxy::hmac_sha256(VELOCITY_SECRET.as_bytes(), &body).to_vec();
++    data.extend_from_slice(&body);
++    client
++        .write_packet(&LoginPluginResponse {
++            message_id: request.message_id,
++            successful: true,
++            data,
++        })
++        .await
++        .unwrap();
++    let compression: SetCompression = client.read_typed().await.unwrap();
++    client.set_compression(mc_protocol::frame::Compression::Threshold(
++        usize::try_from(compression.threshold).unwrap(),
++    ));
++    let success: LoginSuccess = client.read_typed().await.unwrap();
++    assert_eq!(success.uuid, uuid);
++    assert_eq!(success.properties, std::slice::from_ref(property));
++    client.write_packet(&LoginAcknowledged).await.unwrap();
++    (client, task)
++}
++
++async fn roster_properties(client: &mut Client, uuid: uuid::Uuid) -> Vec<GameProfileProperty> {
++    tokio::time::timeout(WAIT, async {
++        loop {
++            let mut frame = client
++                .wait_for_frame_id_with_timeout(PlayerInfoUpdate::ID, WAIT)
++                .await
++                .unwrap();
++            let update = PlayerInfoUpdate::decode(&mut frame.body).unwrap();
++            if update.actions == PlayerInfoActions::minimal_add_player()
++                && let Some(entry) = update.entries.into_iter().find(|entry| entry.profile_id == uuid)
++            {
++                return entry.properties;
++            }
++        }
++    })
++    .await
++    .expect("a fresh tab-list entry for the incumbent")
++}
++
++#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
++async fn refused_duplicate_login_drop_preserves_the_incumbent_roster_properties() {
++    let dir = tempfile::tempdir().unwrap();
++    let server = server(dir.path(), 2, true);
++    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
++    let pump = crate::server::spawn_pump(Arc::clone(&server)).unwrap();
++    let incumbent_uuid = uuid::Uuid::from_u128(1);
++    let textures = |value: &str| GameProfileProperty {
++        name: "textures".into(),
++        value: value.into(),
++        signature: None,
++    };
++    let p1 = textures("aW5jdW1iZW50");
++    let p2 = textures("ZHVwbGljYXRl");
++    let (mut incumbent, incumbent_task) =
++        forwarded_login(&listener, &server, "Dup", incumbent_uuid, &p1).await;
++    incumbent.drive_configuration().await.unwrap();
++
++    // Fill the second slot and capture what an independent client sees before the refusal.
++    let (mut before, before_task) =
++        forwarded_login(&listener, &server, "Observer", uuid::Uuid::from_u128(2), &p1).await;
++    before.drive_configuration().await.unwrap();
++    let before_properties = roster_properties(&mut before, incumbent_uuid).await;
++
++    let (mut refused, refused_task) =
++        forwarded_login(&listener, &server, "Dup", incumbent_uuid, &p2).await;
++    let mut frame = refused
++        .wait_for_frame_id_with_timeout(ConfigurationDisconnect::ID, WAIT)
++        .await
++        .expect("the full server refuses the duplicate after successful Login");
++    let refusal = ConfigurationDisconnect::decode(&mut frame.body).unwrap();
++    assert!(String::from_utf8_lossy(&refusal.reason_nbt).contains("The server is full!"));
++    tokio::time::timeout(WAIT, refused_task)
++        .await
++        .expect("the refused connection finishes teardown")
++        .unwrap()
++        .expect("the refusal exits normally");
++
++    // Free one slot and use a fresh client with no cached roster or buffered pre-refusal frame.
++    drop(before);
++    let _ = tokio::time::timeout(WAIT, before_task).await.unwrap().unwrap();
++    let (mut after, after_task) =
++        forwarded_login(&listener, &server, "NewObserver", uuid::Uuid::from_u128(3), &p1).await;
++    after.drive_configuration().await.unwrap();
++    let after_properties = roster_properties(&mut after, incumbent_uuid).await;
++    // Compare two wire observations so disabling forwarding on both sides is not a false
++    // lifecycle failure. The separate roster forwarding test requires the property to be sent.
++    eprintln!(
++        "incumbent roster before refusal: {before_properties:?}; after Drop: {after_properties:?}"
++    );
++    assert_eq!(
++        after_properties, before_properties,
++        "refusing and dropping the duplicate must not replace or erase the incumbent's properties"
++    );
++
++    server.hub.shutdown();
++    pump.abort();
++    incumbent_task.abort();
++    after_task.abort();
++}
+diff --git a/crates/mc-edge/src/server_lifecycle.rs b/crates/mc-edge/src/server_lifecycle.rs
+index c3f656f05..cfcae8189 100644
+--- a/crates/mc-edge/src/server_lifecycle.rs
++++ b/crates/mc-edge/src/server_lifecycle.rs
+@@ -4,6 +4,8 @@ use super::{ConnectionId, ConnectionRegistry};
+ pub(super) struct ConnectionLifecycle<'a> {
+     registry: &'a ConnectionRegistry,
+     admin: &'a crate::admin::Admin,
++    /// Login profile properties registered for this session, dropped with it.
++    profiles: &'a crate::profile_store::ProfileProperties,
+     id: ConnectionId,
+     pub(super) cancelled: Option<tokio::sync::oneshot::Receiver<&'static str>>,
+     pub(super) native: Option<mc_core::core::PlayerSession>,
+@@ -14,6 +16,7 @@ impl<'a> ConnectionLifecycle<'a> {
+     pub(super) fn new(
+         registry: &'a ConnectionRegistry,
+         admin: &'a crate::admin::Admin,
++        profiles: &'a crate::profile_store::ProfileProperties,
+         id: ConnectionId,
+     ) -> Self {
+         let (close, cancelled) = tokio::sync::oneshot::channel();
+@@ -21,6 +24,7 @@ impl<'a> ConnectionLifecycle<'a> {
+         Self {
+             registry,
+             admin,
++            profiles,
+             id,
+             cancelled: Some(cancelled),
+             native: None,
+@@ -46,6 +50,7 @@ impl Drop for ConnectionLifecycle<'_> {
+         // The native session owns a reserved FIFO Leave credit: no await,
+         // retry loop, or full-queue failure is possible during cancellation.
+         drop(self.native.take());
++        self.profiles.remove(self.id);
+         self.admin.remove(self.id);
+         self.registry.finish(self.id);
+     }
+diff --git a/crates/mc-edge/src/server_lifecycle_tests.rs b/crates/mc-edge/src/server_lifecycle_tests.rs
+index 21df441e0..c59ae05b4 100644
+--- a/crates/mc-edge/src/server_lifecycle_tests.rs
++++ b/crates/mc-edge/src/server_lifecycle_tests.rs
+@@ -178,7 +178,8 @@ fn closing_slot_is_released_only_after_lifecycle_cleanup() {
+     let admin = crate::admin::Admin::open(dir.path()).unwrap();
+     let registry = ConnectionRegistry::new();
+     let id = registry.joining_id();
+-    let lifecycle = ConnectionLifecycle::new(&registry, &admin, id);
++    let profiles = crate::profile_store::ProfileProperties::default();
++    let lifecycle = ConnectionLifecycle::new(&registry, &admin, &profiles, id);
+     registry.remove(id);
+     let next = registry.alloc_id();
+     assert!(
+@@ -319,8 +320,9 @@ async fn delivery_close_wakes_owner_and_aborts_pending_writer() {
+     let (ready, waiting) = tokio::sync::oneshot::channel();
+     let task_registry = Arc::clone(&registry);
+     let task_admin = Arc::clone(&admin);
++    let profiles = crate::profile_store::ProfileProperties::default();
+     let owner = tokio::spawn(async move {
+-        let mut lifecycle = ConnectionLifecycle::new(&task_registry, &task_admin, id);
++        let mut lifecycle = ConnectionLifecycle::new(&task_registry, &task_admin, &profiles, id);
+         lifecycle.writer = Some(writer);
+         let cancelled = lifecycle.cancelled.take().unwrap();
+         ready.send(()).unwrap();
+@@ -360,8 +362,9 @@ async fn task_cancellation_releases_admission_admin_and_writer() {
+     let (ready, waiting) = tokio::sync::oneshot::channel();
+     let task_registry = Arc::clone(&registry);
+     let task_admin = Arc::clone(&admin);
++    let profiles = crate::profile_store::ProfileProperties::default();
+     let task = tokio::spawn(async move {
+-        let mut lifecycle = ConnectionLifecycle::new(&task_registry, &task_admin, id);
++        let mut lifecycle = ConnectionLifecycle::new(&task_registry, &task_admin, &profiles, id);
+         lifecycle.writer = Some(writer);
+         ready.send(()).unwrap();
+         std::future::pending::<()>().await;
+@@ -390,7 +393,8 @@ fn an_ordinary_lifecycle_drop_records_no_close_cause() {
+     let admin = crate::admin::Admin::open(dir.path()).unwrap();
+     let registry = ConnectionRegistry::new();
+     let id = registry.joining_id();
+-    drop(ConnectionLifecycle::new(&registry, &admin, id));
++    let profiles = crate::profile_store::ProfileProperties::default();
++    drop(ConnectionLifecycle::new(&registry, &admin, &profiles, id));
+     let causes = registry.close_causes();
+     assert!(
+         causes.is_empty(),
+diff --git a/crates/mc-edge/src/transfer_tests.rs b/crates/mc-edge/src/transfer_tests.rs
+index e90cbc5bc..f454fe0ed 100644
+--- a/crates/mc-edge/src/transfer_tests.rs
++++ b/crates/mc-edge/src/transfer_tests.rs
+@@ -32,6 +32,7 @@ fn fixture() -> (EdgeServer, std::path::PathBuf) {
+         dashboard: dashboard_state(&cfg),
+         cfg,
+         connections: Arc::new(ConnectionRegistry::new()),
++        profile_properties: Arc::new(crate::profile_store::ProfileProperties::default()),
+         pre_play_addresses: crate::conn_limit::AddressLimiter::new(0, 8),
+         pre_play: Arc::new(PrePlayLimit::new(64)),
+         tick_stats: Arc::new(TickStats::new()),

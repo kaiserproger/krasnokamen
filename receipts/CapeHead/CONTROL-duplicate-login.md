@@ -16,12 +16,14 @@ Commands ran via Main's `tools/dev/mem-run.sh -m 12G`. The first two arms used `
 
 Raw logs in `.analysis/capehead-duplicate-login/`: `lifecycle-reversed.log`, `forwarding-disabled.log`, `candidate.log`, `lifecycle-candidate.log`.
 
-## Placed-head promotion handoff
+## Placed-head promotion
 
-The ownership move in `server/connection.rs` invalidates the old scene fix patch's `outcome.properties.clone()` context. The placed-head row now names `966df15d400164571c636b0b9d15d0d2c4b82555896c71e68959d263272b5370`, the updated non-test diff against `87aa84478`. The pre-image is unchanged. Use `.analysis/capehead-duplicate-login/placed-head-fix.patch` (`git apply --reverse --check` passed), or regenerate from the branch root:
+The [whole fix patch](../../docs/bugs/fix-patches/MODEL-PLACED-HEAD-PROFILE.patch) includes the test-fixture hunks so the ledger's whole-reversal guard can compile both trees. The split non-test digest is `966df15d400164571c636b0b9d15d0d2c4b82555896c71e68959d263272b5370`, against the unchanged `87aa84478` pre-image. It reverses the edge's profile store, session registration and teardown wiring, and roster forwarding; the graphical control runs that non-test split against the registered reversed-tree pin.
 
 ```sh
-git diff 87aa84478 HEAD -- crates/mc-edge ':!**/*tests.rs'
+git diff 87aa84478..1d147f4a5d -- crates/mc-edge
 ```
 
-This wire test complements the existing graphical proving ref `native-placed-head-listed` / `head_listed_published_skin`; it is not a replacement. The placed-head row stays open for Main's promotion. Set `KRASNOKAMEN_LEDGER_ROOT` to this worktree and unset `KRASNOKAMEN_SERVER_BINARY` when running the promote so its control selects the registered reversed-tree pin.
+`head_listed_published_skin` is the proving assertion: the reversed server cannot publish the listed profile's skin, and the restored server can. The client render test seeds an already-resolved skin and checks the head/hat geometry without a server; the core test checks block-entity item components without edge transport. Both are non-proving refs and passed on both arms. The new duplicate-login wire test separately proves lifecycle isolation.
+
+The first promotion with the whole patch failed at `ledger-7-client-metadata.log:2`: ``error: could not find `Cargo.toml` in `/run/media/kaiserroman/games/solaris-work/qa-armada/template-data` or any parent directory``. The corrected run sourced `env.sh` and then set `KRASNOKAMEN_CLIENT_ROOT` to the `CapeHeadClient` source worktree at `ff677dfca12f`; it kept the content paths and client pin at their original values. With `KRASNOKAMEN_LEDGER_ROOT` set to CapeHead and `KRASNOKAMEN_SERVER_BINARY` unset, the [promotion](../../docs/bugs/promotions/MODEL-PLACED-HEAD-PROFILE.json) passed. The control's `ledger-8-client-listed_player_head_profi.log:22` and restore's `ledger-13-client-listed_player_head_profi.log:19` both read `test entities::render_blocks::village_tests::listed_player_head_profile_renders_skin_with_hat_layer ... ok`.
