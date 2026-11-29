@@ -13,7 +13,7 @@ and copper golem statues also copied only that text.
 The 2026-11-26 design review returned amend. This candidate moves the retained component across
 the item/entity boundary; see receipts/StyledNames/LEDGER.md."""
 regression = ["cargo:mc-core:leash::tests::a_styled_name_tag_keeps_its_style_on_the_named_entity"]
-fix_commit = "2102a231cf5a254ac95da55b49e7760b646553a3"
+fix_commit = "patch:4ba2195aca372d3a97354d63d9a666ea25a23cb55c326de202e376d3b117cd15"
 repro_check = """Apply a name tag carrying {text:"Bessie",color:"red"} to a cow.
 The old action names the cow but loses the color ("the tag's style reaches the entity", exit 101).
 The registered check passes with the full component in the live entity and its checkpoint.

@@ -11,7 +11,7 @@ appearance, checkpoint, journal and OptionalComponent representation for the adm
 See receipts/StyledNames/LEDGER.md."""
 repro = "source"
 regression = ["cargo:mc-core:command_summon::tests::summon_keeps_styled_custom_name_component"]
-fix_commit = "a29f54283df5086a7fadff0ae5084766d6c82af3"
+fix_commit = "patch:52f3185153d47550aad00ccc9693da8ddcf02e8708901ac7999744059df7dce4"
 failing_first = "reported"
 repro_check = """Run /summon cow ~ ~ ~ {CustomName:{text:'NamedCow',color:'red'}}.
 Pre-fix: zero spawns, with "Unsupported CustomName text component" sent to the caller

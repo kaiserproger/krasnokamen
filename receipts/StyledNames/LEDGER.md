@@ -3,7 +3,73 @@
 Base: `4d6c584cde7df2b3e1f188dbfa4add8235f58de3`; branch: `wt/StyledNames`.
 All three rows remain open for Main's review and promotion.
 
-## Rows
+## Review amendment and isolated controls
+
+Tested candidate `99cc0c5edc7d1b62234529a41a56a025c0b82734`. A component no
+longer needs a renderable server-side string: keybind, score, selector, NBT
+and object content keep their NBT. Keybind import and summon, score journal
+serde without a text projection, translated name-tag use, named spawn-egg
+restart and named minecart placement now have coverage. The plain-name WAL
+and region restart test is restored alongside a separate styled-name restart
+test.
+
+Each pair below ran the same `cargo test -p mc-core --lib <full-test-name>
+-- --exact --nocapture` through Main's `mem-run.sh -m 12G`. Only the named
+production hunk was reversed. The tracked diff was empty before each
+reversal and again before its restore test. Local logs are
+`.analysis/styled-names/amendment/<label>-{red,green}.log`.
+
+| Label / registered test | Only change reversed | Control tracked diff SHA-256 | Red → restore |
+|---|---|---|---|
+| `import` / `core::capture::tests::an_imported_styled_custom_name_is_not_dropped` | `664f0f723a79001df3c469e06963d898dfc85b03`, only the native reader | `6335cfcc6cfb51722b7932e25dfda92b90939b3aa2b0595059bbce97b3ab93ab` | 101, missing compound name → 0, exact component |
+| `tag` / `leash::tests::a_styled_name_tag_keeps_its_style_on_the_named_entity` | Exact `leash::apply` hunk from `2102a231cf`; retained name-tag admission and all other transfer fixes | `dc84670c4b8b29bfc04aad17145049aad63bf38e905df55eb63e040f14ad6eea` | 101, text present but style missing → 0, full style |
+| `summon` / `command_summon::tests::summon_keeps_styled_custom_name_component` | Exact `authored_fields` hunk from `a29f54283d`; retained the decoder and other fixes | `102a7bdb6449d26b2716b5262c77835b12a16969814c33bf43807684bb66f969` | 101, unsupported component and 0 of 1 spawns → 0, one spawn with the full component |
+
+The tag and summon ledger refs use `patch:` mode because the whole historical
+commits no longer reverse after the amendment. Supply the corresponding
+`docs/bugs/fix-patches/<ROW>.patch` as `--fix-patch` to promotion. Both patches
+came directly from the historical fix diffs above; the harness's non-test
+patch filter returned the same bytes and SHA-256 as each committed file.
+
+Additional restore commands used `cargo test -p <crate> --lib <filter>`,
+serially through the same runner. All exited 0 on the clean code candidate:
+
+| Crate | Filter | Passed |
+|---|---|---:|
+| `mc-core` | `core::capture::tests` | 3 |
+| `mc-core` | `leash::tests` | 6 |
+| `mc-core` | `command_summon::tests` | 70 |
+| `mc-core` | `spawn_egg::tests` | 5 |
+| `mc-core` | `minecart_places_only_on_rail_and_follows_curves_and_slopes` | 1 |
+| `mc-core` | `automation_regression_vehicle_placement` | 1 |
+| `mc-core` | `dispenser_bucket_actions_commit_block_and_remainder_together` | 1 |
+| `mc-data` | `text_component::tests` | 6 |
+| `mc-protocol` | `styled_custom_name_keeps_optional_component_wire_payload` | 1 |
+
+### Vanilla 26.3 TCP oracle
+
+[Capture probe](capture-vanilla-wire.py) ran with the local 26.3 `server.jar`
+(SHA-256 `d052f14d7a173734fba553711e5b570162e2f2a313267ee31a21b975a679be64`)
+and Temurin Java 25 through the 12 GiB runner. The server listened only on
+loopback with compression disabled. A minimal client joined, acknowledged
+teleport and its initial chunk batch, then read three server-emitted
+`SetEntityData` frames after console edits of armor stand entity 2.
+
+```text
+plain   id=0x65 payload=02020601080009506c61696e57697265050801090341a000000f0010ff
+styled  id=0x65 payload=020206010a080005636f6c6f72000372656408000474657874000a5374796c65645769726500ff
+keybind id=0x65 payload=020206010a080005636f6c6f7200037265640800076b657962696e64000d6b65792e696e76656e746f727900ff
+exit=0
+```
+
+The Rust check independently constructs and encodes each packet, compares every
+byte with the captured payload, and decodes the captured payload back to that
+value. The plain name remains anonymous NBT `TAG_String`, as the pre-fix
+literal writer emitted. This verifies bytes on the wire, not client rendering.
+
+## Initial implementation (historical)
+
+### Rows
 
 | Row | Reproduction and pre-fix root cause | Fix commit | Control → restore |
 |---|---|---|---|
@@ -20,7 +86,7 @@ control with just the constructor adapted to the shared name type. Reversing
 the whole shared representation instead would remove an API the other fixes
 use. Keep the individual fix commits when integrating.
 
-## Scoped runs
+### Scoped runs
 
 All cargo commands ran serially through Main's `tools/dev/mem-run.sh -m 12G`,
 with `set -o pipefail` and each invocation's own exit status. Full local logs
@@ -55,7 +121,7 @@ styled name. The wire check decoded fixed OptionalComponent bytes and re-encoded
 the identical payload. The old string serde form and bare `/summon` literal
 were also tested. No client rendering or ledger promotion was run.
 
-## Vanilla 26.3 oracle
+### Vanilla 26.3 Anvil oracle
 
 The retained local server logs in `/tmp/stylednames-probe/run*/logs/latest.log`
 show the 26.3 jar accepted the styled literal and returned
@@ -70,7 +136,7 @@ In zlib chunk `(0,0)` the decompressed byte at offset 561 is `TAG_Compound`,
 with the named `CustomName` containing `color=red` and `text=Styled`. This
 checks the fixture shape against actual Anvil data, not the project's writer.
 
-## Inherited changes
+### Inherited changes
 
 - Kept the structured name, journal image/delta and budget, checkpoint NBT,
   and compatibility with older plain name records. Kept the render wire

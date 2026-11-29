@@ -61,9 +61,10 @@ fixed ledger rows that point to a promotion with a real-client receipt
 | Native client, singleplayer | Native-gated | 2026-11-28 `native-zombie-limb-uv`, `native-giant-limb-uv`, `native-pane-gui`, `native-entity-camel-husk`, `native-crossbow-pose`; 2026-11-27 `native-model-layers`; 2026-11-25 `native-sp-slow-machine` | `native-model-layers`: 101/101; `native-sp-slow-machine`: 15/15. 41 rows on client presentation. RC5 assets: see [Release](#release) |
 | Joins under load | Native-gated | 2026-11-24 `join-lag-gate` | 3/3, 23 passing runs. Measured numbers: [profiles](performance/PROFILES.md) |
 
-**Tested:** Entity `CustomName` retains styled literals when summoned, imported
-from Anvil, or applied with a name tag. Scoped tests cover journal replay,
-checkpoint/reopen, armor stand drops, and the entity metadata wire payload.
+**Tested:** Entity `CustomName` retains styled components when summoned,
+imported from Anvil, or transferred from a name tag, spawn egg or vehicle.
+Tests cover plain and styled WAL/Anvil reopen, and compare plain, styled and
+keybind metadata with packets captured from a local vanilla 26.3 server.
 See the [styled names receipt](../receipts/StyledNames/LEDGER.md).
 
 ## Coverage by client
