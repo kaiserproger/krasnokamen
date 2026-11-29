@@ -1,0 +1,65 @@
+{
+  "id": "CLIENT-BELL-AUTHORED-SILHOUETTE",
+  "verdict": "promoted",
+  "fix_commit": "client:0941b137f48d117777b4d0090901c7adcca4386b",
+  "fix_commit_full": "0941b137f48d117777b4d0090901c7adcca4386b",
+  "promoted_at": "2026-11-29T07:49:01+00:00",
+  "tree_head": "42275d17e6630599d14db980f14ac626719d5569",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "client_fix": true,
+  "control_tree": "client",
+  "control": "client_receipt_pair",
+  "negative_control": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/ClientScenePromote/.analysis/validation/20261129T074705-native-bell-wall-uv-agbaak1b/result.json",
+    "client_head": "154fe6707594149c796fa774d5a4c52b8a22bc5b",
+    "server_binary_sha256": "a328b6516a6ed0ee5fefcdf6356349dde3216787abe8e16512ce1e2d6adac49b",
+    "red": [
+      "harness:scene-shot:native-bell-wall-uv"
+    ],
+    "states": {
+      "harness:scene-shot:native-bell-wall-uv": "red"
+    }
+  },
+  "restored": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/ClientScenePromote/.analysis/validation/20261129T074644-native-bell-wall-uv-gnvvg4w8/result.json",
+    "client_head": "0941b137f48d117777b4d0090901c7adcca4386b",
+    "server_binary_sha256": "a328b6516a6ed0ee5fefcdf6356349dde3216787abe8e16512ce1e2d6adac49b",
+    "green": [
+      "harness:scene-shot:native-bell-wall-uv"
+    ],
+    "states": {
+      "harness:scene-shot:native-bell-wall-uv": "green"
+    },
+    "tree_head": "42275d17e6630599d14db980f14ac626719d5569",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/ClientScenePromote/.analysis/validation/20261129T074644-native-bell-wall-uv-gnvvg4w8/result.json",
+    "client_head": "0941b137f48d117777b4d0090901c7adcca4386b",
+    "server_binary_sha256": "a328b6516a6ed0ee5fefcdf6356349dde3216787abe8e16512ce1e2d6adac49b",
+    "green": [
+      "harness:scene-shot:native-bell-wall-uv"
+    ],
+    "states": {
+      "harness:scene-shot:native-bell-wall-uv": "green"
+    },
+    "tree_head": "42275d17e6630599d14db980f14ac626719d5569",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "client_control_delta": {
+    "fix_patch_id": "6d99400611b21075769b572e9e12436b687a4446",
+    "paths": [
+      "assets/krasnokamen/models/entity/bell.json"
+    ]
+  },
+  "candidate_refs": {
+    "client:krasnokamen-client:entities::krasnokamen_models::tests::bell_wall_texels_follow_the_clean_control_orientation": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/ClientScenePromote/.analysis/validation/20261129T074813-ledger-promote-lfcve7wk"
+}
