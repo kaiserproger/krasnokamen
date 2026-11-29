@@ -475,7 +475,9 @@ seed = 81
             client_process, client_log = runtime.start_client(
                 game_dir=artifact / "game", log_path=artifact / "client.log", token=token,
                 mcp_port=mcp_port, username=username, display=display,
-                client_profile="vanilla" if ctx.scenario_id == "java-v2-p5-shift-double-click" else None,
+                platform="fabric" if ctx.scenario_id == "java-blocking-attack" else None,
+                client_profile=("loader" if ctx.scenario_id == "java-blocking-attack"
+                                else "vanilla" if ctx.scenario_id == "java-v2-p5-shift-double-click" else None),
                 window_size=(640, 480) if ctx.scenario_id == "java-v2-p5-shift-double-click" else None)
             if ctx.scenario_id == "java-v2-p5-shift-double-click":
                 agent_jar = runtime._agent_jar_path()
@@ -496,6 +498,10 @@ seed = 81
             require_tools(tools, {"minecraft_connect"}, kind)
             runtime.wait_client_ready_for_connect(mcp, startup_timeout)
             mcp.call_tool("minecraft_connect", {"server_addr": client_address})
+            if ctx.scenario_id == "java-blocking-attack":
+                from ..loader import confirm_loader_permission
+
+                evidence["loader_permission"] = confirm_loader_permission(mcp, startup_timeout, port)
         play = mcp.call_tool("minecraft_wait_for_play", {"timeout_seconds": startup_timeout})
         if not play.get("in_play"):
             raise RuntimeError(f"{kind} client did not enter Play: {play}")
