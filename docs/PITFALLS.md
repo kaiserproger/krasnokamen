@@ -21,6 +21,45 @@ optimized tree existed, so the control compared two states of the same optimized
 the pre-fix state. Check ancestry, not just the diff: the control's parent must be an ancestor of
 the tree that already contains the fix.
 
+**A promotion ran on a moving tree and was refused after its whole build.**
+Three promotes on 2026-11-29 captured Main's head, then Main merged another
+lane while their control compiled, and `ledger promote` refused with "the tree
+being promoted changed while its control ran". Each retry cost a full build.
+Run every promote in its own frozen worktree (`tools/dev/wt-new Main<Row>Promote
+<tree>`) and merge Main only after it returns; for a client-surface row the
+green receipt's tree *and* its server binary's tree must both equal that frozen
+head, so pin the server after the last row-docs commit, not before. Check: the
+receipt's `tree_head` equals `git rev-parse HEAD` of the promote worktree.
+
+**A full production reversal could not compile, so the control never ran.**
+On 2026-11-29 the charcoal and F5 reversals removed types or signatures that
+HEAD's retained tests still use (`Product::Charcoal`, the seven-argument
+`pickup_point`). A fix-only control keeps the new API and reverses only the
+hunks that carry the observed behaviour (charcoal: the `Product::TENDED`
+scheduling list; F5: the detached-builder carry read), with every a/-side line
+still taken from the real preimage. If the narrow reversal does not flip the
+assertion, name the hunk that carries the behaviour instead of widening the
+patch until it flips. Check: the reversed tree compiles *and* the row's ref
+fails at its own assertion.
+
+**A red test was not counted because of how it failed.** A custom `panic!` or
+an `.unwrap()` inside a test is classified `unknown`/`fixture`, not an
+assertion, so the promote refused even though the log showed the original
+symptom (2026-11-29, F5's 85 % stall and the clock drill's unwrap). Either
+assert explicitly instead of unwrapping, or map the ref to its panic location
+in the row — and write that map as an **inline** table
+(`proving_assertions = { "<full ref>" = "path/to/test.rs:line" }`) under
+`[[bug]]`: a trailing `[bug.proving_assertions]` subtable swallows the
+`promotion` key the stamper appends, so the row silently stayed open after a
+"promoted" verdict. Check after every promote: `status` in the row file, not
+the verdict line alone.
+
+**A first birth was cited as proof of a second-birth fix.** The 2026-11-29
+civilization run's 5 → 6 residents was the same first birth the pre-fix tree
+produced, so it exercised nothing the courtship fix changed. An observation
+only counts for a fix if the pre-fix tree could not produce it. Check: the
+receipt names what the pre-fix tree did in the same situation.
+
 **Controls that could not fail were counted as negative controls.** Three
 battle promotions (2026-11-24) were rejected because their counters incremented
 only on the reverted side or their assertions were constant on every tree; a
