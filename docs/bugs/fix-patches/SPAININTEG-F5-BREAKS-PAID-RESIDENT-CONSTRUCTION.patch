@@ -1,0 +1,63 @@
+diff --git a/crates/mc-core/src/plugin_structures/settlement_builds.rs b/crates/mc-core/src/plugin_structures/settlement_builds.rs
+index d0630219848d78a01e5f9b1cb4eefee7f357783f..43e3053c41d91c3af44b782fc25207b55fcb578f 100644
+--- a/crates/mc-core/src/plugin_structures/settlement_builds.rs
++++ b/crates/mc-core/src/plugin_structures/settlement_builds.rs
+@@ -1779,6 +1779,10 @@ struct HaulPlan {
+     bill: Vec<(u32, u32)>,
+ }
+ 
++/// The bound builder's bill and plan against `carry`. The load is handed in,
++/// never loaded back by uuid: the brain selects a builder's route while the
++/// villager is detached from its entity row, so the canonical carry load
++/// answers NotFound exactly where the route is needed.
+ fn haul_plan_for(
+     state: &TickState,
+     id: SettlementId,
+@@ -1786,7 +1790,6 @@ fn haul_plan_for(
+     handle: &str,
+     carry: &[mc_data::ItemStack],
+ ) -> Result<HaulPlan, Failure> {
+-    let carry = inventory::load(state, &inventory::Endpoint::VillagerCarry { uuid })?;
+     let ledger = ledger(state)?;
+     // Only the builder bound to this project hauls for it, and only against
+     // that project's remaining bill (S1b/S2: carry is per project).
+@@ -1813,12 +1816,12 @@ fn haul_plan_for(
+             ))
+         })
+         .collect::<Result<Vec<_>, Failure>>()?;
+-    for stack in carry.slots.iter().filter(|stack| stack.count > 0) {
++    for stack in carry.iter().filter(|stack| stack.count > 0) {
+         if let Some((_, count)) = bill.iter_mut().find(|(item, _)| *item == stack.item_id) {
+             *count = count.saturating_sub(stack.count as u32);
+         }
+     }
+-    let mut plan = haul_plan(state, record, &carry.slots);
++    let mut plan = haul_plan(state, record, carry);
+     crate::settlements::construction::order_storage_haul(state, id, &project.blueprint, &mut plan);
+     Ok(HaulPlan { plan, bill })
+ }
+@@ -2232,7 +2235,8 @@ impl Pickup {
+ 
+ /// Prefer bank stock or bank crafting only when this builder's real haul from
+ /// that bank is admissible; the one-unit craft probe ignores reservations and
+-/// the shared wood account.
++/// the shared wood account. `carry` is the builder's load as handed to the
++/// planning path (the brain holds it detached from the entity row).
+ pub(crate) fn bank_admissible(
+     state: &TickState,
+     id: SettlementId,
+@@ -2289,6 +2293,14 @@ pub(crate) fn pickup_point(
+             if bank_admissible(state, id, uuid, handle, position, item, carry) {
+                 return Some(Pickup::bank(position));
+             }
++            // An inadmissible bank still names a destination when no debtor can
++            // pay: the fetch runs and records its own refusal, so a full carry
++            // or a reserve shortfall stays a named stall reason instead of
++            // "nowhere to go".
++            if let Some((donor, at)) = released_carry::pickup_point(state, id, item, origin) {
++                return Some(Pickup::debtor(donor, at));
++            }
++            return Some(Pickup::bank(position));
+         }
+     }
+     released_carry::pickup_point(state, id, item, origin)
