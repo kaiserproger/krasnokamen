@@ -44,3 +44,16 @@ Both runs used clean core `2614320878c8b9d28b823d951b92cddb7c6b334a`, the same s
 | Fixed | `20261129T055444-native-shulker-box-uv-6wjb6w90` | passed | 88.3 / 101.7 |
 
 Exploratory frames: `20261129T055253-scene-shot-aja8qv_8`, `20261129T055312-scene-shot-73o0qlxk`. Scoped scene tests listed above passed again (5 tests) on `2614320878`. These are not promotable receipts: the adapted control is dirty, the original integration fix bundles unrelated changes, the scene server was not ledger-built, and this evidence commit changes core HEAD. Row remains open.
+
+## MODEL-OPUS-4
+
+`harness:scene-shot:native-double-chest-lid` captures both halves of a closed double chest from above. The inspected control image shows dark inner-plank texels on both lid tops; the fixed image shows the bright outer planks. The check compares each lid's red mean against the chest front, not the open underside.
+
+Both runs used clean core `239b8ff93d4a14d7e2ff4adfad9a7434a4de5c6e`, the same server pin and fixed client as above. The control `wt/ClientSceneAuthorChest` removes the two lid face overrides introduced by `832d7145`, leaving later body and latch changes intact. Its pin `085bbf0bceca-554fb069-client-x86_64-unknown-linux-gnu-incr` has SHA-256 `251fda1ed78960f591462d5b6d7f62b0a6e20e769d3af5d6959a015d3b99b064`.
+
+| Arm | Run under `.analysis/validation/` | Result |
+| --- | --- | --- |
+| Control | `20261129T060119-native-double-chest-lid-r08ln1z_` | failed at `double_chest_outer_lids_visible` |
+| Fixed | `20261129T060143-native-double-chest-lid-kytol1gt` | passed |
+
+Exploratory frames `20261129T055758-scene-shot-2dfxag80` and `20261129T055930-scene-shot-qjojijwp` had left/right/front red means 66.1/65.6/118.2 control and 160.7/158.8/118.2 fixed. Scoped scene tests listed above passed again (5 tests) on `239b8ff93d`. These are not promotion receipts: the adapted control is dirty, the historical fix bundles unrelated changes, the server was not ledger-built, and this receipt changes core HEAD. Row remains open.
