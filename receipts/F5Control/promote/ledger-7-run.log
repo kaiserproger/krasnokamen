@@ -1,4 +1,4 @@
-mem-run: scope -p MemoryMax=12G -p MemorySwapMax=1G -p CPUQuota=800% -p CPUWeight=50 nice=19 exclusive=0 perf=0 cpus=all slice=solaris-heavy.slice target=/run/media/kaiserroman/games/solaris-work/targets/slot-e expect=4096MiB key='cargo nextest run -p mc-core -E (package(mc-core) & test(=settlements::construction::culture_tests::spanish_blueprints_finish_through_paid_resident_construction)) --ignore-default-filter --no-fail-fast --no-tests=fail --status-level pass'
+mem-run: scope -p MemoryMax=12G -p MemorySwapMax=1G -p CPUQuota=800% -p CPUWeight=50 nice=19 exclusive=0 perf=0 cpus=all slice=solaris-heavy.slice target=/run/media/kaiserroman/games/solaris-work/targets/slot-e expect=163MiB key='cargo nextest run -p mc-core -E (package(mc-core) & test(=settlements::construction::culture_tests::spanish_blueprints_finish_through_paid_resident_construction)) --ignore-default-filter --no-fail-fast --no-tests=fail --status-level pass'
 warning: unused variable: `record`
     --> crates/mc-core/src/settlements/construction.rs:1709:14
      |
@@ -11,8 +11,8 @@ warning: `mc-core` (lib) generated 1 warning (run `cargo fix --lib -p mc-core` t
 warning: `mc-core` (lib test) generated 1 warning (1 duplicate)
     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
 ────────────
- Nextest run ID d51439be-33ec-494e-ad35-069a7ccde2fa with nextest profile: default
+ Nextest run ID 6be79517-63b8-4ba5-a21e-0ad78b1d295c with nextest profile: default
     Starting 1 test across 2 binaries (5593 tests skipped)
-        PASS [   1.696s] (1/1) mc-core settlements::construction::culture_tests::spanish_blueprints_finish_through_paid_resident_construction
+        PASS [   1.687s] (1/1) mc-core settlements::construction::culture_tests::spanish_blueprints_finish_through_paid_resident_construction
 ────────────
-     Summary [   1.702s] 1 test run: 1 passed, 5593 skipped
+     Summary [   1.692s] 1 test run: 1 passed, 5593 skipped

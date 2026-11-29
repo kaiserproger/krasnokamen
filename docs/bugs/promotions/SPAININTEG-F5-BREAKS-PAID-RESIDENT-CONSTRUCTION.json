@@ -3,13 +3,13 @@
   "verdict": "promoted",
   "fix_commit": "patch:45ce85fd02c4d8ad63bf6d61715b4d5e936b6348bf0c2a55eb094cedf1eddd47",
   "fix_commit_full": "patch:45ce85fd02c4d8ad63bf6d61715b4d5e936b6348bf0c2a55eb094cedf1eddd47",
-  "promoted_at": "2026-11-29T10:39:31+00:00",
-  "tree_head": "76fcd3c0f7cf12693c7473cb64dd2ae35777a58e",
+  "promoted_at": "2026-11-29T10:47:34+00:00",
+  "tree_head": "23d1ea15588d58c13ed2c787e8a65c2f0a7b67c5",
   "tree_dirty": false,
   "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
   "control_tree": "head",
   "control_tree_sha256": "277ff1ddee7ddf85da43f4956ef9b2513cee5a9d58a737ad5947dd77d16946a5",
-  "control_tree_head": "76fcd3c0f7cf12693c7473cb64dd2ae35777a58e",
+  "control_tree_head": "23d1ea15588d58c13ed2c787e8a65c2f0a7b67c5",
   "control": "reversed_fix_hunks",
   "control_b": null,
   "fix_patch_sha256": "45ce85fd02c4d8ad63bf6d61715b4d5e936b6348bf0c2a55eb094cedf1eddd47",
@@ -55,5 +55,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/MainF5Promote/.analysis/validation/20261129T103447-ledger-promote-ih7i3ok8"
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/MainF5Promote/.analysis/validation/20261129T104131-ledger-promote-8sfnkt06"
 }
