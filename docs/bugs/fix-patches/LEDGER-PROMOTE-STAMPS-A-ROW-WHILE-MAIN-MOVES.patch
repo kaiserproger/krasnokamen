@@ -1,0 +1,12 @@
+diff --git a/tools/harness/ledger.py b/tools/harness/ledger.py
+index 4bbcc988330675a6ac78b684e5170cf6cb99d2f5..6f4bed4f586ede6dc92d6286cb42fc159e4a92b1 100644
+--- a/tools/harness/ledger.py
++++ b/tools/harness/ledger.py
+@@ -3261,6 +3261,7 @@ def promote(ident, *, root=REPO_ROOT, client_receipt=None, client_control_receip
+         if bad:
+             raise Refused(f"{ident}: check not green on the tree being promoted ({head[:12]}): "
+                           + '; '.join(f"{ref}={entry['state']} ({entry['detail']})" for ref, entry in bad.items()))
++    _require_candidate_frozen(ident, root, tree_now)
+     receipt = {
+         'id': ident, 'verdict': 'promoted', 'fix_commit': fix, 'fix_commit_full': full,
+         'promoted_at': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'),
