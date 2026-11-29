@@ -36,3 +36,15 @@ All Cargo commands used Main's `mem-run.sh -m 12G`; each `.exit` file records Ca
 In the green regression, the birch village collected one charcoal; the oak village with an active masonry bill collected one charcoal and one stone through the same furnace. Both Houses passed the existing whole-bill funding proof for their three torches. The fixture drives the real tender, physical furnace tick, collection and funding; it supplies arrival poses and does not claim navigation or House placement. The seed-24 live gate was not rerun, so there is no new live stock snapshot. Ledger unchanged (180 open on the frozen tree).
 
 Scoped rustfmt reported only the pre-existing gatherer-guard layout at `construction.rs:1865`; the pre-existing unused `record` warning at `construction.rs:1709` was also visible in both control and candidate builds. Neither line was changed in this lane.
+
+## Custody review corrections
+
+Follow-up source commit: `813fc0d939b6b368d330459adc8d20777fbb3830`; control base: `1af1cff4f78fab33284eaae8dbb22da96127380b` plus the three tests and no product changes. `cargo test -p mc-core --lib charcoal_review_` exited **101** on the control, with all three assertions below red, and **0** on the fixed source, with all three green. Raw logs and exit files: `.analysis/charcoal-supply/review-control.{log,exit}` and `review-charcoal_review_.{log,exit}`.
+
+| Finding | Control | Corrected outcome |
+| --- | --- | --- |
+| `charcoal_review_two_logs_leave_a_complete_active_stone_cook` | With a one-stone bill, two logs, a torch-reserved stick and no other fuel, the bank got **0 stone**, expected **1**. | Charcoal's surplus calculation reserves whole fuel items for the active masonry cook after the grid ingredients. The bank gets **1 stone**, retains **1 log** and the lamp stick, and collects **1 charcoal** once two more logs arrive. |
+| `charcoal_review_short_fuel_cannot_strand_a_reopened_furnace` | A single spare stick left a log in the restored furnace's input after the burn, checkpoint and reopen (`stranded=true`). Stone could not be produced after torches and stone supplies arrived. | The insertion caps charcoal input at what the actual available burn ticks can finish, including fuel that fits in the same transaction. The reopened input is empty and the bank gets **1 stone**. |
+| `charcoal_review_custom_carrier_is_not_a_torch_commitment` | A registered charcoal-based custom item in carry and another in furnace output counted as **2** torch commitments, expected **0**. | Both endpoints exclude modelled charcoal, consistent with the plain bank pool and the torch recipe's ingredient identity. |
+
+The scoped `smelting` filter exited **0** (47 passed, one existing external-world test ignored); `settlements::construction_crafting::tests` exited **0** (23 passed). Logs: `.analysis/charcoal-supply/review-smelting.log` and `review-settlements-construction_crafting-tests.log`. Scoped rustfmt exited **0** after formatting-only corrections. No civilization gate rerun; ledger unchanged.
