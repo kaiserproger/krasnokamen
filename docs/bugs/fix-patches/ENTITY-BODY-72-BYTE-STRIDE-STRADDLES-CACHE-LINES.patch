@@ -1,5 +1,5 @@
 diff --git a/crates/mc-core/src/entities.rs b/crates/mc-core/src/entities.rs
-index e24abdc63..c6f51b816 100644
+index 2128dd667..26f83642a 100644
 --- a/crates/mc-core/src/entities.rs
 +++ b/crates/mc-core/src/entities.rs
 @@ -43,12 +43,12 @@ pub enum EntityKind {
@@ -19,31 +19,17 @@ index e24abdc63..c6f51b816 100644
  pub struct Body {
      /// Change through `EntityStore::set_kind` to retain tick memberships.
      pub kind: EntityKind,
-@@ -66,7 +66,22 @@ pub struct Body {
+@@ -66,7 +66,8 @@ pub struct Body {
      /// Ticks until this mob may melee again (vanilla `MeleeAttackGoal`).
      pub attack_cooldown: u32,
      /// Tick of the last hit that started hurt invulnerability.
 -    pub hurt_at: Option<u64>,
 +    /// Zero is no hit; every other value is the hit tick plus one.
 +    hurt_at: u64,
-+}
-+
-+impl Body {
-+    #[must_use]
-+    pub fn hurt_at(&self) -> Option<u64> {
-+        self.hurt_at.checked_sub(1)
-+    }
-+
-+    pub fn set_hurt_at(&mut self, tick: Option<u64>) {
-+        self.hurt_at = tick.map_or(0, |tick| {
-+            tick.checked_add(1)
-+                .expect("entity hurt tick must be below u64::MAX")
-+        });
-+    }
  }
  
  /// Cold per-entity state kept out of the hot path.
-@@ -798,7 +813,7 @@ impl EntityStore {
+@@ -798,7 +799,7 @@ impl EntityStore {
              air_supply: 300,
              pickup_delay: cold.pickup_delay,
              attack_cooldown: 0,
@@ -52,130 +38,24 @@ index e24abdc63..c6f51b816 100644
          });
          self.impulse.push([0.0; 2]);
          self.cold.push(ColdRow {
-@@ -1427,7 +1442,7 @@ impl EntityStore {
-             return 0.0;
-         }
-         if body
--            .hurt_at
-+            .hurt_at()
-             .is_some_and(|at| tick.saturating_sub(at) < HURT_INVULNERABLE_TICKS)
-         {
-             if amount <= row.last_hurt {
-@@ -1437,7 +1452,7 @@ impl EntityStore {
-             row.last_hurt = amount;
-             return excess;
-         }
--        body.hurt_at = Some(tick);
-+        body.set_hurt_at(Some(tick));
-         row.last_hurt = amount;
-         amount
+diff --git a/crates/mc-core/src/entities/hot.rs b/crates/mc-core/src/entities/hot.rs
+index e8faa698c..c1dc71dd7 100644
+--- a/crates/mc-core/src/entities/hot.rs
++++ b/crates/mc-core/src/entities/hot.rs
+@@ -41,11 +41,14 @@ pub(crate) struct HotRow {
+ impl Body {
+     #[must_use]
+     pub fn hurt_at(&self) -> Option<u64> {
+-        self.hurt_at
++        self.hurt_at.checked_sub(1)
      }
-diff --git a/crates/mc-core/src/sniffer.rs b/crates/mc-core/src/sniffer.rs
-index b3679d1a1..8cef8e160 100644
---- a/crates/mc-core/src/sniffer.rs
-+++ b/crates/mc-core/src/sniffer.rs
-@@ -235,7 +235,7 @@ pub(crate) fn run(state: &mut TickState) {
-                     || state
-                         .entities
-                         .body(slot)
--                        .hurt_at
-+                        .hurt_at()
-                         .is_some_and(|at| tick.saturating_sub(at) < 100)
-                 {
-                     let sniffer = sniffer_mut(state, slot);
-diff --git a/crates/mc-core/src/special_mobs/wither.rs b/crates/mc-core/src/special_mobs/wither.rs
-index bbf1a5194..15231b363 100644
---- a/crates/mc-core/src/special_mobs/wither.rs
-+++ b/crates/mc-core/src/special_mobs/wither.rs
-@@ -137,7 +137,7 @@ pub(crate) fn run(
-     if state
-         .entities
-         .body(slot)
--        .hurt_at
-+        .hurt_at()
-         .is_some_and(|tick| state.tick.saturating_sub(tick) == 20)
-         && crate::command_rules::mob_griefing(state, crate::command_rules::MobGrief::Wither)
-     {
-diff --git a/crates/mc-core/src/tick/damage.rs b/crates/mc-core/src/tick/damage.rs
-index 8ed30e567..4c9737d68 100644
---- a/crates/mc-core/src/tick/damage.rs
-+++ b/crates/mc-core/src/tick/damage.rs
-@@ -982,7 +982,7 @@ impl TickState {
-         if crate::physical_defense::block_damage(self, slot, piece) {
-             return false;
-         }
--        let fresh = self.entities.body(slot).hurt_at.is_none_or(|at| {
-+        let fresh = self.entities.body(slot).hurt_at().is_none_or(|at| {
-             self.tick.saturating_sub(at) >= crate::entities::HURT_INVULNERABLE_TICKS
-         });
-         piece.amount = self
-diff --git a/crates/mc-core/src/tick/entity_phase/prepare.rs b/crates/mc-core/src/tick/entity_phase/prepare.rs
-index cd5a965d8..8b3fd23ef 100644
---- a/crates/mc-core/src/tick/entity_phase/prepare.rs
-+++ b/crates/mc-core/src/tick/entity_phase/prepare.rs
-@@ -612,7 +612,7 @@ fn read_row_with(
-     let panic_multiplier = if !battle
-         && (body.burn_ticks > 0
-             || body
--                .hurt_at
-+                .hurt_at()
-                 .is_some_and(|at| view.tick.saturating_sub(at) < 100))
-         && blueprint.is_some_and(|blueprint| blueprint.has_goal(mc_blueprint::GoalKind::FleeFire))
-     {
-diff --git a/crates/mc-core/src/tick/entity_phase/rest.rs b/crates/mc-core/src/tick/entity_phase/rest.rs
-index e2d2b4a1e..4aa637b84 100644
---- a/crates/mc-core/src/tick/entity_phase/rest.rs
-+++ b/crates/mc-core/src/tick/entity_phase/rest.rs
-@@ -122,7 +122,7 @@ pub(in crate::tick) fn early_entity_rest(
+ 
+     pub fn set_hurt_at(&mut self, tick: Option<u64>) {
+-        self.hurt_at = tick;
++        self.hurt_at = tick.map_or(0, |tick| {
++            tick.checked_add(1)
++                .expect("entity hurt tick must be below u64::MAX")
++        });
      }
-     if view.hostile.targets.contains_key(&body.id)
-         || body
--            .hurt_at
-+            .hurt_at()
-             .is_some_and(|at| view.tick.saturating_sub(at) < 100)
-     {
-         return false;
-diff --git a/crates/mc-core/src/villager/brain.rs b/crates/mc-core/src/villager/brain.rs
-index 0168976be..c67b7dbb3 100644
---- a/crates/mc-core/src/villager/brain.rs
-+++ b/crates/mc-core/src/villager/brain.rs
-@@ -119,7 +119,7 @@ impl ResidentBrain {
-             search_due: u64::MAX,
-             panic_until: 0,
-             protected_until: 0,
--            hurt_at: body.hurt_at,
-+            hurt_at: body.hurt_at(),
-             wake: false,
-             reactive: false,
-             motion: false,
-@@ -163,7 +163,7 @@ impl ResidentBrain {
-         brain.panic_until = v.panic_until;
-         brain.protected_until = v
-             .panic_until
--            .max(body.hurt_at.map_or(0, |at| at.saturating_add(100)));
-+            .max(body.hurt_at().map_or(0, |at| at.saturating_add(100)));
-         brain.reactive = v.partner.is_some() || !v.navigation_path.is_empty();
-         brain.motion = !v.opened_doors.is_empty()
-             || (!v.sleeping
-@@ -1123,7 +1123,7 @@ pub(crate) fn tick(state: &mut TickState, changes: &mut ChangeSet) {
-         if v.data.profession == Profession::Soldier {
-             v.panic_until = 0;
-         } else {
--            if let Some(hurt_at) = state.entities.body(slot).hurt_at {
-+            if let Some(hurt_at) = state.entities.body(slot).hurt_at() {
-                 v.panic_until = v.panic_until.max(hurt_at.saturating_add(100));
-             }
-             if threat.is_some() {
-diff --git a/crates/mc-core/src/villager/conversion.rs b/crates/mc-core/src/villager/conversion.rs
-index 4ccd02bfd..84008cfe9 100644
---- a/crates/mc-core/src/villager/conversion.rs
-+++ b/crates/mc-core/src/villager/conversion.rs
-@@ -109,7 +109,7 @@ pub(crate) fn replace_type(state: &mut TickState, slot: EntitySlot, type_id: u32
-     row.attack_damage = blueprint.params.attack_damage;
-     row.sight_range = blueprint.sensors.sight_range;
-     row.attack_reach = blueprint.sensors.attack_reach;
--    body.hurt_at = None;
-+    body.set_hurt_at(None);
-     row.last_hurt = 0.0;
-     row.last_player_hit = None;
-     std::sync::Arc::make_mut(&mut row.appearance).health = row.health;
+ }
+ 
