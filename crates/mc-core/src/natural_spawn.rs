@@ -279,13 +279,13 @@ fn age_pass(
     if expired.is_empty() {
         return Some(Admitted { slots, candidates });
     }
-    let removal_start = crate::item_perf::start();
+    let removal_start = mc_item_perf::start();
     for &slot in expired.iter().rev() {
         changes.entities_removed.push(state.entities.body(slot).id);
         state.remove_entity(slot);
     }
     if let Some(started) = removal_start {
-        crate::item_perf::print_expiry(
+        mc_item_perf::print_expiry(
             state.tick,
             state.dimension,
             "age",
@@ -805,7 +805,7 @@ fn despawn(
     }
     // Removal swaps the last row into the hole: highest slots first.
     gone.sort_unstable_by_key(|slot| std::cmp::Reverse(slot.0));
-    let removal_start = (crate::item_perf::enabled() && !gone.is_empty()).then(|| {
+    let removal_start = (mc_item_perf::enabled() && !gone.is_empty()).then(|| {
         (
             std::time::Instant::now(),
             gone.iter()
@@ -819,7 +819,7 @@ fn despawn(
         state.remove_entity(slot);
     }
     if let Some((started, items, all)) = removal_start {
-        crate::item_perf::print_expiry(
+        mc_item_perf::print_expiry(
             state.tick,
             state.dimension,
             "despawn",

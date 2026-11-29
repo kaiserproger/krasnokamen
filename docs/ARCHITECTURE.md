@@ -40,6 +40,10 @@ installs ([ADR 0015](decisions/0015-multiversion-protocol-translation.md)).
   `crates/mc-target-grid` owns the non-authoritative nearest-target spatial
   index and its linear-scan equivalence fence. It borrows ordered entity target
   tables but names no tick state; `mc-core` builds and consumes it per tick.
+  `crates/mc-item-perf` owns the dependency-free per-item diagnostic counters,
+  sharded timing and phase-log formatting. Item motion, entity views and natural
+  despawn call it directly; item gameplay and tick ordering stay in `mc-core`.
+  Its historical `mc-core` test namespace remains only as a test-only module.
   Domain crates below it own rules that name no core type: `mc-inventory`
   (player inventory, menus, crafting and station rules) and `mc-survival`
   (health, hunger, air, fall, damage reduction, experience and player melee);

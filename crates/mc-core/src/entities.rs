@@ -1152,8 +1152,8 @@ impl EntityStore {
         self.wire_marked.fill(false);
         self.wire_removed.clear();
         // Item attribution (MC_CORE_PHASE_LOG only): how many queued candidates are items.
-        let probe_start = crate::item_perf::start();
-        let item_census = crate::item_perf::enabled().then(|| {
+        let probe_start = mc_item_perf::start();
+        let item_census = mc_item_perf::enabled().then(|| {
             let mut item_type = None;
             let items = pending
                 .iter()
@@ -1210,7 +1210,7 @@ impl EntityStore {
                         .is_some_and(|view| Some(view.type_id) == item_type)
                 })
                 .count();
-            crate::item_perf::print_views(
+            mc_item_perf::print_views(
                 pending.len(),
                 items_pending,
                 changed.len(),

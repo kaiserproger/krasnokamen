@@ -146,7 +146,10 @@ mod inventory_conservation_tests;
 pub(crate) mod item_frame;
 pub(crate) mod item_hazards;
 pub(crate) mod item_motion;
-pub(crate) mod item_perf;
+// Keep the historical item-performance test namespace after the implementation
+// moved to `mc-item-perf`; the ledger names this regression path.
+#[cfg(test)]
+mod item_perf;
 pub mod journal;
 pub(crate) mod journal_budget;
 pub(crate) mod journal_touched;

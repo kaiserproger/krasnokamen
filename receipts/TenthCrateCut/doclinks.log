@@ -1,0 +1,495 @@
+mimalloc: option 'show_errors': 0
+mimalloc: option 'show_stats': 1
+mimalloc: option 'verbose': 1
+mimalloc: option 'eager_commit': 1
+mimalloc: option 'arena_eager_commit': 2
+mimalloc: option 'purge_decommits': 1
+mimalloc: option 'allow_large_os_pages': 0
+mimalloc: option 'reserve_huge_os_pages': 0
+mimalloc: option 'reserve_huge_os_pages_at': -1
+mimalloc: option 'reserve_os_memory': 0
+mimalloc: option 'deprecated_segment_cache': 0
+mimalloc: option 'deprecated_page_reset': 0
+mimalloc: option 'abandoned_page_purge': 0
+mimalloc: option 'deprecated_segment_reset': 0
+mimalloc: option 'eager_commit_delay': 1
+mimalloc: option 'purge_delay': 10
+mimalloc: option 'use_numa_nodes': 0
+mimalloc: option 'limit_os_alloc': 0
+mimalloc: option 'os_tag': 100
+mimalloc: option 'max_errors': 16
+mimalloc: option 'max_warnings': 16
+mimalloc: option 'max_segment_reclaim': 8
+mimalloc: option 'destroy_on_exit': 0
+mimalloc: option 'arena_reserve': 1048576
+mimalloc: option 'arena_purge_mult': 10
+mimalloc: option 'purge_extend_delay': 1
+mimalloc: process init: 0x7455b6d5f200
+mimalloc: secure level: 0
+mimalloc: mem tracking: none
+UNREACHABLE docs/bugs/fix-patches/DAMAGE-GATE-REJECTED-REGENERATION-RULE-REMAINDER.hunks.md
+UNREACHABLE docs/bugs/fix-patches/DIVERGED-BACKUP-COPIES-SHARE-STORE-IDENTITY.hunks.md
+UNREACHABLE docs/bugs/fix-patches/DOUBLE-CHEST-REFUSAL-SNAPSHOT-HALF-EMPTY.hunks.md
+UNREACHABLE docs/bugs/fix-patches/EDGE-PUMP-SKIP-FORCES-FULL-RESCAN.hunks.md
+UNREACHABLE docs/bugs/fix-patches/ENTITY-BODY-72-BYTE-STRIDE-STRADDLES-CACHE-LINES.hunks.md
+UNREACHABLE docs/bugs/fix-patches/HARNESS-CONTEXT-CLOCK-FIXTURE.hunks.md
+UNREACHABLE docs/bugs/fix-patches/HARNESS-DROPPED-CLOCK-EDGE-ON.hunks.md
+UNREACHABLE docs/bugs/fix-patches/HARNESS-DROPPED-CLOCK-HUD-ORACLE.hunks.md
+UNREACHABLE docs/bugs/fix-patches/HARNESS-GAIT-SPIDER-FIXTURE-OCCLUDED.hunks.md
+UNREACHABLE docs/bugs/fix-patches/HARNESS-PLAYER-HEAD-HAT-UNOBSERVABLE.hunks.md
+UNREACHABLE docs/bugs/fix-patches/HARNESS-PLAYER-HEAD-ROI.hunks.md
+UNREACHABLE docs/bugs/fix-patches/HARNESS-PLAYER-HEAD-SLIM-FALLBACK.hunks.md
+UNREACHABLE docs/bugs/fix-patches/HARNESS-SAND-GATE-NO-HOLD-CHECK.hunks.md
+UNREACHABLE docs/bugs/fix-patches/HARNESS-SCENE-SHOT-MISSING-SUBJECT.hunks.md
+UNREACHABLE docs/bugs/fix-patches/HARNESS-WORN-HEAD-ADJACENT-FALSE-POSITIVE.hunks.md
+UNREACHABLE docs/bugs/fix-patches/HARNESS-WORN-HEAD-BACK-FALSE-POSITIVE.hunks.md
+UNREACHABLE docs/bugs/fix-patches/IMPORT-INVENTORY-SLOT-AMBIGUOUS.hunks.md
+UNREACHABLE docs/bugs/fix-patches/JOURNAL-BASELINE-BEHIND-CHECKPOINT-PARKS-TICK.hunks.md
+UNREACHABLE docs/bugs/fix-patches/JOURNAL-PRUNE-ERRORS-SILENT.hunks.md
+UNREACHABLE docs/bugs/fix-patches/JOURNAL-TMP-NEVER-PRUNED.hunks.md
+UNREACHABLE docs/bugs/fix-patches/LEDGER-PROMOTE-STAMPS-A-ROW-WHILE-MAIN-MOVES.hunks.md
+UNREACHABLE docs/bugs/fix-patches/LOD-TILE-STAMPED-WITH-POST-SWITCH-DIMENSION-GENERATION.hunks.md
+UNREACHABLE docs/bugs/fix-patches/SPAININTEG-F3-CONSTRUCTION-SUPPLY.hunks.md
+UNREACHABLE docs/bugs/fix-patches/TIME-FROZEN-LIVE-MIRROR-IMAGE-CHURN.hunks.md
+UNREACHABLE docs/bugs/fix-patches/WAL-BATCH-HAS-NO-STORE-IDENTITY.hunks.md
+UNREACHABLE docs/bugs/fix-patches/WAL-BLOCK-STATE-IDS-HAVE-NO-PALETTE-IDENTITY.hunks.md
+UNREACHABLE docs/bugs/fix-patches/WAL-OPAQUE-OWNED-ITEM-FIELD-DROPPED.hunks.md
+UNREACHABLE docs/bugs/fix-patches/WINDOWS-BACKUP-CONVERSION.hunks.md
+UNREACHABLE docs/bugs/handoffs/D123Mechanics/HANDOFF-4.md
+UNREACHABLE docs/bugs/handoffs/D123Mechanics/HANDOFF-5.md
+UNREACHABLE docs/bugs/handoffs/OWNER-DECISIONS-NEEDED.md
+UNREACHABLE docs/bugs/promotions/ANTI-XRAY-BORDER-REVEAL-LOST-ACROSS-SKIPPED-PUBLISH.hunks.md
+UNREACHABLE docs/bugs/promotions/ANVIL-DAMAGE-WRITES-AT-COLD-MENU-COORDINATE.hunks.md
+UNREACHABLE docs/bugs/promotions/AUDIT-SCULK.hunks.md
+UNREACHABLE docs/bugs/promotions/AUTOCRAFT-DEAD-WORKER.hunks.md
+UNREACHABLE docs/bugs/promotions/BATTLE-FACTION-LOOKUP-QUADRATIC.hunks.md
+UNREACHABLE docs/bugs/promotions/BATTLE-LIVE-RESPAWN-FAR-FROM-FIGHT.hunks.md
+UNREACHABLE docs/bugs/promotions/BATTLE-LIVE-SPECTATOR-LEFT-BEHIND.hunks.md
+UNREACHABLE docs/bugs/promotions/BATTLE-RECOVERY-PENDING-BLOW-DEPARTED-ATTACKER.hunks.md
+UNREACHABLE docs/bugs/promotions/BATTLE-SEPARATION-CELL-CAP-DROPS-NEIGHBOURS-UNREPORTED.hunks.md
+UNREACHABLE docs/bugs/promotions/BATTLE-TARGET-LOOK-TURNS-WHOLE-BODY.hunks.md
+UNREACHABLE docs/bugs/promotions/BEACON-RUNTIME-PANIC.hunks.md
+UNREACHABLE docs/bugs/promotions/BED-OCCUPIED-PROPERTY-NOT-MIRRORED.hunks.md
+UNREACHABLE docs/bugs/promotions/BED-OCCUPIED-STATE-SURVIVES-A-CRASH.hunks.md
+UNREACHABLE docs/bugs/promotions/BRUSH-RESET-WRITES-DUSTED-INTO-COLD-CHUNK.hunks.md
+UNREACHABLE docs/bugs/promotions/CERTIFY-CORNER-MARKS-USE-FEET-INSIDE-WALLS.hunks.md
+UNREACHABLE docs/bugs/promotions/CHECKPOINT-MANIFEST-HAS-NO-FORMAT-VERSION.hunks.md
+UNREACHABLE docs/bugs/promotions/CHUNK-REFUSAL-BLOCKS-CHECKPOINTS.hunks.md
+UNREACHABLE docs/bugs/promotions/CIV-FIXTURE-INACTIVE-MINE.hunks.md
+UNREACHABLE docs/bugs/promotions/CIV-HOUSE-CAPTURE-CLOSED-ENTRANCE.hunks.md
+UNREACHABLE docs/bugs/promotions/CIV-SEED24-CROSS-VILLAGE-TREE-SWEEP.hunks.md
+UNREACHABLE docs/bugs/promotions/CIV-SEED24-FARM-SEEDS-NEED-A-FARM.hunks.md
+UNREACHABLE docs/bugs/promotions/CIV-SEED24-FORESTRY-STAFFING.hunks.md
+UNREACHABLE docs/bugs/promotions/CIV-SEED24-FURNACE-OUTPUT.hunks.md
+UNREACHABLE docs/bugs/promotions/CIV-SEED24-HOUSE-BED-IRON-NEVER-SMELTED.hunks.md
+UNREACHABLE docs/bugs/promotions/CIV-SEED24-ROAD-CLEAR-STALL.hunks.md
+UNREACHABLE docs/bugs/promotions/CIV-SEED24-STALLED-PROJECT-HOLDS-SLOT.hunks.md
+UNREACHABLE docs/bugs/promotions/CIV-STALL-ORACLE-WAITING-MATERIALS.hunks.md
+UNREACHABLE docs/bugs/promotions/CIV-UNFUNDED-SITE-SWEEP-BLOCKS-UPGRADE.hunks.md
+UNREACHABLE docs/bugs/promotions/CIVILIZATION-EMPLOYED-SHEARING.hunks.md
+UNREACHABLE docs/bugs/promotions/CIVILIZATION-FUNDED-KIND-SITE-STARVATION.hunks.md
+UNREACHABLE docs/bugs/promotions/CIVILIZATION-FUNDED-PLANNER-IDLE.hunks.md
+UNREACHABLE docs/bugs/promotions/CIVILIZATION-GENERATED-DOOR-TREE.hunks.md
+UNREACHABLE docs/bugs/promotions/CIVILIZATION-INACTIVE-SHEEP-TARGET.hunks.md
+UNREACHABLE docs/bugs/promotions/CIVILIZATION-MIXED-LOG-HAUL-STARVATION.hunks.md
+UNREACHABLE docs/bugs/promotions/CIVILIZATION-MIXED-WOOD-FUNDING-STALL.hunks.md
+UNREACHABLE docs/bugs/promotions/CIVILIZATION-NATURAL-FOREST-SITE-PREPARATION.hunks.md
+UNREACHABLE docs/bugs/promotions/CIVILIZATION-PREMATURE-LOG-DELIVERY.hunks.md
+UNREACHABLE docs/bugs/promotions/CIVILIZATION-STREET-BUILDER-RETENTION.hunks.md
+UNREACHABLE docs/bugs/promotions/CIVILIZATION-STREET-VERGE.hunks.md
+UNREACHABLE docs/bugs/promotions/CLIENT-BABY-CHICKEN-LAYOUT.hunks.md
+UNREACHABLE docs/bugs/promotions/CLIENT-CLIMATE-COW-HORNS.hunks.md
+UNREACHABLE docs/bugs/promotions/CLIENT-CONTROL-Q-WHOLE-STACK-NOT-SENT.hunks.md
+UNREACHABLE docs/bugs/promotions/CLIENT-FALLING-BLOCK-PREDICTION-REGRESSED.hunks.md
+UNREACHABLE docs/bugs/promotions/CLIENT-FALLING-BLOCK-PRESENTATION-FIELDS-DROPPED.hunks.md
+UNREACHABLE docs/bugs/promotions/CLIENT-HELD-DROP-KEY-DOUBLE-DROP.hunks.md
+UNREACHABLE docs/bugs/promotions/CLIENT-HELD-TRIDENT-ORIENTATION.hunks.md
+UNREACHABLE docs/bugs/promotions/CLIENT-HOLY-CHEST-STATIC-EFFECT-PLANES.hunks.md
+UNREACHABLE docs/bugs/promotions/CLIENT-WARM-NAUTILUS-ROOT.hunks.md
+UNREACHABLE docs/bugs/promotions/CLIENT-WITHER-SKULL-MATERIAL-SELECTION.hunks.md
+UNREACHABLE docs/bugs/promotions/COMMAND-CHILD-SENDER-DROPPED.hunks.md
+UNREACHABLE docs/bugs/promotions/COMMAND-FILL-SUCCESS-FEEDBACK.hunks.md
+UNREACHABLE docs/bugs/promotions/COMMAND-SELECTOR-PERMISSION-SYNC.hunks.md
+UNREACHABLE docs/bugs/promotions/CONDUIT-RUNTIME-PANIC.hunks.md
+UNREACHABLE docs/bugs/promotions/CONTAINER-CUSTODY-LOST-ON-UNLOADED-REPLAY.hunks.md
+UNREACHABLE docs/bugs/promotions/CONTAINERS-001.hunks.md
+UNREACHABLE docs/bugs/promotions/CONTAINERS-002.hunks.md
+UNREACHABLE docs/bugs/promotions/CONTAINERS-003.hunks.md
+UNREACHABLE docs/bugs/promotions/COPPER-CHEST-OPEN-WEATHERING.hunks.md
+UNREACHABLE docs/bugs/promotions/COPPER-HONEYCOMB-WAXES-ACROSS-COLD-CHUNK-EDGE.hunks.md
+UNREACHABLE docs/bugs/promotions/CORE-DROP-LEAVES-WORLD-DIR-WRITER.hunks.md
+UNREACHABLE docs/bugs/promotions/CORE-DROP-RELEASES-LEASE-BEFORE-OWNERS-JOIN.hunks.md
+UNREACHABLE docs/bugs/promotions/COREPERF-PINS-OWNER-HOST-ONLY.hunks.md
+UNREACHABLE docs/bugs/promotions/CRAFTER-HYDRATE-PANIC.hunks.md
+UNREACHABLE docs/bugs/promotions/DAMAGE-COMMAND.hunks.md
+UNREACHABLE docs/bugs/promotions/DATA-MERGE-HEALTH-ZERO-REFUSED.hunks.md
+UNREACHABLE docs/bugs/promotions/DATA-QUERY.hunks.md
+UNREACHABLE docs/bugs/promotions/DATAPACK-HOT-RELOAD-RECIPES-LOOT.hunks.md
+UNREACHABLE docs/bugs/promotions/DATAPACK-LIST-HIDES-BROKEN-SELECTED-PACK.hunks.md
+UNREACHABLE docs/bugs/promotions/DATAPACK-WARNINGS-CHAT-FLOOD.hunks.md
+UNREACHABLE docs/bugs/promotions/DEATH-NOTIFY.hunks.md
+UNREACHABLE docs/bugs/promotions/DEATH-PROTECTION-COMPONENT.hunks.md
+UNREACHABLE docs/bugs/promotions/DIMENSION-SWITCH-KNOCKBACK-DISCONNECT.hunks.md
+UNREACHABLE docs/bugs/promotions/DOLPHIN-TREASURE-TARGETS-PLAYER-CONTAINERS.hunks.md
+UNREACHABLE docs/bugs/promotions/DRAGON-EGG-SKIPS-A-COLD-TARGET-THAT-VANILLA-WOULD-LOAD.hunks.md
+UNREACHABLE docs/bugs/promotions/DRAGON-EGG-TELEPORTS-INTO-COLD-CHUNK-OVERLAY.hunks.md
+UNREACHABLE docs/bugs/promotions/EDGE-JOIN-KNOCKBACK-BASELINE.hunks.md
+UNREACHABLE docs/bugs/promotions/EDGE-ONESHOT-WORLD-PRESSURE.hunks.md
+UNREACHABLE docs/bugs/promotions/EDGE-OP-JOIN-STALE-PERMISSION.hunks.md
+UNREACHABLE docs/bugs/promotions/EDGE-OP-QUEUE-POLL.hunks.md
+UNREACHABLE docs/bugs/promotions/EDGE-PUMP-SKIP.hunks.md
+UNREACHABLE docs/bugs/promotions/EDGE-QUEUED-OP-AFTER-DEOP.hunks.md
+UNREACHABLE docs/bugs/promotions/EDGE-RECIPE-RELOAD-CATALOG-SENT-TWICE.hunks.md
+UNREACHABLE docs/bugs/promotions/EDGE-REJOIN-OP-SESSION.hunks.md
+UNREACHABLE docs/bugs/promotions/ENDER-CHEST-MENU-CLICK-THROUGH-COLD-OVERLAY.hunks.md
+UNREACHABLE docs/bugs/promotions/ENTITY-ADMISSION-SCRATCH-ALLOCATED-PER-CHUNK-EACH-TICK.hunks.md
+UNREACHABLE docs/bugs/promotions/ENTITY-COLD-ROW-READ-IN-FULL-PER-ADMITTED-ENTITY-TICK.hunks.md
+UNREACHABLE docs/bugs/promotions/ENTITY-CROWD-PUSH-INTO-WALL.hunks.md
+UNREACHABLE docs/bugs/promotions/ENTITY-READ-ROW-RARE-TARGET-FIELDS-ON-THE-HOT-ROW.hunks.md
+UNREACHABLE docs/bugs/promotions/ENTITY-RELATIVE-MOVEMENT-DRIFT.hunks.md
+UNREACHABLE docs/bugs/promotions/EXECUTE-STORE.hunks.md
+UNREACHABLE docs/bugs/promotions/FALL-002.hunks.md
+UNREACHABLE docs/bugs/promotions/FANOUT-ROSTER-SCAN-PER-VISIBLE-PLAYER-PER-VIEWER.hunks.md
+UNREACHABLE docs/bugs/promotions/FIRE-001.hunks.md
+UNREACHABLE docs/bugs/promotions/FORCELOAD-RING.hunks.md
+UNREACHABLE docs/bugs/promotions/GOLEM-GOSSIP.hunks.md
+UNREACHABLE docs/bugs/promotions/HAPPY-GHAST-HARNESS.hunks.md
+UNREACHABLE docs/bugs/promotions/HARNESS-AUDIBLE-SINK-IGNORED.hunks.md
+UNREACHABLE docs/bugs/promotions/HARNESS-BATTLE-CRASH-HANDOFF-LOST-ON-EARLY-SIGKILL.hunks.md
+UNREACHABLE docs/bugs/promotions/HARNESS-GAIT-ARTIFACT-REUSE.hunks.md
+UNREACHABLE docs/bugs/promotions/HARNESS-JAVA-PRIVATE-HOME-COLD-CACHE.hunks.md
+UNREACHABLE docs/bugs/promotions/HARNESS-LOADER-SHARED-BUILD-DIR-RACE.hunks.md
+UNREACHABLE docs/bugs/promotions/HARNESS-MEM-RUN-TERM-DIRECT-CHILD-ONLY.hunks.md
+UNREACHABLE docs/bugs/promotions/HARNESS-PRIVATE-AUDIO-STARTUP.hunks.md
+UNREACHABLE docs/bugs/promotions/HARNESS-RESERVE-CPUS-STALE-RESERVATION.hunks.md
+UNREACHABLE docs/bugs/promotions/HARNESS-ROUNDTRIP-FORCES-X.hunks.md
+UNREACHABLE docs/bugs/promotions/HARNESS-SCREENS-VOICE-PARTS-OOM.hunks.md
+UNREACHABLE docs/bugs/promotions/HARNESS-SOUND-CAPTURE-API-DRIFT.hunks.md
+UNREACHABLE docs/bugs/promotions/HARNESS-VOICE-PIN-ENDPOINT.hunks.md
+UNREACHABLE docs/bugs/promotions/HC-1.hunks.md
+UNREACHABLE docs/bugs/promotions/HC-2-SWAP-WHILE-CARRYING.hunks.md
+UNREACHABLE docs/bugs/promotions/HC-2.hunks.md
+UNREACHABLE docs/bugs/promotions/HC-3.hunks.md
+UNREACHABLE docs/bugs/promotions/HOT-BACKUP-OFFLINE-RESTORE-UNVERIFIED.hunks.md
+UNREACHABLE docs/bugs/promotions/HOT-BACKUP-OFFLINE-STATUS-BEFORE-VERIFY.hunks.md
+UNREACHABLE docs/bugs/promotions/HOT-BACKUP-STATE-DATABASE-COPY-UNVERIFIED.hunks.md
+UNREACHABLE docs/bugs/promotions/HS-2.hunks.md
+UNREACHABLE docs/bugs/promotions/IMPORT-ANVIL-PRE-RENAME-KEYS-IGNORED.hunks.md
+UNREACHABLE docs/bugs/promotions/INTERACT-001.hunks.md
+UNREACHABLE docs/bugs/promotions/ISSUE-1-01.hunks.md
+UNREACHABLE docs/bugs/promotions/ISSUE-1-02.hunks.md
+UNREACHABLE docs/bugs/promotions/ISSUE-1-03.hunks.md
+UNREACHABLE docs/bugs/promotions/ISSUE-1-09-BUILDERS-CANNOT-BUILD-GATES-OR-MOST-WORKSHOPS.hunks.md
+UNREACHABLE docs/bugs/promotions/ISSUE-1-14.hunks.md
+UNREACHABLE docs/bugs/promotions/ISSUE-1-16.hunks.md
+UNREACHABLE docs/bugs/promotions/ISSUE-1-17-AUTOLAYOUT-HOUSING-NOT-SEEN-IN-GAME.hunks.md
+UNREACHABLE docs/bugs/promotions/ISSUE-1-17-NO-PERIMETER-WALL-GATE-OR-WELL.hunks.md
+UNREACHABLE docs/bugs/promotions/ISSUE-1-18.hunks.md
+UNREACHABLE docs/bugs/promotions/ISSUE-1-19.hunks.md
+UNREACHABLE docs/bugs/promotions/ISSUE-1-21.hunks.md
+UNREACHABLE docs/bugs/promotions/ISSUE-1-23.hunks.md
+UNREACHABLE docs/bugs/promotions/JAVA-BATTLE-TAKE-END-CAMERA.hunks.md
+UNREACHABLE docs/bugs/promotions/JUKEBOX-HYDRATE-PANIC.hunks.md
+UNREACHABLE docs/bugs/promotions/KELP-ITEMS-SPAWN-ON-OCEAN-FLOOR.hunks.md
+UNREACHABLE docs/bugs/promotions/MAP-FRAME-AUTO-EXPLORE.hunks.md
+UNREACHABLE docs/bugs/promotions/MAPS-PENDING-LEAK-ON-LOCATE-FAILURE.hunks.md
+UNREACHABLE docs/bugs/promotions/MINING-PROGRESS-AND-DEFERRED-FINISH-WIPED-ON-COLD-TARGET.hunks.md
+UNREACHABLE docs/bugs/promotions/MOB-YAW-FACES-POST-COLLISION-VELOCITY.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-BLOCK-ENTITY-DRAW.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-CROSSBOW-CAST.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-DYNAMIC-CONTEXT.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-ELEMENT-EMISSION.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-ENTITY-FALLING-BLOCK-DRAW.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-ENTITY-FIRE-BANDS.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-ENTITY-FIRE.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-ENTITY-LEASH.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-ENTITY-LIGHTNING-DRAW.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-ENTITY-TNT-FALLING-LIGHTNING.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-ITEM-BARS.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-ITEM-POSE.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-OPUS-1-GIANT.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-OPUS-1-HUSK.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-OPUS-1.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-OPUS-10-HOGLIN.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-OPUS-10-STRIDER.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-OPUS-10.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-OPUS-11-HORSES.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-OPUS-11-RABBIT-FOX-PANDA-VEX.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-OPUS-11.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-OPUS-14.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-OPUS-15.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-OPUS-3.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-OPUS-9.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-OPUS-CAPES.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-OPUS-N1.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-OPUS-N10.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-OPUS-N3.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-OPUS-N4.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-OPUS-N5.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-OPUS-N6.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-OPUS-N7.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-OPUS-N8.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-PANE-ALPHA.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-PLACED-HEAD-PROFILE.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-PLACED-POT-DECORATIONS.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-SHADE-OVERRIDE.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-SHIELD-GUI.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-SIGN-UV.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-USE-POSE.hunks.md
+UNREACHABLE docs/bugs/promotions/MODEL-ZOMBIE-ARMS.hunks.md
+UNREACHABLE docs/bugs/promotions/NATIVE-ACTIVE-WRITER-IDLE-EXPIRY.hunks.md
+UNREACHABLE docs/bugs/promotions/NATIVE-DEATH-TILT-PIVOT.hunks.md
+UNREACHABLE docs/bugs/promotions/NATIVE-INPLAY-BLOCKED-BY-MISSING-CHUNK.hunks.md
+UNREACHABLE docs/bugs/promotions/NATIVE-KICK-REASON-BROKEN-PIPE.hunks.md
+UNREACHABLE docs/bugs/promotions/NATIVE-MAP-MARKERS.hunks.md
+UNREACHABLE docs/bugs/promotions/NATIVE-NAV-GROUNDED-EDGE-ORIGIN.hunks.md
+UNREACHABLE docs/bugs/promotions/NATIVE-NAV-WAYPOINT-CORNER-DEADZONE.hunks.md
+UNREACHABLE docs/bugs/promotions/NATIVE-REPLACEMENT-INPUT-CLEARED.hunks.md
+UNREACHABLE docs/bugs/promotions/NATIVE-SCREEN-AUDIO-CONSENT.hunks.md
+UNREACHABLE docs/bugs/promotions/NATIVE-SET-PLAYER-TEAM-26-3-LAYOUT.hunks.md
+UNREACHABLE docs/bugs/promotions/NATIVE-TOASTS-MISSING.hunks.md
+UNREACHABLE docs/bugs/promotions/NATIVE-UNLOADED-EYE-SESSION-END.hunks.md
+UNREACHABLE docs/bugs/promotions/OP-DEOP-SELECTOR-LITERAL.hunks.md
+UNREACHABLE docs/bugs/promotions/OPAQUE-CUSTODY-LOST-ON-REFUSED-REPLAY.hunks.md
+UNREACHABLE docs/bugs/promotions/P3.hunks.md
+UNREACHABLE docs/bugs/promotions/PAINTINGS.hunks.md
+UNREACHABLE docs/bugs/promotions/PERF-RECEIPT-OMITS-CPU-GOVERNOR-AND-FREQUENCY.hunks.md
+UNREACHABLE docs/bugs/promotions/PERF-RECEIPT-OMITS-CPU-SATURATION.hunks.md
+UNREACHABLE docs/bugs/promotions/PERF-RECEIPT-OMITS-MEMORY-PRESSURE.hunks.md
+UNREACHABLE docs/bugs/promotions/PERF-WINDOW-HAS-NO-CALL-GRAPH-AND-NO-MAINTAINED-SCRIPT.hunks.md
+UNREACHABLE docs/bugs/promotions/PERF-WINDOW-READS-AMD-L2-ALIAS-AS-LAST-LEVEL-MISS-RATE.hunks.md
+UNREACHABLE docs/bugs/promotions/PERSIST-METADATA-RECAPTURE-BYTE-ORDER.hunks.md
+UNREACHABLE docs/bugs/promotions/PHYSICS-CLIP-Y-PARITY.hunks.md
+UNREACHABLE docs/bugs/promotions/PHYSICS-READER-MEMO-REBUILT-PER-ENTITY-STEP.hunks.md
+UNREACHABLE docs/bugs/promotions/PLAYER-HEAD-FAILED-PROFILE-REGISTRY-EXHAUSTION.hunks.md
+UNREACHABLE docs/bugs/promotions/PLAYER-SPEAR-JAB-DROPPED-AT-DECODE.hunks.md
+UNREACHABLE docs/bugs/promotions/POTION-CUSTOM-PAYLOAD.hunks.md
+UNREACHABLE docs/bugs/promotions/PROJECTILE-BLOCK-BREAK-GAMERULE.hunks.md
+UNREACHABLE docs/bugs/promotions/PROTO-WIKI-UNCOMPRESSED-FRAME-REJECTED.hunks.md
+UNREACHABLE docs/bugs/promotions/QA5-FAST-CLICK.hunks.md
+UNREACHABLE docs/bugs/promotions/RAIDER-TARGET-SCAN-EVERY-TICK-COLLAPSE.hunks.md
+UNREACHABLE docs/bugs/promotions/RC5-HIVE-ITEM-BEE-STATE.hunks.md
+UNREACHABLE docs/bugs/promotions/SCENARIO-RANDOM-BREAK-NO-PROGRESS.hunks.md
+UNREACHABLE docs/bugs/promotions/SCENARIO-VANILLA-CRAFT-ACK.hunks.md
+UNREACHABLE docs/bugs/promotions/SCORE-CRITERIA-WRITABLE.hunks.md
+UNREACHABLE docs/bugs/promotions/SCORE-FOOD.hunks.md
+UNREACHABLE docs/bugs/promotions/SCORE-TOTAL-KILLS.hunks.md
+UNREACHABLE docs/bugs/promotions/SETBLOCK-SNBT.hunks.md
+UNREACHABLE docs/bugs/promotions/SETTLEMENT-ADOPTED-VILLAGE-NO-CERTIFIED-HOUSES.hunks.md
+UNREACHABLE docs/bugs/promotions/SETTLEMENT-AUTONOMY-VILLAGE-ROTATION-STARVES-TICK-GATES.hunks.md
+UNREACHABLE docs/bugs/promotions/SETTLEMENT-BLUEPRINT-LIST-SHOWS-RAW-SPANISH-IDS.hunks.md
+UNREACHABLE docs/bugs/promotions/SETTLEMENT-BUILDER-PROJECT-STALLS-AFTER-PLACED-BLOCK-BROKEN.hunks.md
+UNREACHABLE docs/bugs/promotions/SETTLEMENT-CONSTRUCTION-UPGRADE-PENDING-CELL-UNAVAILABLE.hunks.md
+UNREACHABLE docs/bugs/promotions/SETTLEMENT-FURNACE-SITE-ON-ANOTHER-STRUCTURES-ROOF.hunks.md
+UNREACHABLE docs/bugs/promotions/SETTLEMENT-LAYOUT-PROJECT-SHOWS-UNKNOWN-BLUEPRINT.hunks.md
+UNREACHABLE docs/bugs/promotions/SETTLEMENT-MAP-SITE-CLICK-LOSES-PROJECT.hunks.md
+UNREACHABLE docs/bugs/promotions/SETTLEMENT-NATURAL-LUMBER-ZONE-ONE-COLUMN.hunks.md
+UNREACHABLE docs/bugs/promotions/SETTLEMENT-NATURAL-MINE-ZONE-NEVER-CERTIFIES.hunks.md
+UNREACHABLE docs/bugs/promotions/SETTLEMENT-REMOVAL-STALE-ROW-BLOCKS-STARTUP.hunks.md
+UNREACHABLE docs/bugs/promotions/SETTLEMENT-WALL-STRETCH-WITHOUT-STAND.hunks.md
+UNREACHABLE docs/bugs/promotions/SHELF-HYDRATE-PANIC.hunks.md
+UNREACHABLE docs/bugs/promotions/SHRIEKER-HYDRATE-PANIC.hunks.md
+UNREACHABLE docs/bugs/promotions/SHUTDOWN-ERROR-LOG.hunks.md
+UNREACHABLE docs/bugs/promotions/SLIME-HOPS-CARRY-NO-WANDER-DIRECTION.hunks.md
+UNREACHABLE docs/bugs/promotions/SLIME-LOCOMOTION-WALKS-INSTEAD-OF-HOPS.hunks.md
+UNREACHABLE docs/bugs/promotions/SP-PLAYER-ROTATION-LOST-ON-REOPEN.hunks.md
+UNREACHABLE docs/bugs/promotions/SP-PREPARING-TERRAIN-STUCK-SLOW-MACHINE.hunks.md
+UNREACHABLE docs/bugs/promotions/SP-START-TIMEOUT-SLOW-MACHINE.hunks.md
+UNREACHABLE docs/bugs/promotions/SPAININTEG-F4-BUILDER-SHUN.hunks.md
+UNREACHABLE docs/bugs/promotions/SPAININTEG-F6-PERIMETER-ROUTE.hunks.md
+UNREACHABLE docs/bugs/promotions/SPAININTEG-F7-DIAGNOSTICS.hunks.md
+UNREACHABLE docs/bugs/promotions/SPAWN-MOB-HAS-NO-BLOCK-CLEARANCE-DIAGNOSTIC.hunks.md
+UNREACHABLE docs/bugs/promotions/SPAWN-PEACEFUL-REMOVAL.hunks.md
+UNREACHABLE docs/bugs/promotions/SPECIAL-001.hunks.md
+UNREACHABLE docs/bugs/promotions/SPONGE.hunks.md
+UNREACHABLE docs/bugs/promotions/STORAGE-L3-SEALED-CORNER-CHEST.hunks.md
+UNREACHABLE docs/bugs/promotions/SUFFOCATION-CELL-IS-NOT-VANILLA-EYE-BOX.hunks.md
+UNREACHABLE docs/bugs/promotions/SUMMON-AGE.hunks.md
+UNREACHABLE docs/bugs/promotions/SUMMON-ISBABY.hunks.md
+UNREACHABLE docs/bugs/promotions/SUMMON-ITEMS-HORSE-CARGO.hunks.md
+UNREACHABLE docs/bugs/promotions/SUMMON-NBT-FUSE-BLOCKSTATE.hunks.md
+UNREACHABLE docs/bugs/promotions/TAGS-DUPLICATES.hunks.md
+UNREACHABLE docs/bugs/promotions/TAGS-REFUSAL-MESSAGES.hunks.md
+UNREACHABLE docs/bugs/promotions/TEST-END-RESTART-OBSERVER.hunks.md
+UNREACHABLE docs/bugs/promotions/TEST-JAVA-CAPABILITIES.hunks.md
+UNREACHABLE docs/bugs/promotions/TEST-NATIVE-F1.hunks.md
+UNREACHABLE docs/bugs/promotions/TEST-NATIVE-FACTS.hunks.md
+UNREACHABLE docs/bugs/promotions/TEST-SERVER-FRESH-RESET-WRONG-UNIT-AND-OWNER.hunks.md
+UNREACHABLE docs/bugs/promotions/TICK-FROZEN-GAME-AGE-WIRE.hunks.md
+UNREACHABLE docs/bugs/promotions/TIME-DEBT-HELD-ANCHOR-PERSISTENCE.hunks.md
+UNREACHABLE docs/bugs/promotions/TIME-FROZEN-CATCHUP-DEBT.hunks.md
+UNREACHABLE docs/bugs/promotions/TIME-REPLAY-FROZEN-ENTITY-AGE.hunks.md
+UNREACHABLE docs/bugs/promotions/TOTEM.hunks.md
+UNREACHABLE docs/bugs/promotions/VILLAGER-HOUSE-EXIT-FOLIAGE.hunks.md
+UNREACHABLE docs/bugs/promotions/VILLAGER-LAND-STROLL-WET-WELL.hunks.md
+UNREACHABLE docs/bugs/promotions/VILLAGER-LEDGE-DESCENT-OVERSHOOT-LIVELOCK.hunks.md
+UNREACHABLE docs/bugs/promotions/VILLAGER-RATION-PATH-STARVATION.hunks.md
+UNREACHABLE docs/bugs/promotions/VILLAGER-RESIDENT-HOLDS-OPEN-AIR-BED.hunks.md
+UNREACHABLE docs/bugs/promotions/VILLAGER-SECOND-BIRTH-NEIGHBOR-ORDER.hunks.md
+UNREACHABLE docs/bugs/promotions/VILLAGER-STAIR-PENETRATION-STALL.hunks.md
+UNREACHABLE docs/bugs/promotions/VILLAGER-SWIM-BOBS-ABOVE-BED-WAYPOINT.hunks.md
+UNREACHABLE docs/bugs/promotions/WAL-FSYNC-LATENCY-AND-BYTES-UNMEASURED.hunks.md
+UNREACHABLE docs/bugs/promotions/WAL-REDB-REPAIR-ROLLS-BACK-BEHIND-PRUNED-CHECKPOINT.hunks.md
+UNREACHABLE docs/bugs/promotions/WORLD-FIRST-START-INTERRUPTED.hunks.md
+UNREACHABLE docs/bugs/promotions/WORLDGEN-RUINED-PORTAL-FLOATS-ON-SLOPE.hunks.md
+UNREACHABLE docs/bugs/promotions/WORN-PIGLIN-HEAD-EARS.hunks.md
+UNREACHABLE receipts/ArmourBaby/LEDGER.md
+UNREACHABLE receipts/BasinSceneA/FINDING.md
+UNREACHABLE receipts/BattleReceipts/LEDGER.md
+UNREACHABLE receipts/BattleYawLive/LEDGER.md
+UNREACHABLE receipts/BlueprintCut/RECEIPT.md
+UNREACHABLE receipts/CapeHead/CONTROL-duplicate-login.md
+UNREACHABLE receipts/CapeHead/LEDGER.md
+UNREACHABLE receipts/CharcoalSupply/FINDING.md
+UNREACHABLE receipts/CivBirthProof/FINDING.md
+UNREACHABLE receipts/CivBirths/OUTCOME.md
+UNREACHABLE receipts/CivGateCandidate/FINDING.md
+UNREACHABLE receipts/CivHarnessReceipts/LEDGER.md
+UNREACHABLE receipts/CivObserverCoverage/FINDING.md
+UNREACHABLE receipts/CivPlanner/FINDING.md
+UNREACHABLE receipts/ClientSceneAuthor/LEDGER.md
+UNREACHABLE receipts/ClientSceneBatch2/LEDGER.md
+UNREACHABLE receipts/CmdBlocks/CIVILIZATION-NATURAL-FOREST-SITE-PREPARATION/CONTROL.md
+UNREACHABLE receipts/CmdBlocks/CONTROL-RUNS.md
+UNREACHABLE receipts/CmdBlocks/DATAPACK-GENERAL-TERRAIN-CUSTOMIZATION-UNSUPPORTED/REASON.md
+UNREACHABLE receipts/CmdBlocks/DATAPACK-LIST-HOVER/REASON.md
+UNREACHABLE receipts/CmdBlocks/DATAPACK-NEW-PACK-WORLDGEN-SKIP/CONTROL.md
+UNREACHABLE receipts/CmdBlocks/DATAPACK-WORLDGEN-OVERRIDES/CONTROL.md
+UNREACHABLE receipts/CmdBlocks/ROWS.md
+UNREACHABLE receipts/CmdBlocks/SETTLEMENT-FURNACE-SITE-ON-ANOTHER-STRUCTURES-ROOF/CONTROL.md
+UNREACHABLE receipts/CmdBlocks/SETTLEMENT-HARVEST-REOPENS-FARM-REPAIR/CONTROL.md
+UNREACHABLE receipts/CmdBlocks/SETTLEMENT-NATURAL-LUMBER-ZONE-ONE-COLUMN/CONTROL.md
+UNREACHABLE receipts/CmdBlocks/SETTLEMENT-NATURAL-MINE-ZONE-NEVER-CERTIFIES/CONTROL.md
+UNREACHABLE receipts/CoreControls/TRIAGE.md
+UNREACHABLE receipts/CorePromote2/LEDGER.md
+UNREACHABLE receipts/CorePromote3/LEDGER.md
+UNREACHABLE receipts/CorePromote4/LEDGER.md
+UNREACHABLE receipts/CorePromote4/SPAININTEG-F4-BUILDER-SHUN/control.md
+UNREACHABLE receipts/CorePromote4/SPAININTEG-F6-PERIMETER-ROUTE/control.md
+UNREACHABLE receipts/CourtshipFix/FINDING.md
+UNREACHABLE receipts/D142/SPAIN-DISPOSITION.md
+UNREACHABLE receipts/D145ClientTail/CLIENT-CREATIVE-PLACEMENT-DROPPED/evidence.md
+UNREACHABLE receipts/D145ClientTail/DISPOSITION.md
+UNREACHABLE receipts/D145ClientTail/MODEL-OPUS-14/evidence.md
+UNREACHABLE receipts/D145ClientTail/MODEL-OPUS-N3/evidence.md
+UNREACHABLE receipts/D145ClientTail/MODEL-SIGN-UV/evidence.md
+UNREACHABLE receipts/D145ClientTail/NATIVE-FREEZE-CAMERA/evidence.md
+UNREACHABLE receipts/D145ClientTail/NATIVE-FROZEN-FALLING-DRAWN-LATE/evidence.md
+UNREACHABLE receipts/D145ClientTail/frozen-witness/evidence.md
+UNREACHABLE receipts/D145Gameplay/REBASE.md
+UNREACHABLE receipts/D145Gameplay2/CIV-GATE/evidence.md
+UNREACHABLE receipts/D145Gameplay2/ISSUE-1-09-EXTENDED/evidence.md
+UNREACHABLE receipts/D145Gameplay2/ISSUE-1-17-AUTOLAYOUT-HOUSING-NOT-SEEN-IN-GAME/evidence.md
+UNREACHABLE receipts/D145Gameplay2/ROWS.md
+UNREACHABLE receipts/D145Gameplay2/THROUGHPUT.md
+UNREACHABLE receipts/D145Harness/DISPOSITION.md
+UNREACHABLE receipts/D145Harness/HARNESS-CIV-GATE-HOUSE-DOOR-UNLOADED/evidence.md
+UNREACHABLE receipts/D145Harness/HARNESS-CIV-GATE-LOCAL-SCAN-UNLOADED/evidence.md
+UNREACHABLE receipts/D145Harness/HARNESS-CIV-GATE-PLANNER-READ-BLOCKED-BY-STATUS-DIALOG/evidence.md
+UNREACHABLE receipts/D145Harness/HARNESS-CIV-GATE-STORAGE-READ-TIMEOUT/evidence.md
+UNREACHABLE receipts/D145Harness/PERF-RECEIPT-HAS-NO-CLIENT-OBSERVED-TICK-ARRIVAL/evidence.md
+UNREACHABLE receipts/D145Harness/ROWS.md
+UNREACHABLE receipts/D145Harness/THROUGHPUT.md
+UNREACHABLE receipts/D153/BATCH-12.md
+UNREACHABLE receipts/D153/BATCH-13.md
+UNREACHABLE receipts/D153/BATCH-14.md
+UNREACHABLE receipts/D153/LANES.md
+UNREACHABLE receipts/D154/PATCH-CONTROL-AUDIT.md
+UNREACHABLE receipts/D155/CLIENT-REACHABILITY-AUDIT.md
+UNREACHABLE receipts/D155/LEGACY-FIXED-WITHOUT-FIX.md
+UNREACHABLE receipts/D155/OPEN-QUEUE.md
+UNREACHABLE receipts/D155/OUTCOME.md
+UNREACHABLE receipts/DatapackBatch/LEDGER.md
+UNREACHABLE receipts/DiagFlake/FINDING.md
+UNREACHABLE receipts/EighthCrateCut/RECEIPT.md
+UNREACHABLE receipts/F2Receipt/LEDGER.md
+UNREACHABLE receipts/F3Control/LEDGER.md
+UNREACHABLE receipts/F3Scene/LEDGER.md
+UNREACHABLE receipts/F4F6Scenes/LEDGER.md
+UNREACHABLE receipts/F5Control/LEDGER.md
+UNREACHABLE receipts/FarmStaffing/FINDING.md
+UNREACHABLE receipts/FifthCrateCut/RECEIPT.md
+UNREACHABLE receipts/ForwardPorts/LEDGER.md
+UNREACHABLE receipts/FourthCrateCut/RECEIPT.md
+UNREACHABLE receipts/GateProgram/CIV2-ENV-ERROR.md
+UNREACHABLE receipts/HarnessAsserts/REPORT.md
+UNREACHABLE receipts/L2/20261129-batch-verdict.md
+UNREACHABLE receipts/LedgerCleanup/DELETED-20261128.md
+UNREACHABLE receipts/LedgerTooling/LEDGER.md
+UNREACHABLE receipts/LoaderSoundMixinAudit/REPORT.md
+UNREACHABLE receipts/MiscScenes/LEDGER.md
+UNREACHABLE receipts/NextCrateCut/RECEIPT.md
+UNREACHABLE receipts/NinthCrateCut/RECEIPT.md
+UNREACHABLE receipts/PatchReceipts/LEDGER.md
+UNREACHABLE receipts/PatchRefresh/REPORT.md
+UNREACHABLE receipts/PatchRows/TRIAGE.md
+UNREACHABLE receipts/PerfProfile/FINDING-2.md
+UNREACHABLE receipts/PerfProfile/FINDING.md
+UNREACHABLE receipts/PerfTickProfile/FINDING.md
+UNREACHABLE receipts/RC6Owner/RC6-GATE-STATUS.md
+UNREACHABLE receipts/RC6Owner/THROUGHPUT.md
+UNREACHABLE receipts/RigFauna/LEDGER.md
+UNREACHABLE receipts/RigHoof/LEDGER.md
+UNREACHABLE receipts/RigHoof/VANILLA-263-RIGS.md
+UNREACHABLE receipts/RotationBatch/LEDGER.md
+UNREACHABLE receipts/SceneFixes/LEDGER.md
+UNREACHABLE receipts/SettlementBatch/LEDGER.md
+UNREACHABLE receipts/SettlementScenes/LEDGER.md
+UNREACHABLE receipts/SettlementSupplyBatch/FINDING.md
+UNREACHABLE receipts/SeventhCrateCut/RECEIPT.md
+UNREACHABLE receipts/SixthCrateCut/RECEIPT.md
+UNREACHABLE receipts/SpainCloseout/LEDGER.md
+UNREACHABLE receipts/SpainD7Re/CONTROL-B1.md
+UNREACHABLE receipts/SpainD7Re/CONTROL-B2.md
+UNREACHABLE receipts/SpainD7Re/CONTROL-B3.md
+UNREACHABLE receipts/SpainD7Re/REPORT.md
+UNREACHABLE receipts/SpainD7Re/ROWS.md
+UNREACHABLE receipts/SpainD7Re/THROUGHPUT.md
+UNREACHABLE receipts/SpainF1Fix/REBASE.md
+UNREACHABLE receipts/SpainF1Fix/REPORT.md
+UNREACHABLE receipts/SpainF1Review/REPORT.md
+UNREACHABLE receipts/SpainF2/ROWS.md
+UNREACHABLE receipts/SpainF2Fix/REPORT.md
+UNREACHABLE receipts/SpainF2Review/REPORT.md
+UNREACHABLE receipts/SpainF3Port/RECEIPT.md
+UNREACHABLE receipts/SpainF5/RELAND.md
+UNREACHABLE receipts/SpainF5/REVIEW.md
+UNREACHABLE receipts/SpainF5Blocker/RECEIPT.md
+UNREACHABLE receipts/SpainTriage/DISPOSITION-20261129.md
+UNREACHABLE receipts/Stage3/BENCH-REDDIT-20261129.md
+UNREACHABLE receipts/Stage3/PLAN.md
+UNREACHABLE receipts/SummonColorRegression/FINDING.md
+UNREACHABLE receipts/SummonNbt/RECEIPT.md
+UNREACHABLE receipts/TestOnlyControls/LEDGER.md
+UNREACHABLE receipts/VillagerCut/RECEIPT.md
+UNREACHABLE receipts/W1Gates/BLOCKERS-2216e1069.md
+UNREACHABLE receipts/W1Gates/PROGRAM-2216e1069.md
+UNREACHABLE tools/battle/README.md
+UNREACHABLE tools/battle/video/README.md
+UNREACHABLE tools/harness/ATM.md
+UNREACHABLE tools/harness/matrix_specs/summary.md
+0 broken, 441 unreachable, 549 files
+heap stats:     peak       total       freed     current        unit       count   
+  reserved:     0           0           0           0                                ok
+ committed:     0           0           0           0                                ok
+     reset:     0      
+    purged:     0      
+   touched:     0           0           0           0                                ok
+  segments:     0           0           0           0                                ok
+-abandoned:     0           0           0           0                                ok
+   -cached:     0           0           0           0                                ok
+     pages:     0           0           0           0                                ok
+-abandoned:     0           0           0           0                                ok
+ -extended:     0      
+ -noretire:     0      
+     mmaps:     0      
+   commits:     0      
+    resets:     0      
+    purges:     0      
+   threads:     0           0           0           0                                ok
+  searches:     0.0 avg
+mimalloc: using 1 numa regions
+numa nodes:     1
+   elapsed:     0.112 s
+   process: user: 0.079 s, system: 0.019 s, faults: 0, rss: 23.6 GiB
+mimalloc: process done: 0x7455b6d5f200

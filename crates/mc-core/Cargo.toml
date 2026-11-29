@@ -23,6 +23,7 @@ mc-block-ticks = { path = "../mc-block-ticks" }
 mc-villager = { path = "../mc-villager" }
 mc-domain = { path = "../mc-domain" }
 mc-inventory = { path = "../mc-inventory" }
+mc-item-perf = { path = "../mc-item-perf" }
 mc-survival = { path = "../mc-survival" }
 mc-target-grid = { path = "../mc-target-grid" }
 mc-world = { path = "../mc-world" }
@@ -63,6 +64,9 @@ mc-light = { path = "../mc-light", features = ["light-counters"] }
 # Core's sensor tests read the same query counters the old inline module
 # exposed under cfg(test); production mc-core does not enable them.
 mc-target-grid = { path = "../mc-target-grid", features = ["test-helpers"] }
+# Core's item-performance regression retains its historical module path while
+# the implementation and process-wide counters live in mc-item-perf.
+mc-item-perf = { path = "../mc-item-perf", features = ["test-helpers"] }
 workspace-features.workspace = true
 tracing-subscriber.workspace = true
 tempfile = "3"

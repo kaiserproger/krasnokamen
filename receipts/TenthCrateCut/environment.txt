@@ -1,0 +1,4 @@
+Description=Limit CPU frequency to reduce thermal load
+ActiveState=active
+4200000
+ 20:54:07  up 18 days  9:46,  0 users,  load average: 16.06, 13.76, 16.29

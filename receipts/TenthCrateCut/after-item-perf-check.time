@@ -1,0 +1,101 @@
+mem-run: scope -p MemoryMax=12G -p MemorySwapMax=1G -p CPUQuota=800% -p CPUWeight=50 nice=19 exclusive=0 perf=0 cpus=all slice=solaris-heavy.slice target=/run/media/kaiserroman/games/solaris-work/targets/slot-b expect=4096MiB key='-v cargo check -p mc-item-perf --lib'
+mimalloc: option 'show_errors': 0
+mimalloc: option 'show_stats': 1
+mimalloc: option 'verbose': 1
+mimalloc: option 'eager_commit': 1
+mimalloc: option 'arena_eager_commit': 2
+mimalloc: option 'purge_decommits': 1
+mimalloc: option 'allow_large_os_pages': 0
+mimalloc: option 'reserve_huge_os_pages': 0
+mimalloc: option 'reserve_huge_os_pages_at': -1
+mimalloc: option 'reserve_os_memory': 0
+mimalloc: option 'deprecated_segment_cache': 0
+mimalloc: option 'deprecated_page_reset': 0
+mimalloc: option 'abandoned_page_purge': 0
+mimalloc: option 'deprecated_segment_reset': 0
+mimalloc: option 'eager_commit_delay': 1
+mimalloc: option 'purge_delay': 10
+mimalloc: option 'use_numa_nodes': 0
+mimalloc: option 'limit_os_alloc': 0
+mimalloc: option 'os_tag': 100
+mimalloc: option 'max_errors': 16
+mimalloc: option 'max_warnings': 16
+mimalloc: option 'max_segment_reclaim': 8
+mimalloc: option 'destroy_on_exit': 0
+mimalloc: option 'arena_reserve': 1048576
+mimalloc: option 'arena_purge_mult': 10
+mimalloc: option 'purge_extend_delay': 1
+mimalloc: process init: 0x79f5b8449200
+mimalloc: secure level: 0
+mimalloc: mem tracking: none
+heap stats:     peak       total       freed     current        unit       count   
+  reserved:     0           0           0           0                                ok
+ committed:     0           0           0           0                                ok
+     reset:     0      
+    purged:     0      
+   touched:     0           0           0           0                                ok
+  segments:     0           0           0           0                                ok
+-abandoned:     0           0           0           0                                ok
+   -cached:     0           0           0           0                                ok
+     pages:     0           0           0           0                                ok
+-abandoned:     0           0           0           0                                ok
+ -extended:     0      
+ -noretire:     0      
+     mmaps:     0      
+   commits:     0      
+    resets:     0      
+    purges:     0      
+   threads:     0           0           0           0                                ok
+  searches:     0.0 avg
+mimalloc: using 1 numa regions
+numa nodes:     1
+   elapsed:     0.023 s
+   process: user: 0.018 s, system: 0.006 s, faults: 0, rss: 13.3 MiB
+mimalloc: process done: 0x79f5b8449200
+    Checking either v1.15.0
+    Checking rayon v1.12.0
+    Checking mc-item-perf v1.0.0-rc.5 (/run/media/kaiserroman/games/solaris-work/wt/TenthCrateCut/crates/mc-item-perf)
+error[E0425]: cannot find function `take` in this scope
+   --> crates/mc-item-perf/src/lib.rs:115:33
+    |
+115 |     let (step_ns, step_items) = take(Part::Step);
+    |                                 ^^^^ not found in this scope
+    |
+note: found an item that was configured out
+   --> crates/mc-item-perf/src/lib.rs:69:8
+    |
+ 68 | #[cfg(any(test, feature = "test-helpers"))]
+    |          -------------------------------- the item is gated here
+ 69 | pub fn take(part: Part) -> (u64, u64) {
+    |        ^^^^
+help: consider importing this function
+    |
+ 17 + use std::mem::take;
+    |
+
+For more information about this error, try `rustc --explain E0425`.
+error: could not compile `mc-item-perf` (lib) due to 1 previous error
+Command exited with non-zero status 101
+	Command being timed: "cargo check -p mc-item-perf --lib"
+	User time (seconds): 1.49
+	System time (seconds): 0.56
+	Percent of CPU this job got: 93%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:02.19
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 248048
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 8
+	Minor (reclaiming a frame) page faults: 144556
+	Voluntary context switches: 777
+	Involuntary context switches: 578
+	Swaps: 0
+	File system inputs: 936
+	File system outputs: 8088
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 101

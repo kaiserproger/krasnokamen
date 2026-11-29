@@ -1,0 +1,255 @@
+mem-run: scope -p MemoryMax=12G -p MemorySwapMax=1G -p CPUQuota=800% -p CPUWeight=50 nice=19 exclusive=0 perf=0 cpus=all slice=solaris-heavy.slice target=/run/media/kaiserroman/games/solaris-work/targets/slot-b expect=4096MiB key='cargo test -p mc-core --lib natural_spawn'
+mimalloc: option 'show_errors': 0
+mimalloc: option 'show_stats': 1
+mimalloc: option 'verbose': 1
+mimalloc: option 'eager_commit': 1
+mimalloc: option 'arena_eager_commit': 2
+mimalloc: option 'purge_decommits': 1
+mimalloc: option 'allow_large_os_pages': 0
+mimalloc: option 'reserve_huge_os_pages': 0
+mimalloc: option 'reserve_huge_os_pages_at': -1
+mimalloc: option 'reserve_os_memory': 0
+mimalloc: option 'deprecated_segment_cache': 0
+mimalloc: option 'deprecated_page_reset': 0
+mimalloc: option 'abandoned_page_purge': 0
+mimalloc: option 'deprecated_segment_reset': 0
+mimalloc: option 'eager_commit_delay': 1
+mimalloc: option 'purge_delay': 10
+mimalloc: option 'use_numa_nodes': 0
+mimalloc: option 'limit_os_alloc': 0
+mimalloc: option 'os_tag': 100
+mimalloc: option 'max_errors': 16
+mimalloc: option 'max_warnings': 16
+mimalloc: option 'max_segment_reclaim': 8
+mimalloc: option 'destroy_on_exit': 0
+mimalloc: option 'arena_reserve': 1048576
+mimalloc: option 'arena_purge_mult': 10
+mimalloc: option 'purge_extend_delay': 1
+mimalloc: process init: 0x78b41f04d200
+mimalloc: secure level: 0
+mimalloc: mem tracking: none
+heap stats:     peak       total       freed     current        unit       count   
+  reserved:     0           0           0           0                                ok
+ committed:     0           0           0           0                                ok
+     reset:     0      
+    purged:     0      
+   touched:     0           0           0           0                                ok
+  segments:     0           0           0           0                                ok
+-abandoned:     0           0           0           0                                ok
+   -cached:     0           0           0           0                                ok
+     pages:     0           0           0           0                                ok
+-abandoned:     0           0           0           0                                ok
+ -extended:     0      
+ -noretire:     0      
+     mmaps:     0      
+   commits:     0      
+    resets:     0      
+    purges:     0      
+   threads:     0           0           0           0                                ok
+  searches:     0.0 avg
+mimalloc: using 1 numa regions
+numa nodes:     1
+   elapsed:     0.022 s
+   process: user: 0.017 s, system: 0.006 s, faults: 0, rss: 12.9 MiB
+mimalloc: process done: 0x78b41f04d200
+warning: linker stderr: mimalloc: process init: 0x7EEB21CC47C0
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x7EEB21CA4000, alignment: 0x10000, commit: 1)
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x7EEB21CA4000, alignment: 0x10000, commit: 1)
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x7EEB21CA4000, alignment: 0x10000, commit: 1)
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x7EEB21CA4000, alignment: 0x10000, commit: 1)
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x7EEB21CA4000, alignment: 0x10000, commit: 1)
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x7EEB21CA4000, alignment: 0x10000, commit: 1)
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x7EEB21CA4000, alignment: 0x10000, commit: 1)
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x7EEB21CA4000, alignment: 0x10000, commit: 1)
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x7EEB21CA4000, alignment: 0x10000, commit: 1)
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x7EEB21CA4000, alignment: 0x10000, commit: 1)
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x7EEB21CA4000, alignment: 0x10000, commit: 1)
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x7EEB21CA4000, alignment: 0x10000, commit: 1)
+         v3.2.8, relwithdebinfo (built on Feb 23 2026, 20:29:59)
+         option 'show_errors': 0 
+         option 'show_stats': 1 
+         option 'verbose': 1 
+         option 'deprecated_eager_commit': 1 
+         option 'arena_eager_commit': 2 
+         option 'purge_decommits': 1 
+         option 'allow_large_os_pages': 0 
+         option 'reserve_huge_os_pages': 0 
+         option 'reserve_huge_os_pages_at': -1 
+         option 'reserve_os_memory': 0 KiB
+         option 'deprecated_segment_cache': 0 
+         option 'deprecated_page_reset': 0 
+         option 'deprecated_abandoned_page_purge': 0 
+         option 'deprecated_segment_reset': 0 
+         option 'deprecated_eager_commit_delay': 1 
+         option 'purge_delay': 1000 
+         option 'use_numa_nodes': 0 
+         option 'disallow_os_alloc': 0 
+         option 'os_tag': 100 
+         option 'max_errors': 32 
+         option 'max_warnings': 32 
+         option 'deprecated_max_segment_reclaim': 10 
+         option 'destroy_on_exit': 0 
+         option 'arena_reserve': 1048576 KiB
+         option 'arena_purge_mult': 1 
+         option 'deprecated_purge_extend_delay': 1 
+         option 'disallow_arena_alloc': 0 
+         option 'retry_on_oom': 400 
+         option 'visit_abandoned': 0 
+         option 'guarded_min': 0 
+         option 'guarded_max': 1073741824 
+         option 'guarded_precise': 0 
+         option 'guarded_sample_rate': 0 
+         option 'guarded_sample_seed': 0 
+         option 'generic_collect': 10000 
+         option 'page_reclaim_on_free': 0 
+         option 'page_full_retain': 2 
+         option 'page_max_candidates': 4 
+         option 'max_vabits': 0 
+         option 'pagemap_commit': 0 
+         option 'page_commit_on_demand': 0 
+         option 'page_max_reclaim': -1 
+         option 'page_cross_thread_max_reclaim': 32 
+         option 'allow_thp': 1 
+         option 'minimal_purge_size': 0 KiB
+         option 'arena_max_object_size': 2097152 KiB
+         debug level : 0
+         secure level: 0
+         mem tracking: none
+         mimalloc: reserved 1048576 KiB memory
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `workspace-features` (build script) generated 1 warning
+warning: linker stderr: mimalloc: process init: 0x71425E0A67C0
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x71425DC8C000, alignment: 0x10000, commit: 1)
+         v3.2.8, relwithdebinfo (built on Feb 23 2026, 20:29:59)
+         option 'show_errors': 0 
+         option 'show_stats': 1 
+         option 'verbose': 1 
+         option 'deprecated_eager_commit': 1 
+         option 'arena_eager_commit': 2 
+         option 'purge_decommits': 1 
+         option 'allow_large_os_pages': 0 
+         option 'reserve_huge_os_pages': 0 
+         option 'reserve_huge_os_pages_at': -1 
+         option 'reserve_os_memory': 0 KiB
+         option 'deprecated_segment_cache': 0 
+         option 'deprecated_page_reset': 0 
+         option 'deprecated_abandoned_page_purge': 0 
+         option 'deprecated_segment_reset': 0 
+         option 'deprecated_eager_commit_delay': 1 
+         option 'purge_delay': 1000 
+         option 'use_numa_nodes': 0 
+         option 'disallow_os_alloc': 0 
+         option 'os_tag': 100 
+         option 'max_errors': 32 
+         option 'max_warnings': 32 
+         option 'deprecated_max_segment_reclaim': 10 
+         option 'destroy_on_exit': 0 
+         option 'arena_reserve': 1048576 KiB
+         option 'arena_purge_mult': 1 
+         option 'deprecated_purge_extend_delay': 1 
+         option 'disallow_arena_alloc': 0 
+         option 'retry_on_oom': 400 
+         option 'visit_abandoned': 0 
+         option 'guarded_min': 0 
+         option 'guarded_max': 1073741824 
+         option 'guarded_precise': 0 
+         option 'guarded_sample_rate': 0 
+         option 'guarded_sample_seed': 0 
+         option 'generic_collect': 10000 
+         option 'page_reclaim_on_free': 0 
+         option 'page_full_retain': 2 
+         option 'page_max_candidates': 4 
+         option 'max_vabits': 0 
+         option 'pagemap_commit': 0 
+         option 'page_commit_on_demand': 0 
+         option 'page_max_reclaim': -1 
+         option 'page_cross_thread_max_reclaim': 32 
+         option 'allow_thp': 1 
+         option 'minimal_purge_size': 0 KiB
+         option 'arena_max_object_size': 2097152 KiB
+         debug level : 0
+         secure level: 0
+         mem tracking: none
+         mimalloc: reserved 1048576 KiB memory
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `mc-core` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.14s
+     Running unittests src/lib.rs (/run/media/kaiserroman/games/solaris-work/targets/slot-b/debug/deps/mc_core-65683e80c56d6cfb)
+
+running 69 tests
+test natural_spawn::audit_s12_tests::focused_census_burn_graze_attribution ... ignored, serialized focused performance attribution
+test natural_spawn::audit_s12_tests::frozen_ticks_do_not_visit_census_or_maintenance ... ok
+test natural_spawn::audit_s12_tests::pool_jobs_merge_to_the_exhaustive_census ... ok
+test natural_spawn::audit_s12_tests::full_census_matches_exhaustive_across_lifecycle ... ok
+test natural_spawn::audit_s12_tests::census_oracle_rejects_non_cap_body_omission ... ok
+test natural_spawn::audit_s12_tests::maintenance_oracle_rejects_reversed_grazer_rng_order ... ok
+test natural_spawn::parity_tests::census_excludes_unresident_rows_but_keeps_loaded_inactive_mobs ... ok
+test natural_spawn::parity_tests::distant_hostiles_despawn_on_non_spawn_cycle_ticks ... ok
+test natural_spawn::audit_s12_tests::typed_maintenance_work_is_independent_of_unrelated_population ... ok
+test natural_spawn::parity_tests::hostile_attempts_run_between_twenty_tick_passes ... ok
+test natural_spawn::audit_s12_tests::maintenance_on_the_pool_matches_exhaustive_for_a_large_population ... ok
+test natural_spawn::parity_tests::hostile_columns_use_the_outer_128_block_area ... ok
+test natural_spawn::audit_s12_tests::transfer_and_type_change_keep_census_and_maintenance_equivalent ... ok
+test natural_spawn::parity_tests::hostile_gap_spawn_support_rejects_glass_and_bottom_slabs ... ok
+test natural_spawn::parity_tests::hostile_column_top_matches_the_block_walk_with_floaters_overlay_and_missing_chunks ... ok
+test natural_spawn::parity_tests::hostile_attempts_visit_each_shared_chunk_once_in_the_old_order ... ok
+test natural_spawn::parity_tests::hostile_height_sampling_keeps_invalid_air_and_solid_attempts ... ok
+test natural_spawn::parity_tests::local_counts_use_128_block_circle_from_chunk_centers ... ok
+test natural_spawn::parity_tests::spawn_admission_allows_chunk_with_any_uncapped_observer_in_range ... ok
+test natural_spawn::parity_tests::surface_slimes_require_swamp_habitat ... ok
+test hostile_tests::natural_spawns_include_skeleton_spider_and_creeper ... ok
+test natural_spawn::parity_tests::swamp_slimes_respect_moon_altitude_and_light ... ok
+test natural_spawn::audit_s12_tests::maintenance_matches_exhaustive_rng_wool_blocks_and_head_wear ... ok
+test natural_spawn::parity_tests::underground_slimes_require_seeded_chunks_and_ignore_light ... ok
+test natural_spawn_tests::breadth::block_light_rejects_daytime_cave_monsters_and_removal_reenables_them ... ok
+test natural_spawn_tests::age_admission_preserves_global_player_clock_and_reverse_item_removal ... ok
+test natural_spawn_tests::breadth::despawn_distances_persistence_and_peaceful_override_are_category_aware ... ok
+test natural_spawn_tests::breadth::no_observers_pause_distance_despawn_but_not_peaceful_removal ... ok
+test natural_spawn_tests::breadth::native_rabbit_and_mooshroom_tables_admit_old_natural_ground_fallbacks ... ok
+test natural_spawn_tests::breadth::persistent_named_and_tamed_creatures_do_not_consume_local_caps ... ok
+test natural_spawn_tests::breadth::observer_assembly_keeps_sorted_ids_and_reuses_buffers_without_reallocating ... ok
+test natural_spawn_tests::breadth::spawn_census_matches_population_oracle_for_all_categories_and_observers ... ok
+test natural_spawn_tests::breadth::random_despawn_waits_for_idle_grace_and_near_players_reset_it ... ok
+test natural_spawn_tests::breadth::spawn_census_overlap_matches_strict_bodies_across_negative_and_giant_chunk_edges ... ok
+test natural_spawn::parity_tests::distant_players_spawn_hostiles_despite_frozen_old_population ... ok
+test natural_spawn_tests::breadth::successive_packs_update_local_cap_and_newborn_collision_without_rebuilding_census ... ok
+test natural_spawn_tests::breadth::every_production_biome_spawn_entry_has_a_selectable_native_blueprint ... ok
+test natural_spawn_tests::creature_pack_members_cannot_cross_into_a_forbidden_biome ... ok
+test natural_spawn_tests::creature_selection_and_group_range_use_biome_data_not_blueprint_weight ... ok
+test natural_spawn_tests::breadth::spawn_disabled_pass_skips_position_assembly_but_still_despawns ... ok
+test natural_spawn_tests::breadth::spawn_monsters_command_gates_spawning_but_not_despawn_or_daylight_animals ... ok
+test natural_spawn_tests::breadth::all_natural_categories_spawn_native_bodies_and_enforce_local_caps ... ok
+test natural_spawn_tests::fix_mobs_peaceful_command_removes_hostiles_with_spawning_disabled ... ok
+test natural_spawn_tests::despawn_prefilter_never_skips_a_row_the_full_decision_acts_on ... ok
+test natural_spawn_tests::daylight_head_items_protect_and_only_damageable_head_equipment_wears ... ok
+test natural_spawn::audit_s12_tests::whole_pass_matches_old_spawn_output_and_cadence ... ok
+test natural_spawn_tests::despawn_pass_only_resets_retained_idle_clocks_in_active_columns ... ok
+test natural_spawn_tests::disabling_mob_spawning_keeps_existing_mob_despawns_active ... ok
+test natural_spawn_tests::grass_in_an_empty_creature_biome_spawns_no_farm_animals ... ok
+test natural_spawn_tests::missing_biome_table_does_not_inherit_plains_creatures ... ok
+test natural_spawn_tests::monster_selection_uses_biome_table_and_not_blueprint_weight ... ok
+test natural_spawn_tests::insomnia_spawns_phantoms_above_an_awake_player ... ok
+test natural_spawn_tests::item_with_age_minus_32768_never_ages_or_expires ... ok
+test natural_spawn_tests::monsters_burn_under_open_sky_by_day ... ok
+test natural_spawn_tests::insomnia_spawn_respects_rest_sky_gamerule_and_peaceful ... ok
+test natural_spawn_tests::monsters_far_from_every_player_despawn ... ok
+test natural_spawn_tests::plains_creature_herds_attempt_four_members_and_respect_remaining_cap ... ok
+test natural_spawn_tests::patrols_spawn_pillagers_near_an_exposed_player_after_five_days ... ok
+test natural_spawn_tests::patrol_spawning_obeys_age_gamerule_and_difficulty ... ok
+test natural_spawn_tests::unsupported_creature_roll_does_not_spawn_a_supported_substitute ... ok
+test natural_spawn_tests::vegetation_does_not_hide_a_creature_or_monster_spawn_floor ... ok
+test natural_spawn_tests::savanna_tables_spawn_every_available_native_creature ... ok
+test natural_spawn_tests::night_spawns_monsters_away_from_players_and_creatures_on_grass ... ok
+test natural_spawn_tests::vanilla_plains_creature_weights_counts_and_supported_probability_are_preserved ... ok
+test natural_spawn_tests::sheared_sheep_regrow_wool_by_grazing ... ok
+test natural_spawn_tests::sheep_grazing_switch_keeps_grass_while_wool_regrows ... ok
+test natural_spawn_tests::breadth::overlapping_players_share_global_resident_chunk_caps ... ok
+test spawn_clearance_tests::fresh_seed_7_world_opens_with_a_cleared_natural_spawn ... ok
+test natural_spawn_tests::fused_age_and_despawn_match_the_separate_passes ... ok
+
+test result: ok. 68 passed; 0 failed; 1 ignored; 0 measured; 5523 filtered out; finished in 22.45s
+

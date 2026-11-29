@@ -372,8 +372,19 @@ Existing command and persistence tests retain their `mc-core` registration.
 node parsing, compound/list selection and mutation, result projection and SNBT
 feedback. The owner depends only on `mc-nbt` and `mc-command-snbt` and names no
 core runtime state. Session checks and authoritative execution stay in core;
-every caller uses the crate directly, with no old-path re-export. Existing
-command and persistence tests retain their `mc-core` registration.
+every caller uses the crate directly, with no old-path re-export.
+Existing command and persistence tests retain their `mc-core` registration.
+
+### Per-item diagnostic counters
+
+`mc_item_perf` (`crates/mc-item-perf/src/lib.rs`) owns the per-item environment
+gate, sharded step timers, census/merge counters and phase-log formatting. The
+owner depends only on `rayon` and the standard library and names no core runtime
+state. Item motion, entity-view publication and natural-spawn expiry call it
+directly, with no production old-path re-export. The original shard-accounting
+test retains its `mc-core::item_perf::tests` registration through the existing
+ledger-named test namespace; an opt-in test-helper feature exposes counter reset
+without widening production state access.
 
 ### Entity view pages are a boundary child, motion gate is an entity child
 

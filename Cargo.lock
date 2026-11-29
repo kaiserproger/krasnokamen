@@ -1873,6 +1873,7 @@ dependencies = [
  "mc-data",
  "mc-domain",
  "mc-inventory",
+ "mc-item-perf",
  "mc-light",
  "mc-loader",
  "mc-melee-range",
@@ -1990,6 +1991,13 @@ dependencies = [
  "mc-nbt",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "mc-item-perf"
+version = "1.0.0-rc.5"
+dependencies = [
+ "rayon",
 ]
 
 [[package]]
