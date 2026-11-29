@@ -1,0 +1,23 @@
+{
+  "source": "crates/mc-core/src/item_perf.rs:1-189",
+  "destination": "crates/mc-item-perf/src/lib.rs",
+  "before_lines": 189,
+  "after_lines": 192,
+  "before_bytes": 6602,
+  "after_bytes": 6601,
+  "before_sha256": "f07dd6991054deef8062934171406ff11d98456a207df0deda72be1c96c5b02d",
+  "after_sha256": "909a4fedf3582b7e4f7178b416b962264d920e9c14ef9cd303ed3bf16511e02a",
+  "normalized_destination_matches_original": true,
+  "normalization": "remove the gated take_for_test helper, restore pub(crate), restore the inline test declaration",
+  "before_unwrap_expect_panic": [
+    0,
+    0,
+    0
+  ],
+  "after_unwrap_expect_panic": [
+    0,
+    0,
+    0
+  ],
+  "new_unwrap_expect_panic": 0
+}

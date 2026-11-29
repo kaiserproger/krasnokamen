@@ -204,6 +204,7 @@ pub(super) const CEILINGS: Ceilings = Ceilings {
         "mc-command-snbt",
         "mc-chunk-loader",
         "mc-inventory",
+        "mc-item-perf",
         "mc-light",
         "mc-placement",
         "mc-survival",

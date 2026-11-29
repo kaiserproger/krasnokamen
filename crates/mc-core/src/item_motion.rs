@@ -8,9 +8,9 @@ use mc_physics::mth;
 use mc_physics::{BlockMaterial, BlockSampler, EntityBody, Vec3};
 
 pub(crate) fn step<S: BlockSampler>(body: EntityBody, sampler: &S, no_gravity: bool) -> EntityBody {
-    let started = crate::item_perf::start();
+    let started = mc_item_perf::start();
     let body = step_untimed(body, sampler, no_gravity);
-    crate::item_perf::finish(crate::item_perf::Part::Step, started);
+    mc_item_perf::finish(mc_item_perf::Part::Step, started);
     body
 }
 
@@ -84,13 +84,13 @@ fn step_untimed<S: BlockSampler>(
 /// merge compatible item boxes expanded by `.5, 0, .5`. Returns how many
 /// item entities the pass examined (zero off the cadence).
 pub(crate) fn merge_neighbours(state: &mut TickState) -> usize {
-    if crate::item_perf::enabled() {
+    if mc_item_perf::enabled() {
         print_census(state);
     }
     if !state.tick.is_multiple_of(20) {
         return 0;
     }
-    let profile = crate::item_perf::enabled();
+    let profile = mc_item_perf::enabled();
     let gather_start = profile.then(std::time::Instant::now);
     let mut counters = (0u64, 0u64, 0u64);
     let mut slots = std::mem::take(&mut state.serial_entity_slots);
@@ -201,10 +201,10 @@ pub(crate) fn merge_neighbours(state: &mut TickState) -> usize {
     }
     let examined = slots.len();
     if let (Some(gather_start), Some(scan_start)) = (gather_start, scan_start) {
-        crate::item_perf::print_merge(
+        mc_item_perf::print_merge(
             state.tick,
             state.dimension,
-            &crate::item_perf::MergeScan {
+            &mc_item_perf::MergeScan {
                 gather_sort: scan_start.duration_since(gather_start),
                 scan: scan_start.elapsed(),
                 examined,
@@ -224,7 +224,7 @@ pub(crate) fn merge_neighbours(state: &mut TickState) -> usize {
 /// Resident item population for the `MC_CORE_PHASE_LOG` item census (diagnostic).
 fn print_census(state: &TickState) {
     let census_start = std::time::Instant::now();
-    let mut census = crate::item_perf::Census::default();
+    let mut census = mc_item_perf::Census::default();
     for slot in state.entities.item_slots() {
         census.items += 1;
         let body = state.entities.body(slot);
@@ -244,12 +244,7 @@ fn print_census(state: &TickState) {
             .map_or(0, |item| u64::from(item.count.max(0) as u32));
     }
     if census.items > 0 || state.dimension == crate::dimensions::Dimension::Overworld {
-        crate::item_perf::print_census(
-            state.tick,
-            state.dimension,
-            &census,
-            census_start.elapsed(),
-        );
+        mc_item_perf::print_census(state.tick, state.dimension, &census, census_start.elapsed());
     }
 }
 
