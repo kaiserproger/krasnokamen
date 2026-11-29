@@ -8,9 +8,9 @@ Rows (docs/bugs/rows):
 
 The run is one staged battle through ``tools/battle/run-battle.py`` (the runner owns the server, the
 world and the recorder; the harness owns the two real Horizon clients and the console fifo). It is
-deliberately small: ``field-1k`` with a few hundred a side reaches contact in a bounded time. The
-gate kills the holder once the telemetry reports fighting, reads the server's own
-``Battle live respawned`` line (``contact=``/``rule=``) and each client's received state.
+deliberately small: field-1k with 200 a side. The respawn scene removes the holder's original
+line and isolates one point of contact in another line. The spectator scene uses ordinary contact.
+Both drive the holder's own client respawn and read the two clients' received state.
 
 Everything fail-closed: missing inputs refuse, a battle that never reaches contact is incomplete (never
 a pass), and the spectator assertion needs the holder's *new* entity id from his own client.
@@ -20,19 +20,23 @@ from __future__ import annotations
 import json
 import re
 import subprocess
-import time
 import sys
+import time
+from math import dist
 from pathlib import Path
 from typing import Any
 
 from .. import runtime, wal_frame
 from ..profiles import ProfileContext
 from ..runtime import REPO_ROOT
-from . import battle_recovery
+from . import battle_fixture, battle_recovery
 
 HOLDER, VIEWER = battle_recovery.HOLDER, battle_recovery.VIEWER
 PER_SIDE = 200
-VIEW_DISTANCE = 8
+# The staged archers are 120 blocks behind the field's centre, so the
+# eight-chunk view can exclude an entire rear regiment.
+# Establish full-field visibility; the runner still requires every staged UUID.
+VIEW_DISTANCE = 12
 PRE_STAGE_TICKS = 120
 BATTLE_TICKS_BOUND = 1200
 FALL_TOLERANCE_BLOCKS = 40.0
@@ -49,10 +53,11 @@ RESPAWN_MARKERS = (
     re.compile(rf"Battle live respawned: {HOLDER} .*?at=(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)"),
 )
 CONTACT_TRUE = re.compile(r"contact=true")
+RESPAWN_SCENE = "battle-live-respawn-line-contact"
 
 
 def scenario_ids() -> tuple[str, ...]:
-    return ("battle-live-respawn-line-contact", "battle-live-spectator-follows-respawn")
+    return (RESPAWN_SCENE, "battle-live-spectator-follows-respawn")
 
 
 def check(report: dict[str, Any], name: str, condition: bool, detail: Any = None) -> None:
@@ -76,6 +81,79 @@ def _parse_at(line: str) -> list[float] | None:
         if found:
             return [float(value) for value in found.groups()]
     return None
+
+
+def _fallback_cut(observer: battle_fixture.PublishedBattle) -> dict[str, Any]:
+    """A fresh opening with the old centre far from a single surviving contact file."""
+    battle = observer.image["battle"]
+    hold = next(h for h in battle["live"]["holds"] if h["name"] == HOLDER)
+    formation = battle["formation"]
+    members, regiments = formation["members"], formation["regiments"]
+    own = hold["regiment"]
+    # Teleport the outer file of the other red foot line to a blue melee
+    # opponent. Keep that enemy at its authored position for the WAL witness.
+    other = next(i for i, r in enumerate(regiments)
+                 if i != own and r["spec"]["faction"] == HOLDER_SIDE
+                 and r["spec"]["frontage"] == 1.0 and r["spec"]["order"] != "Hold")
+    blue = next(i for i, r in enumerate(regiments)
+                if r["spec"]["faction"] != HOLDER_SIDE
+                and r["spec"]["frontage"] == 1.0 and r["spec"]["order"] != "Hold")
+    erase = [m["id"] for m in members if m["regiment"] == own]
+    edge = max((m for m in members if m["regiment"] == other and m["rank"] == 0),
+               key=lambda m: abs(m["anchor"][0] - regiments[own]["spec"]["origin"][0]))
+    enemy = min((m for m in members if m["regiment"] == blue and m["rank"] == 0),
+                key=lambda m: abs(m["anchor"][0] - regiments[blue]["spec"]["origin"][0]))
+    if not erase or any(not observer.entities[i]["alive"] for i in erase):
+        raise battle_recovery.Incomplete("fallback fixture requires an intact original line")
+    x, y, z = observer.entities[enemy["id"]]["pos"]
+    return {"remove": erase, "contact_member": edge["id"], "contact_enemy": enemy["id"],
+            "own_regiment": regiments[own]["spec"]["id"],
+            "contact_regiment": regiments[other]["spec"]["id"], "contact_file": edge["file"],
+            # This fixture's spear has a 1.0–2.25 block mob reach.
+            "contact_at": [x, y, z - 2.0], "holder_at": [x, y, z - 4.0],
+            "elapsed": battle["elapsed_ticks"]}
+
+
+def _prepare_respawn_fallback(console, observer, process) -> dict[str, Any]:
+    observer.wait_after(0, process)
+    cut = _fallback_cut(observer)
+    if cut["elapsed"] > 20:
+        raise battle_recovery.Incomplete(f"fallback fixture missed the opening: {cut['elapsed']} ticks")
+    mark = console.mark()
+    for entity in cut["remove"]:
+        console.send(f"kill {observer.entities[entity]['uuid']}")
+    for target, point in ((observer.entities[cut["contact_member"]]["uuid"], cut["contact_at"]),
+                          (HOLDER, cut["holder_at"])):
+        console.send(f"tp {target} {' '.join(str(v) for v in point)}")
+    console.send("say A11RespawnFallbackStaged")
+    console.wait(r"\[Server\] A11RespawnFallbackStaged", mark)
+    replies = console.text_since(mark)
+    if replies.count("Killed ") != len(cut["remove"]) or replies.count("Teleported ") != 2:
+        raise battle_recovery.Incomplete(f"failed to stage the respawn fallback: {replies}")
+    elapsed = observer.image["battle"]["elapsed_ticks"]
+    console.send("tick step 2")
+    image = observer.wait_after(elapsed + 1, process)
+    if not set(cut["remove"]).issubset(image["removed"]):
+        raise battle_recovery.Incomplete("original holder line still has live members")
+    separation = dist(observer.entities[cut["contact_member"]]["pos"],
+                      observer.entities[cut["contact_enemy"]]["pos"])
+    if not 1.0 <= separation <= 2.25:
+        raise battle_recovery.Incomplete(f"the staged fighters are {separation:.2f} blocks apart")
+    cut["contact_separation_blocks"] = separation
+    cut["wal_tick"] = observer.tick
+    return cut
+
+
+def _step_fixture(console, observer, process) -> None:
+    elapsed = observer.image["battle"]["elapsed_ticks"]
+    console.send("tick step 1")
+    observer.wait_after(elapsed, process)
+
+
+def _freeze(console) -> None:
+    mark = console.mark()
+    console.send("tick freeze")
+    console.wait(r"The game is frozen", mark)
 
 
 def run(ctx: ProfileContext) -> dict[str, Any]:
@@ -118,6 +196,7 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
         console = battle_recovery.FifoConsole(run_dir)
         battle = battle_recovery._runner_module()
         battle.watch_ready(run_dir, runner, timeout=180, label="new run directory")
+        archive = battle_fixture.PublishedBattle(run_dir / "wal-archive")
         runtime.wait_port(port, 300, runner, log_path=run_dir / "server.log")
         for name in (HOLDER, VIEWER):
             client = battle_recovery.Horizon(ctx, inputs, run_dir, name, display)
@@ -125,9 +204,16 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
             client.start(address, "live")
         online = console.wait(rf"Battle player online: {HOLDER} entity=(\d+)", 0, timeout=900)
         holder_entity = int(online.group(1))
+        battle.watch_ready(run_dir / "roster.ready", runner, timeout=600, label="full battle roster")
+        # The runner validates this receipt against the exact staged UUIDs before
+        # it places the holder and spectator.
+        report["observations"] = {"recorder_roster": json.loads((run_dir / "roster.ready").read_text())}
         console.wait(rf"Battle spectator placed: {VIEWER} .*camera=({holder_entity})\b", 0,
                      timeout=600)
         console.wait(r"Battle started tick=", 0, timeout=900)
+        fallback = scenario == RESPAWN_SCENE
+        if fallback:
+            _freeze(console)
         before = [client.capture("before-death") for client in clients]
         camera_before = (before[1]["state"].get("camera") or {}).get("entity_id")
         check(report, "clients_reached_play",
@@ -138,22 +224,29 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
               before[0]["state"].get("gamemode"))
         check(report, "spectator_camera_bound_before_death",
               camera_before == holder_entity, {"camera": camera_before, "holder": holder_entity})
-        # Contact: the telemetry's fighting count is the server's own front-line census.
-        strike, rows = _wait_for_fighting(battle, dashboard, report)
-        (run_dir / "before-death-telemetry.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
-        report.setdefault("observations", {})["fighting"] = (strike.get("battle") or {}).get("fighting")
+        if fallback:
+            report["observations"]["fallback_fixture"] = _prepare_respawn_fallback(console, archive, runner)
+        else:
+            strike, rows = _wait_for_fighting(battle, dashboard, report)
+            (run_dir / "before-death-telemetry.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
+            report["observations"]["fighting"] = (strike.get("battle") or {}).get("fighting")
         mark = console.mark()
         console.send(f"kill {HOLDER}")
+        holder = clients[0]
+        if fallback:
+            holder.driver("wait_for", condition="screen", value="dead", timeout=300)
+            _step_fixture(console, archive, runner)
         died = console.wait(rf"Battle live died: {HOLDER}", mark, timeout=300)
         report["observations"]["died_line"] = died.group(0)
         # The client drives his own respawn: the server's live respawn answers that
         # action (battle_recovery's kit does the same on the real client).
-        holder = clients[0]
         holder.driver("wait_for", condition="screen", value="dead", timeout=300)
         dead = holder.capture("dead")
         died_at = _point(dead["state"])
         holder.driver("respawn")
         holder.driver("wait_for", condition="screen", value="playing", timeout=300)
+        if fallback:
+            _step_fixture(console, archive, runner)
         respawned = console.wait(rf"Battle live respawned: {HOLDER}[^\n]*", mark, timeout=600)
         line = respawned.group(0)
         report["observations"]["respawn_line"] = line
@@ -161,6 +254,13 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
         check(report, "holder_respawned", at is not None, line)
         check(report, "respawn_is_in_contact", CONTACT_TRUE.search(line) is not None, line)
         check(report, "respawn_is_not_the_side_centre", "rule=centre" not in line, line)
+        if fallback:
+            # The holder first reaches Play at his ordinary spawn, then receives
+            # the battle correction. A later server tick's chat is a client-side
+            # rendezvous; never wait for CamSpec to follow (that is the verdict).
+            since = holder.last_event()
+            console.send("say A11RespawnPlacementSent")
+            holder.driver("wait_for", condition="chat", value="A11RespawnPlacementSent", since=since, timeout=30)
         after = [client.capture("after-respawn") for client in clients]
         camera_after = (after[1]["state"].get("camera") or {})
         holder_after = after[0]["state"]
@@ -175,22 +275,13 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
         report["observations"]["camera_gap_blocks"] = gap
         check(report, "spectator_camera_followed_the_respawn",
               gap is not None and gap <= CAMERA_FOLLOW_BLOCKS, {"gap": gap, "camera": camera_after.get("entity_id")})
-        # The row's symptom (an enemy in sight after the respawn) cannot be measured by
-        # this gate yet: the holder's horizon-ctl exposes no entity census (`entities`
-        # blocks, `minecraft_list_entities` belongs to the hotbar MCP client) and the
-        # client `state` carries no entities. Recorded as the row's missing proof —
-        # `contact=`/`rule=centre` are strings the fix itself writes, not a control
-        # (review wave2-13 M3).
-
-        # The row's symptom from the server's own published truth: the respawned holder must
-        # have an enemy soldier inside weapon reach in the next battle image. Log fields are
-        # not evidence here (contact=/rule=centre are strings the fix writes).
+        # The WAL witness measures placement independently of the rule strings.
         holder_at = _point(holder_after)
         witness = _respawn_enemy_witness(run_dir, holder_at)
         report["observations"]["respawn_enemy_witness"] = witness
         # The enemy-in-reach symptom is the RESPAWN row's proof; the spectator row's proof is the
         # camera gap above (its scene stages the same death but not a contact-zone respawn).
-        if scenario == "battle-live-respawn-line-contact":
+        if fallback:
             check(report, "holder_sees_an_enemy_after_respawn",
                   witness.get("min_enemy_distance") is not None
                   and witness["min_enemy_distance"] <= ENEMY_REACH_BLOCKS, witness)

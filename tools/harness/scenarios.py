@@ -1603,20 +1603,16 @@ SCENARIOS: dict[str, Scenario] = {
     ),
     "battle-live-respawn-line-contact": _entry(
         id="battle-live-respawn-line-contact",
-        summary="A battle holder who dies at the contact edge respawns in his line's fighting file, not at the far centre",
+        summary="A battle holder whose line is gone respawns at another line's contact, not at the far centre",
         owner="core:harness", evidence="graphical", profile="battle-live",
         scenario_id="battle-live-respawn-line-contact", requires=("xvfb",),
         sources=("tools/harness/backends/battle_live.py", "tools/harness/backends/battle_recovery.py",
-                 "tools/battle/run-battle.py"),
-        fixture="field-1k with 200 a side on KRASNOKAMEN_BATTLE_WORLD, one real Horizon PovRed holder (survival, "
-                "front rank) and CamSpec spectator; the holder is killed through the console fifo once the "
-                "telemetry reports fighting",
-        proves="the holder is in play as the survival front rank before the kill; the server's own respawn line "
-               "carries contact=true (the fix's rule) instead of the centre fallback; his client is back in play "
-               "with a new entity id after the respawn, and, when the client exposes its position, the respawn is "
-               "within 40 blocks of where he fell",
-        limits="one holder and one respawn; the fall-distance assertion needs the client's player coordinates "
-               "(recorded, and named incomplete otherwise); the run is a small battle, not the take-7 geometry",
+                 "tools/harness/backends/battle_fixture.py", "tools/battle/run-battle.py"),
+        fixture="field-1k with 200 a side; freeze the opening, remove PovRed's original line and stage "
+                "one living red file beside a blue melee opponent before the real client respawns",
+        proves="the holder is back in play, near where he fell and within 20 blocks of an enemy, "
+               "measured from his client position against the published battle image",
+        limits="one holder and one regiment-gone fallback on the configured battle world",
     ),
     "battle-live-dismounted-rider-walk": _entry(
         id="battle-live-dismounted-rider-walk",
@@ -1624,15 +1620,12 @@ SCENARIOS: dict[str, Scenario] = {
         owner="core:harness", evidence="graphical", profile="battle-dismount",
         scenario_id="battle-live-dismounted-rider-walk", requires=("xvfb",),
         sources=("tools/harness/backends/battle_dismount.py", "tools/harness/backends/battle_recovery.py",
-                 "tools/battle/run-battle.py"),
-        fixture="field-1k with 200 a side on KRASNOKAMEN_BATTLE_WORLD, one real Horizon holder and a recorder; "
-                "the scene waits for a mounted member of the published battle whose velocity shows a charge, "
-                "kills that horse through the console fifo (kill <uuid>) and reads 100 published ticks",
-        proves="the horse dies under the rider (the console acknowledges the kill, his vehicle clears and he is "
-               "alive), and his own per-tick ground speed stays at the walking speed (max step <= 1.35x the walk "
-               "step) instead of the sweep_drives charge displacement",
-        limits="one rider and one horse; the witness is the published entity position/velocity, so a battle that "
-               "never charges is incomplete, not a pass",
+                 "tools/harness/backends/battle_fixture.py", "tools/battle/run-battle.py"),
+        fixture="field-1k with 1500 a side; kill the horse of a steady, untargeted rider once its army's "
+                "foot line closes and its mounted regiment sweeps the flank",
+        proves="the exposure log attests the dismounted rider still had a sweep opportunity; "
+               "100 published ticks of positions measure whether he keeps walking speed",
+        limits="one rider and one horse; no sweep exposure makes the scene incomplete",
     ),
     "battle-live-spectator-follows-respawn": _entry(
         id="battle-live-spectator-follows-respawn",
@@ -1641,10 +1634,11 @@ SCENARIOS: dict[str, Scenario] = {
         scenario_id="battle-live-spectator-follows-respawn", requires=("xvfb",),
         sources=("tools/harness/backends/battle_live.py", "tools/harness/backends/battle_recovery.py",
                  "tools/battle/run-battle.py"),
-        fixture="the same small battle: CamSpec is bound to PovRed before his death and the holder is killed at contact",
-        proves="the spectator's camera entity is the holder before the death and the holder's new entity after the "
-               "respawn, i.e. the binding followed him instead of staying on the dead entity",
-        limits="one spectator and one respawn; the client's camera entity id is the assertion, not a pixel view",
+        fixture="a 12-chunk recorder view covers the full staged roster before CamSpec binds to PovRed; "
+                "the holder is killed at contact",
+        proves="the spectator is bound before the death and the camera is within eight blocks of the "
+               "holder after he respawns",
+        limits="one spectator and one respawn; camera position from Horizon state, not a pixel view",
     ),
     "battle-crash-handoff": _entry(
         id="battle-crash-handoff",
