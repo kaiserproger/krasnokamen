@@ -1,0 +1,196 @@
+{
+  "seed": 935,
+  "server_view_distance": 12,
+  "client_settings": {
+    "render_distance": 8,
+    "fov": 70
+  },
+  "steps": [
+    {
+      "cmd": "gamemode spectator"
+    },
+    {
+      "cmd": "gamerule spawn_mobs false"
+    },
+    {
+      "cmd": "tp @s 9 71 128.5"
+    },
+    {
+      "wait_ticks": 80
+    },
+    {
+      "cmd": "forceload add -24 0 42 256"
+    },
+    {
+      "wait_ticks": 60
+    },
+    {
+      "cmd": "fill 0 70 0 18 70 18 minecraft:stone"
+    },
+    {
+      "cmd": "fill 0 71 0 18 150 18 minecraft:air"
+    },
+    {
+      "cmd": "fill -24 70 84 42 70 101 minecraft:stone"
+    },
+    {
+      "cmd": "fill -24 70 156 42 70 173 minecraft:stone"
+    },
+    {
+      "cmd": "fill 0 70 239 18 70 257 minecraft:stone"
+    },
+    {
+      "wait_ticks": 25
+    },
+    {
+      "cmd": "battle setup 42 field-100 5"
+    },
+    {
+      "wait_chat": "Battle staged: 5 per side"
+    },
+    {
+      "wait_ticks": 100
+    },
+    {
+      "cmd": "battle status"
+    },
+    {
+      "cmd": "tp @s 12.5 72 3.5 48 19"
+    },
+    {
+      "wait_ticks": 40
+    },
+    {
+      "timed_entities": {
+        "name": "held-staged",
+        "args": {
+          "radius": 24,
+          "limit": 128
+        }
+      }
+    },
+    {
+      "cmd": "tick freeze"
+    },
+    {
+      "cmd": "tp @e[type=minecraft:husk,x=9,y=71,z=8.5,distance=..2,sort=nearest,limit=1] 8 71 7.5"
+    },
+    {
+      "cmd": "fill 8 71 8 8 72 8 minecraft:stone"
+    },
+    {
+      "cmd": "battle start"
+    },
+    {
+      "wait_chat": "Battle started tick="
+    },
+    {
+      "wait_ticks": 12
+    },
+    {
+      "timed_entities": {
+        "name": "held-0",
+        "args": {
+          "radius": 24,
+          "limit": 128
+        }
+      }
+    },
+    {
+      "shot": "held-0"
+    },
+    {
+      "cmd": "tick step 3"
+    },
+    {
+      "wait_ticks": 10
+    },
+    {
+      "timed_entities": {
+        "name": "held-3",
+        "args": {
+          "radius": 24,
+          "limit": 128
+        }
+      }
+    },
+    {
+      "shot": "held-3"
+    },
+    {
+      "cmd": "tick step 3"
+    },
+    {
+      "wait_ticks": 10
+    },
+    {
+      "timed_entities": {
+        "name": "held-6",
+        "args": {
+          "radius": 24,
+          "limit": 128
+        }
+      }
+    },
+    {
+      "shot": "held-6"
+    },
+    {
+      "cmd": "tick step 3"
+    },
+    {
+      "wait_ticks": 10
+    },
+    {
+      "timed_entities": {
+        "name": "held-9",
+        "args": {
+          "radius": 24,
+          "limit": 128
+        }
+      }
+    },
+    {
+      "shot": "held-9"
+    },
+    {
+      "cmd": "tick step 3"
+    },
+    {
+      "wait_ticks": 10
+    },
+    {
+      "timed_entities": {
+        "name": "held-12",
+        "args": {
+          "radius": 24,
+          "limit": 128
+        }
+      }
+    },
+    {
+      "shot": "held-12"
+    },
+    {
+      "cmd": "fill 8 71 8 8 72 8 minecraft:air"
+    },
+    {
+      "cmd": "tick step 12"
+    },
+    {
+      "wait_ticks": 25
+    },
+    {
+      "timed_entities": {
+        "name": "held-open-24",
+        "args": {
+          "radius": 24,
+          "limit": 128
+        }
+      }
+    },
+    {
+      "shot": "held-open-24"
+    }
+  ]
+}

@@ -126,6 +126,8 @@ NAMED_FIXTURES = {
     "native-village-stair-penetration": "village_stair_penetration_scene.json",
     "native-village-exit-foliage": "village_exit_foliage_scene.json",
     "native-entity-relative-trajectory": "entity_relative_trajectory_scene.json",
+    "native-mob-yaw-knockback": "mob_yaw_knockback_scene.json",
+    "native-battle-held-slot-reversal": "battle_held_slot_reversal_scene.json",
     "native-kelp-ocean-floor": "kelp_ocean_floor_scene.json",
     "native-settlement-radius-growth": "settlement_radius_scene.json",
     "native-settlement-buildings-upgrade": "settlement_buildings_scene.json",
@@ -558,6 +560,14 @@ def run(
                 check_gait_spider(probe, artifact)
             elif ctx.scenario_id == "native-entity-relative-trajectory":
                 check_entity_relative_trajectory(probe, artifact)
+            elif ctx.scenario_id == "native-mob-yaw-knockback":
+                from .rotation_scene_checks import check_mob_yaw_knockback
+
+                check_mob_yaw_knockback(probe, artifact)
+            elif ctx.scenario_id == "native-battle-held-slot-reversal":
+                from .rotation_scene_checks import check_held_slot_reversal
+
+                check_held_slot_reversal(probe, artifact)
         result = {"screenshots": shots, "scenario": probe.report, "seed": seed, "settings": settings, "client_latency_ms": client_latency_ms}
     except Exception as error:
         # Keep the scenario's own report for the failure receipt: `assertions` says whether an
