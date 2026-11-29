@@ -671,6 +671,7 @@ fn deliver(state: &mut TickState, slot: EntitySlot, v: &mut VillagerState) -> Op
     target
 }
 
+#[allow(clippy::too_many_arguments)]
 fn insert(
     state: &mut TickState,
     slot: EntitySlot,
