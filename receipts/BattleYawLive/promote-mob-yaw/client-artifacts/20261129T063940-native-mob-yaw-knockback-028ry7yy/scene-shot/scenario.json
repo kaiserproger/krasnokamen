@@ -1,0 +1,26 @@
+{
+  "id": "scene-shot",
+  "passed": true,
+  "assertions": {
+    "in_play": true,
+    "yaw_ignores_knockback": true
+  },
+  "fixture_commands": [],
+  "knockback_yaw": {
+    "uuid": "8c981a7f-e990-4437-9b28-7de104b1db51",
+    "steps_xz": [
+      [
+        1.09521484375,
+        0.0
+      ],
+      [
+        1.447265625,
+        0.0
+      ]
+    ],
+    "yaw_deltas": [
+      0.0,
+      0.0
+    ]
+  }
+}

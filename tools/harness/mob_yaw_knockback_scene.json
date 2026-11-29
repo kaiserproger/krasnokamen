@@ -1,0 +1,88 @@
+{
+  "seed": 935,
+  "server_view_distance": 6,
+  "client_settings": {
+    "render_distance": 6,
+    "fov": 70
+  },
+  "steps": [
+    {
+      "cmd": "gamemode spectator"
+    },
+    {
+      "cmd": "gamerule spawn_mobs false"
+    },
+    {
+      "cmd": "tp @s 4.5 201 0.5 -90 0"
+    },
+    {
+      "wait_ticks": 40
+    },
+    {
+      "cmd": "fill 0 200 -7 24 200 7 minecraft:stone"
+    },
+    {
+      "cmd": "summon minecraft:cow 8.5 201 0.5 {NoAI:1b,Rotation:[0f,0f]}"
+    },
+    {
+      "wait_ticks": 25
+    },
+    {
+      "cmd": "tick freeze"
+    },
+    {
+      "wait_ticks": 8
+    },
+    {
+      "timed_entities": {
+        "name": "cow-before",
+        "args": {
+          "radius": 22,
+          "limit": 128
+        }
+      }
+    },
+    {
+      "shot": "cow-before"
+    },
+    {
+      "cmd": "damage @e[type=minecraft:cow,sort=nearest,limit=1] 1 minecraft:mob_attack at 4.5 201 0.5"
+    },
+    {
+      "cmd": "tick step 3"
+    },
+    {
+      "wait_ticks": 12
+    },
+    {
+      "timed_entities": {
+        "name": "cow-after-3",
+        "args": {
+          "radius": 22,
+          "limit": 128
+        }
+      }
+    },
+    {
+      "shot": "cow-after-3"
+    },
+    {
+      "cmd": "tick step 6"
+    },
+    {
+      "wait_ticks": 15
+    },
+    {
+      "timed_entities": {
+        "name": "cow-after-9",
+        "args": {
+          "radius": 22,
+          "limit": 128
+        }
+      }
+    },
+    {
+      "shot": "cow-after-9"
+    }
+  ]
+}

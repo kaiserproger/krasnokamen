@@ -1,0 +1,127 @@
+diff --git a/crates/mc-core/src/battle/ground.rs b/crates/mc-core/src/battle/ground.rs
+index 63e8527cf..626b893a8 100644
+--- a/crates/mc-core/src/battle/ground.rs
++++ b/crates/mc-core/src/battle/ground.rs
+@@ -588,6 +588,25 @@ pub(crate) fn deflect_foot(
+     foot_drive(world, registry, pos, turned)
+ }
+ 
++/// A foot soldier holding a stationary formation slot can stand when the
++/// slot is itself obstructed and the next bypass would undo this step.
++pub(crate) fn deflect_held_foot(
++    world: &ChunkWorld,
++    registry: &CoreRegistry,
++    pos: [f64; 3],
++    half_width: f64,
++    drive: [f64; 2],
++    heading: [f64; 2],
++) -> [f64; 2] {
++    let turned = steer_branch(world, registry, pos, half_width, drive, heading, 1.0);
++    if let Steered::Bypass(turn) = turned
++        && undoes_solid_slot_bypass(world, registry, pos, half_width, drive, heading, turn)
++    {
++        return [0.0; 2];
++    }
++    foot_drive(world, registry, pos, turned.into_result())
++}
++
+ fn foot_drive(
+     world: &ChunkWorld,
+     registry: &CoreRegistry,
+@@ -601,6 +620,52 @@ fn foot_drive(
+     }
+ }
+ 
++fn undoes_solid_slot_bypass(
++    world: &ChunkWorld,
++    registry: &CoreRegistry,
++    pos: [f64; 3],
++    half_width: f64,
++    drive: [f64; 2],
++    heading: [f64; 2],
++    turn: [f64; 2],
++) -> bool {
++    let length = mc_physics::mth::length2(heading[0], heading[1]);
++    if length < 1e-9 {
++        return false;
++    }
++    let goal = [pos[0] + heading[0], pos[1], pos[2] + heading[1]];
++    let (xs, zs) = footprint(goal, half_width);
++    let feet = (pos[1] + CONTACT).floor() as i32;
++    let obstructed_slot = leading_cells(pos, half_width, heading.map(|v| v / length))
++        .into_iter()
++        .any(|(x, z)| {
++            if !xs.contains(&x) || !zs.contains(&z) {
++                return false;
++            }
++            let solid = |y| {
++                world
++                    .physics_block_at(x, y, z)
++                    .is_some_and(|state| registry.materials.classify(state) == BlockMaterial::Solid)
++            };
++            // An obstruction in the slot, not a drop or a wall merely in front
++            // of an otherwise reachable slot. Unknown cells are not proof.
++            solid(feet + 1) || (solid(feet) && solid(feet + 2))
++        });
++    if !obstructed_slot || under_rock(world, registry, pos) {
++        return false;
++    }
++    let step = turn.map(|v| v * mc_physics::TICK_SECONDS);
++    let pos = [pos[0] + step[0], pos[1], pos[2] + step[1]];
++    let heading = [heading[0] - step[0], heading[1] - step[1]];
++    let Steered::Bypass(next) = steer_branch(world, registry, pos, half_width, drive, heading, 1.0)
++    else {
++        return false;
++    };
++    let norm =
++        mc_physics::mth::length2(turn[0], turn[1]) * mc_physics::mth::length2(next[0], next[1]);
++    norm > 1e-12 && turn[0] * next[0] + turn[1] * next[1] <= -0.5 * norm
++}
++
+ /// Ticks a mounted body boxed in by terrain keeps its way back out.
+ const ESCAPE_TICKS: u64 = 60;
+ 
+diff --git a/crates/mc-core/src/battle/steering.rs b/crates/mc-core/src/battle/steering.rs
+index 8dc73c5ce..88952bfc0 100644
+--- a/crates/mc-core/src/battle/steering.rs
++++ b/crates/mc-core/src/battle/steering.rs
+@@ -278,7 +278,19 @@ fn sample_movement(
+     {
+         let target = runtime.heading_target(index);
+         let heading = [target[0] - m.pos[0], target[2] - m.pos[2]];
++        let regiment = &runtime.regiments[m.regiment];
++        let mover = if regiment.spec.order == super::formation::Order::Hold
++            && regiment.speed == 0.0
++            && !m.routing
++            && !m.wounded
++            && !m.wavering
++            && m.close_on.is_none()
++        {
++            Mover::HeldFoot
++        } else {
++            Mover::Foot
++        };
++        let turned = around_obstacles(frame, runtime, slot, drive, heading, mover);
+-        let turned = around_obstacles(frame, runtime, slot, drive, heading, Mover::Foot);
+         // A terrain turn (the clear way along a wall, at the drive's speed)
+         // replaces the drive the gap was kept for. Keep it again, or every body
+         // following one wall walks into the one ahead and the wall's end gathers
+@@ -300,6 +312,8 @@ fn sample_movement(
+ pub(crate) enum Mover<'a> {
+     /// On foot: boxed in, it stands ([`super::ground::deflect_foot`]).
+     Foot,
++    /// On foot, fitting a stationary slot in a held regiment.
++    HeldFoot,
+     /// A mounted body and its bounded way out of a terrain pocket
+     /// ([`super::ground::deflect_mounted`]).
+     Mounted(&'a mut Option<super::ground::Escape>),
+@@ -324,6 +338,9 @@ pub(crate) fn around_obstacles(
+         Mover::Foot => {
+             super::ground::deflect_foot(world, registry, pos, half_width, drive, heading, 1.0)
+         }
++        Mover::HeldFoot => {
++            super::ground::deflect_held_foot(world, registry, pos, half_width, drive, heading)
++        }
+         Mover::Mounted(escape) => super::ground::deflect_mounted(
+             world, registry, pos, half_width, drive, heading, 1.0, escape, frame.tick,
+         ),

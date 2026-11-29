@@ -33,3 +33,9 @@ The natural base take still has **44,915 reversals out of 630,107** moving pairs
 - `existing-battle-yaw.log`: `entity_motion_tests::battle` 9/9; `existing-mob-yaw.log`: `entity_motion_tests::move_facing` 9/9; `existing-held-foot.log`: `held_foot_soldier_does_not_undo_each_terrain_step` 1/1. All exited 0 with base production source and the then-retained experimental regression present. No existing opposite-facing assertion changed.
 - Each windowed scene used the exact per-tree registered release pin, private harness Xvfb and the same native client. `run-native-arm.sh`, `run-scene.py`, and `measure-scene.py` hold the capture and shared discriminator; its status 1 is an observed symptom, and 2 is invalid evidence. Scoped pose, log and frame copies are kept in `scenes/<artifact-id>/`.
 - Remaining: cavalry has no accepted repair; the held-slot case and mob knockback yaw have live controls, but unrelated infantry reversal classes remain open. None of the ad hoc scenes is presented as a registered promotion receipt.
+
+## Registered proof
+
+The mob row now uses `harness:scene-shot:native-mob-yaw-knockback` (`yaw_ignores_knockback`); the narrow `BATTLE-FOOT-HELD-SLOT-REVERSES-ITS-STEP` row uses `harness:scene-shot:native-battle-held-slot-reversal` (`held_archer_does_not_undo_step`). Both use the same fixtures and client observations as the ad hoc captures. The broad infantry row stays open.
+
+The `docs/bugs/fix-patches/` files are in forward orientation so `git apply -R` restores the measured control pre-images. Their hashes differ from the archived control-direction patches. The held-slot forward patch also differs from the old broad row's `patch:57ba9b85…`, which is not used for this control. The ad hoc capture IDs above show the original observations; promotion needs fresh named receipts on the exact candidate and its reversal.

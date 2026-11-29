@@ -1,0 +1,22 @@
+[[bug]]
+id = "BATTLE-FOOT-HELD-SLOT-REVERSES-ITS-STEP"
+title = "A foot archer reverses successive detour steps while trying to reach its obstructed held slot"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "Held-slot case split from BATTLE-FOOT-STEERING-REVERSALS. Production stop rule added by 7ddfcc5612 and 2f2c1baea3. Exact current-tree fix-only reversal and client-received poses: receipts/BattleYawLive/LEDGER.md."
+repro = "client"
+regression = [
+  "cargo:mc-core:battle::tests::held_foot_soldier_does_not_undo_each_terrain_step",
+  "harness:scene-shot:native-battle-held-slot-reversal",
+]
+proving_refs = [
+  "cargo:mc-core:battle::tests::held_foot_soldier_does_not_undo_each_terrain_step",
+  "harness:scene-shot:native-battle-held-slot-reversal",
+]
+proving_assertions = { "cargo:mc-core:battle::tests::held_foot_soldier_does_not_undo_each_terrain_step" = "crates/mc-core/src/battle/tests.rs:650", "harness:scene-shot:native-battle-held-slot-reversal" = "held_archer_does_not_undo_step" }
+fix_commit = "patch:309e8139f113fffc31642d1c81c42f93bb36c4942575180190847ca72f81654f"
+failing_first = "reported"
+repro_check = [
+  "Place a two-block obstruction after moving a staged archer off its nominal held slot. Native scene 20261129T054939-scene-shot-8m6lc0ua measured zero successive reversals at base; fix-only control 20261129T061035-scene-shot-fnz6ccbc measured three, with alternating X/Z steps about (-0.055908,+0.055908) and (+0.055908,-0.055908). Both advance toward the slot when the obstruction is removed.",
+]

@@ -1,0 +1,24 @@
+test_acceleration gathering_yield=1 construction_speed=1 birth_chance=1 migration_rate=1
+2026-11-29T06:39:41.306484Z  INFO mc_core::registry: Loading game registries and loot stage="registries"
+2026-11-29T06:39:41.526471Z  INFO mc_core::registry: Loading item components stage="item_components"
+2026-11-29T06:39:41.558248Z  INFO mc_core::registry: Loading registries and tags stage="tags"
+2026-11-29T06:39:41.595659Z  INFO mc_core::registry: Loading block loot stage="loot"
+2026-11-29T06:39:41.621148Z  INFO mc_core::registry: Loading crafting recipes stage="recipes"
+2026-11-29T06:39:41.665844Z  INFO mc_core::registry: Game data ready stage="game_data_ready"
+2026-11-29T06:39:42.634552Z  WARN mc_worldgen::village::closure: missing jigsaw template; using vanilla empty-template semantics template=minecraft:ancient_city/walls/intact_horizontal_wall_stairs_5 referrer=minecraft:ancient_city/walls/no_corners
+2026-11-29T06:39:47.513281Z  INFO mc_edge::translation: client version enabled release="26.1.2" protocol=775
+2026-11-29T06:39:47.550297Z  INFO mc_edge::translation: client version enabled release="26.2" protocol=776
+2026-11-29T06:39:47.552800Z  INFO krasnokamen: Krasnokamen is listening (edge v2) addr=127.0.0.1:51707 name=krasnokamen-playable
+2026-11-29T06:39:47.555589Z  WARN mc_edge::server::connection: connection closed peer=127.0.0.1:34666 connection=1 stage="handshake" error=connection closed (EOF)
+2026-11-29T06:39:52.327396Z  INFO mc_edge::server::connection: login admitted peer=127.0.0.1:34678 connection=2 name=SceneShot protocol=777 release="26.3"
+2026-11-29T06:39:52.442246Z  INFO mc_edge::server::connection: screen service started for admitted loader session connection=2 platform=Some(Native)
+2026-11-29T06:40:00.959866Z  WARN mc_edge::server::connection: connection closed peer=127.0.0.1:34682 connection=3 stage="status" error=connection closed (EOF)
+2026-11-29T06:40:00.959974Z  WARN mc_edge::server::connection: connection closed peer=127.0.0.1:34678 connection=2 stage="play-read" name=SceneShot error=Connection reset by peer (os error 104)
+2026-11-29T06:40:00.959996Z  WARN mc_edge::server::connection: connection closed peer=127.0.0.1:34678 connection=2 stage="play" exit="read-frame" name=SceneShot
+2026-11-29T06:40:01.104961Z  INFO krasnokamen: shutdown requested; stopping core cause="SIGINT"
+2026-11-29T06:40:01.108147Z  INFO mc_core::core::tick_loop: core tick owner stopping tick=343 cause="shutdown requested"
+2026-11-29T06:40:01.108204Z  INFO mc_edge::server::pump: core tick broadcast closed after shutdown request connections=0
+2026-11-29T06:40:01.121358Z  INFO mc_core::core::journal: core journal owner stopped cause="shutdown requested"
+2026-11-29T06:40:01.296196Z  INFO mc_core::core::journal: checkpoint committed tick=343 total_ms=180 chunk_ms=157 entity_ms=1 db_commit_ms=17 entities_visited=196 rewritten_entities=108 entity_payload_bytes=119603 rewritten_chunks=225 chunk_payload_bytes=287037 sections_encoded=15 section_records_written=15
+2026-11-29T06:40:01.323805Z  INFO mc_core::core::journal: native checkpoint writer stopped cause="shutdown requested"
+2026-11-29T06:40:01.341061Z  INFO krasnokamen: shutdown requested; core stopped cause="SIGINT"

@@ -1406,6 +1406,25 @@ SCENARIOS: dict[str, Scenario] = {
         limits="one entity type, one axis, no rotation-only trajectory; the drift is read from the "
                "client's entity list, not from its rendered frame",
     ),
+    "native-mob-yaw-knockback": _entry(
+        id="native-mob-yaw-knockback", summary="A pushed mob without a target keeps its body yaw",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-mob-yaw-knockback", requires=("xvfb",),
+        sources=("tools/harness/mob_yaw_knockback_scene.json", "tools/harness/backends/rotation_scene_checks.py"),
+        fixture="private windowed native client and one NoAI cow; a sourced damage command knocks it east",
+        proves="the same cow moves sideways without turning its received body yaw toward the knockback",
+        limits="one no-look-target push; yaw comes from the client's entity snapshots, not a pixel comparison",
+    ),
+    "native-battle-held-slot-reversal": _entry(
+        id="native-battle-held-slot-reversal", summary="An archer at a blocked held slot does not reverse its detour",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-battle-held-slot-reversal", requires=("xvfb",),
+        sources=("tools/harness/battle_held_slot_reversal_scene.json",
+                 "tools/harness/backends/rotation_scene_checks.py"),
+        fixture="private windowed native client at a held archer; move it off its nominal slot and block the detour",
+        proves="the same archer stands still while blocked, then advances when the obstruction is removed",
+        limits="received positions for one held slot only; not rig rendering or other infantry reversal classes",
+    ),
     "java-gait-sidecar": _entry(
         id="java-gait-sidecar", summary="Java gait screenshots retain the rendered zombie and spider phases",
         owner="core:harness", evidence="graphical", profile="scene-shot",

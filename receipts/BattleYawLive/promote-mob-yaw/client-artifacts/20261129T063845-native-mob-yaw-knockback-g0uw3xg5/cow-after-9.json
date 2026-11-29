@@ -1,0 +1,95 @@
+{
+  "game_time": 347,
+  "snapshot": {
+    "entities": [
+      {
+        "bounding_box": {
+          "max_x": 10.596081838843938,
+          "max_y": 203.05910808407424,
+          "max_z": 0.949999988079071,
+          "min_x": 9.696081862685796,
+          "min_y": 201.6591081079161,
+          "min_z": 0.050000011920928955
+        },
+        "cached_rig": "minecraft:cow#renderer_main",
+        "cached_rig_error": null,
+        "cached_rig_status": "resolved",
+        "crouching": false,
+        "distance": 6.54248046875,
+        "entity_id": 110,
+        "entity_type": "minecraft:cow",
+        "entity_uuid": "7a26dcff-1d39-42f9-b6dd-ac9ff655288d",
+        "generation": 88,
+        "health": 9.0,
+        "local_player": false,
+        "on_ground": true,
+        "passenger_ids": [],
+        "pitch": 11.25,
+        "received_baby": false,
+        "received_baby_status": "received",
+        "received_metadata": {
+          "0": {
+            "kind": "byte",
+            "value": 0
+          },
+          "10": {
+            "kind": "particles",
+            "value": []
+          },
+          "11": {
+            "kind": "bool",
+            "value": false
+          },
+          "12": {
+            "kind": "int",
+            "value": 0
+          },
+          "13": {
+            "kind": "int",
+            "value": 0
+          },
+          "16": {
+            "kind": "bool",
+            "value": false
+          },
+          "17": {
+            "kind": "bool",
+            "value": false
+          },
+          "3": {
+            "kind": "bool",
+            "value": false
+          },
+          "6": {
+            "kind": "pose",
+            "value": 0
+          },
+          "9": {
+            "kind": "float",
+            "value": 9.0
+          }
+        },
+        "sprinting": false,
+        "state_origin": "received",
+        "swimming": false,
+        "velocity": {
+          "x": 0.0,
+          "y": 0.0,
+          "z": 0.0
+        },
+        "walk_position": 4.980661,
+        "walk_speed": 0.9341997,
+        "x": 11.04248046875,
+        "y": 201.0,
+        "yaw": 270.0,
+        "z": 0.5
+      }
+    ],
+    "game_time": 347,
+    "in_play": true,
+    "next_cursor": null,
+    "radius": 22.0,
+    "truncated": false,
+    "visible_count": 1
+  }
+}

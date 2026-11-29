@@ -1,0 +1,103 @@
+mem-run: scope -p MemoryMax=12G -p MemorySwapMax=1G -p CPUQuota=800% -p CPUWeight=500 nice=19 exclusive=0 perf=0 cpus=all slice=solaris-heavy.slice target=/run/media/kaiserroman/games/solaris-work/targets/slot-g expect=4096MiB key='cargo nextest run -p mc-core -E (package(mc-core) & test(=entities::tests::apply_motion_result_keeps_the_head_separate_from_the_body)) | (package(mc-core) & test(=entity_motion_tests::move_facing_faces_the_wanted_direction_not_the_resolved_step)) | (package(mc-core) & test(=entity_motion_tests::move_facing_follows_the_swim_detour_around_a_wall)) | (package(mc-core) & test(=entity_motion_tests::move_facing_head_follows_the_body_at_the_vanilla_rate)) | (package(mc-core) & test(=entity_motion_tests::move_facing_holds_below_the_vanilla_dead_zone)) | (package(mc-core) & test(=entity_motion_tests::move_facing_ignores_a_knockback)) | (package(mc-core) & test(=entity_motion_tests::move_facing_steady_walk_keeps_the_old_yaw_and_pitch)) | (package(mc-core) & test(=entity_motion_tests::standing_battle_row_keeps_the_legacy_facing_on_an_impulse)) | (package(mc-core) & test(=entity_motion_tests::stationary_body_holds_its_facing_while_the_head_settles)) | (package(mc-core) & test(=entity_motion_tests::unloaded_column_settles_the_head_on_the_body)) | (package(mc-core) & test(=tick::entity_phase::entity_phase_tests::standing_battle_row_keeps_the_legacy_facing_on_an_impulse)) --ignore-default-filter --no-fail-fast --no-tests=fail --status-level pass'
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.30s
+────────────
+ Nextest run ID 65026016-d574-4740-a804-747d333703f6 with nextest profile: default
+    Starting 11 tests across 2 binaries (5572 tests skipped)
+        PASS [   0.016s] ( 1/11) mc-core entity_motion_tests::move_facing_steady_walk_keeps_the_old_yaw_and_pitch
+        FAIL [   0.031s] ( 2/11) mc-core entity_motion_tests::move_facing_head_follows_the_body_at_the_vanilla_rate
+  stdout ───
+
+    running 1 test
+    test entity_motion_tests::move_facing_head_follows_the_body_at_the_vanilla_rate ... FAILED
+
+    failures:
+
+    failures:
+        entity_motion_tests::move_facing_head_follows_the_body_at_the_vanilla_rate
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5579 filtered out; finished in 0.00s
+
+  stderr ───
+
+    thread 'entity_motion_tests::move_facing_head_follows_the_body_at_the_vanilla_rate' (3291705) panicked at crates/mc-core/src/entity_motion_tests.rs:894:5:
+    assertion `left == right` failed: the head stops 75 deg behind
+      left: -90.0
+     right: -15.0
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+        FAIL [   0.030s] ( 3/11) mc-core entity_motion_tests::move_facing_holds_below_the_vanilla_dead_zone
+  stdout ───
+
+    running 1 test
+    test entity_motion_tests::move_facing_holds_below_the_vanilla_dead_zone ... FAILED
+
+    failures:
+
+    failures:
+        entity_motion_tests::move_facing_holds_below_the_vanilla_dead_zone
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5579 filtered out; finished in 0.00s
+
+  stderr ───
+
+    thread 'entity_motion_tests::move_facing_holds_below_the_vanilla_dead_zone' (3291704) panicked at crates/mc-core/src/entity_motion_tests.rs:724:5:
+    assertion `left == right` failed
+      left: -45.0
+     right: 37.0
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+        FAIL [   0.033s] ( 4/11) mc-core entity_motion_tests::move_facing_faces_the_wanted_direction_not_the_resolved_step
+  stdout ───
+
+    running 1 test
+    test entity_motion_tests::move_facing_faces_the_wanted_direction_not_the_resolved_step ... FAILED
+
+    failures:
+
+    failures:
+        entity_motion_tests::move_facing_faces_the_wanted_direction_not_the_resolved_step
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5579 filtered out; finished in 0.00s
+
+  stderr ───
+
+    thread 'entity_motion_tests::move_facing_faces_the_wanted_direction_not_the_resolved_step' (3291706) panicked at crates/mc-core/src/entity_motion_tests.rs:703:5:
+    assertion `left == right` failed: faces the wanted diagonal; the resolved step alone would face +z
+      left: 0.0
+     right: -45.0
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+        PASS [   0.035s] ( 5/11) mc-core entity_motion_tests::standing_battle_row_keeps_the_legacy_facing_on_an_impulse
+        FAIL [   0.036s] ( 6/11) mc-core entity_motion_tests::move_facing_ignores_a_knockback
+  stdout ───
+
+    running 1 test
+    test entity_motion_tests::move_facing_ignores_a_knockback ... FAILED
+
+    failures:
+
+    failures:
+        entity_motion_tests::move_facing_ignores_a_knockback
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5579 filtered out; finished in 0.00s
+
+  stderr ───
+
+    thread 'entity_motion_tests::move_facing_ignores_a_knockback' (3291711) panicked at crates/mc-core/src/entity_motion_tests.rs:747:5:
+    assertion `left == right` failed: and keeps facing +z
+      left: -90.0
+     right: 0.0
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+        PASS [   0.025s] ( 7/11) mc-core entity_motion_tests::stationary_body_holds_its_facing_while_the_head_settles
+        PASS [   0.039s] ( 8/11) mc-core entities::tests::apply_motion_result_keeps_the_head_separate_from_the_body
+        PASS [   0.044s] ( 9/11) mc-core entity_motion_tests::move_facing_follows_the_swim_detour_around_a_wall
+        PASS [   0.024s] (10/11) mc-core entity_motion_tests::unloaded_column_settles_the_head_on_the_body
+        PASS [   1.457s] (11/11) mc-core tick::entity_phase::entity_phase_tests::standing_battle_row_keeps_the_legacy_facing_on_an_impulse
+────────────
+     Summary [   1.501s] 11 tests run: 7 passed, 4 failed, 5572 skipped
+        FAIL [   0.031s] ( 2/11) mc-core entity_motion_tests::move_facing_head_follows_the_body_at_the_vanilla_rate
+        FAIL [   0.030s] ( 3/11) mc-core entity_motion_tests::move_facing_holds_below_the_vanilla_dead_zone
+        FAIL [   0.033s] ( 4/11) mc-core entity_motion_tests::move_facing_faces_the_wanted_direction_not_the_resolved_step
+        FAIL [   0.036s] ( 6/11) mc-core entity_motion_tests::move_facing_ignores_a_knockback
+error: test run failed

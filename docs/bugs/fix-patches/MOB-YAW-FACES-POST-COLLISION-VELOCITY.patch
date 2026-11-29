@@ -1,0 +1,49 @@
+diff --git a/crates/mc-core/src/entity_motion.rs b/crates/mc-core/src/entity_motion.rs
+index 3d408e7d2..bdffe384d 100644
+--- a/crates/mc-core/src/entity_motion.rs
++++ b/crates/mc-core/src/entity_motion.rs
+@@ -540,6 +540,10 @@ pub(crate) fn step<S: BlockSampler>(
+             }
+         }
+     }
++    // The direction this tick's AI wants to travel: vanilla `MoveControl` turns
++    // toward the wanted position, which a combat impulse never moves. It is the
++    // drive alone, so no movement-class branch can leak an impulse into it.
++    let mut wanted = Vec3::new(input.drive[0], 0.0, input.drive[2]);
+     if input.movement == MovementClass::Flyer
+         || water
+         || (input.aquatic_control == AquaticControl::Dolphin
+@@ -560,6 +564,15 @@ pub(crate) fn step<S: BlockSampler>(
+             let request = body.velocity;
+             let picked = swim_navigation(sampler, body, request);
+             body.velocity = picked.map_or(Vec3::ZERO, |index| swim_candidate(index, request));
++            if let Some(index) = picked {
++                // The AI's own navigation picked this detour: the body faces the
++                // way it swims, not the wall its raw drive points at.
++                let intent = swim_candidate(
++                    index,
++                    Vec3::new(input.drive[0], input.drive[1], input.drive[2]),
++                );
++                wanted = Vec3::new(intent.x, 0.0, intent.z);
++            }
+         }
+     } else if input.movement == MovementClass::Swimmer {
+         config.jump_speed = 0.0;
+@@ -676,12 +689,14 @@ pub(crate) fn step<S: BlockSampler>(
+         } else {
+             recentred(input.rotation, turned)
+         }
++    } else if input.look_target.is_some() {
++        look(input.rotation, body.position, Vec3::ZERO, input.look_target)
+     } else {
++        move_look(
+-        look(
+             input.rotation,
++            wanted,
+-            body.position,
+             body.velocity,
++            input.head_follows_body,
+-            input.look_target,
+         )
+     };
+     MotionResult {

@@ -1,0 +1,2 @@
+[harness] run scenario=native-mob-yaw-knockback profile=scene-shot evidence=graphical artifact=/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T063940-native-mob-yaw-knockback-028ry7yy
+[harness] PASS profile=scene-shot status=passed artifact=/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/.analysis/validation/20261129T063940-native-mob-yaw-knockback-028ry7yy in 20.9s
