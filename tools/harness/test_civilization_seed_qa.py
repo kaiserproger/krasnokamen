@@ -414,7 +414,7 @@ class CivilizationEvidenceTests(unittest.TestCase):
 
     def observe(self, sprint, error="completion event awaited", workstations=(),
                 read_container=None, wait=None, planner=None, *, server_log="server.log",
-                census=None, building_scan=None):
+                census=None, building_scan=None, console=None):
         """Drive scenario() through its snapshots until the expected error."""
         player = {"player": {"x": 1.0, "y": 70.0, "z": 1.0}}
         with patch("tools.harness.backends.probe_steps.time.monotonic", return_value=100.0):
@@ -425,7 +425,7 @@ class CivilizationEvidenceTests(unittest.TestCase):
             "entities": [], "visible_count": 0, "truncated": False, "next_cursor": None,
         })
 
-        def empty_planner(probe, detail, chest, read_container, capture):
+        def empty_planner(probe, detail, chest, read_container, capture, **_kwargs):
             capture()
             return {"buildings_now": []}
 
@@ -443,7 +443,7 @@ class CivilizationEvidenceTests(unittest.TestCase):
              patch.object(qa.village, "_founding_storage", return_value=(1, 70, 1)), \
              patch.object(qa.village, "_open_chest", return_value={}), \
              patch.object(qa, "fund", side_effect=lambda p, d, s, c: d.update(certified_buildings_before_stock=[])), \
-             patch.object(qa.item_merge, "_console"), \
+             patch.object(qa.item_merge, "_console", side_effect=console), \
              patch.object(qa.native_client, "capture", return_value={"path": "frame.png"}), \
              patch.object(qa.village, "_planner_status", side_effect=planner or empty_planner), \
              patch.object(qa.village, "_probe_ecology", return_value={}), \
@@ -457,6 +457,91 @@ class CivilizationEvidenceTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, error):
                 qa.scenario(probe, detail, "artifact", Mock(), server_log, read_container or Mock())
         return detail
+
+    def test_empty_status_with_a_new_remote_store_keeps_the_snapshot(self):
+        # Final native observation at sprint 96000, 20261129T104856.
+        start = (132.28634217637835, 76.9375, -215.5)
+        player = dict(zip(("x", "y", "z"), start))
+        storage = [{"x": 30, "y": 69, "z": -166, "block_id": "minecraft:barrel"},
+                   {"x": 33, "y": 69, "z": -166, "block_id": "minecraft:barrel"}]
+        dialog = {"screen": {"class": village.DIALOG_CLASS, "open": True, "title": "Status"},
+                  "ui_nodes": [
+                      {"id": "dialog/title", "label": "Status"},
+                      {"id": "dialog/body/0", "label": "Active projects: 0/8\nPending orders: 0/8\nHead: none"},
+                      {"id": "dialog/body/1", "label": "No active project; no queued order."},
+                      {"id": "dialog/action/0", "label": "Storage"},
+                      {"id": "dialog/action/1", "label": "Back"},
+                      {"id": "dialog/action/2", "label": "Close"},
+                  ]}
+        loaded = set()
+        waited_for_storage = set()
+        moves = []
+        planner_status = village._planner_status
+
+        def console(_server, command):
+            if command.startswith("tp "):
+                destination = tuple(map(float, command.split()[2:]))
+                moves.append(destination)
+                player.update(zip(("x", "y", "z"), destination))
+                loaded.clear()
+
+        def remote():
+            return abs(player["x"] - 31) <= 16 and abs(player["z"] - (-166)) <= 16
+
+        def client_call(name, arguments):
+            if name == "minecraft_wait_for_loaded_block":
+                cell = (arguments["x"], arguments["z"])
+                if 28 <= cell[0] <= 34 and -168 <= cell[1] <= -164:
+                    if not remote():
+                        raise RuntimeError('minecraft_wait_for_loaded_block failed: {"code": "client '
+                                           'block did not reach expected state at 28, 68, -168"}')
+                    waited_for_storage.add(cell[0] // 16)
+                loaded.add((cell[0] // 16, cell[1] // 16))
+            if name == "minecraft_scan_blocks":
+                if not remote() or not {(1, -11), (2, -11)} <= loaded:
+                    raise RuntimeError('minecraft_scan_blocks failed: {"code": "client chunk is not '
+                                       'loaded at 28, 68, -168"}')
+                return {"blocks": storage, "truncated": False}
+            return {}
+
+        def read_container(pos):
+            self.assertTrue(remote(), f"server read at {pos} requires the observer still at Storage")
+            return {"minecraft:birch_log": {(30, 69, -166): 4, (33, 69, -166): 6}[pos]}
+
+        def planner(probe, detail, _chest, reader, capture, **kwargs):
+            pages = iter([
+                {"screen": {"class": village.CONTAINER_CLASS}, "container": {"slots": [{"name": "House L1"}]}},
+                {"screen": {"class": village.CONTAINER_CLASS}, "container": {"slots": [{"name": "Active projects: 0/8"}]}},
+                dialog,
+            ])
+
+            def wait(predicate, label, **_kwargs):
+                page = next(pages)
+                self.assertTrue(predicate(page), label)
+                return page
+
+            def send(_probe, command):
+                if command == "settlement building list":
+                    return ["Buildings: #4294967313 storage level 1 [28, 68, -168]-[34, 71, -164]"]
+                self.assertEqual(command, "settlement menu projects")
+                return []
+
+            with patch.object(probe, "call", side_effect=client_call), \
+                 patch.object(probe, "wait", side_effect=wait), \
+                 patch.object(probe, "observe", side_effect=lambda: {"player": dict(player)}), \
+                 patch.object(village, "_send", side_effect=send), \
+                 patch.object(village, "_open_chest", return_value={0: {"item_id": "minecraft:bread", "count": 2}}):
+                return planner_status(probe, detail, (132, 78, -217), reader, capture, **kwargs)
+
+        detail = self.observe(Mock(side_effect=RuntimeError("completion event awaited")),
+                              read_container=read_container, planner=planner, console=console)
+        status = detail["snapshots"][0]["planner"]
+        self.assertEqual(status["projects"], [])
+        self.assertEqual(status["storage_now"], {"minecraft:birch_log": 10, "minecraft:bread": 2})
+        self.assertTrue(detail["storage_observation"]["complete"])
+        self.assertEqual(waited_for_storage, {1, 2})
+        self.assertEqual(len(moves), 2, "all remote containers are read on one observer visit")
+        self.assertEqual(moves[-1], start)
 
     def test_birth_audit_recovers_a_baby_when_one_baseline_resident_was_not_received(self):
         # k7n76w9i: four of five starting residents were in the bell client's
@@ -503,7 +588,7 @@ class CivilizationEvidenceTests(unittest.TestCase):
         road = {"blueprint": "road", "level": 1, "done": 0, "total": 33, "origin": [158, 71, -257]}
         dirt = iter(range(1000))
 
-        def planner(probe, detail, chest, read_container, capture):
+        def planner(probe, detail, chest, read_container, capture, **_kwargs):
             capture()
             return {"buildings_now": [], "projects": [road], "project_ui": [
                 {"id": "dialog/body/0", "role": "text", "label": "Road L1 · Building\n0/33\n158 71 -257"},
@@ -517,7 +602,7 @@ class CivilizationEvidenceTests(unittest.TestCase):
     def test_waiting_projects_count_as_progress_without_an_active_project(self):
         dirt = iter(range(1000))
 
-        def planner(probe, detail, chest, read_container, capture):
+        def planner(probe, detail, chest, read_container, capture, **_kwargs):
             capture()
             return {"buildings_now": [], "projects": [], "project_ui": [
                 {"id": "dialog/body/0", "role": "text",
@@ -533,7 +618,7 @@ class CivilizationEvidenceTests(unittest.TestCase):
         house = {"blueprint": "house", "level": 1, "done": 3, "total": 9, "origin": [1, 70, 1]}
         lamp = {"blueprint": "lamp", "level": 1, "done": 0, "total": 3, "origin": [2, 70, 2]}
 
-        def planner(probe, detail, chest, read_container, capture):
+        def planner(probe, detail, chest, read_container, capture, **_kwargs):
             capture()
             return {"buildings_now": [], "projects": [house, lamp], "project_ui": []}
 

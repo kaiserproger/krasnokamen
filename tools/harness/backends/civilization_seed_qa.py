@@ -5,6 +5,7 @@ import re
 import math
 import os
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable
 
@@ -977,6 +978,39 @@ def _wait_scan_loaded(probe: ProbeSteps, lo: list[int], hi: list[int]) -> None:
             })
 
 
+@contextmanager
+def _observe_building(probe: ProbeSteps, lo: list[int], hi: list[int], server: Any):
+    """Keep the observer near a footprint until its client and server reads finish."""
+    initial = probe.observe()["player"]
+    remote = max(abs(coord - initial[axis]) for coord, axis in (
+        (lo[0], "x"), (hi[0], "x"), (lo[2], "z"), (hi[2], "z"))) > 48
+    moved = None
+    coverage = {"observer_teleported": remote, "observer_moved": moved}
+    try:
+        if remote:
+            # A menu holds the observer where it stands; land outside the footprint
+            # so a read does not change the world under observation (e.g. crops).
+            probe.call("minecraft_close_screen", {})
+            destination = {"x": lo[0] - OBSERVER_STAND_MARGIN if initial["x"] <= (lo[0] + hi[0]) / 2
+                           else hi[0] + OBSERVER_STAND_MARGIN,
+                           "y": hi[1] + 3, "z": (lo[2] + hi[2]) / 2}
+            item_merge._console(server, f"tp {village.USERNAME} {destination['x']} {destination['y']} {destination['z']}")
+            moved = move_observer(probe, destination)
+        # Even a local scan can reach chunks the client is still streaming.
+        _wait_scan_loaded(probe, lo, hi)
+        yield coverage
+    finally:
+        if remote:
+            item_merge._console(server, f"tp {village.USERNAME} {initial['x']} {initial['y']} {initial['z']}")
+            returned = move_observer(probe, initial)
+            coverage["observer_moved"] = returned if moved is None else moved and returned
+            probe.call("minecraft_wait_for_loaded_block", {
+                **{axis: math.floor(initial[axis]) for axis in ("x", "y", "z")},
+                "timeout_seconds": min(120.0, probe.remaining()),
+            })
+            probe.call("minecraft_close_screen", {})
+
+
 def building_blocks(probe: ProbeSteps, lines: list[str], server: Any) -> list[dict[str, Any]]:
     evidence = []
     for building in village._listed_buildings(lines)[:30]:
@@ -987,53 +1021,17 @@ def building_blocks(probe: ProbeSteps, lines: list[str], server: Any) -> list[di
         if volume > 4096:
             evidence.append({"building": building, "skipped": "scan volume exceeds 4096"})
             continue
-        initial = probe.observe()["player"]
-        remote = max(abs(coord - initial[axis]) for coord, axis in (
-            (lo[0], "x"), (hi[0], "x"), (lo[2], "z"), (hi[2], "z"))) > 48
-        moved = None
-        try:
-            if remote:
-                # A menu holds the observer where it stands: close it before the
-                # teleport, as the founding transfer and the furnace capture do.
-                probe.call("minecraft_close_screen", {})
-                # Land outside the footprint: a creative observer dropped inside
-                # the bounds mutates the world under observation (tramples crops
-                # on a farm, review M1), and the scan is a read that needs only
-                # loaded chunks, not line of sight.
-                destination = {"x": lo[0] - OBSERVER_STAND_MARGIN if initial["x"] <= (lo[0] + hi[0]) / 2
-                               else hi[0] + OBSERVER_STAND_MARGIN,
-                               "y": hi[1] + 3, "z": (lo[2] + hi[2]) / 2}
-                item_merge._console(server, f"tp {village.USERNAME} {destination['x']} {destination['y']} {destination['z']}")
-                moved = move_observer(probe, destination)
-                _wait_scan_loaded(probe, lo, hi)
-            else:
-                # A local building is not auto-loaded: the client can still be
-                # streaming chunks right after join, and a scan of a cell it has
-                # not received fails with "client chunk is not loaded" (HANDOFF-47
-                # run 3: a house 13 blocks from the bell, 122 s into the run). Ask
-                # for each scanned chunk the same way the remote path does - an
-                # event-driven MCP wait, never a sleep.
-                _wait_scan_loaded(probe, lo, hi)
+        with _observe_building(probe, lo, hi, server) as coverage:
             scan = probe.call("minecraft_scan_blocks", {
                 "min_x": lo[0], "min_y": lo[1], "min_z": lo[2],
                 "max_x": hi[0], "max_y": hi[1], "max_z": hi[2],
             })
-        finally:
-            if remote:
-                item_merge._console(server, f"tp {village.USERNAME} {initial['x']} {initial['y']} {initial['z']}")
-                returned = move_observer(probe, initial)
-                moved = returned if moved is None else moved and returned
-                probe.call("minecraft_wait_for_loaded_block", {
-                    **{axis: math.floor(initial[axis]) for axis in ("x", "y", "z")},
-                    "timeout_seconds": min(120.0, probe.remaining()),
-                })
-                probe.call("minecraft_close_screen", {})
         relevant = [block for block in scan.get("blocks", [])
                     if str(block.get("block_id", "")).endswith(("_bed", "_door", ":furnace", ":blast_furnace"))]
         evidence.append({"building": building, "blocks": relevant, "truncated": scan.get("truncated", False),
                          "solid": [block for block in scan.get("blocks", [])
                                    if block.get("is_air") is False and block.get("collision_empty") is False],
-                         "observer_teleported": remote, "observer_moved": moved})
+                         **coverage})
     return evidence
 
 
@@ -1264,13 +1262,18 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
     seen_furnaces: set[tuple[int, int, int]] = set()
     iron_captured: set[tuple[int, int, int]] = set()
     advanced = 0
+
+    def cover_storage(lo: list[int], hi: list[int]):
+        return _observe_building(probe, lo, hi, server)
+
     while True:
         assert_no_evidence_writes(probe.report.get("fixture_commands") or [])
         project_shot: dict[str, Any] = {}
         def capture_project() -> None:
             project_shot.update(native_client.capture(probe.client, artifact, f"civilization-project-{advanced:06d}"))
 
-        status = village._planner_status(probe, detail, chest, read_container, capture_project)
+        status = village._planner_status(
+            probe, detail, chest, read_container, capture_project, cover_storage=cover_storage)
         if "projects_error" in status or "storage_error" in status:
             raise RuntimeError(f"cannot establish planner or storage state: {status}")
         if not project_shot:
