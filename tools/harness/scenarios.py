@@ -1969,6 +1969,17 @@ SCENARIOS: dict[str, Scenario] = {
         proves="the client starts with two adult villagers and no baby, and within 3000 game ticks receives a baby villager (DATA_BABY_ID) while both parents are still adults",
         limits="one household, ration from storage (not a farm), daytime, flat pad; spare bed has no headroom by design (vanilla takeVacantBed); no growth to adult, no second birth",
     ),
+    "native-f3-construction-supply": _entry(
+        id="native-f3-construction-supply",
+        summary="An active fortress bill causes the town to smelt stone",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-f3-construction-supply", requires=("xvfb",),
+        sources=("tools/harness/backends/f3_construction_supply.py",
+                 "tools/harness/f3_construction_supply_scene.json"),
+        fixture="Private copy of the hash-checked run-2 checkpoint 309939, supplied by KRASNOKAMEN_F3_SCENE_WORLD; the owner views its active Spanish fortress and initially empty owned furnace. Day time is set to 3000 and the server sprints 3000 ticks.",
+        proves="The client sees the unfinished fortress project and a newly recorded minecraft:stone recipe on the previously empty furnace, after autonomous residents tend it.",
+        limits="One retained world and furnace, accelerated ticks and a chosen work shift; does not independently prove fuel reservation, builder admission, or construction completion.",
+    ),
     "native-settlement-radius-growth": _entry(
         id="native-settlement-radius-growth",
         summary="A settlement's radius grows with its residents (4 blocks per resident)",

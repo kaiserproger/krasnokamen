@@ -118,6 +118,7 @@ NAMED_FIXTURES = {
     "native-gait-spider": "gait_phase_scene.json",
     "native-death-tilt": "death_tilt_scene.json",
     "native-command-feedback": "command_feedback_scene.json",
+    "native-f3-construction-supply": "f3_construction_supply_scene.json",
     "native-low-roof-house": "low_roof_house_scene.json",
     "native-falling-block-prediction": "falling_block_scene.json",
     "native-frozen-game-age": "frozen_game_age_scene.json",
@@ -301,6 +302,11 @@ def run(
     """Run one scene; other profiles can supply a scenario and Python script."""
     (scenario, seed, server_view, spawn_protection, operator, username,
      client_latency_ms, settings, timeout) = validate_scenario(ctx, scenario)
+    if ctx.scenario_id == "native-f3-construction-supply":
+        from .f3_construction_supply import execute as script
+        from .f3_construction_supply import retained_world
+
+        scenario["world"] = retained_world()
     binary_text = os.environ.get("KRASNOKAMEN_SERVER_BINARY")
     if not binary_text:
         raise RuntimeError("scene-shot requires KRASNOKAMEN_SERVER_BINARY")
