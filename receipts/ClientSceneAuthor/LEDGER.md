@@ -159,3 +159,16 @@ Diagnostic-only client `wt/ClientSceneAuthorPackDiag` logs the otherwise swallow
 Local-only visual reference `20261129T072304-scene-shot-mxoy9r68` loaded the identical battle pack via `KRASNOKAMEN_CLIENT_RESOURCE_PACKS`: the held longsword and holy chest armour were visibly drawn (720 armour indices). It is an oracle for appearance, **not** evidence of a successful server push. The registered `native-battle-pack-push` scenario requires the offer's matching 3→4→0 status sequence, one actual HTTP fetch and both visual surfaces; it must remain red on the published client until the independent product fix lands. Row status remains open.
 
 On frozen core `5b7c70a306e816e3773c68806401eafdc592f437`, the registered assertion `battle_pack_applied_and_visible` failed on both the decline control (`20261129T072524-native-battle-pack-push-b0yfhyaw`) and the published client (`20261129T072558-native-battle-pack-push-rvt_g0nf`), as expected from the distinct reload defect. Eight scoped fixture/wire/scene tests passed on that tree. Neither red result is a green acceptance proof.
+
+## QA5-STARTUP-GREY
+
+`harness:title-connect:native-startup-first-map` subscribes to MapNotify on a private Xvfb before launching the native title client. It samples the mapped window until a varied frame appears, retains both the first mapped and first painted frames, checks that the title screen is ready, and requires paint within two seconds. The initial mapped sample can be black even on the fixed client, so this is a bounded visible-blank interval check, **not** a claim that the first captured pixel was painted. It does not reproduce the original physical Windows compositor or its 25–60 second cold start.
+
+On clean core `2a62b07668d0f4b201e6e0add9da2092ccff40d5`, control `wt/ClientSceneAuthorStartup` reverses the `9102bbd4` window visibility/early-draw hunks (dirty pin `085bbf0bceca-6b7391fd-client-x86_64-unknown-linux-gnu-incr`); fixed is client pin `0941b137f48d-client-x86_64-unknown-linux-gnu-incr`. Both use the same server pin.
+
+| Arm | Run under `.analysis/validation/` | Map-to-painted | Result |
+| --- | --- | ---: | --- |
+| Control | `20261129T073726-native-startup-first-map-pf7c22_s` | 5.169 s | failed at `startup_window_painted_promptly` |
+| Fixed | `20261129T073740-native-startup-first-map-oqiy0sol` | 0.093 s | passed |
+
+The exploratory frames `20261129T072916-native-startup-first-map-y1p9tdih` and `20261129T073007-native-startup-first-map-ie6qae2g` were inspected and showed title content after 5.297 s and 0.160 s respectively. A subsequent control attempt `20261129T073616-native-startup-first-map-md1dlm6z` failed in the observer with BadDrawable because draining X events reused its mapped-window buffer; that observer bug was corrected before the paired runs above. Scoped `python3 -m unittest tools.harness.test_startup_map_observer` passed on the paired tree. These are diagnostic scene runs, not promotion receipts: the control is dirty, the server was not ledger-built, and this receipt changes core HEAD. Row remains open.
