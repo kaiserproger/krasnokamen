@@ -1,0 +1,65 @@
+{
+  "id": "NATIVE-POTION-IMPACT-EFFECT",
+  "verdict": "promoted",
+  "fix_commit": "client:a433c1617b4287ab1b7e7c69f8646d170dfcd59e",
+  "fix_commit_full": "a433c1617b4287ab1b7e7c69f8646d170dfcd59e",
+  "promoted_at": "2026-11-29T08:47:40+00:00",
+  "tree_head": "ec6926b3f4a608334b65e56a71e9cf7753b5c9ec",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "client_fix": true,
+  "control_tree": "client",
+  "control": "client_receipt_pair",
+  "negative_control": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/ClientRelandCandidate/.analysis/validation/20261129T084435-native-potion-impact-nim71foh/result.json",
+    "client_head": "1ec976b3dc3e433794534d78b52e07f6c771c4a3",
+    "server_binary_sha256": "3231eb46ae524bf8abebb33e4985cf0af317dbdfacc6bdbcab7df48405c8d8ca",
+    "red": [
+      "harness:scene-shot:native-potion-impact"
+    ],
+    "states": {
+      "harness:scene-shot:native-potion-impact": "red"
+    }
+  },
+  "restored": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/ClientRelandCandidate/.analysis/validation/20261129T084456-native-potion-impact-fmni6q6m/result.json",
+    "client_head": "a433c1617b4287ab1b7e7c69f8646d170dfcd59e",
+    "server_binary_sha256": "3231eb46ae524bf8abebb33e4985cf0af317dbdfacc6bdbcab7df48405c8d8ca",
+    "green": [
+      "harness:scene-shot:native-potion-impact"
+    ],
+    "states": {
+      "harness:scene-shot:native-potion-impact": "green"
+    },
+    "tree_head": "ec6926b3f4a608334b65e56a71e9cf7753b5c9ec",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/ClientRelandCandidate/.analysis/validation/20261129T084456-native-potion-impact-fmni6q6m/result.json",
+    "client_head": "a433c1617b4287ab1b7e7c69f8646d170dfcd59e",
+    "server_binary_sha256": "3231eb46ae524bf8abebb33e4985cf0af317dbdfacc6bdbcab7df48405c8d8ca",
+    "green": [
+      "harness:scene-shot:native-potion-impact"
+    ],
+    "states": {
+      "harness:scene-shot:native-potion-impact": "green"
+    },
+    "tree_head": "ec6926b3f4a608334b65e56a71e9cf7753b5c9ec",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "client_control_delta": {
+    "fix_patch_id": "ea0e86debbdc51ab3bd258ad2ab0a6caad6aab51",
+    "paths": [
+      "src/session/block_effects.rs"
+    ]
+  },
+  "candidate_refs": {
+    "client:krasnokamen-client:session::packets::map_effect_packet_tests::received_potion_impact_uses_event_rgb_and_effect_family_until_expiry": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/MainScenePromote/.analysis/validation/20261129T084739-ledger-promote-3ojbkbu6"
+}
