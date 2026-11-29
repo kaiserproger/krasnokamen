@@ -1,0 +1,76 @@
+{
+  "id": "CLIENT-BED-DEFAULT-TEXTURE-PATH",
+  "verdict": "promoted",
+  "fix_commit": "client:109ec84a",
+  "fix_commit_full": "109ec84a21e0a192cfcdbc5aa2a756c4ec4ace87",
+  "promoted_at": "2026-11-29T08:17:38+00:00",
+  "tree_head": "42275d17e6630599d14db980f14ac626719d5569",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "client_fix": true,
+  "control_tree": "client",
+  "control": "client_receipt_pair",
+  "negative_control": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/ClientSceneFrozen/.analysis/validation/20261129T081506-native-bed-shipped-assets-zlldf1sf/result.json",
+    "client_head": "1ea6d127ea7d43d74548091cf88899048d2d36ec",
+    "server_binary_sha256": "a328b6516a6ed0ee5fefcdf6356349dde3216787abe8e16512ce1e2d6adac49b",
+    "red": [
+      "harness:scene-shot:native-bed-shipped-assets"
+    ],
+    "states": {
+      "harness:scene-shot:native-bed-shipped-assets": "red"
+    }
+  },
+  "restored": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/ClientSceneFrozen/.analysis/validation/20261129T081531-native-bed-shipped-assets-eh_0304t/result.json",
+    "client_head": "109ec84a21e0a192cfcdbc5aa2a756c4ec4ace87",
+    "server_binary_sha256": "a328b6516a6ed0ee5fefcdf6356349dde3216787abe8e16512ce1e2d6adac49b",
+    "green": [
+      "harness:scene-shot:native-bed-shipped-assets"
+    ],
+    "states": {
+      "harness:scene-shot:native-bed-shipped-assets": "green"
+    },
+    "tree_head": "42275d17e6630599d14db980f14ac626719d5569",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/ClientSceneFrozen/.analysis/validation/20261129T081531-native-bed-shipped-assets-eh_0304t/result.json",
+    "client_head": "109ec84a21e0a192cfcdbc5aa2a756c4ec4ace87",
+    "server_binary_sha256": "a328b6516a6ed0ee5fefcdf6356349dde3216787abe8e16512ce1e2d6adac49b",
+    "green": [
+      "harness:scene-shot:native-bed-shipped-assets"
+    ],
+    "states": {
+      "harness:scene-shot:native-bed-shipped-assets": "green"
+    },
+    "tree_head": "42275d17e6630599d14db980f14ac626719d5569",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "client_control_delta": {
+    "fix_patch_id": "84cec10ea7cc364661dfe17727ec2c6455c972e3",
+    "paths": [
+      "assets/krasnokamen/models/entity/bed_foot.json",
+      "assets/krasnokamen/models/entity/bed_head.json",
+      "src/entities/presentation.rs",
+      "src/entities/render_blocks.rs"
+    ]
+  },
+  "candidate_refs": {
+    "client:krasnokamen-client:entities::asset_model_regression_tests::bed_item_uses_resource_model_halves_without_a_legacy_entity_texture": {
+      "state": "green",
+      "detail": ""
+    },
+    "client:krasnokamen-client:entities::krasnokamen_models::tests::every_shipped_model_is_well_formed": {
+      "state": "green",
+      "detail": ""
+    },
+    "client:krasnokamen-client:entities::krasnokamen_models::tests::obsolete_bed_entity_texture_rigs_are_not_shipped_in_26_3": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/MainScenePromote/.analysis/validation/20261129T081647-ledger-promote-y7stygof"
+}
