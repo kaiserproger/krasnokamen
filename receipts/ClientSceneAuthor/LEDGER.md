@@ -31,3 +31,16 @@ Both runs used clean core `327a9cd7ba9c8f2de1903157fbc5254fc701631a`, the same s
 The fixed binary is the one listed above. The original saddle scene passed on both pins (`20261129T054359-native-pig-saddle-7gi46i4v`, `20261129T054421-native-pig-saddle-q12ilmde`); side-view exploratory frames are `20261129T054652-scene-shot-gsuig26i` and `20261129T054711-scene-shot-ft4dz5tf`. Scoped scene tests listed above passed again (5 tests) on `327a9cd7ba`.
 
 As with the pot, this pair is diagnostic scene evidence, not a ledger promotion pair: the control is dirty, its original fix bundles other rigs, and the receipt commit changes core HEAD. A clean matching client control/restore and ledger-built server are still required. Row status remains open.
+
+## MODEL-OPUS-N9
+
+`harness:scene-shot:native-shulker-box-uv` observes the lower base shell border in a fixed closed-box frame. Inspected frames show that the control repeats lid texels on the base, while the fixed frame has a dark bottom border. The check compares the base's central red mean with the lower border; it does not inspect the spiral floor or an open box.
+
+Both runs used clean core `2614320878c8b9d28b823d951b92cddb7c6b334a`, the same server pin and fixed client as above. `wt/ClientSceneAuthorShulker` reverses the base cube's `83994480` UV/face change while preserving later lid changes. Control pin `085bbf0bceca-91ba7142-client-x86_64-unknown-linux-gnu-incr`, SHA-256 `96773d548ce55d2fad4241c2cfad9040a498e9aa8fb045f0f096023b4c6c8c6a`.
+
+| Arm | Run under `.analysis/validation/` | Result | Border / center red means |
+| --- | --- | --- | --- |
+| Control | `20261129T055425-native-shulker-box-uv-wvc5kc17` | failed at `shulker_box_base_lower_border` | 99.4 / 96.8 |
+| Fixed | `20261129T055444-native-shulker-box-uv-6wjb6w90` | passed | 88.3 / 101.7 |
+
+Exploratory frames: `20261129T055253-scene-shot-aja8qv_8`, `20261129T055312-scene-shot-73o0qlxk`. Scoped scene tests listed above passed again (5 tests) on `2614320878`. These are not promotable receipts: the adapted control is dirty, the original integration fix bundles unrelated changes, the scene server was not ledger-built, and this evidence commit changes core HEAD. Row remains open.
