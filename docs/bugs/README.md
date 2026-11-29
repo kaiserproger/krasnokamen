@@ -103,6 +103,11 @@ the Loader checkout/Gradle home/client jar from `KRASNOKAMEN_LOADER_ROOT`,
 `GRADLE_USER_HOME` and `KRASNOKAMEN_CLIENT_JAR`), records the harness Xvfb
 display in the receipt, and fails closed (unrunnable, never green) when any
 of those are missing or the scenario is not a registered loader-live entry.
+The runner uses `data/vanilla` when its version matches Loader's Minecraft
+version; older releases use their versioned translation caches. A
+`loader-fabric-mixed-version-build` control counts as red at
+`first_classes_preserved` only when the receipt reports the overlap failure
+and its `mixed-version.json` records that assertion as false.
 `regressions-client` never builds a release server. Run
 `<work>/solaris/tools/dev/pin-release <tree>` first: the gate discovers a
 server manifest in `<work>/pins/`, or uses `KRASNOKAMEN_SERVER_BINARY` when

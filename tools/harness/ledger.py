@@ -769,7 +769,7 @@ def _assertion_failure(receipt):
     return match.group(1)
 
 
-def _scenario_assertion_failed(receipt, check):
+def _scenario_assertion_failed(receipt, check, artifact=None):
     """The assertion a named-scenario ref failed, or None when it is not this scenario's own red."""
     if not isinstance(receipt, dict):
         return None
@@ -777,7 +777,22 @@ def _scenario_assertion_failed(receipt, check):
     named = details.get('named_scenario')
     if not (isinstance(named, dict) and named.get('id') == check):
         return None
-    return _assertion_failure(receipt)
+    if check != 'loader-fabric-mixed-version-build' or artifact is None:
+        return _assertion_failure(receipt)
+    # This scenario writes the class overlap verdict to its own report, not to the
+    # generic assertion error. Require both, so an error during capture cannot count as red.
+    failure = details.get('failure') if isinstance(details.get('failure'), dict) else {}
+    if failure.get('phase') in _PRE_SCENARIO_PHASES:
+        return None
+    try:
+        report = json.loads((artifact / 'mixed-version.json').read_text())
+    except (OSError, ValueError):
+        return None
+    proving = 'first_classes_preserved'
+    if (isinstance(report, dict) and report.get('passed') is False
+            and receipt.get('error') == f'mixed-version Loader build overlap failed: {[proving]}'):
+        return _failed_assertion(report, proving)
+    return None
 
 
 def _loader_mc_version(loader_root: Path) -> str | None:
@@ -816,7 +831,17 @@ def _loader_live_setup(ctx, env, tree) -> str | None:
     plugins_dir = ctx.artifact_dir / 'loader-live-plugins'
     plugins_dir.mkdir(parents=True, exist_ok=True)
     data_source = Path(os.environ.get('KRASNOKAMEN_VANILLA_DATA_ROOT') or (main_checkout() / 'data'))
-    for name in ('vanilla-steps', f'vanilla-{version or ""}'):
+    # The canonical release lives in data/vanilla, not data/vanilla-<version>.
+    canonical = Path(tree) / 'data' / 'vanilla' / 'version.json'
+    content = f'vanilla-{version or ""}'
+    if canonical.is_file():
+        try:
+            metadata = json.loads(canonical.read_text())
+        except (OSError, ValueError) as error:
+            return f'loader-live cannot read canonical vanilla version from {canonical}: {error}'
+        if version and isinstance(metadata, dict) and metadata.get('id') == version:
+            content = 'vanilla'
+    for name in ('vanilla-steps', content):
         source = data_source / name
         target = Path(tree) / 'data' / name
         if target.exists():
@@ -868,11 +893,14 @@ def _run_harness(ctx, refs, tree):
             receipt, path = regressions._client_receipt(ctx, profiles, command, env, profile, check, is_profile, cwd=tree)
         except regressions.ReceiptNotPassed as error:
             for ref, profile, check, is_profile in group:
-                red = error.status == 'failed' and (
-                    (is_profile and _failing_verdict(error.receipt, profile, check))
-                    or (not is_profile and _scenario_assertion_failed(error.receipt, check))
-                )
-                failed = _scenario_assertion_failed(error.receipt, check) if red and not is_profile else None
+                failed = None
+                red = False
+                if error.status == 'failed':
+                    if is_profile:
+                        red = _failing_verdict(error.receipt, profile, check)
+                    else:
+                        failed = _scenario_assertion_failed(error.receipt, check, error.path.parent if error.path else None)
+                        red = failed is not None
                 results[ref] = (RED if red else UNRUNNABLE, str(error),
                                 str(error.path) if error.path else None, failed)
             continue
