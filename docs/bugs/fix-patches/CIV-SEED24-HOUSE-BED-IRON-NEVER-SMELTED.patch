@@ -1,0 +1,40 @@
+diff --git a/crates/mc-core/src/settlements/construction_furnace.rs b/crates/mc-core/src/settlements/construction_furnace.rs
+index e67b2d5bc..b3094158b 100644
+--- a/crates/mc-core/src/settlements/construction_furnace.rs
++++ b/crates/mc-core/src/settlements/construction_furnace.rs
+@@ -49,6 +49,18 @@ pub(super) fn plan(state: &mut TickState, id: SettlementId) -> bool {
+                 let Some(y) = surface_y(state, chest[1], x, z) else {
+                     continue;
+                 };
++                // The store is served at its own level. `surface_y` takes the
++                // highest standable surface in its band, which can be another
++                // structure above the store: the gate's furnace landed on a
++                // floating platform five blocks above the plaza
++                // (`20261124T131853`, furnace `[132,82,-219]`, plaza `y=76`),
++                // where no tender could ever stand, so the town owned a furnace
++                // it could not load and the iron chain stopped. A column more
++                // than two blocks from the chest's level is not this store's
++                // yard; the search moves on to the next column.
++                if (y - chest[1]).abs() > 2 {
++                    continue;
++                }
+                 let at = [x, y + 1, z];
+                 if at
+                     .into_iter()
+diff --git a/crates/mc-core/src/villager/smelting.rs b/crates/mc-core/src/villager/smelting.rs
+index 97c67a85d..c5a4f3ee8 100644
+--- a/crates/mc-core/src/villager/smelting.rs
++++ b/crates/mc-core/src/villager/smelting.rs
+@@ -609,9 +609,11 @@ pub(super) fn work(
+     {
+         return None;
+     }
++    // Miners already handle ore, so a town whose adults all hold jobs still
++    // smelts its construction iron; forestry and workshop staff only empty output.
+     let tender = matches!(
+         v.data.profession,
+-        VillagerProfession::None | VillagerProfession::Shepherd
++        VillagerProfession::None | VillagerProfession::Shepherd | VillagerProfession::Miner
+     );
+     if v.smelting.is_none()
+         && matches!(
