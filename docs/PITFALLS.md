@@ -294,6 +294,14 @@ Start a failing gate from its receipt
 and classify it (fixture, environment, stale binary, product) before you change
 product code.
 
+**A stale `-javaagent` can silently disable MCP.** The plain-Java chat scene
+(2026-11-29) used the harness's direct Mojang launch, despite a provisional
+Gradle command in the failed receipt. Its default agent jar read obsolete
+`SOLARIS_CLIENT_MCP_*` variables and silently ignored `KRASNOKAMEN_CLIENT_MCP_*`.
+Pin a compatible built jar with `KRASNOKAMEN_JAVA_AGENT_JAR`; check
+`client.log` for the owned `MCP listening` line, not `ResourceManager: vanilla`
+or the X11 cursor warning. [Launch finding](../receipts/JavaAgentLaunch/FINDING.md).
+
 **The snapshot variable pointed at the server binary.** A civilization gate
 (2026-11-28, `receipts/GateProgram/CIV2-ENV-ERROR.md`) ran 55 live minutes and then
 died at the birth snapshot with `unexpected argument '--addr'`: the launch set
