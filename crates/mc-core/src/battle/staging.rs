@@ -3,7 +3,7 @@ use crate::battle::formation::{MESH_INTERVAL, Order, RegimentSpec, slot_position
 use crate::battle::ground::{self, Placement};
 use crate::battle::ids::{EntityType, KitItem};
 use crate::battle::live_players;
-use crate::battle::weapons::Pair;
+use crate::battle::weapons::{Pair, STAGED_ARCHER_REACH};
 use crate::boundary::{ChangeSet, ChunkPos};
 use crate::tick::TickState;
 use mc_command_args::CommandError;
@@ -599,7 +599,7 @@ fn spawn(
     row.persistent = true;
     row.opaque_entity_fields = tag.to_vec();
     if unit == Some(Kind::Archer) {
-        row.attack_reach = 220.0;
+        row.attack_reach = STAGED_ARCHER_REACH;
     }
     changes.entities_spawned.push(id);
     Ok(id)

@@ -311,6 +311,52 @@ fn started(side: usize) -> crate::tick::TickState {
     state
 }
 
+#[test]
+fn recovered_staged_archer_keeps_a_long_range_target_off_slice() {
+    let mut state = started(10);
+    for _ in 0..20 {
+        crate::battle::step(&mut state);
+    }
+    let battle = &state.hostile.battle;
+    let (id, slot, expected, native_reach) = battle
+        .columns
+        .ids
+        .iter()
+        .enumerate()
+        .find_map(|(bi, &id)| {
+            let slot = battle.columns.slots[bi]?;
+            let target = battle.columns.targets[bi]?;
+            let crate::entities::EntityKind::Mob { type_id } = state.entities.body(slot).kind
+            else {
+                return None;
+            };
+            let native_reach = state.registry.blueprint(type_id)?.sensors.attack_reach;
+            (battle.columns.active[bi]
+                && battle.columns.ranged[bi]
+                && !crate::battle::retarget_due(id, battle.elapsed_ticks)
+                && target.distance > f64::from(native_reach))
+            .then_some((id, slot, target.id, native_reach))
+        })
+        .expect("staged archer with an acquired opponent beyond his native sensor range");
+
+    let image = encode(&state).unwrap();
+    // Native recovery has just rebuilt the sensor defaults from the blueprint.
+    state.entities.row_mut(slot).attack_reach = native_reach;
+    state.hostile.battle = decode(&image).unwrap();
+    restore(&mut state).unwrap();
+    crate::battle::step(&mut state);
+    assert_eq!(
+        state
+            .hostile
+            .battle
+            .columns
+            .target(state.entities.slot_of(id).unwrap())
+            .map(|target| target.id),
+        Some(expected),
+        "recovery discarded a staged archer's valid long-range target"
+    );
+}
+
 fn parsed(image: &str) -> serde_json::Value {
     serde_json::from_str(image).unwrap()
 }

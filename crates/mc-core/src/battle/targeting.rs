@@ -292,7 +292,15 @@ pub(super) fn eligible(
     columns: &super::Columns,
     bi: usize,
 ) -> bool {
-    if !columns.active[bi] || columns.carried[bi] {
+    columns.active[bi] && can_target(formation, columns, bi)
+}
+
+fn can_target(
+    formation: &super::formation::FormationRuntime,
+    columns: &super::Columns,
+    bi: usize,
+) -> bool {
+    if columns.carried[bi] {
         return false;
     }
     if bi >= formation.members.len() {
@@ -326,9 +334,9 @@ fn retained(
     })
 }
 
-/// One immutable grid per tick; one tenth of eligible units reacquires.
-/// Retained opponents are O(1)-validated every tick and replaced only on the
-/// assigned phase. Fugitives and carried mounts do not pay for search.
+/// One immutable grid per tick; one tenth of active, eligible units reacquires.
+/// A cold row can keep a valid opponent but cannot acquire one. Fugitives
+/// (unless cornered) and carried mounts neither retain opponents nor search.
 pub(crate) fn update(frame: &super::Frame<'_>, battle: &mut super::BattleState) {
     battle
         .grid
@@ -349,12 +357,15 @@ pub(crate) fn update(frame: &super::Frame<'_>, battle: &mut super::BattleState) 
         let mut work = Work::default();
         for (offset, target) in chunk.iter_mut().enumerate() {
             let bi = chunk_index * TARGET_CHUNK + offset;
-            if !eligible(formation, columns, bi) {
+            let active = columns.active[bi];
+            if !(active || target.is_some() && columns.waiting_for_simulation(bi))
+                || !can_target(formation, columns, bi)
+            {
                 *target = None;
                 continue;
             }
             let id = columns.ids[bi];
-            if !retarget_due(id, tick) {
+            if !active || !retarget_due(id, tick) {
                 *target = (*target).and_then(|target| retained(entities, columns, bi, target.id));
                 continue;
             }

@@ -1656,6 +1656,19 @@ SCENARIOS: dict[str, Scenario] = {
         limits="the two plain-SIGKILL cuts keep the runner race timing-dependent: one green run does not prove "
                "every interleaving; the stalled cut is deterministic",
     ),
+    "battle-resume-first-tick-target-retention": _entry(
+        id="battle-resume-first-tick-target-retention",
+        summary="A running battle keeps valid target pairs across the first recovered tick",
+        owner="core:harness", evidence="graphical", profile="battle-crash-recovery",
+        scenario_id="battle-resume-first-tick-target-retention", requires=("xvfb",),
+        sources=("tools/harness/backends/battle_recovery.py", "tools/battle/run-battle.py",
+                 "tools/harness/wal_frame.py"),
+        fixture="field-1k with 1500 a side, seed 42 on the seed-935 world; real Horizon holder and spectator; "
+                "SIGKILL after ordinary melee begins and reconnect without re-staging",
+        proves="same actor-to-target pairs across the contiguous WAL recovery boundary, compared with the "
+               "ten ordinary steps immediately before the cut; the live clients rejoin and melee continues",
+        limits="one SIGKILL at contact; measures durable targeting, not camera pixels or full replay parity",
+    ),
     "transit-crash": _entry(
         id="transit-crash", summary="Migration transit custody survives SIGKILL at departure, in transit and arrival",
         owner="core:settlements", evidence="persistence", profile="transit-crash",
