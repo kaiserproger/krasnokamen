@@ -50,7 +50,7 @@ class StartupMapObserver:
             "XGetWindowAttributes": (c.c_int, [ptr, win, ptr]),
             "XGetImage": (ptr, [ptr, win, c.c_int, c.c_int, c.c_uint, c.c_uint, win, c.c_int]),
             "XGetPixel": (win, [ptr, c.c_int, c.c_int]), "XDestroyImage": (c.c_int, [ptr]),
-            "XCloseDisplay": (c.c_int, [ptr]),
+            "XCloseDisplay": (c.c_int, [ptr]), "XSetErrorHandler": (ptr, [ptr]),
         }
         for name, (restype, args) in signatures.items():
             function = getattr(x, name)
@@ -59,6 +59,13 @@ class StartupMapObserver:
         self.connection = x.XOpenDisplay(display.encode())
         if not self.connection:
             raise RuntimeError(f"cannot open private display {display}")
+        self.x_errors = []
+        @c.CFUNCTYPE(c.c_int, ptr, ptr)
+        def on_error(_display, event):
+            self.x_errors.append("X11 protocol error while observing startup")
+            return 0
+        self.on_error = on_error
+        self.previous_handler = x.XSetErrorHandler(c.cast(on_error, ptr))
         x.XSelectInput(self.connection, x.XDefaultRootWindow(self.connection), 1 << 19)
         x.XSync(self.connection, 0)
         self.artifact = artifact
@@ -90,13 +97,14 @@ class StartupMapObserver:
                             continue
                         if attrs.width < 600 or attrs.height < 400 or attrs.map_state != 2:
                             continue
+                        target = int(mapped.window)
                         instant = time.monotonic()
                         samples = []
                         while True:
                             observed = time.monotonic()
-                            image = x.XGetImage(connection, mapped.window, 0, 0, attrs.width, attrs.height,
+                            image = x.XGetImage(connection, target, 0, 0, attrs.width, attrs.height,
                                                 c.c_ulong(-1).value, 2)
-                            if not image:
+                            if not image or self.x_errors:
                                 raise RuntimeError("XGetImage failed after MapNotify")
                             try:
                                 sample = Image.new("RGB", (160, 90))
@@ -115,7 +123,7 @@ class StartupMapObserver:
                                 sample.save(self.artifact / "startup-first-map.png")
                             if colours > 20:
                                 sample.save(self.artifact / "startup-first-painted.png")
-                                self.result = {"window": int(mapped.window), "width": attrs.width,
+                                self.result = {"window": target, "width": attrs.width,
                                                "height": attrs.height, "map_monotonic": instant,
                                                "first_painted_seconds": observed - instant, "samples": samples,
                                                "first_map": str(self.artifact / "startup-first-map.png"),
@@ -147,3 +155,4 @@ class StartupMapObserver:
         self.wake.close()
         self.stop.close()
         self.x.XCloseDisplay(self.connection)
+        self.x.XSetErrorHandler(self.previous_handler)
