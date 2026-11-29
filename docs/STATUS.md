@@ -78,6 +78,10 @@ the pre-fix tree also produced. Paid resident construction again finishes the
 Spanish blueprints (`SPAININTEG-F5-BREAKS-PAID-RESIDENT-CONSTRUCTION`: the
 detached builder's carry read no longer answers NotFound).
 
+A native settlement regression covers an available resident claiming the first
+farm slot ahead of a competing lumber camp once Storage is certified, harvesting
+a mature crop, and putting food into Storage. Seed-24 growth was not rerun.
+
 ## Coverage by client
 
 What each client can be asked for today. `yes`: works; `part`: works with the
