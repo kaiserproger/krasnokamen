@@ -541,6 +541,16 @@ SCENARIOS: dict[str, Scenario] = {
         sources=("tools/harness/backends/native_v2.py", "tools/harness/backends/native_promotion_maps.py", "tools/harness/backends/native_promotion_wire.py"),
         limits="Scale-zero map and fixture geometry; recorded visual review required.",
     ),
+    "native-v2-map-framed-render": _entry(
+        id="native-v2-map-framed-render", summary="A received map is drawn in an item frame",
+        owner="core:harness", evidence="graphical", profile="entities", scenario_id="native-v2-map-framed-render",
+        requires=("xvfb",),
+        sources=("tools/harness/backends/native_v2.py", "tools/harness/backends/native_promotion_maps.py",
+                 "tools/harness/backends/native_promotion_wire.py"),
+        fixture="a filled scale-zero map received before insertion into an item frame",
+        proves="the captured native frame shows the received map rather than a baked item icon",
+        limits="one map, orientation, and camera",
+    ),
     "native-v2-map-banner-removal": _entry(
         id="native-v2-map-banner-removal", summary="Revisiting a destroyed banner removes its marker while terrain refreshes",
         owner="core:harness", evidence="graphical", profile="entities", scenario_id="native-v2-map-banner-removal",

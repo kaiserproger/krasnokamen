@@ -19,6 +19,15 @@ def steps():
 
 
 class MapPromotionTests(unittest.TestCase):
+    def test_framed_terrain_counter_ignores_map_icon_outside_upper_frame(self):
+        from PIL import Image, ImageDraw
+        image = Image.new("RGB", (1280, 720), (96, 56, 32))
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((415, 310, 520, 390), fill=(20, 160, 20))
+        self.assertEqual(maps._framed_terrain_pixels(image), 0)
+        draw.rectangle((360, 250, 559, 299), fill=(20, 160, 20))
+        self.assertEqual(maps._framed_terrain_pixels(image), 10000)
+
     def test_pumpkin_scene_keeps_an_ordinary_offhand_clone_before_equipment(self):
         primary = steps()
         with mock.patch.object(maps, "ProbeSteps") as scope, \

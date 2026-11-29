@@ -1332,6 +1332,7 @@ RUNNERS = {
     "native-v2-ledger-gravity-tick": _ledger_gravity_tick,
     "native-v2-ledger-freeze-export": _ledger_freeze_export,
     "native-v2-map-frame-waypoint": _promotion_maps,
+    "native-v2-map-framed-render": _promotion_maps,
     "native-v2-map-banner-removal": _promotion_maps,
     "native-v2-map-locked-banners": _promotion_maps,
     "native-v2-map-pumpkin-hiding": _promotion_maps,
