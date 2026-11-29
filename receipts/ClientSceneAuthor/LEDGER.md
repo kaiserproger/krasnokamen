@@ -172,3 +172,9 @@ On clean core `2a62b07668d0f4b201e6e0add9da2092ccff40d5`, control `wt/ClientScen
 | Fixed | `20261129T073740-native-startup-first-map-oqiy0sol` | 0.093 s | passed |
 
 The exploratory frames `20261129T072916-native-startup-first-map-y1p9tdih` and `20261129T073007-native-startup-first-map-ie6qae2g` were inspected and showed title content after 5.297 s and 0.160 s respectively. A subsequent control attempt `20261129T073616-native-startup-first-map-md1dlm6z` failed in the observer with BadDrawable because draining X events reused its mapped-window buffer; that observer bug was corrected before the paired runs above. Scoped `python3 -m unittest tools.harness.test_startup_map_observer` passed on the paired tree. These are diagnostic scene runs, not promotion receipts: the control is dirty, the server was not ledger-built, and this receipt changes core HEAD. Row remains open.
+
+## Explicitly excluded interactions
+
+- `HC-4`: the requested IME composition path needs an operating-system input method; `ibus-daemon`, `fcitx5`, `fcitx` and `uim-xim` are not installed here. No IME event was simulated.
+- `HC-5`: the launcher Cancel path needs a windowed launcher and a stalled HTTP request. The permitted release pin tool supports the client/server binaries, not the launcher; no launcher interaction was claimed.
+- `WINDOWS-CLIENT-BUILD-BROKEN`, `WINDOWS-CLIENT-SETUP-SYMLINK`, `WINDOWS-CONSOLE-WINDOW`: explicitly excluded by the assignment; they require Windows evidence.
