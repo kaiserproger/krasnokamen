@@ -7,6 +7,7 @@ severity = "major"
 status = "open"
 source = "civilization-seed-qa seed 24, 20261104T052839-civilization-seed-qa-qd6z7egu; receipts/civ-stall"
 failing_first = "reported"
+repro_check = "Seed-24 20261129T101421-civilization-seed-qa-46gack6b on 47ecf9a2feff: not reached: observer coverage failure at sprint 3000 (founding workstation column unloaded after a newborn aim miss). Observations: receipts/CivGateCandidate/FINDING.md."
 regression = [
   "cargo:mc-core:settlements::allocator::tests::claimed_village_with_storage_assigns_its_free_adult_to_forestry_before_workshops",
   "harness:civilization-seed-qa:second_building",
