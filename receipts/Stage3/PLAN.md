@@ -82,3 +82,16 @@ CivReceipts, CivBirths. Restarts are on OpenAI workers (`worker-sol`, `worker-te
 Kimi slots are paused until their window resets. No Anthropic, no Mistral. Handoffs were taken from
 each dead lane's worktree; RotationBatch's cavalry candidate was rejected on evidence (uncalibrated
 replay, 300850/935386 mismatched ticks, plus an edited existing assertion) and is not integrated.
+
+## Styled names: integration held for a different-vendor review
+
+The styled CustomName work is complete on branch `styled-names-pending` (`ee88bbdc2`, lane head
+`370c2f4bd`): two read-only reviews confirmed the wire proof against live vanilla 26.3 packets, the
+three isolated red/green controls and the restored plain restart coverage; the malformed-score case
+was fixed, and the atlas-object case was shown pre-existing and filed separately as
+`CUSTOM-NAME-ATLAS-SPRITE-COMPONENT-REFUSED`.
+
+It is **not merged or promoted**: the implementer and both reviewers are OpenAI, so
+`docs/RULES.md:68-69`'s different-vendor requirement is unmet while DeepSeek and Kimi are exhausted.
+The merge stays local and unpublished until a reviewer from another vendor can read it. Main
+deliberately stopped the three `ledger promote` runs for the same reason — the rows stay open.
