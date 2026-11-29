@@ -779,12 +779,11 @@ pub(super) fn resolve_body_motion(
     } else {
         velocity[1] * 0.98
     };
-    // Villagers must be able to leave a shallow plaza basin under a low
-    // crown. Unlike vanilla's fixed 0.6-block clearance probe, test only the
-    // rise needed to clear the current fluid cell; collision still clips the
-    // actual movement against the ceiling.
+    // Vanilla jumpOutOfFluid: a swimmer blocked sideways climbs out (0.3
+    // blocks/tick up) when its box raised by 0.6, plus this tick's remaining
+    // vertical travel, is free of blocks and fluid.
     if wet && blocked && !fixed.grounded {
-        let rise = new[1].floor() + 1.0 - new[1] + 1e-7;
+        let rise = 0.6 + velocity[1] * dt - fixed.delta.y;
         let here = mc_physics::Vec3::new(new[0], new[1], new[2]);
         let raised = mc_physics::EntityBody {
             position: mc_physics::Vec3::new(new[0], new[1] + rise, new[2]),
