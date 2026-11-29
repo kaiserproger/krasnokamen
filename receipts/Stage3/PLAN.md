@@ -52,6 +52,18 @@ Both D161 slices landed (code below; receipts in `61519953e`).
 | `7857a53197`: extract `mc-blueprint`, migrate `mc-core` and `mc-edge` | `worker-kimi` | `native-v2-ledger-mob-attack` before/after, 7/7 each | 5,566 identical registered `mc-core` lib tests before/after; scoped blueprint/species checks pass. [Receipt](../BlueprintCut/RECEIPT.md) |
 | `e56ea5bf0e`: reuse the block report in `mc-data` block-light loading | `worker-kimi2` | Release `content verify`, diagnostic `-p`, A/B/A/B, 16 per binary; median CPU 367.633 → 316.255 ms (−13.98%), SD 14.179 / 7.087 ms | Parse count 2 → 1; parsed report unchanged; focused light/startup checks pass. This is not a live startup benchmark. [Receipt](../PerfProfile/FINDING-2.md) |
 
+D160/D161 continuation: `9362ec84c` (`VillagerCut`, `worker-kimi`) extracts villager value types and
+trade-offer rules into `mc-villager`; runtime `VillagerState`, brain, and building stay in core.
+Merged as `5b2854223`, pushed in `39fe0345f`. The lane recorded 5,580 identical `mc-core` test registrations,
+427 villager tests passing before and after (9 ignored), and passing merchant and conversion
+filters. The fmt pass preceded restoration of an unrelated already-unformatted edge test; see
+[the scoped receipt](../VillagerCut/RECEIPT.md).
+
+`PerfTickProfile` (`worker-kimi2`): `0a1d2f5b7` removes the redundant 4,096-cell section rescan;
+merged as `7621f7903`. Frozen diagnostic `explore-20`, 60 s × A/B/A/B, common `edge-fanout` CPU
+4.7194 → 4.0766 ms/tick (−13.62%); A/A spread 6.39%, B/B 7.70%. No wall-time or TPS gain is claimed.
+Scoped section, codec and anti-Xray filters passed 18/9/11. [Receipt](../PerfTickProfile/FINDING.md).
+
 ## D162 (2026-11-29): lanes run scoped tests only
 
 A lane never runs a whole-crate or workspace test suite: `cargo test -p <crate>
@@ -74,14 +86,14 @@ PerfFix; applies to every later slice.
    after schema validation, before starting tests. The F3 patch digest was separately
    re-recorded as `patch:ddd809ea…`; this does not prove its client scenario.
 
-## Provider state 2026-11-29 ~19:55 UTC
+## Provider state (2026-11-29 owner update)
 
-DeepSeek hit the opencode-go weekly limit (429, reset in about a day) and both Kimi slots then hit
-their 5-hour quota. Six lanes died: LedgerTooling, SceneFixes, StyledNames, RotationBatch,
-CivReceipts, CivBirths. Restarts are on OpenAI workers (`worker-sol`, `worker-terra`) and the two
-Kimi slots are paused until their window resets. No Anthropic, no Mistral. Handoffs were taken from
-each dead lane's worktree; RotationBatch's cavalry candidate was rejected on evidence (uncalibrated
-replay, 300850/935386 mismatched ticks, plus an edited existing assertion) and is not integrated.
+OpenCode Go is exhausted across all three accounts. Do not buy extra usage. Before the owner's
+update, two Kimi tasks hit usage limits; the owner then confirmed Kimi Code answered a live request.
+Treat the older errors as historical, not a current Kimi-wide pause. OpenAI workers resumed selected
+lanes. No Anthropic or Mistral. Handoffs were taken from the affected worktrees; RotationBatch's
+cavalry candidate was rejected (uncalibrated replay: 300850/935386 mismatched ticks, plus an edited
+existing assertion) and is not integrated.
 
 ## Styled names: integration held for a different-vendor review
 
@@ -92,6 +104,20 @@ was fixed, and the atlas-object case was shown pre-existing and filed separately
 `CUSTOM-NAME-ATLAS-SPRITE-COMPONENT-REFUSED`.
 
 It is **not merged or promoted**: the implementer and both reviewers are OpenAI, so
-`docs/RULES.md:68-69`'s different-vendor requirement is unmet while DeepSeek and Kimi are exhausted.
-The merge stays local and unpublished until a reviewer from another vendor can read it. Main
-deliberately stopped the three `ledger promote` runs for the same reason — the rows stay open.
+`docs/RULES.md:68-69`'s different-vendor requirement has not been met. The merge stays local and
+unpublished until an eligible reviewer from another vendor returns a verdict. Main stopped the
+three `ledger promote` runs for the same reason; the rows stay open.
+
+## Held for a different-vendor review (2026-11-29)
+
+Two completed changes cannot be integrated while only OpenAI agents are available, because
+`docs/RULES.md:68-69` requires a reviewer from another vendor for protocol/persistence work:
+- `styled-names-pending` (core `ee88bbdc2`): styled CustomName across mc-data/mc-core/mc-protocol/mc-edge.
+- `PackReloadFix` (client `31af4a946`): one-line removal of the premature `configure_interaction_tags`
+  in `install_reloaded`; reviewed as technically correct with a real before/after pair, and left in its
+  branch. `docs/AGENT_TESTING.md` edits stay uncommitted there.
+
+Both rows (`ENTITY-STYLED-CUSTOM-NAME-REFUSED`, `ENTITY-NAME-TAG-STYLED-COMPONENT-LOSES-STYLE`,
+`ANVIL-IMPORT-STYLED-CUSTOM-NAME-SILENTLY-DROPPED`, `CLIENT-SERVER-RESOURCE-PACK-PUSH-DECLINED`)
+stay open, and no promote was run for them. Unblocking needs either a DeepSeek/Kimi quota reset or an
+explicit owner exception naming the evidence to accept instead of the other-vendor review.
