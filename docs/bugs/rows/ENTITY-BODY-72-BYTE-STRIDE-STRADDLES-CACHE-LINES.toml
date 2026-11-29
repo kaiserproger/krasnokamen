@@ -4,7 +4,7 @@ title = "Body is 72 B in a plain Vec<Body> with 16-byte malloc alignment, so its
 area = "gameplay"
 repro = "source"
 severity = "minor"
-status = "open"
+status = "fixed"
 
 fix_commit = "patch:3932beb15c09740a3b6dcf4f0a286c7e964e6c52785f5226a2bb3255ecec2426"
 source = "receipts/Books/REPORT-R2.md finding R2-2 (Drepper 6.2.1 p. 52: an unaligned object makes field reordering worthless; perf, H5). crates/mc-core/src/entity_body_tests.rs body_layout_contact_set_in_first_cache_line asserts size 72, align 8 and contact_end <= 64, while the column is a plain Vec<Body> (crates/mc-core/src/entities.rs) so row i starts at 72i + b with b in {0,16,32,48} and the contact set [0,41) crosses a line boundary whenever (72i + b) mod 64 > 23, 5 of 8 rows; Body is read at random by slot after id_index (battle::faction::live_unit, hostile::zombie_arms_update). Verified open on main 5bdc02911 (ratchet still asserts 72). Fix shape: (a) shrink Body to 64 B (11 free bytes in the contact set; move one u32 such as air_supply, pickup_delay, attack_cooldown or hurt_at out) and assert stride == 64, or (b) 64-byte align the column. Measure fills on an id-resolution-dominated leg versus a dense-iteration leg."
@@ -12,3 +12,4 @@ regression = ["cargo:mc-core:entities::body_tests::body_layout_contact_set_in_fi
 failing_first = "receipts/PerfBodyAncestry/control-red.log: at API parent 9acbd63f38 on actual pre-optimization base 8624269541, compiled then body_layout_contact_set_in_first_cache_line failed left 72 right 64"
 # Only the layout assertion discriminates the 72→64-byte stride. The hurt-window, marks and transfer tests are unaffected by the layout reversal and stay green on both arms; they are scoped-suite evidence in receipts/PerfBodyAncestryFix/restore-green.log (7 passed), not proving refs.
 repro_check = ["receipts/PerfObservationBatch/FINDING.md: frozen 1M-row real EntityStore random/dense probe, A/B/A/B against the 72-byte base; 64-byte aligned candidate had zero straddles and improved both access patterns.", "receipts/PerfBodyAncestryFix/restore-green.log: layout-only child e09cc7cd27 passed all body tests, 7 passed and 1 ignored."]
+promotion = "docs/bugs/promotions/ENTITY-BODY-72-BYTE-STRIDE-STRADDLES-CACHE-LINES.json"

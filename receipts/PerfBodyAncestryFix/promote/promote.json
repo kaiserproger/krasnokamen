@@ -1,0 +1,60 @@
+{
+  "id": "ENTITY-BODY-72-BYTE-STRIDE-STRADDLES-CACHE-LINES",
+  "verdict": "promoted",
+  "fix_commit": "patch:3932beb15c09740a3b6dcf4f0a286c7e964e6c52785f5226a2bb3255ecec2426",
+  "fix_commit_full": "patch:3932beb15c09740a3b6dcf4f0a286c7e964e6c52785f5226a2bb3255ecec2426",
+  "promoted_at": "2026-11-29T09:21:47+00:00",
+  "tree_head": "c1ef4534508c80dbd7a8cbf6282dbca176e47389",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "5ee39094dfb361ba48d31520fa08e2207d1db29506e097164d43fc417f33d159",
+  "control_tree_head": "c1ef4534508c80dbd7a8cbf6282dbca176e47389",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "3932beb15c09740a3b6dcf4f0a286c7e964e6c52785f5226a2bb3255ecec2426",
+  "reversed_files": [
+    "crates/mc-core/src/entities.rs",
+    "crates/mc-core/src/entities/hot.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:entities::body_tests::body_layout_contact_set_in_first_cache_line": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/entity_body_tests.rs",
+        "line": 47,
+        "error": "panic",
+        "class": "assertion"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:entities::body_tests::body_layout_contact_set_in_first_cache_line": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11176,
+      "after": 11176,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/MainLedgerPromote/.analysis/validation/20261129T091535-ledger-promote-61xc2o9x"
+}
