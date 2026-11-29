@@ -32,6 +32,8 @@ import os
 import re
 import subprocess
 import time
+from contextlib import AbstractContextManager, nullcontext
+from functools import partial
 from pathlib import Path
 from typing import Any, Callable
 
@@ -560,66 +562,68 @@ def _read_storage_container(
     return _container_totals(answer.removeprefix(prefix))
 
 
+_StorageCoverage = Callable[[list[int], list[int]], AbstractContextManager[Any]]
+
+
+def _scan_storage(
+    probe: ProbeSteps, lo: list[int], hi: list[int],
+) -> dict[tuple[int, int, int], dict[str, Any]]:
+    storage_blocks = {"minecraft:chest", "minecraft:trapped_chest", "minecraft:barrel"}
+    blocks: dict[tuple[int, int, int], dict[str, Any]] = {}
+    offset = 0
+    while True:
+        bounds = {
+            "min_x": lo[0], "min_y": lo[1], "min_z": lo[2],
+            "max_x": hi[0], "max_y": hi[1], "max_z": hi[2], "offset": offset,
+        }
+        try:
+            scan = probe.call("minecraft_scan_blocks", dict(bounds))
+        except RuntimeError as error:
+            if "client chunk is not loaded" not in str(error):
+                raise
+            # An in-range column may still be streaming. The civilization
+            # observer explicitly covers distant footprints before entering here.
+            probe.call("minecraft_wait_for_loaded_block", {
+                "x": lo[0], "y": lo[1], "z": lo[2],
+                "timeout_seconds": min(120.0, probe.remaining()),
+            })
+            try:
+                scan = probe.call("minecraft_scan_blocks", dict(bounds))
+            except RuntimeError as second:
+                raise RuntimeError(
+                    f"owned storage at {tuple(lo)}..{tuple(hi)} cannot be scanned: "
+                    f"{second}") from None
+        for block in scan.get("blocks", []):
+            if not isinstance(block, dict) or _block_id(block) not in storage_blocks:
+                continue
+            pos = (int(block["x"]), int(block["y"]), int(block["z"]))
+            if all(lo[axis] <= pos[axis] <= hi[axis] for axis in range(3)):
+                blocks[pos] = block
+        if not scan.get("truncated"):
+            return blocks
+        following = scan.get("next_offset")
+        if not isinstance(following, int) or following <= offset:
+            raise RuntimeError("owned storage scan pagination did not advance")
+        offset = following
+
+
 def _settlement_stock(
     probe: ProbeSteps, detail: dict[str, Any], founding: tuple[int, int, int],
     building_lines: list[str], read_container: Callable[[tuple[int, int, int]], dict[str, int]],
+    *, cover_storage: _StorageCoverage | None = None,
 ) -> dict[str, int]:
     """Keep the founding menu proof; read inaccessible Storage from the live server."""
-    storage_blocks = {"minecraft:chest", "minecraft:trapped_chest", "minecraft:barrel"}
-    blocks: dict[tuple[int, int, int], dict[str, Any]] = {}
-    for building in _listed_buildings(building_lines):
-        if building["kind"] != "storage":
-            continue
-        lo, hi = building["min"], building["max"]
-        offset = 0
-        while True:
-            bounds = {
-                "min_x": lo[0], "min_y": lo[1], "min_z": lo[2],
-                "max_x": hi[0], "max_y": hi[1], "max_z": hi[2], "offset": offset,
-            }
-            try:
-                scan = probe.call("minecraft_scan_blocks", dict(bounds))
-            except RuntimeError as error:
-                if "client chunk is not loaded" not in str(error):
-                    raise
-                # A storage the settlement built away from the observer is scanned
-                # from wherever the observer stands (candidate run 20261126T205647:
-                # a Storage at [28, 68, -168] with the observer at the bell, 120
-                # blocks out). Ask for one loaded cell at this face and retry once,
-                # the same way civilization_seed_qa.building_blocks does for a
-                # remote building's faces, and name the storage if the second read
-                # is refused too.
-                probe.call("minecraft_wait_for_loaded_block", {
-                    "x": lo[0], "y": lo[1], "z": lo[2],
-                    "timeout_seconds": min(120.0, probe.remaining()),
-                })
-                try:
-                    scan = probe.call("minecraft_scan_blocks", dict(bounds))
-                except RuntimeError as second:
-                    raise RuntimeError(
-                        f"owned storage at {tuple(lo)}..{tuple(hi)} cannot be scanned: "
-                        f"{second}") from None
-            for block in scan.get("blocks", []):
-                if not isinstance(block, dict) or _block_id(block) not in storage_blocks:
-                    continue
-                pos = (int(block["x"]), int(block["y"]), int(block["z"]))
-                if all(lo[axis] <= pos[axis] <= hi[axis] for axis in range(3)):
-                    blocks[pos] = block
-            if not scan.get("truncated"):
-                break
-            following = scan.get("next_offset")
-            if not isinstance(following, int) or following <= offset:
-                raise RuntimeError("owned storage scan pagination did not advance")
-            offset = following
-    if founding not in blocks:
-        blocks[founding] = _read(probe, founding)
 
     totals: dict[str, int] = {}
     containers = []
     observation: dict[str, Any] = {"containers": containers, "complete": False}
     detail["storage_observation"] = observation
-    observed = set()
-    for pos, block in sorted(blocks.items()):
+    observed: set[tuple[int, int, int]] = set()
+
+    def record(pos: tuple[int, int, int], block: dict[str, Any],
+               blocks: dict[tuple[int, int, int], dict[str, Any]]) -> None:
+        if pos in observed:
+            return
         members = {pos}
         properties = block.get("properties") or {}
         half, facing = properties.get("type"), properties.get("facing")
@@ -638,9 +642,7 @@ def _settlement_stock(
                     and other_properties.get("type") == ("right" if half == "left" else "left")):
                 members.add(adjacent)
         identity = tuple(sorted(members))
-        if identity in observed:
-            continue
-        observed.add(identity)
+        observed.update(members)
         entry: dict[str, Any] = {
             "positions": [list(member) for member in identity],
             "source": "client-menu" if founding in members else "server-data-get-block",
@@ -676,6 +678,19 @@ def _settlement_stock(
         entry["totals"] = stock
         for item, count in stock.items():
             totals[item] = totals.get(item, 0) + count
+
+    for building in _listed_buildings(building_lines):
+        if building["kind"] != "storage":
+            continue
+        lo, hi = building["min"], building["max"]
+        # The scan and data-get must share coverage: the server also requires
+        # the container's chunk to be resident when its NBT is read.
+        with (cover_storage(lo, hi) if cover_storage else nullcontext()):
+            blocks = _scan_storage(probe, lo, hi)
+            for pos, block in sorted(blocks.items()):
+                record(pos, block, blocks)
+    if founding not in observed:
+        record(founding, _read(probe, founding), {})
     observation.update(totals=totals, complete=True)
     return totals
 
@@ -2476,6 +2491,7 @@ def _planner_status(
     probe: ProbeSteps, detail: dict[str, Any], chest_pos: tuple[int, int, int],
     read_container: Callable[[tuple[int, int, int]], dict[str, int]],
     capture: Callable[[], Any] | None = None,
+    *, cover_storage: _StorageCoverage | None = None,
 ) -> dict[str, Any]:
     """Read what the autonomous planner is doing right now.
 
@@ -2515,9 +2531,11 @@ def _planner_status(
                 status["projects_error"] = (
                     f"{status['projects_error']} · screen stayed open: {left}")[:900]
     status["buildings_now"] = _recent_chat(_send(probe, "settlement building list"), 25)
+    read_stock = _settlement_stock if cover_storage is None else partial(
+        _settlement_stock, cover_storage=cover_storage)
     for attempt in (1, 2):
         try:
-            status["storage_now"] = _settlement_stock(
+            status["storage_now"] = read_stock(
                 probe, detail, chest_pos, status["buildings_now"], read_container,
             )
             status.pop("storage_error", None)
