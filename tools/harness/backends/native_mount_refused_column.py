@@ -112,17 +112,19 @@ def run(steps: ProbeSteps, origin: tuple[int, int, int]) -> None:
         "mount_beside_refused_column_riding",
     )
     steps.call("minecraft_look", {"yaw_deg": yaw, "pitch_deg": 0})
-    before = steps.wait(
-        lambda state: state["player"].get("movement_blocked") is not None
+    before = steps.observe()
+    # Drive before waiting for the scan: on the control the abort only occurs
+    # during mounted prediction, not while the boat is stationary.
+    steps.call("minecraft_press_inputs", {"keys": ["forward"], "ticks": 40})
+    observed = steps.wait(
+        lambda state: state.get("movement_blocked") is not None
         or _scan_visited_refused_column(state, chunk_x, origin[2] // 16),
         "mount_ground_scan_or_refusal_observed", timeout_seconds=10,
     )
-    steps.report["mount_refused_ground_scan"] = before.get("boat_ground_scan")
-    steps.report["mount_refused_ground_scan_blocked"] = before["player"].get("movement_blocked")
+    steps.report["mount_refused_ground_scan"] = observed.get("boat_ground_scan")
+    steps.report["mount_refused_ground_scan_blocked"] = observed.get("movement_blocked")
     steps.check("mount_beside_refused_column_not_blocked",
-                before["player"].get("movement_blocked") is None)
-    # Boats use left/right to steer; forward supplies thrust along the fixture's heading.
-    steps.call("minecraft_press_inputs", {"keys": ["forward"], "ticks": 40})
+                observed.get("movement_blocked") is None)
     # Ordered receipt: the read below must be causally after the drive, not a race with it.
     steps.call("minecraft_wait_ticks", {"ticks": 2})
     after = steps.observe()
@@ -130,16 +132,16 @@ def run(steps: ProbeSteps, origin: tuple[int, int, int]) -> None:
         "refused_chunk": chunk_x, "face": face,
         "before": [before["player"].get("x"), before["player"].get("z")],
         "after": [after["player"].get("x"), after["player"].get("z")],
-        "movement_blocked": after["player"].get("movement_blocked"),
+        "movement_blocked": after.get("movement_blocked"),
         "corrections": after["player"].get("corrections"),
         "on_ground": after["player"].get("on_ground"),
         "velocity": after["player"].get("velocity"),
     }
     steps.check("mount_beside_refused_column_not_blocked",
-                after["player"].get("movement_blocked") is None)
+                after.get("movement_blocked") is None)
     steps.check("mount_ground_scan_visited_refused_column",
-                _scan_visited_refused_column(before, chunk_x, origin[2] // 16)
-                and (before.get("boat_ground_scan") or {}).get("reply") in ("land", "air"))
+                _scan_visited_refused_column(observed, chunk_x, origin[2] // 16)
+                and (observed.get("boat_ground_scan") or {}).get("reply") in ("land", "air"))
     steps.check("mount_beside_refused_column_step_made_no_correction",
                 after["player"].get("corrections") == 0)
     moved = after["player"].get("x")
