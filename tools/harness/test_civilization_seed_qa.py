@@ -86,6 +86,7 @@ class CivilizationEvidenceTests(unittest.TestCase):
         for already_open in (False, True):
             with self.subTest(already_open=already_open):
                 probe = Mock()
+                probe.remaining.return_value = 300.0
                 door = {"block_id": "minecraft:oak_door", "x": 4, "y": 65, "z": 6,
                         "properties": {"half": "lower", "facing": "north",
                                        "open": "true" if already_open else "false"}}
@@ -114,6 +115,7 @@ class CivilizationEvidenceTests(unittest.TestCase):
 
     def test_house_capture_refuses_missing_or_changed_entrance_before_capture(self):
         probe = Mock()
+        probe.remaining.return_value = 300.0
         probe.observe.return_value = {"player": {"x": 1.5, "y": 64.0, "z": 2.5}}
         door = {"block_id": "minecraft:oak_door", "x": 4, "y": 65, "z": 6,
                 "properties": {"half": "lower"}}
@@ -144,6 +146,7 @@ class CivilizationEvidenceTests(unittest.TestCase):
         class NavigationRequested(Exception):
             pass
         probe = Mock()
+        probe.remaining.return_value = 300.0
         probe.observe.return_value = {"player": {"x": 131.9, "y": 76.9375, "z": -215.5}}
         def call(name, arguments):
             if name == "minecraft_scan_blocks":
@@ -159,6 +162,7 @@ class CivilizationEvidenceTests(unittest.TestCase):
 
     def test_building_capture_refuses_a_column_without_supported_standing_space(self):
         probe = Mock()
+        probe.remaining.return_value = 300.0
         probe.observe.return_value = {"player": {"x": 131.9, "y": 76.9375, "z": -215.5}}
         probe.call.return_value = {"blocks": [
             {"x": 150, "y": y, "z": -255, "collision_empty": True, "fluid": {"empty": True}}
@@ -301,6 +305,7 @@ class CivilizationEvidenceTests(unittest.TestCase):
         solid = [{"x": 153, "y": 77, "z": -259}, {"x": 150, "y": 76, "z": -256}]
         looks = []
         probe = Mock()
+        probe.remaining.return_value = 300.0
         def observe():
             seen = {"type": "none"}
             if len(looks) >= 2:
@@ -332,6 +337,7 @@ class CivilizationEvidenceTests(unittest.TestCase):
         solid = [{"x": 153, "y": 77, "z": -259}]
         waits = []
         probe = Mock()
+        probe.remaining.return_value = 300.0
         def observe():
             seen = {"type": "entity", "entity_uuid": "walker"}
             if len(waits) >= 2:
@@ -362,6 +368,7 @@ class CivilizationEvidenceTests(unittest.TestCase):
                                          (78, "minecraft:birch_slab", False))]
         player = {"x": 131.0, "y": 77.0, "z": -215.0}
         probe = Mock()
+        probe.remaining.return_value = 300.0
         probe.observe.side_effect = lambda: {
             "player": player, "target": {"type": "block", "x": 153, "y": 77, "z": -259}}
         def call(name, arguments):
@@ -382,6 +389,7 @@ class CivilizationEvidenceTests(unittest.TestCase):
     def test_sparse_building_with_no_solid_block_in_reach_still_refuses_a_screenshot(self):
         building = {"min": [150, 75, -262], "max": [156, 79, -256]}
         probe = Mock()
+        probe.remaining.return_value = 300.0
         probe.observe.return_value = {"player": {"x": 150.5, "y": 76.0, "z": -254.5},
                                       "target": {"type": "none"}}
         probe.call.return_value = {"blocks": [
@@ -895,6 +903,46 @@ class ApproachRetryTests(unittest.TestCase):
                 abs(x - baby["x"]) + abs(z - baby["z"]), 1.0,
                 f"the observer must stand beside the baby, never on its own cell: {teleports}")
 
+    def test_an_occluded_baby_is_captured_from_the_next_side_with_the_same_uuid(self):
+        baby = {"entity_id": 7, "entity_uuid": "b7", "entity_type": "minecraft:villager",
+                "received_baby": True, "x": 120.5, "y": 71.0, "z": -274.5}
+        player = {"x": baby["x"], "y": baby["y"], "z": -272.0}
+        probe = Mock()
+        probe.call.return_value = {"in_reach": True}
+        probe.observe.side_effect = lambda: {"player": dict(player)}
+        teleports = []
+        aim_positions = []
+        hit = {"type": "entity", "entity_uuid": "b7"}
+        first_side = (baby["x"] + 1.5, baby["z"])
+        second_side = (baby["x"] - 1.5, baby["z"])
+
+        def teleport(x, y, z):
+            teleports.append((x, y, z))
+            player.update(x=x, y=y, z=z)
+
+        def aim(_probe, _target):
+            position = (player["x"], player["z"])
+            aim_positions.append(position)
+            if position == first_side:
+                return {"type": "entity", "entity_uuid": "different-resident"}
+            if position == second_side:
+                return hit
+            return {"type": "block", "block_id": "minecraft:cobblestone"}
+
+        with patch.object(qa, "entity_census", return_value={"entities": [baby]}), \
+                patch.object(qa, "_aim", side_effect=aim):
+            try:
+                observed, teleported = qa._aim_at_baby(probe, baby, teleport)
+            except qa._BabyLeftView as error:
+                self.fail(f"the observer never advanced beyond the occluded position: {error}")
+        self.assertTrue(teleported)
+        self.assertEqual(observed, hit)
+        self.assertEqual(observed["entity_uuid"], baby["entity_uuid"])
+        self.assertEqual(teleports, [(first_side[0], baby["y"], first_side[1]),
+                                     (second_side[0], baby["y"], second_side[1])],
+                         "the wrong resident on the first side must be rejected before moving again")
+        self.assertEqual(aim_positions, [(baby["x"], -272.0), first_side, second_side])
+
 
 class GatedCensusTests(unittest.TestCase):
     """Seed 24 (2026-11-24): the 128-block all-entity census never stabilised over a
@@ -952,9 +1000,16 @@ class ObserverMoveTests(unittest.TestCase):
             current = sequence.pop(0) if len(sequence) > 1 else sequence[0]
             return {"player": dict(current)}
 
-        def wait(predicate, label, *, timeout_seconds=None):
+        def wait(predicate, label, *, timeout_seconds=None, record=True):
             probe.waits.append((label, timeout_seconds))
-            return {"player": dict(sequence[0])}
+            state = {"player": dict(sequence[0])}
+            if timeout_seconds is None:
+                # The historical unbounded call is returned immediately by the
+                # fixture so the negative control cannot itself hang the test.
+                return state
+            if predicate(state):
+                return state
+            raise TimeoutError(label)
 
         def call(name, arguments=None):
             if clock is not None:
@@ -975,10 +1030,12 @@ class ObserverMoveTests(unittest.TestCase):
         lines = ["Buildings: #7 farm level 1 [78, 68, -320]-[84, 72, -311]"]
         with patch.object(qa, "time", SimpleNamespace(monotonic=lambda: clock["t"])):
             evidence = qa.building_blocks(probe, lines, Mock())
+        self.assertTrue(probe.waits, "the observer move must await its landing")
+        self.assertTrue(all(timeout is not None and timeout <= qa.OBSERVER_MOVE_TIMEOUT
+                            for _label, timeout in probe.waits),
+                        f"every observer MCP wait must carry its bounded budget: {probe.waits}")
         self.assertEqual(evidence[0].get("observer_moved"), False,
                          "a landing the server clamps is a recorded miss, not a hang")
-        self.assertEqual(probe.wait.call_count, 0,
-                         f"the observer move must never use an unbounded probe.wait: {probe.waits}")
         self.assertLessEqual(probe.call.call_count, 2 * int(qa.OBSERVER_MOVE_TIMEOUT) + 8,
                              "both observer moves are bounded by their own timeout")
 
@@ -991,34 +1048,93 @@ class ObserverMoveTests(unittest.TestCase):
 
     def test_a_remote_building_is_observed_after_the_observer_moves_there(self):
         events = []
+        loaded = []
+        coverage = []
+        scan_positions = []
+        player = {"x": 131.0, "y": 78.0, "z": -217.0}
+        landing = {}
         probe = Mock()
         probe.remaining.side_effect = lambda *, limit=120.0: min(600.0, limit)
-        probe.observe.return_value = {"player": {"x": 131.0, "y": 78.0, "z": -217.0}}
+        probe.observe.side_effect = lambda: {"player": dict(player)}
 
-        stand = [{"x": 77, "y": 66, "z": -316, "collision_empty": False, "is_air": False},
-                 {"x": 77, "y": 67, "z": -316, "collision_empty": True, "is_air": True, "fluid": {"empty": True}},
-                 {"x": 77, "y": 68, "z": -316, "collision_empty": True, "is_air": True, "fluid": {"empty": True}}]
+        stand = [{"x": 79, "y": 66, "z": -316, "collision_empty": False, "is_air": False},
+                 {"x": 79, "y": 67, "z": -316, "collision_empty": True, "is_air": True, "fluid": {"empty": True}},
+                 {"x": 79, "y": 68, "z": -316, "collision_empty": True, "is_air": True, "fluid": {"empty": True}}]
+
+        def wait(predicate, label, *, timeout_seconds=None, record=True):
+            if label == "observer_move_arrived" and landing:
+                player.update(landing)
+            state = {"player": dict(player)}
+            if not predicate(state):
+                raise TimeoutError(label)
+            return state
 
         def call(name, arguments=None):
+            arguments = arguments or {}
             events.append(name)
+            if name == "minecraft_wait_for_loaded_block":
+                loaded.append(dict(arguments))
+                coverage.append(("load", arguments["x"], arguments["z"]))
             if name == "minecraft_scan_blocks":
+                scan_positions.append(dict(player))
+                if len(scan_positions) == 2:
+                    self.assertEqual(coverage[-1], ("load", 79, -320),
+                                     "the retry must immediately follow its own chunk fence")
+                coverage.append(("scan", len(scan_positions)))
+                if len(scan_positions) == 1:
+                    raise RuntimeError("client chunk is not loaded at 79, 66, -320")
                 return {"blocks": stand, "truncated": False}
             return {}
 
         def teleport(x, y, z):
             events.append(("tp", round(x, 1), round(y, 1), round(z, 1)))
+            landing.update(x=x, y=y, z=z)
 
         probe.call.side_effect = call
-        building = {"min": [78, 68, -320], "max": [84, 72, -311], "kind": "farm"}
-        seen = {"type": "block", "x": 81, "y": 68, "z": -316}
+        probe.wait.side_effect = wait
+        building = {"min": [80, 68, -320], "max": [86, 72, -311], "kind": "farm"}
+        seen = {"type": "block", "x": 83, "y": 68, "z": -316}
         with patch.object(qa, "_aim", return_value=seen), \
              patch.object(qa.native_client, "capture", return_value={}):
-            qa.capture_target(probe, Path("/tmp"), "civilization-building", (81.0, 68.0, -316.0),
-                              building=building, solid=[], teleport=teleport)
+            try:
+                qa.capture_target(probe, Path("/tmp"), "civilization-building", (83.0, 68.0, -316.0),
+                                  building=building, solid=[], teleport=teleport)
+            except RuntimeError as error:
+                self.fail(f"remote observer coverage did not reach the face scan: {error}")
         teleports = [index for index, event in enumerate(events) if isinstance(event, tuple)]
         scans = [index for index, event in enumerate(events) if event == "minecraft_scan_blocks"]
         self.assertTrue(teleports and scans and min(teleports) < min(scans),
                         f"the observer must move to the site before its faces are scanned: {events}")
+        self.assertIn(("tp", 90.0, 75.0, -315.5), events,
+                      "the remote stand must be outside the footprint, not above its centre")
+        self.assertTrue(scan_positions, "the remote building's faces must be scanned")
+        self.assertLess(math.hypot(scan_positions[0]["x"] - 90.0,
+                                   scan_positions[0]["z"] + 315.5), 1.0,
+                        f"the tp send alone is not arrival: {scan_positions[0]}")
+        west_loads = [(row["x"], row["z"]) for row in loaded if row["x"] == 79]
+        self.assertGreaterEqual(west_loads.count((79, -320)), 2,
+                                f"the refused west face must fence x=79 before its retry: {loaded}")
+
+    def test_a_remote_scan_is_refused_when_the_observer_never_arrives(self):
+        probe = Mock()
+        probe.remaining.side_effect = lambda *, limit=120.0: min(600.0, limit)
+        probe.observe.return_value = {"player": {"x": 131.0, "y": 78.0, "z": -217.0}}
+        probe.wait.side_effect = TimeoutError("observer did not land")
+        stand = [{"x": 79, "y": 66, "z": -316, "collision_empty": False, "is_air": False},
+                 {"x": 79, "y": 67, "z": -316, "collision_empty": True, "is_air": True,
+                  "fluid": {"empty": True}},
+                 {"x": 79, "y": 68, "z": -316, "collision_empty": True, "is_air": True,
+                  "fluid": {"empty": True}}]
+        probe.call.return_value = {"blocks": stand, "truncated": False}
+        building = {"min": [80, 68, -320], "max": [86, 72, -311], "kind": "farm"}
+        seen = {"type": "block", "x": 83, "y": 68, "z": -316}
+        with patch.object(qa, "_aim", return_value=seen), \
+                patch.object(qa.native_client, "capture", return_value={}), \
+                self.assertRaisesRegex(RuntimeError, "observer did not arrive"):
+            qa.capture_target(probe, Path("/tmp"), "civilization-building", (83.0, 68.0, -316.0),
+                              building=building, solid=[], teleport=Mock())
+        self.assertNotIn("minecraft_scan_blocks",
+                         [call.args[0] for call in probe.call.call_args_list])
 
     def test_an_observer_that_never_lands_stops_at_its_own_timeout(self):
         clock = {"t": 0.0}
@@ -1026,6 +1142,7 @@ class ObserverMoveTests(unittest.TestCase):
         with patch.object(qa, "time", SimpleNamespace(monotonic=lambda: clock["t"])):
             self.assertFalse(qa.move_observer(probe, {"x": 100.0, "y": 70.0, "z": 100.0}))
         self.assertLessEqual(probe.call.call_count, int(qa.OBSERVER_MOVE_TIMEOUT) + 1)
+        self.assertEqual(probe.waits, [("observer_move_arrived", qa.OBSERVER_MOVE_TIMEOUT)])
 
 
 
@@ -1139,6 +1256,7 @@ class RemoteHouseDoorTests(unittest.TestCase):
     def _probe(self, player, walk):
         """`walk(name, arguments)` decides each navigation; returns the probe."""
         probe = Mock()
+        probe.remaining.return_value = 300.0
         probe.observe.side_effect = lambda: {"player": dict(player)}
 
         def call(name, arguments):
@@ -1168,7 +1286,15 @@ class RemoteHouseDoorTests(unittest.TestCase):
         self.assertFalse(shot["observer_teleported"])
         loaded = [call.args[1] for call in probe.call.call_args_list
                   if call.args[0] == "minecraft_wait_for_loaded_block"]
+        self.assertTrue(loaded, "the door chunk must be covered before navigation or reading")
         self.assertEqual((loaded[0]["x"], loaded[0]["z"]), (96, -297))
+        self.assertEqual(loaded[0]["timeout_seconds"], qa.DOOR_INITIAL_LOAD_TIMEOUT)
+        calls = probe.call.call_args_list
+        first_load = next(index for index, call in enumerate(calls)
+                          if call.args[0] == "minecraft_wait_for_loaded_block")
+        first_walk = next(index for index, call in enumerate(calls)
+                          if call.args[0] == "minecraft_navigate_to_block")
+        self.assertLess(first_load, first_walk, "the direct route must fence the door before navigating")
         walks = [call.args[1] for call in probe.call.call_args_list
                  if call.args[0] == "minecraft_navigate_to_block"]
         self.assertEqual((walks[0]["x"], walks[0]["z"]), (96, -297))
@@ -1217,7 +1343,18 @@ class RemoteHouseDoorTests(unittest.TestCase):
                     'client-loaded", "retryable": false}'
                     if (arguments["x"], arguments["y"], arguments["z"]) == self.DOOR_XYZ else refusal)
         probe = self._probe(player, walk)
-        teleport = Mock()
+        order = []
+        base_call = probe.call.side_effect
+
+        def call(name, arguments):
+            order.append((name, dict(arguments)))
+            if name == "minecraft_wait_for_loaded_block" and \
+                    (arguments["x"], arguments["z"]) != (96, -297):
+                raise RuntimeError("waypoint chunk is not client-loaded")
+            return base_call(name, arguments)
+
+        probe.call.side_effect = call
+        teleport = Mock(side_effect=lambda *args: order.append(("teleport", args)))
         with patch.object(qa, "DOOR_HOP_LIMIT", 2), \
                 patch.object(qa, "capture_target", return_value={"retained_path": "house.png"}):
             shot = qa.capture_house(probe, "artifact", "house", (96.5, 64.5, -297.5),
@@ -1226,6 +1363,14 @@ class RemoteHouseDoorTests(unittest.TestCase):
         # door facing north: the player stands on its south side, one step out
         self.assertEqual(teleport.call_args_list[0].args, (96.5, 64.0, -295.0))
         self.assertEqual(teleport.call_args_list[-1].args, (132.2, 77.0, -215.5))
+        teleported = next(index for index, event in enumerate(order) if event[0] == "teleport")
+        read = next(index for index, event in enumerate(order) if event[0] == "minecraft_read_block")
+        post_teleport_loads = [index for index, event in enumerate(order)
+                               if event[0] == "minecraft_wait_for_loaded_block"
+                               and (event[1]["x"], event[1]["z"]) == (96, -297)
+                               and teleported < index < read]
+        self.assertTrue(post_teleport_loads,
+                        f"the initial wait is not enough: teleport must precede a fresh door fence: {order}")
 
     def test_a_door_no_hop_can_reach_without_a_teleport_fails_with_a_named_error(self):
         player = {"x": 132.2, "y": 77.0, "z": -215.5}
@@ -1247,29 +1392,92 @@ class PlannerReadRecoveryTests(unittest.TestCase):
     """HARNESS-CIV-GATE-PLANNER-READ-BLOCKED-BY-STATUS-DIALOG and -STORAGE-READ-TIMEOUT."""
 
     DIALOG = "net.minecraft.client.gui.screens.dialog.MultiButtonDialogScreen"
-    CLEAR = {"screen": {"class": "none", "open": False}}
 
-    def _probe(self, screens):
+    def _closing_window_probe(self):
+        window = {"open": True}
         probe = Mock()
-        probe.observe.side_effect = lambda: screens.pop(0) if screens else dict(self.CLEAR)
+        probe.window = window
+        probe.observe.side_effect = lambda: {
+            "screen": {"class": self.DIALOG if window["open"] else "none", "open": window["open"]}}
+
+        def call(name, arguments):
+            if name == "minecraft_close_screen":
+                window["open"] = False
+            return {}
+
+        probe.call.side_effect = call
         return probe
 
-    def _status(self, probe, stock):
-        with patch.object(village, "_project_status", return_value={"ui_nodes": []}), \
-                patch.object(village, "_project_progress", return_value=[]), \
+    def _status(self, probe, stock, projects=None, capture=None):
+        def project_status(_probe, callback):
+            if callback is not None:
+                callback()
+            return {"ui_nodes": [{"id": "dialog/title", "label": "Status"}]}
+
+        probe.cover_storage = Mock()
+        with patch.object(village, "_project_status", side_effect=project_status), \
+                patch.object(village, "_project_progress", return_value=projects or []), \
                 patch.object(village, "_recent_chat", return_value=[]), \
                 patch.object(village, "_send", return_value=[]), \
-                patch.object(village, "_settlement_stock", side_effect=stock):
-            return village._planner_status(probe, {}, (98, 67, -155), lambda pos: {})
+                patch.object(village, "_settlement_stock", side_effect=stock) as stock_mock:
+            probe.stock_mock = stock_mock
+            return village._planner_status(
+                probe, {}, (98, 67, -155), lambda pos: {}, capture,
+                cover_storage=probe.cover_storage)
+
+    def test_a_status_dialog_blocking_the_project_read_is_closed_retried_and_captured(self):
+        probe = self._closing_window_probe()
+        events = []
+
+        def project_read(_probe, callback):
+            events.append("read")
+            if callback is not None:
+                callback()
+            label = "Status" if probe.window["open"] else "Construction"
+            return {"ui_nodes": [{"id": "dialog/title", "label": label}]}
+
+        def capture():
+            events.append("capture")
+
+        def project_rows(*_args, **_kwargs):
+            if probe.window["open"]:
+                raise RuntimeError("Status dialog blocks project rows while the window is open")
+            return []
+
+        with patch.object(village, "_project_status", side_effect=project_read) as read, \
+                patch.object(village, "_project_progress", side_effect=project_rows), \
+                patch.object(village, "_recent_chat", return_value=[]), \
+                patch.object(village, "_send", return_value=[]), \
+                patch.object(village, "_settlement_stock", return_value={}):
+            status = village._planner_status(probe, {}, (98, 67, -155), lambda pos: {}, capture)
+        self.assertFalse(probe.window["open"], "Close must really close the window, not just appear in the call log")
+        self.assertEqual(read.call_count, 2)
+        self.assertNotIn("projects_error", status)
+        self.assertEqual(status["project_ui"], [{"id": "dialog/title", "label": "Construction"}])
+        self.assertEqual(events, ["read", "capture", "read", "capture"],
+                         "the successful retry must leave a fresh project screenshot")
+        self.assertIn(call("minecraft_close_screen", {}), probe.call.call_args_list)
 
     def test_a_status_dialog_over_the_view_is_closed_and_the_read_retried(self):
-        probe = self._probe([{"screen": {"class": self.DIALOG, "open": True}}, dict(self.CLEAR)])
-        status = self._status(probe, [
-            TimeoutError("storage read of block 98,67,-155 got no reply in 15.0s"),
-            {"minecraft:cobblestone": 50},
-        ])
+        probe = self._closing_window_probe()
+        projects = [{"blueprint": "house", "level": 1}, {"blueprint": "storage", "level": 1}]
+        capture = Mock()
+
+        def stock(*_args, **_kwargs):
+            if probe.window["open"]:
+                raise TimeoutError("storage read of block 98,67,-155 got no reply in 15.0s")
+            return {"minecraft:cobblestone": 50}
+
+        status = self._status(probe, stock, projects=projects, capture=capture)
+        self.assertFalse(probe.window["open"], "storage succeeds only after Close really closes the window")
+        self.assertEqual(status["projects"], projects)
         self.assertNotIn("storage_error", status)
         self.assertEqual(status["storage_now"], {"minecraft:cobblestone": 50})
+        capture.assert_called_once_with()
+        self.assertTrue(probe.stock_mock.call_args_list)
+        self.assertTrue(all(call.kwargs.get("cover_storage") is probe.cover_storage
+                            for call in probe.stock_mock.call_args_list),
+                        "the recovery must preserve independent storage coverage on both sides")
         self.assertIn(call("minecraft_close_screen", {}), probe.call.call_args_list)
 
     def test_a_dialog_that_never_closes_names_itself_in_the_storage_error(self):
@@ -1305,7 +1513,10 @@ class PlannerReadRecoveryTests(unittest.TestCase):
                     pass
 
             server = SimpleNamespace(stdin=_Stdin())
-            totals = village._read_storage_container(server, log, (98, 67, -155), 2.0)
+            try:
+                totals = village._read_storage_container(server, log, (98, 67, -155), 2.0)
+            except TimeoutError as error:
+                self.fail(f"embedded console reply was not parsed: {error}")
         self.assertEqual(totals, {"minecraft:cobblestone": 50})
 
 

@@ -1,8 +1,17 @@
-# CIV-SEED24-HOUSE-BED-IRON-NEVER-SMELTED — HEAD re-break control patch
+# CIV-SEED24-HOUSE-BED-IRON-NEVER-SMELTED — control patch
 
-Patch: `docs/bugs/promotions/CIV-SEED24-HOUSE-BED-IRON-NEVER-SMELTED.patch` (`patch:113c2e042ed5a6f8f35ea038c69f31447b3f19e68a625d24cd65b20743080c79`), the row's
-`fix_commit`. It reverses on the committed tree `6ef75a905` (`git apply -R
---check`, plain context) and is what a promotion passes as `--fix-patch`.
+The [current patch](../fix-patches/CIV-SEED24-HOUSE-BED-IRON-NEVER-SMELTED.patch)
+is the exact production diff of `9026719a0` in `construction_furnace.rs` and
+`09d25b729` in `smelting.rs`. It reverses on `7555a1d80`. It exercises the
+two historical changes to which furnace is reachable and who can load it.
+The planner iron-demand regression stays registered but is not a proving
+ref: the historical single-project admission no longer fits the D8 project
+vector. The real-client proving ref remains `civilization-seed-qa:new_house`.
+
+The historical `patch:113c2e042ed5a6f8f35ea038c69f31447b3f19e68a625d24cd65b20743080c79`
+is retained at `docs/bugs/promotions/CIV-SEED24-HOUSE-BED-IRON-NEVER-SMELTED.patch`
+for provenance only. The adapted `return active;` is not a historical
+pre-image and must not be used as promotion evidence. Its audit follows.
 
 ## What the fix is (origin `4a457567`)
 

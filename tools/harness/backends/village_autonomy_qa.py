@@ -2497,7 +2497,7 @@ def _planner_status(
     observed: dict[str, Any] = {}
     for attempt in (1, 2):
         try:
-            observed = _project_status(probe, capture if attempt == 1 else None)
+            observed = _project_status(probe, capture)
             # The live Construction dialog clips its body to the client viewport: a settlement
             # with four projects showed three and "Active projects: 4/8"
             # (20261123T223724-civilization-seed-qa-wyc2jdia). The visible projects are what the

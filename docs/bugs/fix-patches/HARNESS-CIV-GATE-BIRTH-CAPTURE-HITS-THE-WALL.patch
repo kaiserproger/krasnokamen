@@ -1,8 +1,7 @@
 diff --git a/tools/harness/backends/civilization_seed_qa.py b/tools/harness/backends/civilization_seed_qa.py
-index 335f403a8..0720b86cc 100644
 --- a/tools/harness/backends/civilization_seed_qa.py
 +++ b/tools/harness/backends/civilization_seed_qa.py
-@@ -506,6 +506,7 @@ def capture_house(probe: ProbeSteps, artifact: Path, label: str,
+@@ -562,6 +562,7 @@ def capture_house(probe: ProbeSteps, artifact: Path, label: str,
  
  
  BABY_AIM_ATTEMPTS = 10
@@ -10,7 +9,7 @@ index 335f403a8..0720b86cc 100644
  
  
  class _BabyLeftView(RuntimeError):
-@@ -552,6 +553,7 @@ def _aim_at_baby(probe: ProbeSteps, entity: dict[str, Any],
+@@ -608,6 +609,7 @@ def _aim_at_baby(probe: ProbeSteps, entity: dict[str, Any],
      observation points."""
      observed: dict[str, Any] = {}
      teleported = False
@@ -18,7 +17,7 @@ index 335f403a8..0720b86cc 100644
      for _ in range(BABY_AIM_ATTEMPTS):
          try:
              reply = probe.call("minecraft_approach_entity",
-@@ -581,9 +583,16 @@ def _aim_at_baby(probe: ProbeSteps, entity: dict[str, Any],
+@@ -639,9 +640,16 @@ def _aim_at_baby(probe: ProbeSteps, entity: dict[str, Any],
          if current is None or current.get("received_baby") is not True:
              raise _BabyLeftView("baby left the client-visible set before its capture")
          if reply.get("in_reach") is False and teleport is not None:
@@ -36,3 +35,15 @@ index 335f403a8..0720b86cc 100644
              continue
          observed = _aim(probe, (current["x"], current["y"] + 0.5, current["z"]))
          if observed.get("type") == "entity" and observed.get("entity_uuid") == entity["entity_uuid"]:
+@@ -655,2 +663,11 @@ def _aim_at_baby(probe: ProbeSteps, entity: dict[str, Any],
+             return observed, teleported
++        if teleport is not None:
++            # An approach can be in interaction range while a wall still blocks
++            # the raycast. Advance to the next side instead of repeating the same
++            # occluded view; the next attempt must prove the same baby's UUID.
++            dx, dz = BABY_TELEPORT_SIDES[teleports % len(BABY_TELEPORT_SIDES)]
++            teleport(current["x"] + dx, current["y"], current["z"] + dz)
++            probe.call("minecraft_wait_ticks", {"ticks": 20})
++            teleported = True
++            teleports += 1
+     # Not fatal: the baby is behind a wall, under a roof or walked away; the caller

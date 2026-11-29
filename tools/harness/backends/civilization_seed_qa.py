@@ -407,6 +407,9 @@ def entity_census(probe: ProbeSteps, entity_type: str | None = None) -> dict[str
 DOOR_HOP_BLOCKS = 40
 DOOR_HOP_LIMIT = 8
 DOOR_LOADED_TIMEOUT = 120.0
+# A remote door cannot stream in until the observer moves closer. Give the
+# direct route one client-event opportunity, then let the loaded-cell hops work.
+DOOR_INITIAL_LOAD_TIMEOUT = 1.0
 DOOR_SIDESTEP_BLOCKS = 8
 
 
@@ -427,7 +430,7 @@ def _walk_to_door(probe: ProbeSteps, door: dict[str, Any]) -> None:
     position = _door_position(door)
     try:
         probe.call("minecraft_wait_for_loaded_block", {
-            **position, "timeout_seconds": DOOR_LOADED_TIMEOUT})
+            **position, "timeout_seconds": min(DOOR_INITIAL_LOAD_TIMEOUT, probe.remaining())})
     except RuntimeError:
         # A load that never lands is reported by the walk below with its own code.
         pass
@@ -453,10 +456,10 @@ def _walk_to_door(probe: ProbeSteps, door: dict[str, Any]) -> None:
         moved, refusals = False, []
         for cx, cz in candidates:
             waypoint = (math.floor(cx), math.floor(player["y"]), math.floor(cz))
-            probe.call("minecraft_wait_for_loaded_block", {
-                "x": waypoint[0], "y": waypoint[1], "z": waypoint[2],
-                "timeout_seconds": DOOR_LOADED_TIMEOUT})
             try:
+                probe.call("minecraft_wait_for_loaded_block", {
+                    "x": waypoint[0], "y": waypoint[1], "z": waypoint[2],
+                    "timeout_seconds": DOOR_LOADED_TIMEOUT})
                 probe.call("minecraft_navigate_to_block", {
                     "x": waypoint[0], "y": waypoint[1], "z": waypoint[2], "timeout_seconds": 120.0})
             except RuntimeError as error:
@@ -528,6 +531,9 @@ def capture_house(probe: ProbeSteps, artifact: Path, label: str,
         teleport(stand[0], stand[1], stand[2])
         probe.call("minecraft_wait_ticks", {"ticks": 20})
         teleported = True
+    probe.call("minecraft_wait_for_loaded_block", {
+        **position, "timeout_seconds": min(DOOR_LOADED_TIMEOUT, probe.remaining()),
+    })
     current = probe.call("minecraft_read_block", position)
     if current.get("block_id") != door["block_id"]:
         raise RuntimeError("house entrance changed before ordinary use")
@@ -650,6 +656,15 @@ def _aim_at_baby(probe: ProbeSteps, entity: dict[str, Any],
         observed = _aim(probe, (current["x"], current["y"] + 0.5, current["z"]))
         if observed.get("type") == "entity" and observed.get("entity_uuid") == entity["entity_uuid"]:
             return observed, teleported
+        if teleport is not None:
+            # An approach can be in interaction range while a wall still blocks
+            # the raycast. Advance to the next side instead of repeating the same
+            # occluded view; the next attempt must prove the same baby's UUID.
+            dx, dz = BABY_TELEPORT_SIDES[teleports % len(BABY_TELEPORT_SIDES)]
+            teleport(current["x"] + dx, current["y"], current["z"] + dz)
+            probe.call("minecraft_wait_ticks", {"ticks": 20})
+            teleported = True
+            teleports += 1
     # Not fatal: the baby is behind a wall, under a roof or walked away; the caller
     # re-lists it on the next snapshot (bounded by BABY_CAPTURE_ATTEMPTS).
     raise _BabyLeftView(
@@ -722,10 +737,14 @@ def capture_target(probe: ProbeSteps, artifact: Path, label: str,
                 # 77, 66, -320", run 20261124T192024). Move the creative
                 # observer beside the building first, bounded like the scan's
                 # own move in building_blocks.
-                beside = {"x": (low[0] + high[0]) / 2, "y": high[1] + 3, "z": (low[2] + high[2]) / 2}
+                beside = {"x": low[0] - OBSERVER_STAND_MARGIN
+                          if initial["x"] <= (low[0] + high[0]) / 2 else high[0] + OBSERVER_STAND_MARGIN,
+                          "y": high[1] + 3, "z": (low[2] + high[2]) / 2}
                 teleport(beside["x"], beside["y"], beside["z"])
-                probe.call("minecraft_wait_ticks", {"ticks": 20})
                 teleported = True
+                if not move_observer(probe, beside):
+                    raise RuntimeError(
+                        f"remote building observer did not arrive at {beside}; refusing to scan unloaded faces")
             faces = ((low[0] - 1, low[0] - 1, low[2], high[2]),
                      (high[0] + 1, high[0] + 1, low[2], high[2]),
                      (low[0], high[0], low[2] - 1, low[2] - 1),
@@ -735,6 +754,9 @@ def capture_target(probe: ProbeSteps, artifact: Path, label: str,
                 bounds = {"min_x": min_x, "max_x": max_x,
                           "min_y": low[1] - 2, "max_y": high[1] + 2,
                           "min_z": min_z, "max_z": max_z, "max_blocks": 4096}
+                face_lo = [min_x, bounds["min_y"], min_z]
+                face_hi = [max_x, bounds["max_y"], max_z]
+                _wait_scan_loaded(probe, face_lo, face_hi)
                 offset = 0
                 while True:
                     try:
@@ -742,14 +764,10 @@ def capture_target(probe: ProbeSteps, artifact: Path, label: str,
                     except RuntimeError as error:
                         if "client chunk is not loaded" not in str(error):
                             raise
-                        # The observer did not come close enough for the client to
-                        # hold this face: ask for one loaded cell there, once, and
-                        # let a second refusal name the capture instead of hiding
-                        # every later milestone.
-                        probe.call("minecraft_wait_for_loaded_block", {
-                            "x": max(min_x, low[0]), "y": low[1], "z": max(min_z, low[2]),
-                            "timeout_seconds": min(120.0, probe.remaining()),
-                        })
+                        # A face can straddle chunks or lose coverage after the
+                        # first wait. Re-fence this exact face, including the west
+                        # x=low-1 / north z=low-1 cells, before one bounded retry.
+                        _wait_scan_loaded(probe, face_lo, face_hi)
                         scan = probe.call("minecraft_scan_blocks", {**bounds, "offset": offset})
                     blocks.extend(scan.get("blocks", []))
                     if not scan.get("truncated"):
@@ -934,6 +952,14 @@ def _observer_horizontal(probe: ProbeSteps, destination: dict[str, float]) -> bo
         return False
 
 
+def _observer_state_horizontal(state: dict[str, Any], destination: dict[str, float]) -> bool:
+    player = state.get("player") or {}
+    try:
+        return all(abs(float(player[axis]) - float(destination[axis])) < 1.0 for axis in ("x", "z"))
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 def move_observer(probe: ProbeSteps, destination: dict[str, float]) -> bool:
     """Wait, bounded, for a console `tp` to land the observer at `destination`.
 
@@ -945,21 +971,16 @@ def move_observer(probe: ProbeSteps, destination: dict[str, float]) -> bool:
     rest of the scenario: the observer position only loads the chunks the scan
     reads, so a failed move must not hide a milestone. Run 20261124T170423 spent
     its last 1 h 45 min in the unbounded wait while the observed house completed
-    at server tick 99 816.
+    at server tick 99 816. `probe.wait` passes the remaining bounded budget to
+    each MCP state-change call; `minecraft_wait_ticks` has no timeout argument.
     """
     try:
-        deadline = time.monotonic() + probe.remaining(limit=OBSERVER_MOVE_TIMEOUT)
-    except TimeoutError:
-        return False
-    while True:
-        if _observer_horizontal(probe, destination):
-            return True
-        if time.monotonic() >= deadline:
-            return False
-        try:
-            probe.call("minecraft_wait_ticks", {"ticks": 5})
-        except Exception:
-            return _observer_horizontal(probe, destination)
+        timeout = probe.remaining(limit=OBSERVER_MOVE_TIMEOUT)
+        probe.wait(lambda state: _observer_state_horizontal(state, destination),
+                   "observer_move_arrived", timeout_seconds=timeout, record=False)
+        return True
+    except Exception:
+        return _observer_horizontal(probe, destination)
 
 
 def _wait_scan_loaded(probe: ProbeSteps, lo: list[int], hi: list[int]) -> None:

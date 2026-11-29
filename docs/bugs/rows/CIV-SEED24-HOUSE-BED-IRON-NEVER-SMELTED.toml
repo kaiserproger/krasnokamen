@@ -13,8 +13,15 @@ regression = [
   "cargo:mc-core:settlements::construction::planner_tests::a_furnace_site_stays_at_the_store_level_not_on_a_platform_above_it",
   "harness:civilization-seed-qa:new_house",
 ]
-fix_commit = "patch:113c2e042ed5a6f8f35ea038c69f31447b3f19e68a625d24cd65b20743080c79"
+fix_commit = "patch:b29aac5e7d2354906696bbe4b4234df9fb495c8a2c9c4e820548721ec1845cdb"
+proving_refs = [
+  "cargo:mc-core:villager::smelting_tests::employed_miner_smelts_construction_iron_through_native_ticks",
+  "cargo:mc-core:settlements::construction::planner_tests::a_furnace_site_stays_at_the_store_level_not_on_a_platform_above_it",
+  "harness:civilization-seed-qa:new_house",
+]
+proving_assertions = { "cargo:mc-core:villager::smelting_tests::employed_miner_smelts_construction_iron_through_native_ticks" = "crates/mc-core/src/villager/smelting_tests.rs:339", "cargo:mc-core:settlements::construction::planner_tests::a_furnace_site_stays_at_the_store_level_not_on_a_platform_above_it" = "crates/mc-core/src/settlements/construction_planner_tests.rs:598", "harness:civilization-seed-qa:new_house" = "new_house" }
 repro_check = [
   "2026-11-28 on 503e95bd03: the 3 registered cargo refs are green (receipts/D145Gameplay2/ROWS-4-5-CARGO/green.log) and the 44-minute seed-24 run reports iron_smelted true (receipts/D145Gameplay2/CIV-GATE), so the town now smelts the stocked raw iron; it does not reach new_house because every project waits on 0 birch_planks for a full game day (crafting_table 0/1), a separate stall. No passed receipt exists, so the harness:civilization-seed-qa:new_house ref and promotion stay blocked by that stall. Earlier: patch:113c2e04 (tender/admission) plus 9026719a07 (furnace site at the store level) are both in HEAD and reverse on it.",
   "Seed-24 20261129T101421-civilization-seed-qa-46gack6b on 47ecf9a2feff: not reached: observer coverage failure at sprint 3000 (founding workstation column unloaded after a newborn aim miss). Observations: receipts/CivGateCandidate/FINDING.md.",
+  "The retained seed-24 328023e2e7e2 run completed a new House and showed its seventh bed at sprint 90,000, but stayed at six residents through sprint 96,000. Only one birth was audited, before the new House; the stopped world had 16 food points across residents and none in certified storage, insufficient for two 12-point parents (receipts/CivBirthProof/FINDING.md). This is not a passed bed-and-later-birth control.",
 ]
