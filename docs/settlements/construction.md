@@ -89,7 +89,7 @@ Together with cumulative cut credits and the existing consumed bill, this
 reconciles physical construction stock without treating receipts as custody or
 excusing unrelated world changes.
 
-An unfunded priority bill does not stop the search for funded buildings or upgrades. Its staffed extraction worker is protected from Builder recruitment for autonomous work, leaving another resident free to build; explicit owner projects retain their active-bill gathering rules. Optional street projects still wait for that priority bill.
+An unfunded priority bill does not stop the search for funded buildings or upgrades. Its staffed extraction worker is protected from Builder recruitment for autonomous work, leaving another resident free to build; explicit owner projects retain their active-bill gathering rules. Optional streets wait when the priority bill needs extraction and a certified source has a simulated work point, even before a worker claims it. A demand without such a source does not hold street work.
 
 New buildings without a legal lot do not suppress funded upgrades: after the bounded new-site search, the planner can upgrade an existing blueprint-built house inside its already reserved maximum footprint. An upgrade opens only from an idle planner (no other project), with its whole chosen bill in store and with a non-borrowing builder available; otherwise it waits for a later pass, because a site that cannot be staffed or supplied holds the admission gate for every other project. Both `house` and `spanish_house` intentionally provide one, two and three beds at levels 1, 2 and 3; the level-one house is not an eight-resident dormitory. Growth needs further houses or upgrades and a physically suitable spare bed.
 
