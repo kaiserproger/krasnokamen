@@ -1245,6 +1245,17 @@ class GradleLoaderReportTests(unittest.TestCase):
             '<testsuite name="%s">%s</testsuite>' % (self.SELECTOR, body))
         return module
 
+    def test_assertion_name_stops_at_the_detail_delimiter(self):
+        # A scenario's error carries `assertion failed: <name>: {json details}`; the name must not
+        # swallow the colon, or the row's proving_assertions entry can never match it.
+        receipt = {'error': 'battle-live-dismounted-rider-walk assertion failed: '
+                            'dismounted_rider_keeps_walk_speed: {"max_blocks_per_second": 19.7757}',
+                   'details': {}}
+        self.assertEqual(ledger._assertion_failure(receipt), 'dismounted_rider_keeps_walk_speed')
+        self.assertEqual(ledger._scenario_assertion_failed(
+            {**receipt, 'details': {'named_scenario': {'id': 'battle-live-dismounted-rider-walk'}}},
+            'battle-live-dismounted-rider-walk'), 'dismounted_rider_keeps_walk_speed')
+
     def test_assertion_failure_is_red_with_its_source_line(self):
         module = self.report(
             '<testcase name="exposesHands"><failure type="java.lang.AssertionError" message="expected">'

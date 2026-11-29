@@ -763,7 +763,7 @@ def _assertion_failure(receipt):
     failure = details.get('failure') if isinstance(details.get('failure'), dict) else {}
     if failure.get('phase') in _PRE_SCENARIO_PHASES:
         return None
-    match = re.search(r'\bassertion failed: (\S+)', str(receipt.get('error') or ''))
+    match = re.search(r'\bassertion failed: ([^\s:]+)', str(receipt.get('error') or ''))
     if match is None or _CONNECTION_ASSERTION.search(match.group(1)):
         return None
     return match.group(1)
