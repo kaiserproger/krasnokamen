@@ -843,6 +843,38 @@ def check_slime_face_geometry(probe: ProbeSteps, artifact: Path) -> None:
     probe.check("slime_face_geometry_matches", valid)
 
 
+def check_magma_eye_geometry(probe: ProbeSteps, artifact: Path) -> None:
+    """Observe the drawn magma cube and its pinned one-pixel eye layers."""
+    frame, image = _qa._load_shots(probe, artifact, ("magma-face",))["magma-face"]
+    extraction = frame.get("entity_extraction") or {}
+    eye_pixels = sum(1 for r, g, b in image.crop((420, 250, 860, 630)).getdata()
+                     if r > 100 and g > 65 and b < 60)
+    probe.report["magma_eye_pixels"] = eye_pixels
+    probe.check("magma_eyes_drawn", eye_pixels > 1000
+                and any(entity.get("entity_type") == "minecraft:magma_cube"
+                        for entity in extraction.get("entities", [])))
+    root_env = os.environ.get("KRASNOKAMEN_CLIENT_ROOT")
+    binary_env = os.environ.get("KRASNOKAMEN_CLIENT_BINARY")
+    probe.check("magma_geometry_inputs_available", bool(root_env and binary_env))
+    path = Path(root_env).expanduser().resolve() / "assets/krasnokamen/models/entity/magma_cube.json"
+    raw = path.read_bytes()
+    with Path(binary_env).expanduser().resolve().open("rb") as source, \
+            mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        embedded = data.find(raw) >= 0
+    probe.check("magma_geometry_file_matches_running_pin", embedded)
+    bones = {bone["name"]: bone for bone in json.loads(raw)["bones"]}
+    expected = {f"cube{i}": ([-4, 16 + i, -4], [8, 1, 8]) for i in range(8)}
+    expected["inside_cube"] = ([-2, 18, -2], [4, 4, 4])
+    def matches(bone, origin, size):
+        cubes = bone.get("cubes", [])
+        return (not bone.get("pivot") and len(cubes) == 1
+                and cubes[0].get("origin") == origin and cubes[0].get("size") == size)
+    valid = set(bones) == set(expected) and all(
+        matches(bones[name], *box) for name, box in expected.items())
+    probe.report["magma_bones"] = list(bones)
+    probe.check("magma_eye_layers_match", valid)
+
+
 def check_structure_box(probe: ProbeSteps, artifact: Path) -> None:
     """MODEL-BLOCK-ENTITY-DRAW: a spectator's structure block draws its received wire box.
 

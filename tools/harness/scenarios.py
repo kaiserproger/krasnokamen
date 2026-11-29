@@ -1382,6 +1382,15 @@ SCENARIOS: dict[str, Scenario] = {
         proves="the captured slime draws a cutout face and translucent shell, and the pinned embedded rigs match the face and shell geometry",
         limits="the control also visibly draws a face; the row assertion is the geometry, not a claim that its face is absent",
     ),
+    "native-magma-eye-geometry": _entry(
+        id="native-magma-eye-geometry", summary="A drawn magma cube uses the authored eye layers",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-magma-eye-geometry", requires=("xvfb",),
+        sources=("tools/harness/magma_eye_scene.json", "tools/harness/backends/scene_shot_checks.py"),
+        fixture="private native client, one stationary size-three magma cube seen from a fixed front camera",
+        proves="the captured cube draws its eyes and the pin embeds eight one-pixel layers and the four-pixel core",
+        limits="the exploratory control also draws eyes; the row assertion checks pinned layer geometry, not a missing-eye claim",
+    ),
     "native-element-emission": _entry(
         id="native-element-emission", summary="A model element's light_emission draws full-bright at night",
         owner="core:harness", evidence="graphical", profile="scene-shot",

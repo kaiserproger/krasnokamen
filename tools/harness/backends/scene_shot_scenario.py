@@ -27,7 +27,7 @@ from .scene_shot_checks import (
     check_263_entity_rigs, check_bed_shipped_assets, check_crowd_stream, check_decorated_pot, check_decorated_pot_neck, check_double_chest_lid, check_dynamic_context, check_elytra,
     check_entity_visuals,
     check_element_emission, check_entity_relative_trajectory, check_gait_spider, check_held_tool_rest,
-    check_item_bars, check_pig_saddle, check_pig_silhouette, check_pane_gui, check_entity_camel_husk,
+    check_item_bars, check_magma_eye_geometry, check_pig_saddle, check_pig_silhouette, check_pane_gui, check_entity_camel_husk,
     check_placed_head, check_placed_head_listed, check_cape, check_player_head, check_player_head_registry, check_shade_override,
     check_baby_armor, check_baby_armor_shells, check_entity_bogged, check_entity_stray, check_wither_skull_selection, check_pufferfish_uv, check_item_pose, check_entity_fire, check_entity_tnt, check_entity_falling_block, check_entity_lightning,
     check_rig_allay, check_rig_guardian, check_rig_hoglin, check_rig_parity, check_rig_strider,
@@ -100,6 +100,7 @@ NAMED_FIXTURES = {
     "native-double-chest-lid": "double_chest_lid_scene.json",
     "native-bed-shipped-assets": "bed_assets_scene.json",
     "native-slime-face-geometry": "slime_face_scene.json",
+    "native-magma-eye-geometry": "magma_eye_scene.json",
     "native-element-emission": "element_emission_scene.json",
     "native-use-pose": "use_pose_scene.json",
     "native-crossbow-pose": "crossbow_pose_scene.json",
@@ -550,6 +551,8 @@ def run(
                 check_bed_shipped_assets(probe, artifact)
             elif ctx.scenario_id == "native-slime-face-geometry":
                 check_slime_face_geometry(probe, artifact)
+            elif ctx.scenario_id == "native-magma-eye-geometry":
+                check_magma_eye_geometry(probe, artifact)
             elif ctx.scenario_id == "native-use-pose":
                 check_use_pose(probe, artifact)
             elif ctx.scenario_id == "native-crossbow-pose":
