@@ -1,0 +1,18 @@
+{
+  "path": "crates/mc-core/src/command_nbt_path.rs",
+  "start_line": 1,
+  "end_line": 519,
+  "bytes": 18509,
+  "sha256": "17449ffdc789f07c35a809395b4d17fe4f8e34b2fbd3d004b81b015f1a15ab6c",
+  "code_open_braces": 119,
+  "code_close_braces": 119,
+  "raw_open_braces": 151,
+  "raw_close_braces": 148,
+  "brace_counting": "code counts exclude quoted string and character literals",
+  "unwrap_count": 9,
+  "expect_count": 1,
+  "panic_count": 0,
+  "start_marker": "//! Read-only vanilla NBT paths and SNBT feedback, shared by data/execute queries.",
+  "end_marker": "    out\\n}\\n",
+  "move_completed_byte_exact": true
+}

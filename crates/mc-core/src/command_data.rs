@@ -1,8 +1,8 @@
 //! Operator data access through native entity, block-entity and storage owners.
 use crate::boundary::{BlockPos, ChunkPos};
 use crate::command_context::Context;
-use crate::command_nbt_path::{argument, get, number, result, snbt};
 use crate::tick::TickState;
+use mc_command_nbt_path::{argument, get, number, result, snbt};
 use mc_domain::{ConnectionId, EntityId};
 use mc_nbt::{ListTag, Tag, tag_type};
 

@@ -4,10 +4,10 @@
 use crate::boundary::PlayerChange;
 use crate::command_context::Context;
 use crate::command_execution::CommandResult;
-use crate::command_nbt_path::argument;
 use crate::command_summon::{Image, ItemSummon};
 use crate::entities::EntityKind;
 use crate::tick::TickState;
+use mc_command_nbt_path::argument;
 use mc_nbt::Tag;
 
 pub(crate) fn command(state: &mut TickState, context: Context, input: &str) -> CommandResult {

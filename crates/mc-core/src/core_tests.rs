@@ -477,7 +477,7 @@ fn command_storage_survives_native_checkpoint_and_reopen() {
             .unwrap();
     let storage = crate::command_storage::from_tag(tag).unwrap();
     assert_eq!(
-        *crate::command_nbt_path::get(&storage["test:map"], "value").unwrap(),
+        *mc_command_nbt_path::get(&storage["test:map"], "value").unwrap(),
         mc_nbt::Tag::Int(37)
     );
     drop(store);

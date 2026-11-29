@@ -3,8 +3,8 @@
 use crate::boundary::PlayerChange;
 use crate::command_context::Context;
 use crate::command_execution::CommandResult;
-use crate::command_nbt_path::argument;
 use crate::tick::TickState;
+use mc_command_nbt_path::argument;
 use mc_data::block_entity_kinds::BlockEntityKind;
 use mc_nbt::Tag;
 

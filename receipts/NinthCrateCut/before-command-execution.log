@@ -1,0 +1,271 @@
+mem-run: scope -p MemoryMax=12G -p MemorySwapMax=1G -p CPUQuota=800% -p CPUWeight=50 nice=19 exclusive=0 perf=0 cpus=all slice=solaris-heavy.slice target=/run/media/kaiserroman/games/solaris-work/targets/slot-a expect=4096MiB key='cargo test -p mc-core --lib command_execution::tests::'
+mimalloc: option 'show_errors': 0
+mimalloc: option 'show_stats': 1
+mimalloc: option 'verbose': 1
+mimalloc: option 'eager_commit': 1
+mimalloc: option 'arena_eager_commit': 2
+mimalloc: option 'purge_decommits': 1
+mimalloc: option 'allow_large_os_pages': 0
+mimalloc: option 'reserve_huge_os_pages': 0
+mimalloc: option 'reserve_huge_os_pages_at': -1
+mimalloc: option 'reserve_os_memory': 0
+mimalloc: option 'deprecated_segment_cache': 0
+mimalloc: option 'deprecated_page_reset': 0
+mimalloc: option 'abandoned_page_purge': 0
+mimalloc: option 'deprecated_segment_reset': 0
+mimalloc: option 'eager_commit_delay': 1
+mimalloc: option 'purge_delay': 10
+mimalloc: option 'use_numa_nodes': 0
+mimalloc: option 'limit_os_alloc': 0
+mimalloc: option 'os_tag': 100
+mimalloc: option 'max_errors': 16
+mimalloc: option 'max_warnings': 16
+mimalloc: option 'max_segment_reclaim': 8
+mimalloc: option 'destroy_on_exit': 0
+mimalloc: option 'arena_reserve': 1048576
+mimalloc: option 'arena_purge_mult': 10
+mimalloc: option 'purge_extend_delay': 1
+mimalloc: process init: 0x72092ea09200
+mimalloc: secure level: 0
+mimalloc: mem tracking: none
+heap stats:     peak       total       freed     current        unit       count   
+  reserved:     0           0           0           0                                ok
+ committed:     0           0           0           0                                ok
+     reset:     0      
+    purged:     0      
+   touched:     0           0           0           0                                ok
+  segments:     0           0           0           0                                ok
+-abandoned:     0           0           0           0                                ok
+   -cached:     0           0           0           0                                ok
+     pages:     0           0           0           0                                ok
+-abandoned:     0           0           0           0                                ok
+ -extended:     0      
+ -noretire:     0      
+     mmaps:     0      
+   commits:     0      
+    resets:     0      
+    purges:     0      
+   threads:     0           0           0           0                                ok
+  searches:     0.0 avg
+mimalloc: using 1 numa regions
+numa nodes:     1
+   elapsed:     0.030 s
+   process: user: 0.027 s, system: 0.004 s, faults: 0, rss: 13.2 MiB
+mimalloc: process done: 0x72092ea09200
+warning: linker stderr: mimalloc: process init: 0x742D8CEC07C0
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x742D8CB1D000, alignment: 0x10000, commit: 1)
+         v3.2.8, relwithdebinfo (built on Feb 23 2026, 20:29:59)
+         option 'show_errors': 0 
+         option 'show_stats': 1 
+         option 'verbose': 1 
+         option 'deprecated_eager_commit': 1 
+         option 'arena_eager_commit': 2 
+         option 'purge_decommits': 1 
+         option 'allow_large_os_pages': 0 
+         option 'reserve_huge_os_pages': 0 
+         option 'reserve_huge_os_pages_at': -1 
+         option 'reserve_os_memory': 0 KiB
+         option 'deprecated_segment_cache': 0 
+         option 'deprecated_page_reset': 0 
+         option 'deprecated_abandoned_page_purge': 0 
+         option 'deprecated_segment_reset': 0 
+         option 'deprecated_eager_commit_delay': 1 
+         option 'purge_delay': 1000 
+         option 'use_numa_nodes': 0 
+         option 'disallow_os_alloc': 0 
+         option 'os_tag': 100 
+         option 'max_errors': 32 
+         option 'max_warnings': 32 
+         option 'deprecated_max_segment_reclaim': 10 
+         option 'destroy_on_exit': 0 
+         option 'arena_reserve': 1048576 KiB
+         option 'arena_purge_mult': 1 
+         option 'deprecated_purge_extend_delay': 1 
+         option 'disallow_arena_alloc': 0 
+         option 'retry_on_oom': 400 
+         option 'visit_abandoned': 0 
+         option 'guarded_min': 0 
+         option 'guarded_max': 1073741824 
+         option 'guarded_precise': 0 
+         option 'guarded_sample_rate': 0 
+         option 'guarded_sample_seed': 0 
+         option 'generic_collect': 10000 
+         option 'page_reclaim_on_free': 0 
+         option 'page_full_retain': 2 
+         option 'page_max_candidates': 4 
+         option 'max_vabits': 0 
+         option 'pagemap_commit': 0 
+         option 'page_commit_on_demand': 0 
+         option 'page_max_reclaim': -1 
+         option 'page_cross_thread_max_reclaim': 32 
+         option 'allow_thp': 1 
+         option 'minimal_purge_size': 0 KiB
+         option 'arena_max_object_size': 2097152 KiB
+         debug level : 0
+         secure level: 0
+         mem tracking: none
+         mimalloc: reserved 1048576 KiB memory
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `workspace-features` (build script) generated 1 warning
+warning: linker stderr: mimalloc: process init: 0x76EA5ACF47C0
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x76EA5ACD4000, alignment: 0x10000, commit: 1)
+         mimalloc: unable to allocate aligned OS memory directly, fall back to over-allocation (size: 0x10000 bytes, address: 0x76EA5A36D000, alignment: 0x10000, commit: 1)
+         v3.2.8, relwithdebinfo (built on Feb 23 2026, 20:29:59)
+         option 'show_errors': 0 
+         option 'show_stats': 1 
+         option 'verbose': 1 
+         option 'deprecated_eager_commit': 1 
+         option 'arena_eager_commit': 2 
+         option 'purge_decommits': 1 
+         option 'allow_large_os_pages': 0 
+         option 'reserve_huge_os_pages': 0 
+         option 'reserve_huge_os_pages_at': -1 
+         option 'reserve_os_memory': 0 KiB
+         option 'deprecated_segment_cache': 0 
+         option 'deprecated_page_reset': 0 
+         option 'deprecated_abandoned_page_purge': 0 
+         option 'deprecated_segment_reset': 0 
+         option 'deprecated_eager_commit_delay': 1 
+         option 'purge_delay': 1000 
+         option 'use_numa_nodes': 0 
+         option 'disallow_os_alloc': 0 
+         option 'os_tag': 100 
+         option 'max_errors': 32 
+         option 'max_warnings': 32 
+         option 'deprecated_max_segment_reclaim': 10 
+         option 'destroy_on_exit': 0 
+         option 'arena_reserve': 1048576 KiB
+         option 'arena_purge_mult': 1 
+         option 'deprecated_purge_extend_delay': 1 
+         option 'disallow_arena_alloc': 0 
+         option 'retry_on_oom': 400 
+         option 'visit_abandoned': 0 
+         option 'guarded_min': 0 
+         option 'guarded_max': 1073741824 
+         option 'guarded_precise': 0 
+         option 'guarded_sample_rate': 0 
+         option 'guarded_sample_seed': 0 
+         option 'generic_collect': 10000 
+         option 'page_reclaim_on_free': 0 
+         option 'page_full_retain': 2 
+         option 'page_max_candidates': 4 
+         option 'max_vabits': 0 
+         option 'pagemap_commit': 0 
+         option 'page_commit_on_demand': 0 
+         option 'page_max_reclaim': -1 
+         option 'page_cross_thread_max_reclaim': 32 
+         option 'allow_thp': 1 
+         option 'minimal_purge_size': 0 KiB
+         option 'arena_max_object_size': 2097152 KiB
+         debug level : 0
+         secure level: 0
+         mem tracking: none
+         mimalloc: reserved 1048576 KiB memory
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `mc-core` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.42s
+     Running unittests src/lib.rs (/run/media/kaiserroman/games/solaris-work/targets/slot-a/debug/deps/mc_core-857ea23652f725ef)
+
+running 82 tests
+test command_execution::tests::admin_item_replace_air_clears_player_slot ... ok
+test command_execution::tests::admin_loot_give_rolls_block_tables_like_vanilla_chest_context ... ok
+test command_execution::tests::advancement_tree_scopes_follow_parents_and_descendants_not_siblings ... ok
+test command_execution::tests::admin_loot_give_generates_chest_loot ... ok
+test command_execution::tests::admin_item_replace_entity_changes_slot ... ok
+test command_execution::tests::admin_item_and_loot_block_destinations ... ok
+test command_execution::tests::admin_loot_kill_rolls_without_killing_target ... ok
+test command_execution::tests::admin_loot_unknown_table_reports_error ... ok
+test command_execution::tests::admin_attribute_unknown_reports_error ... ok
+test command_execution::tests::chat_selectors_render_named_and_unnamed_mobs ... ok
+test command_execution::tests::command_parity_dead_players_stay_selectable_by_name_and_all ... ok
+test command_execution::tests::chat_routing_preserves_message_and_unprivileged_selector_literals ... ok
+test command_execution::tests::command_boundary_enforces_operator_level ... ok
+test command_execution::tests::command_parity_give_rejects_entity_selector_shape ... ok
+test command_execution::tests::advancement_dispatch_validates_before_mutating_and_filters_player_targets ... ok
+test command_execution::tests::command_parity_repeated_random_evaluation_redraws_within_one_tick ... ok
+test command_execution::tests::command_parity_unnamed_mob_plain_name_and_player_type_rejection ... ok
+test command_execution::tests::command_parity_unqualified_entity_selector_reaches_loaded_remote_dimensions ... ok
+test command_execution::tests::command_parity_selector_box_intersects_body_and_defaults_missing_axes ... ok
+test command_execution::tests::component_item_commands_publish_native_inventory_and_selective_clear_feedback ... ok
+test command_execution::tests::command_parity_teleport_rejects_multi_target_destination ... ok
+test command_execution::tests::coordinate_certification_requires_level_two_even_for_the_owner ... ok
+test command_execution::tests::debug_menu_reports_authoritative_inventory_through_command_path ... ok
+test command_execution::tests::command_parity_sort_limit_options_and_typed_filters ... ok
+test command_execution::tests::command_parity_nearest_entity_selects_closest_alive ... ok
+test command_execution::tests::command_parity_repeated_negative_type_name_clauses ... ok
+test command_execution::tests::command_component_inventory_survives_real_wal_replay_and_native_player_checkpoint ... ok
+test command_execution::tests::empty_chat_selector_uses_valid_component ... ok
+test command_execution::tests::gamemode_give_clear_and_experience_apply_and_feedback ... ok
+test command_execution::tests::debug_menu_station_and_beacon_have_no_block_storage ... ok
+test command_execution::tests::json_shaped_summon_custom_name_stays_literal_in_vanilla_26 ... ok
+test command_execution::tests::gamerule_suppresses_player_scene_success_but_not_failure_or_console ... ok
+test command_execution::tests::max_health_attribute_allows_natural_regeneration_above_twenty ... ok
+test command_execution::tests::gamerule_wal_images_preserve_canonical_aliases_and_absent_subsystem_overrides ... ok
+test command_execution::tests::health_boost_attribute_is_published_and_allows_healing ... ok
+test command_execution::tests::named_and_uuid_entity_targets_preserve_player_only_command_filtering ... ok
+test command_execution::tests::player_attack_attribute_drives_native_melee ... ok
+test command_execution::tests::malformed_item_component_reports_error_without_any_inventory_write ... ok
+test command_execution::tests::player_attribute_command_updates_and_publishes ... ok
+test command_execution::tests::security_communication_includes_muted_commands ... ok
+test command_execution::tests::pending_owner_order_cancel_uses_authorized_command_path ... ok
+test command_execution::tests::player_armor_attribute_changes_native_damage ... ok
+test command_execution::tests::security_experience_maximum_commands_saturate ... ok
+test command_execution::tests::player_range_attribute_changes_block_reach ... ok
+test command_execution::tests::selector_predicate_tests::global_selector_uses_root_catalog_with_each_targets_native_dimension ... ok
+test command_execution::tests::selector_predicate_tests::execute_if_predicate_binds_the_datapack_predicate_to_the_command_origin ... ok
+test command_execution::tests::security_chat_burst_disconnects_only_the_sender ... ok
+test command_execution::tests::security_operator_chat_burst_is_never_kicked ... ok
+test command_execution::tests::selector_position_overrides_distance_sort_and_body_volumes ... ok
+test command_execution::tests::selector_predicate_tests::loaded_predicates_bind_selected_entity_and_origin_before_limit ... ok
+test command_execution::tests::selector_predicate_tests::missing_and_unsupported_predicates_fail_without_mutating_targets ... ok
+test command_execution::tests::security_chat_and_message_aliases_share_the_sender_budget ... ok
+test command_execution::tests::selectors_match_plain_custom_name_component_for_summoned_entities ... ok
+test command_execution::tests::settlement_autonomous_claim_refuses_other_mutations_and_other_players ... ok
+test command_execution::tests::selectors_cover_nearest_all_random_self_entities_and_filters ... ok
+test command_execution::tests::settlement_build_upgrade_refuses_stale_foreign_and_unowned_targets ... ok
+test command_execution::tests::selector_predicate_tests::loaded_predicates_compose_boolean_conditions_without_losing_identity ... ok
+test command_execution::tests::settlement_commands_keep_native_identity_and_enforce_owner_or_operator ... ok
+test command_execution::tests::settlement_building_commands_select_executor_town_and_enforce_owner ... ok
+test command_execution::tests::settlement_nearest_binding_is_bounded_and_preserves_owner_checks ... ok
+test command_execution::tests::settlement_create_refuses_without_authenticated_actor_and_creates_nothing ... ok
+test command_execution::tests::sprint_changes_publish_movement_speed_modifier ... ok
+test command_execution::tests::settlement_founding_and_claiming_autobind_native_residents ... ok
+test command_execution::tests::settlement_transit_commands_check_operators_and_dispatch_console_with_real_changes ... ok
+test command_execution::tests::summon_mule_age_is_retained_despite_no_breeding_offspring ... ok
+test command_execution::tests::summon_rejects_malformed_unsupported_and_duplicate_identity_before_spawn ... FAILED
+test command_execution::tests::security_chat_budget_decays_per_tick_and_is_per_sender ... ok
+test command_execution::tests::summon_uses_executor_position_and_kill_stages_canonical_damage ... ok
+test command_execution::tests::summon_snbt_initializes_native_flags_motion_sheep_age_and_restart_image ... ok
+test command_execution::tests::summon_uses_native_owner_leash_and_exact_saddle_stack_images ... ok
+test command_execution::tests::team_message_aliases_require_membership_and_exclude_locked_recipients ... ok
+test command_execution::tests::time_weather_difficulty_gamerule_and_seed_have_real_mutations ... ok
+test command_execution::tests::the_founded_line_names_only_the_settlement_and_its_revision ... ok
+test command_execution::tests::teleport_uses_executor_relative_origin_for_every_target_and_rejects_multiple_destination ... ok
+test command_execution::tests::worldborder_damage_options_hurt_players_outside_buffer ... ok
+test command_execution::tests::worldborder_commands_update_live_tick_state ... ok
+test command_execution::tests::settlement_build_starts_funded_order_without_touching_blocks_or_stock ... ok
+test command_execution::tests::settlement_layout_follows_a_flooded_then_open_avenue_without_changes ... ok
+test command_execution::tests::vanilla_player_armor_and_regeneration_through_native_tick ... ok
+test command_execution::tests::vanilla_player_combat_numbers_through_native_tick ... ok
+test command_execution::tests::high_random_tick_speed_command_performs_more_work_than_the_old_cap ... ok
+test command_execution::tests::settlement_build_upgrade_owner_command_starts_a_real_blueprint_upgrade ... ok
+
+failures:
+
+---- command_execution::tests::summon_rejects_malformed_unsupported_and_duplicate_identity_before_spawn stdout ----
+
+thread 'command_execution::tests::summon_rejects_malformed_unsupported_and_duplicate_identity_before_spawn' (79485) panicked at crates/mc-core/src/command_execution_tests.rs:2462:9:
+summon cow 2 80 3 {Color:1b}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    command_execution::tests::summon_rejects_malformed_unsupported_and_duplicate_identity_before_spawn
+
+test result: FAILED. 81 passed; 1 failed; 0 ignored; 0 measured; 5509 filtered out; finished in 8.24s
+
+error: test failed, to rerun pass `-p mc-core --lib`

@@ -30,6 +30,9 @@ installs ([ADR 0015](decisions/0015-multiversion-protocol-translation.md)).
   `crates/mc-command-snbt` owns the bounded SNBT value and prefix reader shared
   by command grammars. It depends only on `mc-nbt`; command-specific parsing,
   session checks and authoritative execution stay in `mc-core`.
+  `crates/mc-command-nbt-path` owns NBT path parsing, selection and mutation,
+  command result projection and SNBT feedback. It depends only on `mc-nbt` and
+  `mc-command-snbt`; session checks and authoritative execution stay in `mc-core`.
   `crates/mc-villager` owns the serializable villager value types: kind,
   profession, activity, trade offers and gossip, together with trade-offer
   validation and pricing; runtime tick state and other owner-thread behaviour
