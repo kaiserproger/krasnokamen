@@ -43,12 +43,12 @@ pub enum EntityKind {
 }
 
 /// Hot single-owner contact column: identity, kind, liveness, dimensions and
-/// the timers the contact/motion hot path reads every tick. `#[repr(C)]` keeps
-/// the contact set (`id`, `kind`, `alive`, `half_width`, `height`,
-/// `burn_ticks`) inside the first 64 bytes.
+/// the timers the contact/motion hot path reads every tick. `#[repr(C, align(64))]`
+/// and the 64-byte size keep the contact set (`id`, `kind`, `alive`, `half_width`,
+/// `height`, `burn_ticks`) inside one cache line for every row.
 /// Full [`EntityKind`] is retained here as the sole kind/type authority.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[repr(C)]
+#[repr(C, align(64))]
 pub struct Body {
     /// Change through `EntityStore::set_kind` to retain tick memberships.
     pub kind: EntityKind,
@@ -66,7 +66,8 @@ pub struct Body {
     /// Ticks until this mob may melee again (vanilla `MeleeAttackGoal`).
     pub attack_cooldown: u32,
     /// Tick of the last hit that started hurt invulnerability.
-    pub hurt_at: Option<u64>,
+    /// Zero is no hit; every other value is the hit tick plus one.
+    hurt_at: u64,
 }
 
 /// Cold per-entity state kept out of the hot path.
@@ -798,7 +799,7 @@ impl EntityStore {
             air_supply: 300,
             pickup_delay: cold.pickup_delay,
             attack_cooldown: 0,
-            hurt_at: None,
+            hurt_at: 0,
         });
         self.impulse.push([0.0; 2]);
         self.cold.push(ColdRow {
