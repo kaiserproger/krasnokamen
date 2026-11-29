@@ -12,8 +12,8 @@
 //! and loads chunks through distance two.
 
 use crate::boundary::ChunkPos;
-use crate::command_args::{CommandError, Coord, coord};
 use crate::tick::TickState;
+use mc_command_args::{CommandError, Coord, coord};
 
 /// Owner prefix of persisted forced chunks, shared with `chunk_tickets.dat`.
 pub(crate) const OWNER_PREFIX: &str = "minecraft:forced:";

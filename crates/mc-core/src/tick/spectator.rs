@@ -2,9 +2,9 @@
 use std::sync::Arc;
 
 use super::TickState;
-use crate::command_args::CommandError;
 use crate::command_execution::{self, CommandResult};
 use crate::commands::{Command, Target};
+use mc_command_args::CommandError;
 use mc_domain::{ConnectionId, EntityId};
 
 pub(crate) fn parse(args: &[&str]) -> Result<Command, CommandError> {

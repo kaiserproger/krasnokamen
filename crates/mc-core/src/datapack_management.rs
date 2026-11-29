@@ -128,7 +128,7 @@ fn dispatch(
         ["datapack", "create", id, description] => {
             if permission(state) < 4 {
                 return Err(Failure::Text(
-                    crate::command_args::CommandError::Unknown.message(),
+                    mc_command_args::CommandError::Unknown.message(),
                 ));
             }
             create(state, connection, id, description)

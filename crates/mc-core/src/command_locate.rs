@@ -18,9 +18,9 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, SyncSender, TrySendError};
 
 use crate::boundary::PlayerChange;
-use crate::command_args::CommandError;
 use crate::dimensions::Dimension;
 use crate::tick::TickState;
+use mc_command_args::CommandError;
 use mc_command_feedback::{text, translated};
 use mc_data::Identifier;
 use mc_domain::{ConnectionId, EntityId};

@@ -39,7 +39,7 @@ impl CommandError {
     }
 }
 
-pub(crate) fn coord(word: &str) -> Option<Coord> {
+pub fn coord(word: &str) -> Option<Coord> {
     if let Some(rest) = word.strip_prefix('~').or_else(|| word.strip_prefix('^')) {
         let value = if rest.is_empty() {
             0.0

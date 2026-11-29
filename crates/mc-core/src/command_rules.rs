@@ -5,8 +5,8 @@
 //! net/minecraft/util/datafix/fixes/GameRuleRegistryFix.java (legacy aliases).
 //! The feature-gated max_minecart_speed is deliberately not registered.
 
-use crate::command_args::CommandError;
 use crate::tick::TickState;
+use mc_command_args::CommandError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuleKind {

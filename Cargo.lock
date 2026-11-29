@@ -1830,6 +1830,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "mc-command-args"
+version = "1.0.0-rc.5"
+
+[[package]]
 name = "mc-command-feedback"
 version = "1.0.0-rc.5"
 dependencies = [
@@ -1847,6 +1851,7 @@ dependencies = [
  "mc-blueprint",
  "mc-books",
  "mc-chunk-loader",
+ "mc-command-args",
  "mc-command-feedback",
  "mc-data",
  "mc-domain",

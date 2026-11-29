@@ -195,7 +195,7 @@ fn admitted(state: &mut TickState, connection: ConnectionId) -> bool {
     crate::command_execution::error(
         state,
         connection,
-        crate::command_args::CommandError::Unknown.message(),
+        mc_command_args::CommandError::Unknown.message(),
     );
     false
 }
