@@ -64,6 +64,11 @@ merged as `7621f7903`. Frozen diagnostic `explore-20`, 60 s × A/B/A/B, common `
 4.7194 → 4.0766 ms/tick (−13.62%); A/A spread 6.39%, B/B 7.70%. No wall-time or TPS gain is claimed.
 Scoped section, codec and anti-Xray filters passed 18/9/11. [Receipt](../PerfTickProfile/FINDING.md).
 
+`NextCrateCut` (`worker-kimi`): `423e1a2ceb` moves scheduled-block-tick image values into
+`mc-block-ticks`; queue ownership and execution stay in core. Pushed in `bd28fe089`.
+5,580 core registrations still match; 18 scoped scheduler and 1 conversion test passed.
+The moved serialized types retain their fields and order. [Receipt](../NextCrateCut/RECEIPT.md).
+
 ## D162 (2026-11-29): lanes run scoped tests only
 
 A lane never runs a whole-crate or workspace test suite: `cargo test -p <crate>
@@ -110,24 +115,63 @@ three `ledger promote` runs for the same reason; the rows stay open.
 
 ## Held for a different-vendor review (2026-11-29)
 
-Two completed changes cannot be integrated while only OpenAI agents are available, because
-`docs/RULES.md:68-69` requires a reviewer from another vendor for protocol/persistence work:
+The two changes below are held because their preliminary reviewers and implementers were all OpenAI;
+`docs/RULES.md:68–69` requires a reviewer from another vendor for protocol/persistence work:
 - `styled-names-pending` (core `ee88bbdc2`): styled CustomName across mc-data/mc-core/mc-protocol/mc-edge.
-- `PackReloadFix` (client `31af4a946`): one-line removal of the premature `configure_interaction_tags`
-  in `install_reloaded`; reviewed as technically correct with a real before/after pair, and left in its
-  branch. `docs/AGENT_TESTING.md` edits stay uncommitted there.
+- `PackReloadFix` (client `31af4a946`): removes the premature `configure_interaction_tags` call in
+  `install_reloaded`. The preliminary review verified the unchanged live before/after scene. The fix
+  stays on its branch; the unrelated local `docs/AGENT_TESTING.md` edits are in the main checkout.
 
-Both rows (`ENTITY-STYLED-CUSTOM-NAME-REFUSED`, `ENTITY-NAME-TAG-STYLED-COMPONENT-LOSES-STYLE`,
+All four rows (`ENTITY-STYLED-CUSTOM-NAME-REFUSED`, `ENTITY-NAME-TAG-STYLED-COMPONENT-LOSES-STYLE`,
 `ANVIL-IMPORT-STYLED-CUSTOM-NAME-SILENTLY-DROPPED`, `CLIENT-SERVER-RESOURCE-PACK-PUSH-DECLINED`)
-stay open, and no promote was run for them. Unblocking needs either a DeepSeek/Kimi quota reset or an
-explicit owner exception naming the evidence to accept instead of the other-vendor review.
+stay open. Unblocking requires an eligible different-vendor reviewer or an explicit owner exception.
+D159 assigns Kimi the executor seat; successful Kimi Code refactoring and performance runs do not
+change reviewer eligibility.
 
-## Also held: the cavalry yaw fix
+## Also held: the cavalry yaw candidate
 
-`cavalry-pending` (`cd524ca56`, lane commit `a26ea5a2bd`) is the accepted cavalry repair: 29 sway
-windows on 24 horses → 6 on 4 in the matched field take, 259 → 0 consecutive near-90° windows in the
-direct tick trace, 484 ordinary-turn windows retained. It is **not on main**: `cavalry.rs` adds a
-persisted `Charge.run_out` and changes battle-core, so `docs/RULES.md:68-69` again requires a
-different-vendor review that tonight's provider limits make impossible. The merge was reset out of
-main (`cfc3a1d40` is the published head) and no promote was run for
-`BATTLE-CAVALRY-HORSE-YAW-SWAY`.
+`cavalry-pending` (`cd524ca56`, lane commit `a26ea5a2bd`) reduced sway windows from 29 on 24 horses
+to 6 on 4 in the field take. The direct trace recorded 259 → 0 consecutive near-90° windows, but
+304 → 5 for the wider ≥45° criterion. The fix is **not on main**: `cavalry.rs` adds a persisted
+`Charge.run_out` and changes battle-core, so `docs/RULES.md:68–69` requires a different-vendor
+review. `BATTLE-CAVALRY-HORSE-YAW-SWAY` stays open; its ≥45° symptom remained in the candidate.
+Receipt: `receipts/CavalryYawFix/LEDGER.md` on `cavalry-pending`.
+
+## BENCH-REDDIT-20261129: continuation of the existing benchmark queue
+
+[Status and receipts](BENCH-REDDIT-20261129.md). Preserve the order and owners from the workspace
+`receipts/Stage3/QUEUE-PRESERVED.md:60–63` and `ANNOUNCE-PLAN.md`: **A2** is the controlled local
+server matrix and independent repeats; **A2b** is its separate physical-core scaling curve;
+**A2c** is the laptop-owned WAN matrix; **A3** is the separate 100-player/100,000-active-mob target.
+The remaining Reddit comparison candidates (Pumpkin, Folia, Paper, Fabric+Lithium/FerriteCore,
+possibly Moonrise) stay pending under A2; version and workload equivalence are not yet established.
+No new run or window is booked here, and these items do not replace any current ledger work.
+
+## BENCH-REDDIT-20261129: the benchmark's binding in the current queue
+
+The persistent `receipts/Stage3/QUEUE-PRESERVED.md` is **absent from the current tree**, so the
+binding now lives here and in Main's live todo list, in the same order and with the same status:
+
+1. **A2** — complete the Horizon-method server matrix and independent repeats. *Blocked: the existing
+   reserved measurement windows and owners.* Historical scope is the vanilla/Horizon matrix only.
+2. **A2b** — complete the physical-core scaling curves and repeats. *Blocked: the W3+ scaling windows
+   and the exact candidate measurements.*
+3. **A2c** — complete the separately labelled laptop remote-bot matrix. *Blocked: the external laptop
+   owner; HEADROOM-GO delivered.*
+4. **A3** — prove 100 players and 100k freely roaming mobs at 20 TPS. *Blocked: the existing PerfRoam
+   measurement windows and the shared candidate.*
+
+**Competitors, carried explicitly, and what is actually covered:**
+- **Horizon** (`parallel_tick` off and on): covered by the A2 matrix and by the completed W1 cells.
+- **vanilla 26.3**: covered as the comparison baseline; `vanilla-mixed-100` and
+  `horizon-mixed-50-parallel` are the two cells never run.
+- **Krasnokamen**: has one completed cell (`krasnokamen-mixed-100`, HzServerBots) and is not
+  chunk-equivalent on that pin; the later W1 cells excluded it pending fix pins.
+- **Pumpkin, Folia, Paper, Fabric+Lithium/FerriteCore, Moonrise**: **not covered by A2 or by any
+  receipt.** They are unstarted and need their own harnesses under the identical environment. Naming
+  A2 as covering them would be an overclaim; it does not.
+
+Prerequisites before any of those numbers counts: per-cell displacement/join validity (invalid stays
+invalid), Krasnokamen's missing clientbound chunk batch boundaries (`0x0b`/`0x0c`/`0x2e`), the
+250 GiB disk floor, and the 10-bots-per-address driver limit. Next cells go on pinned, same-window
+workloads, not on reruns of obsolete versions.
