@@ -875,6 +875,32 @@ def check_magma_eye_geometry(probe: ProbeSteps, artifact: Path) -> None:
     probe.check("magma_eye_layers_match", valid)
 
 
+def check_bell_wall_uv(probe: ProbeSteps, artifact: Path) -> None:
+    """Observe the drawn bell and its pinned side-net vertical orientation."""
+    frame, _ = _qa._load_shots(probe, artifact, ("bell-wall",))["bell-wall"]
+    probe.check("bell_block_entity_drawn",
+                (frame.get("entity_extraction") or {}).get("block_entities", 0) >= 1)
+    root_env = os.environ.get("KRASNOKAMEN_CLIENT_ROOT")
+    binary_env = os.environ.get("KRASNOKAMEN_CLIENT_BINARY")
+    probe.check("bell_uv_inputs_available", bool(root_env and binary_env))
+    path = Path(root_env).expanduser().resolve() / "assets/krasnokamen/models/entity/bell.json"
+    raw = path.read_bytes()
+    with Path(binary_env).expanduser().resolve().open("rb") as source, \
+            mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        embedded = data.find(raw) >= 0
+    probe.check("bell_uv_file_matches_running_pin", embedded)
+    cubes = json.loads(raw)["bones"][0]["cubes"]
+    expected_v = ((13, 6), (23, 21))
+    faces = ("right", "front", "left", "back")
+    observed = [[cube.get("faces", {}).get(face) for face in faces] for cube in cubes]
+    probe.report["bell_wall_uv_rectangles"] = observed
+    valid = (len(cubes) == 2 and all(
+        all(rect is not None and (rect[1], rect[3]) == expected
+            for rect in observed[index])
+        for index, expected in enumerate(expected_v)))
+    probe.check("bell_wall_uv_orientation_matches", valid)
+
+
 def check_structure_box(probe: ProbeSteps, artifact: Path) -> None:
     """MODEL-BLOCK-ENTITY-DRAW: a spectator's structure block draws its received wire box.
 

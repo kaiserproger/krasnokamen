@@ -1391,6 +1391,15 @@ SCENARIOS: dict[str, Scenario] = {
         proves="the captured cube draws its eyes and the pin embeds eight one-pixel layers and the four-pixel core",
         limits="the exploratory control also draws eyes; the row assertion checks pinned layer geometry, not a missing-eye claim",
     ),
+    "native-bell-wall-uv": _entry(
+        id="native-bell-wall-uv", summary="A drawn bell uses the corrected wall UV orientation",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-bell-wall-uv", requires=("xvfb",),
+        sources=("tools/harness/bell_wall_uv_scene.json", "tools/harness/backends/scene_shot_checks.py"),
+        fixture="private native client, one placed bell at a fixed position and camera",
+        proves="the pin embeds the bell rig whose body and rim side UV rectangles have the specified V orientation",
+        limits="the assertion is a pinned-rig UV observation, not a native-versus-Java pixel parity check",
+    ),
     "native-element-emission": _entry(
         id="native-element-emission", summary="A model element's light_emission draws full-bright at night",
         owner="core:harness", evidence="graphical", profile="scene-shot",
