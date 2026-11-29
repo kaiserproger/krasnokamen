@@ -1,0 +1,12 @@
+[[bug]]
+id = "CIV-SEED24-CERTIFIED-FARM-UNSTAFFED"
+title = "A settlement with Storage leaves its certified farm unstaffed because extraction takes the available adult."
+area = "gameplay"
+repro = "cargo"
+severity = "major"
+status = "open"
+source = "Seed 24 ended with a certified farm, 27 mature crops and no Farmer (receipts/CivBirthProof/FINDING.md). The staffing mechanism is reproduced independently in receipts/FarmStaffing/FINDING.md."
+failing_first = "reported"
+regression = ["cargo:mc-core:settlements::allocator::tests::certified_farm_gets_a_farmer_and_stocks_harvest_before_extraction"]
+fix_commit = "patch:a67ad09873fe6d10b5035ab7d96578ea956d9d16bd9a3c39812c445a2c630298"
+repro_check = "On e2db5579872e plus the unmodified regression, allocator_tests.rs:1209 fails: the available adult claims the certified lumber camp at [3,201,1], not the farm at [3,201,4]. See receipts/FarmStaffing/FINDING.md."

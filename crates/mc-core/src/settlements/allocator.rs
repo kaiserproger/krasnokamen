@@ -1314,11 +1314,14 @@ fn acquire(
         if let Some(settlement) = v.settlement {
             super::buildings::follow_moved_stations(state, settlement, &cache.chunks);
         }
+        let mut has_storage = false;
+        let mut farm_claimed = false;
         if let Some(record) = v.settlement.and_then(|id| state.settlements.get(id)) {
             // Storage is a destination, not a replacement for extraction.
             // Keep staffing the certified resource slots after it is built.
             for building in record.buildings.values() {
                 let Some(profession) = building.kind.profession() else {
+                    has_storage |= building.kind == super::buildings::BuildingKind::Storage;
                     continue;
                 };
                 if (traded(v)
@@ -1352,15 +1355,22 @@ fn acquire(
                                 id,
                             )
                     }) && scope_allows(scope, poi.pos)
-                        && !cache.claimed(owner, poi)
                     {
-                        cache.candidates.push((distance(pos, centre(poi.pos)), poi));
+                        if cache.claimed(owner, poi) {
+                            farm_claimed |= profession == Profession::Farmer;
+                        } else {
+                            cache.candidates.push((distance(pos, centre(poi.pos)), poi));
+                        }
                     }
                 }
             }
         }
+        // Bootstrap needs extraction first. After Storage is certified, give
+        // the first farm priority, not extra slots once one is claimed.
+        let prefer_farm = has_storage && !farm_claimed;
         cache.candidates.sort_unstable_by(|a, b| {
             let resource = |poi: Poi| match poi.kind {
+                PoiKind::Job(Profession::Farmer) if prefer_farm => 3,
                 PoiKind::Job(Profession::Lumberjack) => 2,
                 PoiKind::Job(Profession::Miner) => 1,
                 _ => 0,

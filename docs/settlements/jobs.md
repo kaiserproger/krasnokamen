@@ -16,7 +16,7 @@ See [construction and certification](construction.md), [production](production.m
 ## Allocating jobs
 
 - Jobless adults claim a reachable free workstation at any time of day, as vanilla `AcquirePoi`/`AssignProfessionFromJobSite` do; the search keeps its bounded cadence. Work itself follows the day ticks **2000–8999**, but a claimer walks to its workstation in the Idle period too (vanilla `GoToPotentialJobSite` runs in Idle, Work and Play) and takes the profession on arrival. Nitwits do not work. Unbound villagers can acquire ordinary workstations within 48 blocks; bound residents acquire only free slots in certified production buildings. Certification and upgrades make slots available to the normal allocator.
-- The allocator prioritizes reachable lumberjack and miner slots over other jobs, including after storage is built. An unreachable candidate does not permanently block other choices.
+- Once a settlement has certified Storage, the allocator prioritizes a reachable certified Farmer slot if no farm slot is claimed. Otherwise reachable lumberjack and miner slots take precedence over other jobs. An unreachable candidate does not permanently block other choices.
 - Bound farmers, shepherds, miners, lumberjacks, builders and soldiers look for slots matching their retained profession. Traded villagers also keep their profession; other eligible adults can retarget. Destroyed or claimed workstations release a job claim, but an unloaded workstation alone does not.
 - A bound resident with an uncertified remembered job releases the claim while retaining profession and offers. Certify a matching building around the workstation to make its slots available.
 

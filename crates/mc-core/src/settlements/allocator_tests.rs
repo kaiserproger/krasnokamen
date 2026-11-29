@@ -1148,6 +1148,80 @@ fn claimed_village_with_storage_assigns_its_free_adult_to_forestry_before_worksh
     );
 }
 
+#[test]
+fn certified_farm_gets_a_farmer_and_stocks_harvest_before_extraction() {
+    use crate::settlements::buildings::{BuildingKind, certify};
+    use mc_script::ScriptWorldBounds;
+
+    let (mut state, settlement, _) = crate::settlements::construction::tests::fixture();
+    let composter = block(&state, "minecraft:composter", &[]);
+    let workstation = block(&state, "minecraft:crafting_table", &[]);
+    let farmland = block(&state, "minecraft:farmland", &[("moisture", "7")]);
+    let ripe = block(&state, "minecraft:carrots", &[("age", "7")]);
+    let young = block(&state, "minecraft:carrots", &[("age", "0")]);
+    let farm_job = BlockPos { x: 3, y: 201, z: 4 };
+    let crop = BlockPos { x: 4, y: 201, z: 3 };
+    state
+        .world
+        .set_block(farm_job.x, farm_job.y, farm_job.z, composter);
+    state.world.set_block(crop.x, crop.y - 1, crop.z, farmland);
+    state.world.set_block(crop.x, crop.y, crop.z, ripe);
+    state.world.set_block(3, 201, 1, workstation);
+    state.world.fold_overlay();
+
+    for (kind, min, max) in [
+        (BuildingKind::Storage, [0, 200, 0], [2, 203, 2]),
+        (
+            BuildingKind::Workshop(Profession::Farmer),
+            [3, 200, 3],
+            [5, 203, 5],
+        ),
+        (BuildingKind::LumberCamp, [3, 200, 0], [5, 203, 2]),
+    ] {
+        certify(
+            &mut state,
+            settlement,
+            kind,
+            ScriptWorldBounds::new(min, max).unwrap(),
+        )
+        .unwrap();
+    }
+    let worker = villager(&mut state, [3.5, 201.0, 2.5]);
+    let entity = state.entities.body(worker).id;
+    crate::settlements::bind(&mut state, settlement, entity).unwrap();
+    let carrot = crate::villager::harvest::item_id(&state, "carrot").unwrap();
+    let mut replanted = false;
+    let mut stored = false;
+    for _ in 0..1_500 {
+        replanted |= step(&mut state)
+            .blocks
+            .iter()
+            .any(|change| change.position == crop && change.state == young);
+        stored = state.block_entities[&(1, 201, 1)]
+            .slots
+            .iter()
+            .any(|stack| stack.item_id == carrot && stack.count > 0);
+        if replanted && stored {
+            break;
+        }
+    }
+    let worker = state.entities.row(worker).villager.as_ref().unwrap();
+    assert_eq!(
+        worker.job_site,
+        Some(farm_job),
+        "the available adult must claim the certified farm, not the nearer lumber camp"
+    );
+    assert_eq!(worker.data.profession, Profession::Farmer);
+    assert!(
+        replanted,
+        "the Farmer must harvest and replant the mature crop"
+    );
+    assert!(
+        stored,
+        "the certified Storage chest must receive the harvest"
+    );
+}
+
 fn far_workshop_fixture() -> (TickState, SettlementId, EntitySlot, BlockPos) {
     let mut state = test_state();
     let chunks = (1..=4).map(|x| (ChunkPos { x, z: 0 }, 0)).collect();
