@@ -688,9 +688,10 @@ class LedgerRegistrationTests(unittest.TestCase):
         fingerprint = pin.ledger_fingerprint(candidate)
         # One file per (binary, tree) pair: a python-only fix cites the same server binary for the
         # candidate and its reverted control tree, so a per-binary name would drop one of them.
-        recorded = json.loads((registry / f"{sha}-{fingerprint['sha256']}.json").read_text())
+        name = f"{sha}-{fingerprint['head']}-{fingerprint['sha256']}.json"
+        recorded = json.loads((registry / name).read_text())
         self.assertEqual(recorded, {"sha256": sha, "tree": {"head": fingerprint["head"], "sha256": fingerprint["sha256"]}})
-        self.assertEqual(sorted(path.name for path in registry.glob("*.json")), [f"{sha}-{fingerprint['sha256']}.json"])
+        self.assertEqual(sorted(path.name for path in registry.glob("*.json")), [name])
         accepted = self.probe(candidate, sha)
         self.assertEqual(accepted.returncode, 0, accepted.stderr)
         self.assertEqual(accepted.stdout.strip(), sha)

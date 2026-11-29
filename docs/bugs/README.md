@@ -111,9 +111,12 @@ and its `mixed-version.json` records that assertion as false.
 `regressions-client` never builds a release server. Run
 `<work>/solaris/tools/dev/pin-release <tree>` first: the gate discovers a
 server manifest in `<work>/pins/`, or uses `KRASNOKAMEN_SERVER_BINARY` when
-explicitly supplied. It checks the manifest, executable SHA-256 and that pin's
-`.analysis/ledger-builds/<sha256>-<tree sha256>.json` registration against the tested tree's
-`tree_fingerprint`. `KRASNOKAMEN_LEDGER_ROOT` selects the registry root when a
+explicitly supplied. It matches the manifest's HEAD and `diff_sha256` to the
+tested working tree, checks the executable's SHA-256, and independently checks
+its `.analysis/ledger-builds/<sha256>-<head>-<diff>.json` registration against
+the tested tree's ledger `tree_fingerprint`. Byte-identical control and restore
+binaries still need separate manifests for their respective trees.
+`KRASNOKAMEN_LEDGER_ROOT` selects the registry root when a
 control pin was registered there. A missing, unregistered or mismatched pin
 fails closed and names the exact `pin-release` command. A negative control
 needs its own reverted-tree pin, never the candidate's. The receipt retains

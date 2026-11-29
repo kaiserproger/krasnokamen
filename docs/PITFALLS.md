@@ -325,6 +325,11 @@ absent); `touch crates/*/src/main.rs` to force a rebuild created empty bin
 targets (E0601) and an empty `crates/xtask/src/lib.rs`. A gate counts only for
 the binary, plugin package and content it ran. Check: the receipt names the
 server binary's path and SHA-256, and it matches the pin you meant.
+Byte-identical server pins can describe different harness trees: the Loader
+promotion's reversed Python and clean restore shared the executable digest and
+build-input hash. The restore ran in the clean tree but cited the sorted-first
+control manifest. Check the manifest's HEAD and `diff_sha256` separately from
+the ledger fingerprint; the two hashes represent untracked files differently.
 For promotions sharing a frozen candidate, finish all promotions before making
 a commit in that worktree: even a docs-only commit changes HEAD. If one
 promotion has already been committed, use a new branch at the recorded

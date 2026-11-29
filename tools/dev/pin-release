@@ -84,7 +84,7 @@ def provenance(top: Path) -> dict:
     """HEAD plus a hash of the uncommitted changes (`git diff HEAD --binary`, untracked files included)."""
     head = str(w.git(top, "rev-parse", "HEAD"))
     tree, untracked = w.working_state(top)
-    diff = w.git(top, "diff", "--binary", "--no-ext-diff", "--no-textconv", "--no-color", "HEAD", tree, binary=True)
+    diff = w.pin_diff(top, head, tree)
     diff_sha = w.sha256_bytes(diff)
     return {
         "head": head, "tree": tree, "diff_sha256": diff_sha, "dirty": bool(diff), "untracked_files": len(untracked),

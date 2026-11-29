@@ -150,6 +150,11 @@ def working_state(tree_dir, include_untracked: bool = True) -> tuple[str, list[s
     return tree, untracked
 
 
+def pin_diff(top: Path, head: str, tree: str) -> bytes:
+    """The exact Git diff hashed into a pin-release manifest."""
+    return git(top, "diff", "--binary", "--no-ext-diff", "--no-textconv", "--no-color", head, tree, binary=True)
+
+
 def diff_between(cwd, old: str, new: str) -> bytes:
     """Binary-safe, rename-free unified diff old..new with a/ b/ prefixes (what `git apply` expects)."""
     return git(
