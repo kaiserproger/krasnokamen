@@ -14,11 +14,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::{CoreConfig, CoreError};
 use crate::tick::TickState;
-
-/// Durable dedup storage is bounded across all owners. Existing receipts are
-/// never evicted: a late duplicate remains authoritative even at the cap.
-pub(crate) const MAX_OPERATION_RECEIPTS: usize = 65_536;
-
 mod builds;
 pub(crate) use builds::*;
 mod events;
@@ -266,10 +261,6 @@ impl PluginState {
             .get(owner)?
             .get(id)
             .map(|receipt| &receipt.outcome)
-    }
-
-    pub(crate) fn receipt_count(&self) -> usize {
-        self.receipts.values().map(BTreeMap::len).sum()
     }
 
     pub(crate) fn version(&self, owner: &str, key: &str) -> Option<u64> {
@@ -861,11 +852,6 @@ fn operation_precheck(
     {
         return Some(ScriptOperationOutcome::rejected(
             ScriptOperationFailure::StaleRevision,
-        ));
-    }
-    if request.operation_id().is_some() && state.plugins.receipt_count() >= MAX_OPERATION_RECEIPTS {
-        return Some(ScriptOperationOutcome::rejected(
-            ScriptOperationFailure::Capacity,
         ));
     }
     if request.operation_id().is_some()
