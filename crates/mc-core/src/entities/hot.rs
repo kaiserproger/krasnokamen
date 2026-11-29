@@ -41,14 +41,11 @@ pub(crate) struct HotRow {
 impl Body {
     #[must_use]
     pub fn hurt_at(&self) -> Option<u64> {
-        self.hurt_at.checked_sub(1)
+        self.hurt_at
     }
 
     pub fn set_hurt_at(&mut self, tick: Option<u64>) {
-        self.hurt_at = tick.map_or(0, |tick| {
-            tick.checked_add(1)
-                .expect("entity hurt tick must be below u64::MAX")
-        });
+        self.hurt_at = tick;
     }
 }
 
