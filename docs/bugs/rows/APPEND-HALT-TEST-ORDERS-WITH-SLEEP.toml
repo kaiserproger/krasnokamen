@@ -8,11 +8,23 @@ source = "mc-core lib gate in wt/IntegB (.analysis/validation/20261120T033845-te
 repro = "cargo"
 regression = ["cargo:mc-core:core::native_checkpoint_crash_tests::append_failure_halts_tick_without_waiting_for_native_commit"]
 failing_first = "reported"
-fix_commit = "de1a323b435c304dc84450fc2f48b8133bb8f9cf"
-repro_check = "The held-commit barrier replaced the original sleep; de1a323b4 only joins the journal after the checkpoint ACK, preventing a detached teardown panic. See receipts/TestOnlyControls/LEDGER.md: reversing exactly de1a323b4 on ba7e82e635b9 passed; independently making the production journal continue after an append error failed at the existing halt assertion (line 802); restoring passed. That assertion is outside the join hunk and does not test the teardown race. No test-only promotion controls are registered."
-# Rejected route (Main, 2026-11-28): a patch that deletes `let work_rx = work_rx;` is not a control.
-# That line exists before the fix too (`git show de1a323b4^:crates/mc-core/src/core/journal.rs` line
-# 720) and on HEAD (journal.rs:793), so removing it injects a new defect instead of reversing the
-# fix. A red run from it proves nothing about this row's teardown/ordering symptom. The row stays
-# open until a test compiles on the real pre-fix tree and fails at its own assertion.
+# The actual sleep pre-image is 49c45c0ab^ (b3f045390): if the journal has not
+# processed the first queued Append by the time the test arms its failure hook,
+# that Append fails, the queued Checkpoint is dropped, and done_rx.recv() sees
+# RecvError at the final assertion. The reported run observed that RecvError;
+# it was a dirty historical tree, not an exact fix reversal.
+#
+# 49c45c0ab replaced the sleep with a commit-start signal; cbfe09803 made it a
+# held-commit barrier and a114070ee removed the latency assertion. The barrier
+# is already present in de1a323b4^ (1ebab9268). de1a323b4 only adds a journal
+# join after all assertions, so its exact reverse cannot restore the sleep.
+# That reverse ran green on ba7e82e635b9 (receipts/TestOnlyControls/LEDGER.md,
+# control A). Control B's append-error return-to-continue mutation failed at
+# the pre-existing halt assertion, not at the checkpoint ACK or the join.
+#
+# The ordering repair is test-only, including cfg(test) hooks in production
+# files. There is no production pre-image for the sleep race to reverse or
+# defect patch for it under the test-only promotion rule. Removing
+# `let work_rx = work_rx;` would invent a new bug: both historical trees have
+# that line. Do not register either mutation as a control or promote the row.
 
