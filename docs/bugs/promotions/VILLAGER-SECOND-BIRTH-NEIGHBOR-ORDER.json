@@ -1,0 +1,59 @@
+{
+  "id": "VILLAGER-SECOND-BIRTH-NEIGHBOR-ORDER",
+  "verdict": "promoted",
+  "fix_commit": "patch:f15a77dcadefcf902c2e5bde64017415964addfc447b9faa4486dba551623018",
+  "fix_commit_full": "patch:f15a77dcadefcf902c2e5bde64017415964addfc447b9faa4486dba551623018",
+  "promoted_at": "2026-11-29T09:27:58+00:00",
+  "tree_head": "c1ef4534508c80dbd7a8cbf6282dbca176e47389",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "fc60ceaef86660dd94ebee2d7a228342295357cf75a501f095a4cae4c7381fc0",
+  "control_tree_head": "c1ef4534508c80dbd7a8cbf6282dbca176e47389",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "f15a77dcadefcf902c2e5bde64017415964addfc447b9faa4486dba551623018",
+  "reversed_files": [
+    "crates/mc-core/src/villager/brain/social.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:villager::brain::tests::breeding_tests::sixth_resident_can_initiate_the_second_birth": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/villager/breeding_tests.rs",
+        "line": 284,
+        "error": "panic",
+        "class": "assertion"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:villager::brain::tests::breeding_tests::sixth_resident_can_initiate_the_second_birth": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11176,
+      "after": 11176,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/MainCourtshipPromote/.analysis/validation/20261129T091902-ledger-promote-3cn14dwb"
+}
