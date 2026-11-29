@@ -66,6 +66,18 @@ collection into village storage, and funding the unchanged House bill. The
 same furnace can still supply active stone construction. No new live seed-24
 result is claimed.
 
+Active construction bills now derive their smelted-stone demand and reserve the
+bill's fuel (`SPAININTEG-F3-CONSTRUCTION-SUPPLY`, promoted 2026-11-29 with the
+real-client scene `native-f3-construction-supply`: eight stone observed smelted
+for an active bill, none on the reversed control). Courtship no longer excludes
+every lower-indexed resident as a partner, which is what stopped a village's
+second birth (`VILLAGER-SECOND-BIRTH-NEIGHBOR-ORDER`, promoted with the
+`sixth_resident_can_initiate_the_second_birth` regression); no live second birth
+has been observed, and the civilization gate's single 5 → 6 was a first birth
+the pre-fix tree also produced. Paid resident construction again finishes the
+Spanish blueprints (`SPAININTEG-F5-BREAKS-PAID-RESIDENT-CONSTRUCTION`: the
+detached builder's carry read no longer answers NotFound).
+
 ## Coverage by client
 
 What each client can be asked for today. `yes`: works; `part`: works with the
