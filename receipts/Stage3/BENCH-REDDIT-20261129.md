@@ -1,65 +1,63 @@
-# BENCH-REDDIT-20261129 — status of the owner-promised server comparison
+# BENCH-REDDIT-20261129 — reconciliation of every recorded comparison wave
 
-Owner asked for a comparison of Krasnokamen against Horizon, Pumpkin, vanilla, Folia, Paper,
-Fabric+Lithium/FerriteCore and possibly Moonrise, and noted that comparisons had started and stopped
-somewhere. This note records where they stopped, what is still undone, and how that work fits the
-existing queue. No new benchmark run was started for this note.
+Owner asked for Krasnokamen compared with Horizon, Pumpkin, vanilla, Folia, Paper,
+Fabric+Lithium/FerriteCore and possibly Moonrise, and asked where that stopped. This revision
+supersedes the first version of this note, which wrongly implied a single wave and treated
+"endpoint displacement not demonstrated" as "bots never moved". No new cells were run for it, and no
+old cells should be rerun just to fill the table: the next measurements belong on pinned, same-window
+workloads once validity is established.
 
-## Where it stopped: `receipts/HzBenchW1/`
+## The three recorded waves
 
-The only completed comparison wave is **W1** (`receipts/HzBenchW1/REPORT.md`, `CONFIG.md`, 92 files of
-raw receipts). It compares **vanilla 26.3 against Horizon** with `parallel_tick` false/true, at 50 and
-100 bots, in mixed and explore scenarios, with identical seeds, view/simulation distance 10, heap
-4 GiB, CPU quota 1600%, 12 GiB cap, and pinned CPU sets for server and bots. Every cell carries its
-own command, per-bot positions, samples and lifetime RSS.
+| Wave | What actually completed | Why it stopped | Validity today |
+|---|---|---|---|
+| **HzServerBots** (2026-11-15, LAN) | `krasnokamen-mixed-100`: 100/100 bots joined, 300/300 samples, 65.015 s warm-up, all 60 walk bots and 1/20 explore bots displaced; `krasnokamen-mixed-1` also completed with byte-identical canonical samples. | The session stopped **before the vanilla and Horizon controls** and before the remaining matrix and the physical-core scaling curve. Its handoff records that no benchmark process was left running. | The Krasnokamen pin of that day is **not chunk-equivalent**: chunk batch start/finished boundaries are absent, so its received-chunk rate is not the same work as the other servers'. A completed cell, but not a comparable one. |
+| **HzBenchW1** (later on 2026-11-15, LAN) | Vanilla 26.3 vs Horizon (`parallel_tick` off/on) at 50 and 100 bots, mixed and explore, identical seed/distances/heap/CPU sets, raw receipts per cell. | `vanilla-mixed-100` never started: the exclusive lane waited and its 1200 s deadline expired. `horizon-mixed-50-parallel` was not started: under 12 minutes remained after the final drain. Krasnokamen was excluded from these cells pending fix pins, with only an unverified config plan in `CONFIG.md`. | Every measured cell is marked invalid: displacement was not demonstrated for a large share of bots, and `vanilla-explore-100` ended in a vanilla watchdog kill on a 60-second tick. **"Not demonstrated" is not "bots never moved"** — it is an unproven measurement, possibly an artefact of respawns, teleports or identical endpoints after a loop. No cross-server conclusion exists. |
+| **HzRemoteBots / W2** (internet and Wi-Fi, explicitly **not comparable to LAN**) | Two-bot smokes on all three servers with `/tick query`, joins, chunk receipts and clean exits; several specific defects found (an auth-read race in the bot patch, the chunk batch-boundary gap). | The initial 247.07 GiB preflight was below the 250 GiB floor; `HEADROOM-GO` restored 260.41 GiB and W2 resumed at 19:14. Krasnokamen r1/retry1 and vanilla r1 never reached ready while waiting for `-x`; both Horizon modes reached bot 11 and hit the server's 10-per-address limit. The campaign ended at 20:55 without repeats. | Five invalid attempts, no valid timing. W9 needs an available exclusive lane and a solution for the source-address limit (`HzRemoteBots/REPORT.md:47–54`). |
 
-**No valid cross-server conclusion exists from that wave.** Every measured cell is marked *invalid*:
-most because a large share of bots never demonstrated endpoint displacement (up to 52 of 100 in
-`horizon-explore-100`, 7 of 80 in the mixed cells), and `vanilla-explore-100` because the vanilla
-watchdog killed the server on a 60-second tick. The report itself says not to compare raw tick numbers
-as equal work until chunk rates and validity are compared.
+No comparable Krasnokamen result against Pumpkin, Folia, Paper, Fabric+Lithium/FerriteCore or
+Moonrise was found in these waves. The retained W1 driver already includes Paper, Fabric+Lithium
+and Pumpkin setup (`HzBenchW1/server_bench_w1.py:262,275,322–341`); audit and reuse that infrastructure
+rather than starting from scratch. Horizon's upstream 2026-10-31 Pumpkin comparison ran on an EPYC
+7662 with different pins and no Krasnokamen: it is a reference, not a cell in this matrix. Folia,
+FerriteCore and optional Moonrise still need a pinned version and compatibility check.
 
-Two cells never ran at all:
-- `vanilla-mixed-100`: the exclusive lane waited for other commands and its 1200 s outer deadline
-  expired before the driver started — no measurement exists.
-- `horizon-mixed-50-parallel`: not started, fewer than 12 minutes remained after the final drain.
+## The actual stopping reasons, not a narrative
 
-**Krasnokamen was deliberately excluded from W1** pending fix pins. `CONFIG.md` records only a
-source-based, unverified plan for the settings it would need (`gamemode`, `force-gamemode`,
-`allow-flight`, `pvp`, seed, distances, online-mode), explicitly marked "not runtime verified".
+- The **Krasnokamen cell completed** in HzServerBots and then the *session* ended before the controls
+  and the curve; it was not abandoned for being unmeasurable, but its pin was not chunk-equivalent.
+- The **Horizon/vanilla cells** were lost to an exclusive-lane timeout and to the clock, and the
+  measured ones are invalid as measurements, not as servers.
+- **W2** resumed after the disk-floor preflight; three attempts never reached host readiness and
+  two hit Horizon's server-side address limit before warm-up. The allotted window then ended.
 
-**Pumpkin, Folia, Paper, Fabric+Lithium/FerriteCore and Moonrise do not appear anywhere in the
-receipts**: they were promised but never reached, and there is no second wave (`W2`) in the tree.
+## What is still to do, and where it already lives
 
-## What is actually left, in order
+The persistent queue already owns every one of these items; none of them is new, and none of them
+displaces the current ledger-closing work.
 
-1. **Make the measurement valid before adding servers.** The dominant defect in W1 is bots that never
-   move: without demonstrated displacement, a TPS/MSPT/RSS number measures an idle server, not a
-   loaded one. Any new wave needs the bot-driver's displacement check to pass *before* its numbers are
-   recorded as a result, and an invalid cell must stay marked invalid rather than becoming a datapoint.
-2. **Run the two missing W1 cells** (`vanilla-mixed-100`, `horizon-mixed-50-parallel`) in an
-   authorized quiet window, since the first was lost to a lane timeout and the second to the clock.
-3. **Add Krasnokamen on a current fix pin**, validating each setting in `CONFIG.md`'s unverified plan
-   on the actual pin first (game mode enforcement, airtime exemption, pvp, seed, distances,
-   online-mode). Its inclusion must not reuse the old exclusion as a silent non-result.
-4. **Only then add the other servers** (Pumpkin, Folia, Paper, Fabric+Lithium/FerriteCore, Moonrise)
-   under the identical environment, with versions, configs, repeats, errors and limits recorded per
-   cell. Their harnesses do not exist in this tree and have to be built; that is new work, not a
-   continuation.
+- **A2** (`receipts/Stage3/QUEUE-PRESERVED.md:60`): complete the Horizon-method server matrix and the
+  independent repeats — blocked on the existing reserved measurement windows and owners.
+- **A2b** (`:61`): complete the physical-core scaling curves and repeats — blocked on the W3+ scaling
+  windows and the exact candidate measurements.
+- **A2c** (`:62`): complete the separately labelled laptop remote-bot matrix — external laptop-owned
+  W2, with HEADROOM-GO already delivered, awaiting its actual owner.
+- **A3** (`:63`): prove 100 players and 100k freely roaming mobs at 20 TPS — blocked on the existing
+  PerfRoam measurement windows and the shared candidate.
 
-## Fit with the existing queue
+Prerequisites before any of those numbers means anything, in order:
 
-This is **not** started as a new foreground task and does not displace the open-ledger work. The
-current queue is closing bug-ledger rows; the pieces of the benchmark that touch it are:
+1. **Establish validity per cell**: displacement and join evidence must be demonstrated, and an
+   invalid cell stays marked invalid instead of becoming a datapoint. Where displacement was merely
+   not demonstrated, re-measure the check rather than concluding the bots were idle.
+2. **Verify equivalent chunk delivery on the selected pins.** In the retained pre-fix Krasnokamen
+   smoke, chunk-with-light (`0x2e`) arrived but batch boundaries (`0x0b`, `0x0c`) and ACKs did not.
+   Verify current batch/ACK behaviour and distinguish received chunks from generated work.
+3. **Use the current host headroom and authorized quiet window.** For the separate WAN matrix, the
+   server-side per-address limit must permit the intended cohort before timing starts.
+4. **Run the next cells on pinned, same-window workloads**, with readiness, acknowledged activity,
+   TPS/MSPT, RSS, configuration, provenance, repeat counts and failure limits preserved. Keep the
+   historical unrun cells as unrun; no obsolete-version rerun or new window is scheduled here.
 
-- the bot drivers and their displacement/validity checks (`tools/harness`, `mc-test-harness`
-  player-scale bots), which several lanes already exercise for real-client receipts;
-- the performance program (D161), whose `PerfTickProfile` and `PerfObservationBatch` lanes measure
-  tick hotspots on this same host — any benchmark window must be coordinated with them so the two
-  never claim the same quiet window;
-- the exclusive-lane rule that already cost `vanilla-mixed-100` its run: benchmark cells need an
-  owner-dated `-x` window, and none is granted tonight, so no cell was started here.
-
-When a window and a valid bot driver exist, the next concrete step is item 2 (the two missing W1
-cells), not a fresh comparison from zero. The other servers' harnesses are a separate, larger work
-item and are recorded here as not started rather than implied to exist.
+Tonight's ledger queue continues independently; the only shared resource is the exclusive measurement
+window, which the benchmark does not have.
