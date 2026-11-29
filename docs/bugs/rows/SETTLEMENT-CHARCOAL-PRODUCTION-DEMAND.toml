@@ -7,7 +7,7 @@ severity = "major"
 status = "open"
 source = "CivPlanner seed-24 trace (receipts/CivPlanner/FINDING.md): the village could not fund House lamps. Diagnosed and fixed by CharcoalSupply (receipts/CharcoalSupply/FINDING.md): `settlements/construction.rs:3199-3231` asked the grid proof for an extraction profession rather than a furnace product, and `registry.rs:35-89` admitted only raw iron and cobblestone as autonomous furnace inputs, so charcoal was only ever a preferred fuel, never a product. The missing production arm predates F3."
 regression = ["cargo:mc-core:settlements::construction::smelting_tests::autonomous_house_lamps_use_collected_charcoal_without_starving_stone"]
-fix_commit = "patch:117593f710abb5ff0dfeefa50adad3337b0a983a286e083bd17a6fadc47fba1b"
+fix_commit = "patch:dc16ae964a63828410cd476ccb53fc5def3652d54c07d5c16c3ff8b2f713cd5f"
 repro_check = "Pre-fix base plus the regression: exit 101, 0 charcoal where 1 was expected. Fix plus the unchanged regression: exit 0, one charcoal collected and one stone alongside it in the masonry fixture, with the House fully funded. Follow-up review amendments 813fc0d939 (receipts/CharcoalSupply/REVIEW-sol.md findings) add three further controls, all red before and green after: stone fuel starved by charcoal, furnace input stranded across a restart, and custom charcoal-based items falsely counted toward the target. Scoped suites: 47 smelting tests, 23 construction-crafting tests, 13 construction-smelting tests green. No civilization-gate retry is claimed."
 failing_first = "reported"
 
