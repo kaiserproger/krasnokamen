@@ -861,6 +861,23 @@ def check_pig_saddle(probe: ProbeSteps, artifact: Path) -> None:
     probe.check("pig_saddle_drawn", saddles[0] < 100 and saddles[1] > 300)
 
 
+def check_pig_silhouette(probe: ProbeSteps, artifact: Path) -> None:
+    """The side-on pig's head rises above its horizontal torso in this fixed view."""
+    frame, image = _qa._load_shots(probe, artifact, ("pig-side",))["pig-side"]
+    probe.check("pig_side_camera_at_fixture", all(
+        abs(a - b) < 0.01 for a, b in zip(frame["camera_position"], (1000.5, 161.62, 1002.0))
+    ) and abs(frame["yaw"]) < 0.01 and abs(frame["pitch"] - 20.0) < 0.01)
+    pink = lambda r, g, b: r > 120 and r > g + 25 and r > b + 25
+    head_box = (730, 295, 805, 310)
+    body_box = (550, 350, 700, 430)
+    head = sum(1 for pixel in image.crop(head_box).getdata() if pink(*pixel))
+    body = sum(1 for pixel in image.crop(body_box).getdata() if pink(*pixel))
+    probe.report["pig_side_head_pixels"] = head
+    probe.report["pig_side_body_pixels"] = body
+    probe.check("pig_side_body_visible", body > 5000)
+    probe.check("pig_head_above_torso", head > 800)
+
+
 def player_head_skin_pack(artifact: Path) -> Path:
     """An authored offline Steve skin: cyan base, opaque magenta hat with a face window."""
     from PIL import Image, ImageDraw

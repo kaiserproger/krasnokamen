@@ -1337,6 +1337,15 @@ SCENARIOS: dict[str, Scenario] = {
         proves="terracotta neck pixels are visible above the pot body in the captured frame",
         limits="one placed pot and one camera; the neck's exact shape and other surfaces are not asserted",
     ),
+    "native-pig-silhouette": _entry(
+        id="native-pig-silhouette", summary="A side-on pig's head rises above its torso",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-pig-silhouette", requires=("xvfb",),
+        sources=("tools/harness/pig_silhouette_scene.json", "tools/harness/backends/scene_shot_checks.py"),
+        fixture="private native client, one stationary pig seen side-on at a fixed position and camera",
+        proves="the drawn head reaches above the torso in the fixed view",
+        limits="one pig and camera; exact body proportions and animation are not asserted",
+    ),
     "native-element-emission": _entry(
         id="native-element-emission", summary="A model element's light_emission draws full-bright at night",
         owner="core:harness", evidence="graphical", profile="scene-shot",
