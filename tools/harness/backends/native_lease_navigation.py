@@ -168,12 +168,13 @@ def run(steps: ProbeSteps, origin: tuple[int, int, int]) -> None:
         current = _controller(b)
         steps.check("replacement_writer_retained", current.get("active") is True
                     and current.get("controller") == replacement.get("controller"))
-        steps.check("replacement_input_retained", "forward" in b.call_tool("minecraft_observe")["inputs"]["held"])
-        # A UI intent consumes the UI state's pending release (`UiState::execute`), but opening a
-        # screen releases gameplay input on BOTH clients by design (restore receipt
-        # 20261124T131141-native-v2-lease-navigation-oelqyuq9: the held key is gone on the fixed
-        # client too), so an open/close pair cannot carry this row's control. The step was removed
-        # again; the row stays open with that finding instead of a non-discriminating assertion.
+        screen_before = b.call_tool("minecraft_observe").get("screen")
+        # F1 executes an ordinary UI intent without opening or closing a screen.
+        b.call_tool("minecraft_press_inputs", {"keys": ["key.keyboard.f1"], "ticks": 1, "hold": True})
+        b.call_tool("minecraft_press_inputs", {"keys": ["key.keyboard.f1"], "ticks": 1, "hold": False})
+        synced = b.call_tool("minecraft_observe")
+        steps.check("replacement_ui_screen_unchanged", synced.get("screen") == screen_before)
+        steps.check("replacement_input_retained", "forward" in synced["inputs"]["held"])
         b.call_tool("minecraft_press_inputs", {"keys": ["forward"], "ticks": 1, "hold": False})
     finally:
         b.close()
