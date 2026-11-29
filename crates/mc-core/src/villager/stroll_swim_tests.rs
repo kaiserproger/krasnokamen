@@ -347,6 +347,55 @@ fn short_stroll_rejects_a_roofed_well_but_keeps_a_dry_neighbor() {
 }
 
 #[test]
+fn resident_in_roofed_plaza_basin_reaches_an_available_worksite() {
+    let mut state = test_state();
+    state.day_time = 1_000;
+    let wood = block(&state, "minecraft:acacia_wood", &[]);
+    let water = block(&state, "minecraft:water", &[]);
+    let leaves = block(&state, "minecraft:acacia_leaves", &[]);
+    for x in 7..=9 {
+        for z in 7..=9 {
+            state.world.set_block(x, 200, z, wood);
+            state.world.set_block(x, 203, z, leaves);
+        }
+    }
+    state.world.set_block(8, 199, 8, wood);
+    state.world.set_block(8, 200, 8, water);
+    let site = BlockPos {
+        x: 12,
+        y: 201,
+        z: 8,
+    };
+    let composter = block(&state, "minecraft:composter", &[]);
+    state.world.set_block(site.x, site.y, site.z, composter);
+    state.world.fold_overlay();
+    let slot = villager(&mut state, [8.5, 200.6, 8.5]);
+    for _ in 0..1_200 {
+        step(&mut state);
+        if state
+            .entities
+            .row(slot)
+            .villager
+            .as_ref()
+            .unwrap()
+            .data
+            .profession
+            == Profession::Farmer
+        {
+            return;
+        }
+    }
+    let v = state.entities.row(slot).villager.as_ref().unwrap();
+    panic!(
+        "resident must reach and claim the available worksite: pos={:?}, job_site={:?}, target={:?}, path={:?}",
+        state.entities.pos(slot),
+        v.job_site,
+        v.navigation_target,
+        v.navigation_path
+    );
+}
+
+#[test]
 fn work_route_avoids_roofed_well_and_reaches_the_opposite_rim() {
     let (mut state, _) = village_state();
     let wood = block(&state, "minecraft:acacia_wood", &[]);
