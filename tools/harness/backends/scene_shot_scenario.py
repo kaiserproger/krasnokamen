@@ -24,7 +24,7 @@ from .gameplay import prepare_operator_fixture
 from .probe_steps import ProbeSteps
 from . import scene_shot as _qa
 from .scene_shot_checks import (
-    check_263_entity_rigs, check_crowd_stream, check_decorated_pot, check_decorated_pot_neck, check_dynamic_context, check_elytra,
+    check_263_entity_rigs, check_crowd_stream, check_decorated_pot, check_decorated_pot_neck, check_double_chest_lid, check_dynamic_context, check_elytra,
     check_entity_visuals,
     check_element_emission, check_entity_relative_trajectory, check_gait_spider, check_held_tool_rest,
     check_item_bars, check_pig_saddle, check_pig_silhouette, check_pane_gui, check_entity_camel_husk,
@@ -97,6 +97,7 @@ NAMED_FIXTURES = {
     "native-pig-saddle": "pig_saddle_scene.json",
     "native-pig-silhouette": "pig_silhouette_scene.json",
     "native-shulker-box-uv": "shulker_box_uv_scene.json",
+    "native-double-chest-lid": "double_chest_lid_scene.json",
     "native-element-emission": "element_emission_scene.json",
     "native-use-pose": "use_pose_scene.json",
     "native-crossbow-pose": "crossbow_pose_scene.json",
@@ -541,6 +542,8 @@ def run(
                 check_pig_silhouette(probe, artifact)
             elif ctx.scenario_id == "native-shulker-box-uv":
                 check_shulker_box_uv(probe, artifact)
+            elif ctx.scenario_id == "native-double-chest-lid":
+                check_double_chest_lid(probe, artifact)
             elif ctx.scenario_id == "native-use-pose":
                 check_use_pose(probe, artifact)
             elif ctx.scenario_id == "native-crossbow-pose":

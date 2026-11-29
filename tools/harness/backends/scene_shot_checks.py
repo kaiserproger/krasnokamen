@@ -749,6 +749,24 @@ def check_shulker_box_uv(probe: ProbeSteps, artifact: Path) -> None:
     probe.check("shulker_box_base_lower_border", center_red - border_red > 8)
 
 
+def check_double_chest_lid(probe: ProbeSteps, artifact: Path) -> None:
+    """Both halves of the double chest show the bright outer lid plank net."""
+    frame, image = _qa._load_shots(probe, artifact, ("double-chest",))["double-chest"]
+    probe.check("double_chest_camera_at_fixture", all(
+        abs(a - b) < 0.01 for a, b in zip(frame["camera_position"], (1001.0, 161.62, 1001.5))
+    ) and abs(frame["yaw"]) < 0.01 and abs(frame["pitch"] - 30.0) < 0.01)
+    probe.check("double_chest_both_entities_visible",
+                frame["entity_extraction"]["block_entities"] >= 2)
+    boxes = ((510, 203, 625, 223), (655, 203, 770, 223), (510, 302, 625, 322))
+    red_means = []
+    for box in boxes:
+        pixels = list(image.crop(box).getdata())
+        red_means.append(sum(pixel[0] for pixel in pixels) / len(pixels))
+    probe.report["double_chest_lid_red_means"] = red_means
+    probe.check("double_chest_outer_lids_visible",
+                red_means[0] > red_means[2] + 20 and red_means[1] > red_means[2] + 20)
+
+
 def check_structure_box(probe: ProbeSteps, artifact: Path) -> None:
     """MODEL-BLOCK-ENTITY-DRAW: a spectator's structure block draws its received wire box.
 

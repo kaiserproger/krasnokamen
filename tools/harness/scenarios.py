@@ -1355,6 +1355,15 @@ SCENARIOS: dict[str, Scenario] = {
         proves="the base has its dark lower border rather than repeating the lid texture",
         limits="one closed uncoloured shulker box and one camera; the floor UV and open lid are not asserted",
     ),
+    "native-double-chest-lid": _entry(
+        id="native-double-chest-lid", summary="Both double chest lid halves draw their outer plank texture",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-double-chest-lid", requires=("xvfb",),
+        sources=("tools/harness/double_chest_lid_scene.json", "tools/harness/backends/scene_shot_checks.py"),
+        fixture="private native client, a closed double chest seen from above at a fixed camera",
+        proves="both lid tops draw the bright outer planks rather than the dark underside",
+        limits="one double chest orientation and camera; open-lid underside and other chest types are not asserted",
+    ),
     "native-element-emission": _entry(
         id="native-element-emission", summary="A model element's light_emission draws full-bright at night",
         owner="core:harness", evidence="graphical", profile="scene-shot",
