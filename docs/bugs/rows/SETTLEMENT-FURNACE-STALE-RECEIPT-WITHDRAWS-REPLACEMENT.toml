@@ -1,0 +1,10 @@
+[[bug]]
+id = "SETTLEMENT-FURNACE-STALE-RECEIPT-WITHDRAWS-REPLACEMENT"
+title = "A tender can withdraw a player's replacement furnace input: recover_batches trusts a volatile insertion receipt and min(batch.count, present) by raw item id, so a same-id stack swapped in after the village's own input was removed is treated as village property"
+area = "gameplay"
+repro = "source"
+severity = "major"
+status = "open"
+source = "Named limitation recorded by CharcoalSupply in receipts/CharcoalSupply/FINDING.md after the Opus custody review of the charcoal production change: `crates/mc-core/src/villager/smelting.rs:1145-1205` (`recover_batches`) uses a volatile insertion receipt and clamps by raw item id, and does not prove that the stack currently in the furnace input is the one the village inserted. Proper invalidation belongs at the input mutation boundary, not in the recovery clamp."
+regression = []
+failing_first = "reported"
