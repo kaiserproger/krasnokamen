@@ -40,3 +40,16 @@ top-level `unloaded_boat_water` while the old gate timed out.
 
 Both used server pin `d3b459f55210-044551f7` and the same worktree state; the
 candidate worktree still needs its own registered server pin before promotion.
+
+## NATIVE-REPLACEMENT-INPUT-CLEARED — red/green scene pair
+
+After B holds forward, F1 executes an ordinary UI intent without changing the
+screen; the existing `replacement_input_retained` check runs after that sync.
+
+- Control client `365939accb`: `20261129T044155-native-v2-lease-navigation-vkdmlji6`,
+  failed at `replacement_input_retained`.
+- Restore client `2635fc2ac5`: `20261129T044412-native-v2-lease-navigation-nquaw12q`,
+  passed the entire scene.
+
+Both used server pin `d3b459f55210-044551f7` and the same scene diff. The
+candidate needs its own registered server pin before promotion.
