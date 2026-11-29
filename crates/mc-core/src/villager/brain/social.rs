@@ -887,8 +887,11 @@ pub(crate) fn courtship(state: &mut TickState, cache: &mut PoiCache, changes: &m
             }
             count!(willing);
             let pos = state.entities.pos(first);
+            // Initiation is asymmetric: the other resident may be off cadence
+            // or waiting on its own ration search. Once paired, the partner
+            // fields prevent a second initiation.
             let second = bodies_near(state, pos, 8.0, true).find(|&s| {
-                let in_range = s.0 > first.0
+                let in_range = s != first
                     && active(state, s)
                     && distance(pos, state.entities.pos(s)) <= 8.0 * 8.0;
                 if !in_range {
