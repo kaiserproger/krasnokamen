@@ -115,6 +115,161 @@ fn produce_until(
 }
 
 #[test]
+fn charcoal_admission_skips_short_heat_and_services_masonry() {
+    let (mut state, worker, _) = setup();
+    let worker = state.entities.slot_of(worker).unwrap();
+    let id = state
+        .entities
+        .row(worker)
+        .villager
+        .as_ref()
+        .unwrap()
+        .settlement
+        .unwrap();
+    cancel_pending(&mut state, id).unwrap();
+    let (log, stick, cobble, stone, charcoal) = (
+        item(&state, "oak_log"),
+        item(&state, "stick"),
+        item(&state, "cobblestone"),
+        item(&state, "stone"),
+        item(&state, "charcoal"),
+    );
+    state.block_entities.get_mut(&CHEST).unwrap().slots[..3].clone_from_slice(&[
+        ItemStack::new(stick, 2),
+        ItemStack::new(log, 2),
+        ItemStack::new(cobble, 1),
+    ]);
+    start_bill(&mut state, id, &[("minecraft:stone", 1)]);
+    produce_stone(&mut state, id, &[worker], 1);
+    assert_eq!(
+        bank(&state, id, stone),
+        1,
+        "the 100-tick surplus stick cannot repeatedly win the work turn over masonry"
+    );
+    assert_eq!(bank(&state, id, charcoal), 0);
+    assert!(bank(&state, id, stick) >= 1, "keep the stick for torches");
+}
+
+#[test]
+fn charcoal_admission_preserves_the_plain_floor_of_each_source() {
+    use mc_data::item_components::{CustomItemDefinition, ItemFacts};
+    use mc_script::*;
+    let (mut state, worker, _) = setup();
+    let worker = state.entities.slot_of(worker).unwrap();
+    let id = state
+        .entities
+        .row(worker)
+        .villager
+        .as_ref()
+        .unwrap()
+        .settlement
+        .unwrap();
+    cancel_pending(&mut state, id).unwrap();
+    let log = item(&state, "oak_log");
+    let charcoal = item(&state, "charcoal");
+    let mut registry = (*state.registry).clone();
+    let custom = mc_data::Identifier::parse("test:oak_log_carrier").unwrap();
+    registry.item_facts = registry
+        .item_facts
+        .clone()
+        .with_custom_items(
+            [CustomItemDefinition {
+                id: custom.clone(),
+                carrier: mc_data::Identifier::parse("oak_log").unwrap(),
+                name: "Oak log carrier".into(),
+                crafting_ingredient: None,
+                facts: ItemFacts {
+                    max_stack_size: Some(64),
+                    ..Default::default()
+                },
+            }],
+            &registry.items,
+        )
+        .unwrap();
+    state.registry = Arc::new(registry);
+    let mut carrier = ItemStack::new(log, 1);
+    carrier.item_model = Some(custom.into());
+    let first = state.block_entities.get_mut(&CHEST).unwrap();
+    first.slots.fill(ItemStack::EMPTY);
+    first.slots[..2].clone_from_slice(&[ItemStack::new(log, 1), carrier]);
+    let first_stock = first.slots.clone();
+    let second = [8, 201, 5];
+    let chest = crate::settlements::allocator::tests::block(&state, "minecraft:chest", &[]);
+    state
+        .world
+        .set_block(second[0], second[1], second[2], chest);
+    let mut slots = vec![ItemStack::EMPTY; 27];
+    slots[0] = ItemStack::new(log, 8);
+    state.block_entities.insert(
+        (second[0], second[1], second[2]),
+        crate::tick::BlockEntityState {
+            slots,
+            furnace: None,
+        },
+    );
+    state
+        .settlements
+        .get_mut(id)
+        .unwrap()
+        .buildings
+        .values_mut()
+        .next()
+        .unwrap()
+        .work_points
+        .push(second);
+    state.world.fold_overlay();
+    let endpoint = ScriptInventoryEndpoint::Container {
+        dimension: state.dimension.name().into(),
+        position: ScriptBlockPosition::new(CHEST.0, CHEST.1, CHEST.2),
+    };
+    let fence = crate::plugin_inventories::load(&state, "owner", &endpoint)
+        .unwrap()
+        .fence;
+    let request = ScriptOperationRequest::try_new(
+        "charcoal-plain-log",
+        ScriptOperation::Inventory {
+            operation: ScriptOwnedInventoryOperation::Reserve {
+                operation_id: "charcoal-plain-log".into(),
+                endpoint,
+                resource_plan: ScriptInventoryResourcePlan::new(vec![
+                    ScriptInventoryWorkPortion::new(
+                        1,
+                        vec![ScriptInventoryMaterial::new("minecraft:oak_log".into(), 1)],
+                    ),
+                ]),
+                expected_revision: fence,
+            },
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        crate::plugin_inventories::execute(&mut state, "owner", &request).failure(),
+        None
+    );
+    produce_until(&mut state, id, &[worker], |state| {
+        bank(state, id, charcoal) == 1
+    });
+    assert_eq!(
+        bank(&state, id, charcoal),
+        1,
+        "the second bank can fund charcoal"
+    );
+    for (before, after) in first_stock.iter().zip(&state.block_entities[&CHEST].slots) {
+        if before.item_id == log && !before.is_empty() {
+            assert_eq!(
+                after, before,
+                "the first bank must retain its plain log, not just its custom carrier"
+            );
+        }
+    }
+    assert_eq!(
+        state.block_entities[&(second[0], second[1], second[2])].slots[0].count,
+        6,
+        "both the raw and fuel logs must come from the unreserved source"
+    );
+}
+
+#[test]
 fn charcoal_review_two_logs_leave_a_complete_active_stone_cook() {
     let (mut state, worker, _) = setup();
     let worker = state.entities.slot_of(worker).unwrap();
