@@ -206,10 +206,10 @@ pub fn supported(
     }
     let mut supports = 0;
     for side in crate::neighbors::horizontal(at) {
-        let Some(path) = path(blocks, world, side) else {
+        let Some(side_path) = path(blocks, world, side) else {
             return true;
         };
-        if path == "chorus_plant" {
+        if side_path == "chorus_plant" {
             if flower
                 || matches!(
                     path(
@@ -225,7 +225,7 @@ pub fn supported(
             {
                 supports += 1;
             }
-        } else if flower && path != "air" {
+        } else if flower && side_path != "air" {
             return false;
         }
     }

@@ -462,6 +462,15 @@ their pure tests, become the crate by `git mv`. Out-edges cut:
 `hit_type_name`/`hit_type_id`. The crate is in `split_crates`. No behaviour,
 encoded record or call order changes.
 
+**`mc-plants`:** Native growth, support and chorus rules moved below core.
+They consume block/material/light tables and the existing `PlantBlockRead`
+interface; the planner still records the same block preimages and does not
+write to the world. The mutually used property and roll functions moved with
+the rules rather than pulling the random-tick sampler into the crate. The
+sampler, neighbour-write and loot settlement, and hatch entity registration
+stay in core, as do the TickState and scheduled-fluid tests. The crate is in
+`split_crates`.
+
 **Build effect.** An edit inside a lower crate still rebuilds every crate above
 it (`mc-core`, then the server), so the server edit loop changes only by the
 lines that left `mc-core`; the crate's own test loop (`cargo test -p

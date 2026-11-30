@@ -1,15 +1,14 @@
 //! Bounded random-sample vegetation rules. All reads join the native plan.
 use super::*;
-use mc_plants::{properties::{prop, with_prop}, roll::Roll};
+use crate::roll::Roll;
 
-fn get(read: &Read<'_>, at: BlockPos) -> Option<u32> {
-    read.get_cached_block(old(at)).map(|id| id.0)
+fn get(read: &Read<'_, impl PlantBlockRead>, at: BlockPos) -> Option<u32> {
+    read.get_cached_block(at).map(|id| id.0)
 }
 
-fn path<'a>(read: &'a Read<'_>, at: BlockPos) -> Option<&'a str> {
+fn path<'a>(read: &'a Read<'_, impl PlantBlockRead>, at: BlockPos) -> Option<&'a str> {
     Some(
-        read.state
-            .registry
+        read.rules
             .blocks
             .by_id(BlockStateId(get(read, at)?))?
             .block
@@ -18,24 +17,24 @@ fn path<'a>(read: &'a Read<'_>, at: BlockPos) -> Option<&'a str> {
     )
 }
 
-fn named(read: &Read<'_>, name: &str) -> Option<u32> {
+fn named(read: &Read<'_, impl PlantBlockRead>, name: &str) -> Option<u32> {
     let name = mc_data::Identifier::parse(format!("minecraft:{name}")).ok()?;
-    Some(read.state.registry.blocks.block(&name)?.default.0)
+    Some(read.rules.blocks.block(&name)?.default.0)
 }
 
 fn edit(at: BlockPos, id: u32) -> PlantBlockEdit {
     PlantBlockEdit {
-        pos: old(at),
+        pos: at,
         new_state: BlockStateId(id),
     }
 }
 
-fn air(read: &Read<'_>, at: BlockPos) -> bool {
-    get(read, at) == Some(read.state.registry.states.air)
+fn air(read: &Read<'_, impl PlantBlockRead>, at: BlockPos) -> bool {
+    get(read, at) == Some(read.rules.air)
 }
 
 pub(super) fn random(
-    read: &Read<'_>,
+    read: &Read<'_, impl PlantBlockRead>,
     at: BlockPos,
     id: u32,
     seed: u64,
@@ -56,13 +55,13 @@ pub(super) fn random(
 }
 
 fn extend(
-    read: &Read<'_>,
+    read: &Read<'_, impl PlantBlockRead>,
     at: BlockPos,
     id: u32,
     forced: bool,
     roll: &mut Roll,
 ) -> Option<Vec<PlantBlockEdit>> {
-    let blocks = &read.state.registry.blocks;
+    let blocks = read.rules.blocks;
     let name = path(read, at)?;
     let age = prop(blocks, id, "age")?.parse::<u8>().ok()?;
     if age >= 25 && !forced {
@@ -103,21 +102,20 @@ fn extend(
     Some(vec![edit(at, body_id), edit(target, tip)])
 }
 
-fn mushroom_support(read: &Read<'_>, at: BlockPos) -> bool {
+fn mushroom_support(read: &Read<'_, impl PlantBlockRead>, at: BlockPos) -> bool {
     let below = BlockPos { y: at.y - 1, ..at };
     match path(read, below) {
         Some("mycelium" | "podzol" | "crimson_nylium" | "warped_nylium") => true,
         Some(_) => {
-            read.state.raw_brightness(at.x, at.y, at.z) < 13
-                && get(read, below)
-                    .is_some_and(|id| read.state.registry.light.suffocating(id) == Some(true))
+            read.combined_light_at(at).unwrap_or(15) < 13
+                && get(read, below).is_some_and(|id| read.rules.light.suffocating(id) == Some(true))
         }
         None => false,
     }
 }
 
 fn mushroom_spread(
-    read: &Read<'_>,
+    read: &Read<'_, impl PlantBlockRead>,
     at: BlockPos,
     id: u32,
     roll: &mut Roll,
@@ -159,11 +157,16 @@ fn mushroom_spread(
     None
 }
 
-fn vine(read: &Read<'_>, at: BlockPos, id: u32, roll: &mut Roll) -> Option<Vec<PlantBlockEdit>> {
+fn vine(
+    read: &Read<'_, impl PlantBlockRead>,
+    at: BlockPos,
+    id: u32,
+    roll: &mut Roll,
+) -> Option<Vec<PlantBlockEdit>> {
     if roll.below(4) != 0 {
         return None;
     }
-    let blocks = &read.state.registry.blocks;
+    let blocks = read.rules.blocks;
     let below = BlockPos { y: at.y - 1, ..at };
     if !air(read, below) {
         return None;
@@ -179,12 +182,12 @@ fn vine(read: &Read<'_>, at: BlockPos, id: u32, roll: &mut Roll) -> Option<Vec<P
 }
 
 pub(super) fn bonemeal(
-    read: &Read<'_>,
+    read: &Read<'_, impl PlantBlockRead>,
     at: BlockPos,
     id: u32,
     seed: u64,
 ) -> Option<Vec<PlantBlockEdit>> {
-    let blocks = &read.state.registry.blocks;
+    let blocks = read.rules.blocks;
     let name = path(read, at)?;
     match name {
         "cave_vines" | "cave_vines_plant" => {
@@ -300,7 +303,7 @@ pub(super) fn bonemeal(
 }
 
 fn huge_mushroom(
-    read: &Read<'_>,
+    read: &Read<'_, impl PlantBlockRead>,
     at: BlockPos,
     name: &str,
     seed: u64,
@@ -356,7 +359,7 @@ fn huge_mushroom(
         }
     }
     for cell in &edits {
-        let pos = native(cell.pos);
+        let pos = cell.pos;
         if pos != at && !air(read, pos) {
             return None;
         }
@@ -369,12 +372,12 @@ fn huge_mushroom(
 /// scattered around the upper trunk, dirt below turned to rooted dirt.
 /// Wiki-level shape, not bit-exact placement.
 fn azalea_tree(
-    read: &Read<'_>,
+    read: &Read<'_, impl PlantBlockRead>,
     at: BlockPos,
     name: &str,
     seed: u64,
 ) -> Option<Vec<PlantBlockEdit>> {
-    let blocks = &read.state.registry.blocks;
+    let blocks = read.rules.blocks;
     let mut roll = Roll::new(seed);
     let height = 4 + roll.below(3) as i32;
     let bend = 1 + roll.below(2) as i32;
@@ -447,8 +450,12 @@ fn azalea_tree(
 
 /// Vanilla mangrove propagule fertilizer: a small mangrove tree. Requires a
 /// planted (non-hanging) propagule on soil with open air above.
-fn mangrove_tree(read: &Read<'_>, at: BlockPos, seed: u64) -> Option<Vec<PlantBlockEdit>> {
-    let blocks = &read.state.registry.blocks;
+fn mangrove_tree(
+    read: &Read<'_, impl PlantBlockRead>,
+    at: BlockPos,
+    seed: u64,
+) -> Option<Vec<PlantBlockEdit>> {
+    let blocks = read.rules.blocks;
     if prop(blocks, get(read, at)?, "hanging") == Some("true") {
         return None;
     }
@@ -537,12 +544,12 @@ fn mangrove_tree(read: &Read<'_>, at: BlockPos, seed: u64) -> Option<Vec<PlantBl
 /// its own nylium grows a stem 4-13 high (1-in-12 doubles) with a wart hat
 /// reaching up to 3 out, radius varying by layer. Wiki-level shape.
 fn huge_fungus(
-    read: &Read<'_>,
+    read: &Read<'_, impl PlantBlockRead>,
     at: BlockPos,
     name: &str,
     seed: u64,
 ) -> Option<Vec<PlantBlockEdit>> {
-    let blocks = &read.state.registry.blocks;
+    let blocks = read.rules.blocks;
     let (stem, cap, soil) = if name == "crimson_fungus" {
         ("crimson_stem", "nether_wart_block", "crimson_nylium")
     } else {
@@ -597,7 +604,11 @@ fn huge_fungus(
 
 /// Vanilla moss fertilizer: neighboring stone/dirt-family converts to moss,
 /// with moss carpet above where air allows.
-fn moss_spread(read: &Read<'_>, at: BlockPos, seed: u64) -> Option<Vec<PlantBlockEdit>> {
+fn moss_spread(
+    read: &Read<'_, impl PlantBlockRead>,
+    at: BlockPos,
+    seed: u64,
+) -> Option<Vec<PlantBlockEdit>> {
     let mut roll = Roll::new(seed);
     let moss = named(read, "moss_block")?;
     let carpet = named(read, "moss_carpet")?;
@@ -653,7 +664,7 @@ fn moss_spread(read: &Read<'_>, at: BlockPos, seed: u64) -> Option<Vec<PlantBloc
 /// Vanilla nylium fertilizer: roots, sprouts and fungi sprout on nearby
 /// nylium with free air above.
 fn nylium_foliage(
-    read: &Read<'_>,
+    read: &Read<'_, impl PlantBlockRead>,
     at: BlockPos,
     name: &str,
     seed: u64,
@@ -718,7 +729,11 @@ fn nylium_foliage(
 }
 
 /// Bone meal on netherrack beside nylium converts it to that nylium.
-fn nylium_conversion(read: &Read<'_>, at: BlockPos, seed: u64) -> Option<Vec<PlantBlockEdit>> {
+fn nylium_conversion(
+    read: &Read<'_, impl PlantBlockRead>,
+    at: BlockPos,
+    seed: u64,
+) -> Option<Vec<PlantBlockEdit>> {
     let _ = seed;
     for dx in -1..=1 {
         for dz in -1..=1 {
@@ -746,12 +761,12 @@ fn nylium_conversion(read: &Read<'_>, at: BlockPos, seed: u64) -> Option<Vec<Pla
 /// Vanilla sea-pickle fertilizer: a waterlogged colony gains pickles up to
 /// four, and spreads new pickles onto adjacent live coral.
 fn sea_pickle_growth(
-    read: &Read<'_>,
+    read: &Read<'_, impl PlantBlockRead>,
     at: BlockPos,
     id: u32,
     seed: u64,
 ) -> Option<Vec<PlantBlockEdit>> {
-    let blocks = &read.state.registry.blocks;
+    let blocks = read.rules.blocks;
     let coral = |name| {
         matches!(
             name,
@@ -797,12 +812,12 @@ fn sea_pickle_growth(
 /// Pointed dripstone renewal: a down-tipped stalactite with a fluid source
 /// above fills the cauldron below, and water-fed columns keep growing.
 pub(super) fn dripstone(
-    read: &Read<'_>,
+    read: &Read<'_, impl PlantBlockRead>,
     at: BlockPos,
     id: u32,
     seed: u64,
 ) -> Option<Vec<PlantBlockEdit>> {
-    let blocks = &read.state.registry.blocks;
+    let blocks = read.rules.blocks;
     // Pinned PointedDripstoneBlock.randomTick: fluid transfer and growth run
     // only at isStalactiteStartPos (a down stalactite with no pointed
     // dripstone above), then act through the column tip (findTip).
@@ -872,8 +887,12 @@ pub(super) fn dripstone(
 }
 
 /// Raise the cauldron at `cell` one level toward `fluid`.
-fn fill_cauldron(read: &Read<'_>, cell: BlockPos, fluid: &str) -> Option<Vec<PlantBlockEdit>> {
-    let blocks = &read.state.registry.blocks;
+fn fill_cauldron(
+    read: &Read<'_, impl PlantBlockRead>,
+    cell: BlockPos,
+    fluid: &str,
+) -> Option<Vec<PlantBlockEdit>> {
+    let blocks = read.rules.blocks;
     let current = get(read, cell)?;
     let entry = blocks.by_id(BlockStateId(current))?;
     let name = entry.block.id.path().to_owned();
@@ -912,7 +931,7 @@ fn fill_cauldron(read: &Read<'_>, cell: BlockPos, fluid: &str) -> Option<Vec<Pla
 /// Water-fed stalactite/stalagmite growth: extend the down tip into air, or
 /// raise a tip-up stalagmite standing a few cells below.
 fn grow_dripstone(
-    read: &Read<'_>,
+    read: &Read<'_, impl PlantBlockRead>,
     at: BlockPos,
     id: u32,
     roll: &mut Roll,
@@ -923,7 +942,7 @@ fn grow_dripstone(
     if roll.below(1 << 24) >= 190888 {
         return None;
     }
-    let blocks = &read.state.registry.blocks;
+    let blocks = read.rules.blocks;
     let below = BlockPos { y: at.y - 1, ..at };
     if roll.below(2) == 0 {
         if !air(read, below) {
@@ -961,7 +980,7 @@ fn grow_dripstone(
                 edit(above, state),
             ]);
         }
-        if sturdy(read.state, above, cell) {
+        if sturdy(blocks, read.world, above, cell) {
             let up = with_prop(blocks, id, "vertical_direction", "up")?;
             return Some(vec![edit(
                 above,
@@ -975,8 +994,12 @@ fn grow_dripstone(
 
 /// Budding amethyst renewal: exposed air/source-water faces grow small buds,
 /// and existing buds advance toward harvestable clusters.
-pub(super) fn amethyst(read: &Read<'_>, at: BlockPos, seed: u64) -> Option<Vec<PlantBlockEdit>> {
-    let blocks = &read.state.registry.blocks;
+pub(super) fn amethyst(
+    read: &Read<'_, impl PlantBlockRead>,
+    at: BlockPos,
+    seed: u64,
+) -> Option<Vec<PlantBlockEdit>> {
+    let blocks = read.rules.blocks;
     let mut roll = Roll::new(seed);
     let faces: [(&str, BlockPos); 6] = [
         ("down", BlockPos { y: at.y - 1, ..at }),
@@ -1016,22 +1039,20 @@ pub(super) fn amethyst(read: &Read<'_>, at: BlockPos, seed: u64) -> Option<Vec<P
 }
 
 /// Vanilla turtle-egg random tick: crack staging at night on sand.
-/// Sniffer eggs and frogspawn use the scheduled clock (crate::eggs).
-/// One hatched egg birth: species plus spawn position.
-pub(super) type HatchBirth = (&'static str, [f64; 3]);
-
+/// Sniffer eggs and frogspawn use the scheduled clock in the host.
 pub(super) fn hatch(
-    read: &Read<'_>,
+    read: &Read<'_, impl PlantBlockRead>,
     at: BlockPos,
     id: u32,
     seed: u64,
+    night: bool,
 ) -> Option<(Vec<PlantBlockEdit>, Vec<HatchBirth>)> {
-    let blocks = &read.state.registry.blocks;
+    let blocks = read.rules.blocks;
     let name = path(read, at)?;
     let mut roll = Roll::new(seed);
     match name {
         "turtle_egg" => {
-            if !crate::natural_spawn::is_night(read.state.day_time) {
+            if !night {
                 return None;
             }
             let below = BlockPos { y: at.y - 1, ..at };
@@ -1047,7 +1068,7 @@ pub(super) fn hatch(
                 let next = with_prop(blocks, id, "hatch", &(hatch + 1).to_string())?;
                 return Some((vec![edit(at, next)], Vec::new()));
             }
-            let air = read.state.registry.states.air;
+            let air = read.rules.air;
             let mut births = Vec::new();
             for index in 0..eggs.max(1) {
                 births.push((
@@ -1063,7 +1084,7 @@ pub(super) fn hatch(
         }
         // Sniffer eggs and frogspawn run on the scheduled block-tick
         // clock (SnifferEggBlock thirds, FrogspawnBlock hatch delay), not
-        // the random tick; see crate::eggs.
+        // the random tick.
         _ => None,
     }
 }

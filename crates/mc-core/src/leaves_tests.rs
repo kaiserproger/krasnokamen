@@ -34,7 +34,11 @@ fn distance_propagates_both_log_attachment_and_removal() {
     for x in 3..=8 {
         assert_eq!(leaves::distance(&state, pos(x, 2)), Some((x - 2) as u8));
         assert_eq!(
-            mc_plants::properties::prop(&state.registry.blocks, at(&state, x, Y + 1, 2), "distance"),
+            mc_plants::properties::prop(
+                &state.registry.blocks,
+                at(&state, x, Y + 1, 2),
+                "distance"
+            ),
             Some((x - 2).to_string().as_str())
         );
         assert!(!leaves::decays(&state, pos(x, 2), at(&state, x, Y + 1, 2)));
@@ -89,7 +93,7 @@ fn unloaded_leaf_input_defers_without_destroying_or_consuming_identity() {
         .block
         .id
         .clone();
-    assert!(state.block_ticks.contains(crate::plants::old(at), &name, 0));
+    assert!(state.block_ticks.contains(at, &name, 0));
     let image = state.block_ticks.image();
     let restored = crate::block_ticks::BlockTicks::from_image(image.clone(), None);
     assert_eq!(
@@ -206,21 +210,29 @@ fn native_neighbor_ticks_recompute_removed_logs_then_decay_with_table_loot() {
     for x in 3..=8 {
         foliage(&mut state, x, 2, "7", "false");
     }
-    crate::plants::neighbor_updates(&mut state, pos(2, 2), &mut Vec::new(), &mut Vec::new());
+    crate::tick::blocks::neighbor_updates(&mut state, pos(2, 2), &mut Vec::new(), &mut Vec::new());
     run(&mut state, 8);
     for x in 3..=8 {
         assert_eq!(
-            mc_plants::properties::prop(&state.registry.blocks, at(&state, x, Y + 1, 2), "distance"),
+            mc_plants::properties::prop(
+                &state.registry.blocks,
+                at(&state, x, Y + 1, 2),
+                "distance"
+            ),
             Some((x - 2).to_string().as_str()),
         );
     }
     let air = state.registry.states.air;
     put(&mut state, 2, Y + 1, 2, air);
-    crate::plants::neighbor_updates(&mut state, pos(2, 2), &mut Vec::new(), &mut Vec::new());
+    crate::tick::blocks::neighbor_updates(&mut state, pos(2, 2), &mut Vec::new(), &mut Vec::new());
     run(&mut state, 14);
     for x in 3..=8 {
         assert_eq!(
-            mc_plants::properties::prop(&state.registry.blocks, at(&state, x, Y + 1, 2), "distance"),
+            mc_plants::properties::prop(
+                &state.registry.blocks,
+                at(&state, x, Y + 1, 2),
+                "distance"
+            ),
             Some("7"),
         );
     }

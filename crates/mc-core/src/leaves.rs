@@ -13,11 +13,11 @@ pub(crate) fn schedule(state: &mut TickState, at: BlockPos, id: u32) {
         return;
     }
     let name = block.block.id.clone();
-    if !state.block_ticks.contains(crate::plants::old(at), &name, 0) {
+    if !state.block_ticks.contains(at, &name, 0) {
         state
             .block_ticks
             .schedule(mc_world::ScheduledBlockTick::new(
-                crate::plants::old(at),
+                at,
                 name,
                 state.tick.saturating_add(1),
                 0,

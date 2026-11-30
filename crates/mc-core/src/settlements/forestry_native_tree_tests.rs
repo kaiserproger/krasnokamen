@@ -16,7 +16,7 @@ pub(crate) fn grow(state: &mut TickState, root: [i32; 3], height: i32) -> HashSe
     };
     let growth = (0..256)
         .find_map(|seed| {
-            let plan = crate::plants::bonemeal(state, at, seed)?;
+            let plan = state.registry.plant_rules().bonemeal(state, at, seed)?;
             let top = plan
                 .writes
                 .iter()

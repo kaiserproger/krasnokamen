@@ -136,8 +136,8 @@ fn lava_bucket_can_replace_aquatic_plants_that_refuse_spread() {
     }
 }
 
-/// One kelp-growth write (the writes of `plants_growth::extend`) in a still pool wakes the
-/// water around it; the wake-up must neither wash the grown column nor walk on to a neighbour.
+/// Kelp-growth writes in a still pool wake the surrounding water. The
+/// resulting flow must neither wash the grown column nor reach its neighbour.
 #[test]
 fn kelp_growth_write_in_a_pool_washes_no_column() {
     let (mut state, _, centre) = setup();

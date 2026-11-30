@@ -1142,7 +1142,11 @@ fn planted_sapling_before_admission(corridor: bool) {
     };
     let growth = (0..128)
         .find_map(|seed| {
-            crate::plants::bonemeal(&state, at, seed).filter(|plan| plan.writes.len() > 1)
+            state
+                .registry
+                .plant_rules()
+                .bonemeal(&state, at, seed)
+                .filter(|plan| plan.writes.len() > 1)
         })
         .expect("native tree growth plan");
     for (at, block) in growth.writes {

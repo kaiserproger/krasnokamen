@@ -94,7 +94,7 @@ fn gap_covered_wet_farmland_becomes_dirt_on_neighbor_update() {
     put(&mut state, at.x, at.y, at.z, wet);
     let stone = state.registry.states.stone;
     put(&mut state, 2, Y + 1, 2, stone);
-    crate::plants::neighbor_updates(
+    crate::tick::blocks::neighbor_updates(
         &mut state,
         pos(2, Y + 1, 2),
         &mut Vec::new(),
@@ -157,12 +157,24 @@ fn gap_mature_stems_require_soil_and_growth_roll() {
     let stem = block(&state, "melon_stem", &[("age", "7")]);
     put(&mut state, 2, Y, 2, farm);
     put(&mut state, at.x, at.y, at.z, stem);
-    assert!(crate::plants::random_growth(&state, at, stem, 1).is_none());
+    assert!(
+        state
+            .registry
+            .plant_rules()
+            .random_growth(&state, at, stem, 1)
+            .is_none()
+    );
     let air = state.registry.states.air;
     for side in mc_plants::neighbors::horizontal(at) {
         put(&mut state, side.x, side.y - 1, side.z, air);
     }
-    assert!(crate::plants::random_growth(&state, at, stem, 0).is_none());
+    assert!(
+        state
+            .registry
+            .plant_rules()
+            .random_growth(&state, at, stem, 0)
+            .is_none()
+    );
 }
 
 #[test]
@@ -176,12 +188,22 @@ fn gap_bamboo_bonemeal_extends_from_lower_stalk_and_refuses_obstruction() {
     );
     put(&mut state, 2, Y + 1, 2, bamboo);
     put(&mut state, 2, Y + 2, 2, bamboo);
-    let plan = crate::plants::bonemeal(&state, at, 0).expect("bamboo accepts bone meal");
+    let plan = state
+        .registry
+        .plant_rules()
+        .bonemeal(&state, at, 0)
+        .expect("bamboo accepts bone meal");
     assert!(plan.writes.iter().any(|(at, _)| at.y == Y + 3));
     assert!(!plan.writes.iter().any(|(at, _)| at.y > Y + 4));
     let stone = state.registry.states.stone;
     put(&mut state, 2, Y + 3, 2, stone);
-    assert!(crate::plants::bonemeal(&state, at, 0).is_none());
+    assert!(
+        state
+            .registry
+            .plant_rules()
+            .bonemeal(&state, at, 0)
+            .is_none()
+    );
 }
 
 #[test]
@@ -192,12 +214,22 @@ fn gap_cherry_and_pale_oak_grow_with_correct_trunk_width() {
         let sapling = block(&state, &format!("{family}_sapling"), &[("stage", "1")]);
         put(&mut state, at.x, at.y, at.z, sapling);
         if family == "pale_oak" {
-            assert!(crate::plants::bonemeal(&state, at, 0).is_none());
+            assert!(
+                state
+                    .registry
+                    .plant_rules()
+                    .bonemeal(&state, at, 0)
+                    .is_none()
+            );
             for (x, z) in [(2, 3), (3, 2), (3, 3)] {
                 put(&mut state, x, Y + 1, z, sapling);
             }
         }
-        let plan = crate::plants::bonemeal(&state, at, 0).expect("tree family supported");
+        let plan = state
+            .registry
+            .plant_rules()
+            .bonemeal(&state, at, 0)
+            .expect("tree family supported");
         let log = block(&state, &format!("{family}_log"), &[("axis", "y")]);
         assert!(plan.writes.contains(&(at, log)));
         if family == "pale_oak" {
@@ -240,7 +272,12 @@ fn gap_kelp_and_cave_vines_extend_with_age_and_keep_old_body() {
             put(&mut state, target.x, target.y, target.z, water);
         }
         let plan = (0..1000)
-            .find_map(|seed| crate::plants::random_growth(&state, at, id, seed))
+            .find_map(|seed| {
+                state
+                    .registry
+                    .plant_rules()
+                    .random_growth(&state, at, id, seed)
+            })
             .expect("random growth");
         assert!(plan.writes.iter().any(|(at, _)| *at == target));
         assert!(
@@ -251,7 +288,13 @@ fn gap_kelp_and_cave_vines_extend_with_age_and_keep_old_body() {
         let terminal = with_prop(&state.registry.blocks, id, "age", "25").unwrap();
         put(&mut state, at.x, at.y, at.z, terminal);
         for seed in 0..32 {
-            assert!(crate::plants::random_growth(&state, at, terminal, seed).is_none());
+            assert!(
+                state
+                    .registry
+                    .plant_rules()
+                    .random_growth(&state, at, terminal, seed)
+                    .is_none()
+            );
         }
     }
 }
@@ -272,7 +315,11 @@ fn gap_bone_meal_berries_tall_grass_and_roots_are_atomic_plans() {
     ] {
         let id = block(&state, name, &props);
         put(&mut state, at.x, at.y, at.z, id);
-        let plan = crate::plants::bonemeal(&state, at, 0).expect("applicable bone meal");
+        let plan = state
+            .registry
+            .plant_rules()
+            .bonemeal(&state, at, 0)
+            .expect("applicable bone meal");
         assert!(
             plan.writes
                 .iter()
@@ -297,9 +344,15 @@ fn gap_mushrooms_spread_on_mycelium_and_bone_meal_plans_huge_caps() {
     for name in ["brown_mushroom", "red_mushroom"] {
         let id = block(&state, name, &[]);
         put(&mut state, at.x, at.y, at.z, id);
-        assert!((0..1000).any(|seed| crate::plants::random_growth(&state, at, id, seed).is_some()));
+        assert!((0..1000).any(|seed| {
+            state
+                .registry
+                .plant_rules()
+                .random_growth(&state, at, id, seed)
+                .is_some()
+        }));
         let plan = (0..100)
-            .find_map(|seed| crate::plants::bonemeal(&state, at, seed))
+            .find_map(|seed| state.registry.plant_rules().bonemeal(&state, at, seed))
             .expect("huge mushroom");
         assert!(plan.writes.iter().any(|(_, id)| is_block(
             &state.registry.blocks,
@@ -310,7 +363,13 @@ fn gap_mushrooms_spread_on_mycelium_and_bone_meal_plans_huge_caps() {
         let stone = state.registry.states.stone;
         put(&mut state, at.x, at.y + 1, at.z, stone);
         for seed in 0..20 {
-            assert!(crate::plants::bonemeal(&state, at, seed).is_none());
+            assert!(
+                state
+                    .registry
+                    .plant_rules()
+                    .bonemeal(&state, at, seed)
+                    .is_none()
+            );
         }
         let air = state.registry.states.air;
         put(&mut state, at.x, at.y + 1, at.z, air);

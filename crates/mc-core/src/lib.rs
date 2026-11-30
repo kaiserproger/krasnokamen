@@ -175,7 +175,6 @@ mod parrot;
 mod physical_attacks;
 mod physical_defense;
 mod piglin;
-pub(crate) mod plants;
 pub mod player;
 pub mod plugin;
 #[cfg(test)]

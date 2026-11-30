@@ -189,7 +189,7 @@ fn native_grown_planted_cells_are_clearable_by_the_owner_whole_tree_rule() {
         z: root[2],
     };
     let growth = (0..64)
-        .find_map(|seed| crate::plants::bonemeal(&state, at, seed))
+        .find_map(|seed| state.registry.plant_rules().bonemeal(&state, at, seed))
         .expect("native birch growth on its supported registered sapling");
     assert!(
         growth

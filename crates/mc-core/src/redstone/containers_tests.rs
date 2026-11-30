@@ -1557,7 +1557,10 @@ fn dispenser_bone_meal_applies_complete_multicell_tree_plan_once() {
     let expected = (0..128)
         .find_map(|tick| {
             state.tick = tick;
-            crate::plants::bonemeal(&state, target, selection_seed(tick, target))
+            state
+                .registry
+                .plant_rules()
+                .bonemeal(&state, target, selection_seed(tick, target))
                 .filter(|plan| plan.writes.len() > 1)
         })
         .expect("a supported sapling has a complete tree-growth plan");

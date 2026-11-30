@@ -430,7 +430,8 @@ fn updated_leaf_distance_remains_clearable_without_ignoring_other_properties() {
     );
     assert!(clearable(&state, at));
     let persistent =
-        mc_plants::properties::with_prop(&state.registry.blocks, updated, "persistent", "true").unwrap();
+        mc_plants::properties::with_prop(&state.registry.blocks, updated, "persistent", "true")
+            .unwrap();
     state.world.set_block(at[0], at[1], at[2], persistent);
     assert!(
         !clearable(&state, at),

@@ -221,9 +221,10 @@ fn farmland_drying_and_wheat_growth_during_native_work_do_not_pause_construction
         state.world.block_at(crop[0], crop[1], crop[2]),
         Some(crop_state)
     );
-    let dry =
-        mc_plants::properties::with_prop(&state.registry.blocks, soil_state, "moisture", "0").unwrap();
-    let grown = mc_plants::properties::with_prop(&state.registry.blocks, crop_state, "age", "1").unwrap();
+    let dry = mc_plants::properties::with_prop(&state.registry.blocks, soil_state, "moisture", "0")
+        .unwrap();
+    let grown =
+        mc_plants::properties::with_prop(&state.registry.blocks, crop_state, "age", "1").unwrap();
     state.world.set_block(soil[0], soil[1], soil[2], dry);
     state.world.set_block(crop[0], crop[1], crop[2], grown);
     let before = executor::status(&state, id, &project.structure).unwrap();

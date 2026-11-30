@@ -23,6 +23,12 @@ impl Roll {
         Self(seed)
     }
 
+    /// Seed for resuming this stream without consuming another draw.
+    #[inline]
+    pub fn seed(&self) -> u64 {
+        self.0
+    }
+
     /// Uniform in `0..bound`.
     #[inline]
     pub fn below(&mut self, bound: u32) -> u32 {

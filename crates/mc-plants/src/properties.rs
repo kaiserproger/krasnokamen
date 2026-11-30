@@ -12,12 +12,7 @@ pub fn prop<'a>(blocks: &'a BlockRegistry, state: u32, name: &str) -> Option<&'a
 }
 
 /// The state with one property changed.
-pub fn with_prop(
-    blocks: &BlockRegistry,
-    state: u32,
-    name: &str,
-    value: &str,
-) -> Option<u32> {
+pub fn with_prop(blocks: &BlockRegistry, state: u32, name: &str, value: &str) -> Option<u32> {
     let current = blocks.by_id(BlockStateId(state))?;
     let mut props = current.properties.clone();
     props.iter_mut().find(|(key, _)| key == name)?.1 = value.to_owned();
