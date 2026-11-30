@@ -6,10 +6,11 @@ from pathlib import Path
 import struct
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 import zlib
 
-from . import atm_carry, atm_evidence, atm_partial, profiles, scenarios
+from . import __main__ as cli, atm_carry, atm_evidence, atm_partial, preflight, profiles, scenarios
 from .backends import atm_structures
 
 
@@ -88,6 +89,50 @@ class CarryTests(unittest.TestCase):
 
 
 class NativeModeTests(unittest.TestCase):
+    def test_native_atm_structures_reaches_backend(self):
+        run = mock.Mock(return_value={})
+        with tempfile.TemporaryDirectory() as directory:
+            with mock.patch.object(cli, "ARTIFACT_ROOT", Path(directory)), \
+                    mock.patch.object(preflight, "check", return_value=set()), \
+                    mock.patch.dict(profiles.PROFILES["atm-structures"], {"run": run}):
+                self.assertEqual(cli.cmd_run([
+                    "scenario", "native-atm-structures", "--client", "native", "--windowed",
+                    "--timeout-seconds", "900",
+                ]), 0)
+        run.assert_called_once()
+
+    def test_structure_camera_rounds_native_look_degrees(self):
+        probe = mock.Mock()
+        atm_structures.look_at(probe, [0, 16, 0], [1, 0, 4])
+        probe.call.assert_called_once_with("minecraft_look", {"yaw_deg": -14, "pitch_deg": 77})
+        arguments = probe.call.call_args.args[1]
+        self.assertIsInstance(arguments["yaw_deg"], int)
+        self.assertIsInstance(arguments["pitch_deg"], int)
+
+    def test_locate_waits_for_final_coordinates(self):
+        class Probe:
+            def __init__(self):
+                self.lines = []
+
+            def fixture(self, command):
+                if command.startswith("tellraw @s "):
+                    self.lines.insert(0, json.loads(command.removeprefix("tellraw @s ")))
+                elif command == "locate structure test:tower":
+                    self.lines.insert(0, "commands.locate.structure.searching")
+
+            def wait(self, predicate, label):
+                state = {"recent_chat": self.lines}
+                if label == "locate_0_reply" and not predicate(state):
+                    self.lines.insert(0, "The nearest test:tower is at [-3818, ~, -2026]")
+                    state = {"recent_chat": self.lines}
+                if not predicate(state):
+                    raise ValueError("no final reply: " + label)
+                return state
+
+        lines = atm_structures.chat(Probe(), "locate structure test:tower", "locate_0")
+        self.assertEqual(lines[0], "The nearest test:tower is at [-3818, ~, -2026]")
+        self.assertEqual(atm_structures.locate_coordinates(lines, "test:tower"), [-3818, -2026])
+
     def test_already_spectator_reconnect_needs_no_change_reply(self):
         class Probe:
             def __init__(self):

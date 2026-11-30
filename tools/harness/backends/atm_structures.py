@@ -49,7 +49,19 @@ def chat(probe: ProbeSteps, command: str, label: str) -> list[str]:
         lines = [str(line) for line in state.get("recent_chat", [])]
         boundary = next((i for i, line in enumerate(lines) if fence in line), None)
         return lines[:boundary] if boundary is not None else []
-    state = probe.wait(lambda s: bool(newer(s)), label + "_reply")
+
+    def terminal(lines):
+        if not command.startswith("locate structure "):
+            return bool(lines)
+        if any("not_found" in line for line in lines):
+            return True
+        try:
+            locate_coordinates(lines, command.removeprefix("locate structure "))
+        except ValueError:
+            return False
+        return True
+
+    state = probe.wait(lambda s: terminal(newer(s)), label + "_reply")
     return newer(state)
 
 
@@ -58,6 +70,12 @@ def spectator(probe):
     probe.fixture("gamemode spectator @s")
     lines = chat(probe, 'execute if entity @s[gamemode=spectator] run tellraw @s "ATMCARRY_SPECTATOR_READY"', "spectator")
     probe.check("spectator", any("ATMCARRY_SPECTATOR_READY" in line for line in lines))
+
+
+def look_at(probe: ProbeSteps, camera: list[float], center: list[int]) -> None:
+    dx, dy, dz = center[0]-camera[0], center[1]-camera[1]-1.62, center[2]-camera[2]
+    probe.call("minecraft_look", {"yaw_deg": round(math.degrees(math.atan2(-dx, dz))),
+                                  "pitch_deg": round(-math.degrees(math.atan2(dy, math.hypot(dx, dz))))})
 
 
 def teleport(probe: ProbeSteps, xyz: list[float], label: str) -> None:
@@ -226,9 +244,7 @@ def run(ctx) -> dict:
                 block = probe.call("minecraft_read_block", {"x": sx, "y": sy, "z": sz})
                 probe.check(f"{index}_block_{sx}_{sy}_{sz}", block.get("block_id") == expected)
                 observed.append(block)
-            dx, dy, dz = center[0]-camera[0], center[1]-camera[1]-1.62, center[2]-camera[2]
-            probe.call("minecraft_look", {"yaw_deg": math.degrees(math.atan2(-dx, dz)),
-                                          "pitch_deg": -math.degrees(math.atan2(dy, math.hypot(dx, dz)))})
+            look_at(probe, camera, center)
             probe.call("minecraft_wait_ticks", {"ticks": 2})
             site.update(client_blocks=observed, camera=camera, client_observation=probe.observe(),
                         screenshot=native_client.capture(probe.client, phase_dir, f"structure-{index}"))
