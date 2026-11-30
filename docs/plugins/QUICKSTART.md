@@ -6,25 +6,27 @@ Build a server-only Rust component that answers `/hello`. Start from the small
 
 ## Prerequisites
 
-Install Rust and Cargo with rustup, Git, and a prebuilt `krasnokamen` server with
-its content cache ([server setup](../OPERATING.md#startup-and-content)). Use a
-complete checkout matching the server: SDK and WIT are generated together;
+Install Rust and Cargo with rustup and Git. Build the server and its content
+cache from the same checkout as the SDK: SDK and WIT are generated together;
 `krasnokamen:plugin@0.9.0` alone does not guarantee binary compatibility. Published
-rc.5 artifacts predate the rename; do not mix their SDK/plugins with current main.
+rc.5 artifacts predate the rename and contain no first-plugin template; do not
+mix their SDK/plugins with current main.
 
 No `cargo-component` or `wasm-tools` is needed. The repository's `plugin_component`
 example encodes the component; its first build compiles host dependencies, **not
 the server**. Allow time for dependency downloads and compilation; this guide
 makes no ten-minute first-build guarantee.
 
-Commands use a POSIX shell. From your matching checkout, set `KRASNOKAMEN`, then
-set `SERVER` to your matching prebuilt binary and `CONTENT` to an installed
-canonical cache. Keep this shell open:
+Commands use a POSIX shell. From your matching checkout, set `KRASNOKAMEN`, build
+the server and import the canonical content cache once, then point `SERVER` and
+`CONTENT` at the results. Keep this shell open:
 
 ```sh
 export KRASNOKAMEN="$(pwd)"
-export SERVER=/absolute/path/to/krasnokamen
-export CONTENT=/absolute/path/to/content/26.3
+cargo build --manifest-path "$KRASNOKAMEN/Cargo.toml" -p mc-edge --bin krasnokamen
+export SERVER="$KRASNOKAMEN/target/debug/krasnokamen"
+"$SERVER" content import --version 26.3 --download --cache "$KRASNOKAMEN/data/vanilla"
+export CONTENT="$KRASNOKAMEN/data/vanilla"
 rustup target add wasm32-unknown-unknown
 export TUTORIAL="$(mktemp -d "${TMPDIR:-/tmp}/krasnokamen-plugin-tutorial.XXXXXX")"
 export CARGO_TARGET_DIR="$TUTORIAL/target"
