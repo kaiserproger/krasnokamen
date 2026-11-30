@@ -1,0 +1,15 @@
+[[bug]]
+id = "HARNESS-BATTLE-CAMERA-MISSING-RECORDER-TIMEOUT"
+title = "Java battle end-camera with a missing recorder exits immediately with FileNotFoundError, but the outer driver waits 240 s and reports a filesystem event timeout instead of the recorder error"
+area = "harness"
+severity = "minor"
+status = "open"
+source = "CameraDatapackBreaker hostile-input attack on integrated 777d83a8e (pin 2b80f59e2134), repro 2/2: /run/media/kaiserroman/games/solaris-work/receipts/CameraDatapackBreaker/runs/20261130T105141-java-battle-end-camera-y0jxwwyi/{java-battle.json,battle-runner.log} and 20261130T105611-java-battle-end-camera-lw26ycqs. Diagnosis currently requires inspecting battle-runner.log. This is a harness-only diagnostic failure: the missing recorder prevents any client from starting, so the row is reclassified from script to source for its Loader Python regression."
+repro = "source"
+regression = ["loader:python:tools:test_battle_scenario.RunnerLifecycleTest.test_missing_recorder_exit_is_prompt_and_surfaced"]
+failing_first = "reported"
+fix_commit = "loader:36c8d22d7b99fec39129e0efaf4e8beff9bf0ef0"
+control_files = ["tools/battle_scenario.py"]
+repro_check = [
+  "Run run-camera-faults.sh with FAULT_RUNS=missing from receipts/CameraDatapackBreaker; expected: the scenario promptly reports the configured recorder is missing; actual: immediate FileNotFoundError in the battle runner, outer driver waits 240 s and reports a filesystem event timeout.",
+]
