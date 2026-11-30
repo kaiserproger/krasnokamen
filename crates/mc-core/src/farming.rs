@@ -23,6 +23,7 @@ use crate::intent::{Footprint, Intent, IntentKind, InvClaim};
 use crate::tick::TickState;
 use mc_domain::{EntityId, Hand};
 use mc_placement::Face;
+use mc_plants::properties::prop;
 
 /// What a block state means to farming.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1265,15 +1266,6 @@ fn sapling(state: &TickState, at: BlockPos, id: u32, roll: &mut Roll) -> Option<
         hash(&[roll.below(u32::MAX) as u64, state.tick]),
     )
     .map(Outcome::Plants)
-}
-
-pub(crate) fn prop<'a>(blocks: &'a BlockRegistry, state: u32, name: &str) -> Option<&'a str> {
-    blocks
-        .by_id(BlockStateId(state))?
-        .properties
-        .iter()
-        .find(|(key, _)| key == name)
-        .map(|(_, value)| value.as_str())
 }
 
 /// The state with one property changed.

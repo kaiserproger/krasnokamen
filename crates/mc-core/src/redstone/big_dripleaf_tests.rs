@@ -7,7 +7,7 @@ use crate::boundary::PlayerChange;
 use mc_domain::ConnectionId;
 
 fn tilt(state: &TickState) -> &str {
-    crate::farming::prop(
+    mc_plants::properties::prop(
         &state.registry.blocks,
         state.world.block_at(POS.x, POS.y, POS.z).unwrap(),
         "tilt",

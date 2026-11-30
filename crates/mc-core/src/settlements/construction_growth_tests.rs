@@ -1729,7 +1729,7 @@ fn upgrade_beam() -> (
     ];
     let current = state.world.block_at(beam[0], beam[1], beam[2]).unwrap();
     assert_eq!(
-        crate::farming::prop(&state.registry.blocks, current, "axis"),
+        mc_plants::properties::prop(&state.registry.blocks, current, "axis"),
         Some("x")
     );
     assert_eq!(

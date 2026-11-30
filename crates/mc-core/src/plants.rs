@@ -182,7 +182,7 @@ pub(crate) fn bonemeal(state: &TickState, at: BlockPos, seed: u64) -> Option<Pla
         .blocks
         .by_id(BlockStateId(id))
         .is_some_and(|block| block.block.id.path() == "mangrove_propagule")
-        && crate::farming::prop(&state.registry.blocks, id, "hanging") == Some("true");
+        && mc_plants::properties::prop(&state.registry.blocks, id, "hanging") == Some("true");
     if !hanging_propagule && !can_stand(state, id, at) {
         return None;
     }
@@ -282,19 +282,19 @@ pub(crate) fn can_stand(state: &TickState, id: u32, at: BlockPos) -> bool {
         | "attached_pumpkin_stem"
         | "torchflower_crop" => support == "farmland",
         "pitcher_crop" => {
-            let half = crate::farming::prop(&state.registry.blocks, id, "half");
+            let half = mc_plants::properties::prop(&state.registry.blocks, id, "half");
             if half == Some("upper") {
                 support == "pitcher_crop"
                     && state
                         .world
                         .block_at(below.x, below.y, below.z)
                         .is_none_or(|other| {
-                            crate::farming::prop(&state.registry.blocks, other, "half")
+                            mc_plants::properties::prop(&state.registry.blocks, other, "half")
                                 == Some("lower")
                         })
             } else {
                 support == "farmland"
-                    && (crate::farming::prop(&state.registry.blocks, id, "age")
+                    && (mc_plants::properties::prop(&state.registry.blocks, id, "age")
                         .and_then(|age| age.parse::<u32>().ok())
                         .is_none_or(|age| age < 3)
                         || path_at(state, BlockPos { y: at.y + 1, ..at })
@@ -302,7 +302,7 @@ pub(crate) fn can_stand(state: &TickState, id: u32, at: BlockPos) -> bool {
             }
         }
         "mangrove_propagule" => {
-            if crate::farming::prop(&state.registry.blocks, id, "hanging") == Some("true") {
+            if mc_plants::properties::prop(&state.registry.blocks, id, "hanging") == Some("true") {
                 path_at(state, BlockPos { y: at.y + 1, ..at })
                     .is_none_or(|path| path == "mangrove_leaves")
             } else {
@@ -310,11 +310,11 @@ pub(crate) fn can_stand(state: &TickState, id: u32, at: BlockPos) -> bool {
             }
         }
         "bell" => {
-            let support = match crate::farming::prop(&state.registry.blocks, id, "attachment") {
+            let support = match mc_plants::properties::prop(&state.registry.blocks, id, "attachment") {
                 Some("floor") => below,
                 Some("ceiling") => BlockPos { y: at.y + 1, ..at },
                 Some("single_wall" | "double_wall") => {
-                    match crate::farming::prop(&state.registry.blocks, id, "facing") {
+                    match mc_plants::properties::prop(&state.registry.blocks, id, "facing") {
                         Some("north") => BlockPos { z: at.z - 1, ..at },
                         Some("south") => BlockPos { z: at.z + 1, ..at },
                         Some("west") => BlockPos { x: at.x - 1, ..at },
@@ -330,7 +330,7 @@ pub(crate) fn can_stand(state: &TickState, id: u32, at: BlockPos) -> bool {
                 z: at.z * 2 - support.z,
             };
             sturdy(state, at, support)
-                || (crate::farming::prop(&state.registry.blocks, id, "attachment")
+                || (mc_plants::properties::prop(&state.registry.blocks, id, "attachment")
                     == Some("double_wall")
                     && sturdy(state, at, other))
         }
@@ -355,7 +355,7 @@ pub(crate) fn can_stand(state: &TickState, id: u32, at: BlockPos) -> bool {
                         path_at(state, *pos).is_none_or(|path| {
                             matches!(path, "water" | "flowing_water" | "frosted_ice")
                         }) || state.world.block_at(pos.x, pos.y, pos.z).is_some_and(|id| {
-                            crate::farming::prop(&state.registry.blocks, id, "waterlogged")
+                            mc_plants::properties::prop(&state.registry.blocks, id, "waterlogged")
                                 == Some("true")
                         })
                     }))
@@ -369,7 +369,7 @@ pub(crate) fn can_stand(state: &TickState, id: u32, at: BlockPos) -> bool {
                 )
         }
         "cocoa" => {
-            let (dx, dz) = match crate::farming::prop(&state.registry.blocks, id, "facing") {
+            let (dx, dz) = match mc_plants::properties::prop(&state.registry.blocks, id, "facing") {
                 Some("north") => (0, -1),
                 Some("south") => (0, 1),
                 Some("west") => (-1, 0),
@@ -479,11 +479,11 @@ pub(crate) fn neighbor_updates(
 fn bell_wall_update(state: &TickState, at: BlockPos, id: u32) -> Option<u32> {
     let blocks = &state.registry.blocks;
     if blocks.by_id(BlockStateId(id))?.block.id.path() != "bell"
-        || crate::farming::prop(blocks, id, "attachment") != Some("double_wall")
+        || mc_plants::properties::prop(blocks, id, "attachment") != Some("double_wall")
     {
         return None;
     }
-    let facing = crate::farming::prop(blocks, id, "facing")?;
+    let facing = mc_plants::properties::prop(blocks, id, "facing")?;
     let (dx, dz, opposite) = match facing {
         "north" => (0, -1, "south"),
         "south" => (0, 1, "north"),
@@ -528,7 +528,7 @@ fn detached_stem(state: &TickState, at: BlockPos, id: u32) -> Option<u32> {
         "attached_pumpkin_stem" => "pumpkin",
         _ => return None,
     };
-    let (dx, dz) = match crate::farming::prop(&state.registry.blocks, id, "facing")? {
+    let (dx, dz) = match mc_plants::properties::prop(&state.registry.blocks, id, "facing")? {
         "north" => (0, -1),
         "south" => (0, 1),
         "west" => (-1, 0),

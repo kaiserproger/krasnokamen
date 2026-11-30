@@ -254,8 +254,8 @@ fn light_candle(
     id: u32,
 ) {
     let blocks = &state.registry.blocks;
-    let unlit = crate::farming::prop(blocks, id, "lit") == Some("false");
-    let dry = crate::farming::prop(blocks, id, "waterlogged") != Some("true");
+    let unlit = mc_plants::properties::prop(blocks, id, "lit") == Some("false");
+    let dry = mc_plants::properties::prop(blocks, id, "waterlogged") != Some("true");
     if !unlit || !dry || !burning(state, slot, record) || !zone_allows(state, record, pos) {
         return;
     }

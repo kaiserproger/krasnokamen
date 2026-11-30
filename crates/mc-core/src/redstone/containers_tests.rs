@@ -1540,7 +1540,7 @@ fn s9_dispenser_bone_meal_grows_torchflower() {
     trigger(&mut state, HOPPER, &mut Vec::new(), &mut Vec::new());
     let id = state.world.block_at(target.x, target.y, target.z).unwrap();
     assert_eq!(
-        crate::farming::prop(&state.registry.blocks, id, "age"),
+        mc_plants::properties::prop(&state.registry.blocks, id, "age"),
         Some("1")
     );
     assert_eq!(state.block_entities[&key(HOPPER)].slots[0].count, 1);

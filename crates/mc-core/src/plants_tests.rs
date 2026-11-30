@@ -225,7 +225,7 @@ fn bamboo_seedling_and_terminal_height_are_native() {
     let plan = plants::random_growth(&state, pos(2, 1, 2), id, 0).unwrap();
     apply(&mut state, plan);
     assert_eq!(
-        crate::farming::prop(&state.registry.blocks, at(&state, 2, Y + 2, 2), "leaves"),
+        mc_plants::properties::prop(&state.registry.blocks, at(&state, 2, Y + 2, 2), "leaves"),
         Some("small")
     );
     for dy in 1..=16 {
@@ -291,7 +291,7 @@ fn extra_crops_and_cocoa_support() {
     let plan = plants::bonemeal(&state, pos(3, 1, 2), 0).unwrap();
     apply(&mut state, plan);
     assert_eq!(
-        crate::farming::prop(&state.registry.blocks, at(&state, 3, Y + 1, 2), "age"),
+        mc_plants::properties::prop(&state.registry.blocks, at(&state, 3, Y + 1, 2), "age"),
         Some("1")
     );
 }
@@ -411,7 +411,7 @@ fn chorus_extends_branches_stops_and_loses_support() {
     let plan = plants::random_growth(&state, at, id, 0).expect("chorus branches");
     apply(&mut state, plan);
     assert_eq!(
-        crate::farming::prop(
+        mc_plants::properties::prop(
             &state.registry.blocks,
             super::at(&state, 3, Y + 5, 4),
             "age"

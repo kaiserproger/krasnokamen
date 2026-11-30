@@ -1689,7 +1689,7 @@ fn burning_arrow_lights_dry_candles_and_candle_cakes() {
         let (pos, _) = shoot_cell(&mut state, player, centre, block, 0.25, flame);
         let now = state.world.block_at(pos.x, pos.y, pos.z).unwrap();
         assert_eq!(
-            crate::farming::prop(&state.registry.blocks, now, "lit"),
+            mc_plants::properties::prop(&state.registry.blocks, now, "lit"),
             Some(if lights { "true" } else { "false" }),
             "{name} waterlogged={waterlogged} flame={flame}"
         );
@@ -1727,7 +1727,7 @@ fn small_fireball_lights_a_candle_but_a_wind_charge_does_not() {
         super::flight::run(&mut state, &mut Vec::new(), std::iter::once(id));
         let now = state.world.block_at(pos.x, pos.y, pos.z).unwrap();
         assert_eq!(
-            crate::farming::prop(&state.registry.blocks, now, "lit"),
+            mc_plants::properties::prop(&state.registry.blocks, now, "lit"),
             Some(if lights { "true" } else { "false" }),
             "{kind:?}"
         );
@@ -1785,7 +1785,7 @@ fn projectile_tilts_big_dripleaf_until_its_tick_levels_it() {
     let leaf = default_block(&state, "minecraft:big_dripleaf");
     let (pos, _) = shoot_cell(&mut state, player, centre, leaf, 0.8, false);
     let tilt = |state: &TickState| {
-        crate::farming::prop(
+        mc_plants::properties::prop(
             &state.registry.blocks,
             state.world.block_at(pos.x, pos.y, pos.z).unwrap(),
             "tilt",

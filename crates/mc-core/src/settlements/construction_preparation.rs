@@ -755,7 +755,7 @@ fn door_partner(state: &TickState, at: [i32; 3]) -> Option<[i32; 3]> {
         return None;
     }
     let identity = definition.block.raw_id;
-    let up = crate::farming::prop(&state.registry.blocks, live, "half") == Some("lower");
+    let up = mc_plants::properties::prop(&state.registry.blocks, live, "half") == Some("lower");
     let partner = [at[0], at[1] + if up { 1 } else { -1 }, at[2]];
     // Only the same door: another block above a door is not its other half.
     state

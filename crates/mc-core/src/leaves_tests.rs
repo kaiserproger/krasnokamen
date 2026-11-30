@@ -34,7 +34,7 @@ fn distance_propagates_both_log_attachment_and_removal() {
     for x in 3..=8 {
         assert_eq!(leaves::distance(&state, pos(x, 2)), Some((x - 2) as u8));
         assert_eq!(
-            crate::farming::prop(&state.registry.blocks, at(&state, x, Y + 1, 2), "distance"),
+            mc_plants::properties::prop(&state.registry.blocks, at(&state, x, Y + 1, 2), "distance"),
             Some((x - 2).to_string().as_str())
         );
         assert!(!leaves::decays(&state, pos(x, 2), at(&state, x, Y + 1, 2)));
@@ -62,7 +62,7 @@ fn persistent_foliage_does_not_decay_and_new_log_prevents_stale_decay() {
     assert!(!leaves::decays(&state, pos(2, 2), at(&state, 2, Y + 1, 2)));
     leaves::scheduled(&mut state, pos(2, 2), &mut Vec::new());
     assert_eq!(
-        crate::farming::prop(&state.registry.blocks, at(&state, 2, Y + 1, 2), "distance"),
+        mc_plants::properties::prop(&state.registry.blocks, at(&state, 2, Y + 1, 2), "distance"),
         Some("1")
     );
 }
@@ -185,7 +185,7 @@ fn random_leaf_decay_and_block_drop_rule_use_native_world() {
     assert_eq!(at(&state, 2, Y + 1, 2), state.registry.states.air);
     let persistent = at(&state, 3, Y + 1, 3);
     assert_eq!(
-        crate::farming::prop(&state.registry.blocks, persistent, "persistent"),
+        mc_plants::properties::prop(&state.registry.blocks, persistent, "persistent"),
         Some("true")
     );
     assert!(
@@ -210,7 +210,7 @@ fn native_neighbor_ticks_recompute_removed_logs_then_decay_with_table_loot() {
     run(&mut state, 8);
     for x in 3..=8 {
         assert_eq!(
-            crate::farming::prop(&state.registry.blocks, at(&state, x, Y + 1, 2), "distance"),
+            mc_plants::properties::prop(&state.registry.blocks, at(&state, x, Y + 1, 2), "distance"),
             Some((x - 2).to_string().as_str()),
         );
     }
@@ -220,7 +220,7 @@ fn native_neighbor_ticks_recompute_removed_logs_then_decay_with_table_loot() {
     run(&mut state, 14);
     for x in 3..=8 {
         assert_eq!(
-            crate::farming::prop(&state.registry.blocks, at(&state, x, Y + 1, 2), "distance"),
+            mc_plants::properties::prop(&state.registry.blocks, at(&state, x, Y + 1, 2), "distance"),
             Some("7"),
         );
     }
@@ -265,7 +265,7 @@ fn player_placement_marks_foliage_persistent_before_random_decay() {
     super::use_on(&mut state, 1, Y, 0, 1);
     let id = at(&state, 1, Y + 1, 0);
     assert_eq!(
-        crate::farming::prop(&state.registry.blocks, id, "persistent"),
+        mc_plants::properties::prop(&state.registry.blocks, id, "persistent"),
         Some("true")
     );
     assert_eq!(super::held(&state, player).count, 1);

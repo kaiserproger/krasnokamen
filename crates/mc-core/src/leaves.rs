@@ -63,7 +63,7 @@ pub(crate) fn scheduled(
         schedule(state, at, id);
         return true;
     };
-    if crate::farming::prop(&state.registry.blocks, id, "distance")
+    if mc_plants::properties::prop(&state.registry.blocks, id, "distance")
         .and_then(|value| value.parse::<u8>().ok())
         == Some(distance)
     {
@@ -88,8 +88,8 @@ pub(crate) fn scheduled(
 }
 
 pub(crate) fn decays(state: &TickState, at: BlockPos, id: u32) -> bool {
-    crate::farming::prop(&state.registry.blocks, id, "persistent") == Some("false")
-        && crate::farming::prop(&state.registry.blocks, id, "distance") == Some("7")
+    mc_plants::properties::prop(&state.registry.blocks, id, "persistent") == Some("false")
+        && mc_plants::properties::prop(&state.registry.blocks, id, "distance") == Some("7")
         // Guard against stale distance when a supporting log just appeared.
         && distance(state, at) == Some(7)
 }
