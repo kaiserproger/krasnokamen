@@ -32,34 +32,55 @@ const ATTACK_ANGLE: f64 = 2.399_963_229_728_653;
 /// stood on the enemy's rear edge for 100 s in the G1 rehearsal.
 const CHASE_EDGE_BLOCKS: f64 = 8.0;
 
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FlankRoute {
+    enemy: u32,
+    right: bool,
+}
+
 /// One mounted regiment's wide approach round one enemy foot regiment, in that
-/// regiment's frame: `side` is the lateral unit vector of the chosen flank.
+/// regiment's frame.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Flank {
     origin: [f64; 3],
     facing: [f64; 2],
-    side: [f64; 2],
+    route: FlankRoute,
     half_width: f64,
     depth: f64,
 }
 
 impl Flank {
-    /// Heading for a rider at `pos`: out past the flank, round behind the last
-    /// rank, then into the rear half. Pure in the rider's own position.
-    pub(super) fn heading(&self, pos: [f64; 3]) -> [f64; 2] {
+    /// Go wide, ride past the rear plane, then turn in. The inward waypoint
+    /// lies ahead of the plane, so crossing it on the way in cannot undo the
+    /// completed outside leg. Keep the chosen side as the centroids move.
+    fn heading(&self, pos: [f64; 3], rear_entry: &mut Option<FlankRoute>) -> [f64; 2] {
         let delta = [pos[0] - self.origin[0], pos[2] - self.origin[2]];
-        let lateral = delta[0] * self.side[0] + delta[1] * self.side[1];
         let ahead = delta[0] * self.facing[0] + delta[1] * self.facing[1];
-        let (l, a) = if ahead <= -(self.depth + 4.0) {
+        let entry = match *rear_entry {
+            Some(route) if route.enemy == self.route.enemy => Some(route),
+            _ => {
+                *rear_entry = (ahead <= -(self.depth + 4.0)).then_some(self.route);
+                *rear_entry
+            }
+        };
+        let sign = if entry.unwrap_or(self.route).right {
+            1.0
+        } else {
+            -1.0
+        };
+        let side = [self.facing[1] * sign, -self.facing[0] * sign];
+        let (l, a) = if entry.is_some() {
             (self.half_width * 0.3, -self.depth * 0.5)
-        } else if lateral < self.half_width + FLANK_CLEARANCE * 0.5 {
+        } else if delta[0] * side[0] + delta[1] * side[1] < self.half_width + FLANK_CLEARANCE * 0.5
+        {
             (self.half_width + FLANK_CLEARANCE, ahead.max(6.0))
         } else {
             (self.half_width + FLANK_CLEARANCE * 0.5, -(self.depth + 8.0))
         };
         [
-            self.origin[0] + self.side[0] * l + self.facing[0] * a - pos[0],
-            self.origin[2] + self.side[1] * l + self.facing[1] * a - pos[2],
+            self.origin[0] + side[0] * l + self.facing[0] * a - pos[0],
+            self.origin[2] + side[1] * l + self.facing[1] * a - pos[2],
         ]
     }
 }
@@ -74,10 +95,13 @@ pub(super) enum Sweep {
 }
 
 impl Sweep {
-    fn heading(&self, pos: [f64; 3]) -> [f64; 2] {
+    fn heading(&self, pos: [f64; 3], rear_entry: &mut Option<FlankRoute>) -> [f64; 2] {
         match self {
-            Self::Chase(at) => [at[0] - pos[0], at[2] - pos[2]],
-            Self::Flank(flank) => flank.heading(pos),
+            Self::Chase(at) => {
+                *rear_entry = None;
+                [at[0] - pos[0], at[2] - pos[2]]
+            }
+            Self::Flank(flank) => flank.heading(pos, rear_entry),
         }
     }
 }
@@ -139,11 +163,13 @@ fn flank_round(own: &Regiment, e: &Regiment) -> Flank {
     let (from, origin) = (live_centre(own), live_centre(e));
     let right = [e.spec.facing[1], -e.spec.facing[0]];
     let lateral = (from[0] - origin[0]) * right[0] + (from[2] - origin[2]) * right[1];
-    let sign = if lateral >= 0.0 { 1.0 } else { -1.0 };
     Flank {
         origin,
         facing: e.spec.facing,
-        side: [right[0] * sign, right[1] * sign],
+        route: FlankRoute {
+            enemy: e.spec.id,
+            right: lateral >= 0.0,
+        },
         half_width: f64::from(e.spec.files.saturating_sub(1)) * e.interval * 0.5,
         depth: 2.0 * f64::from(e.ranks.saturating_sub(1)),
     }
@@ -263,23 +289,29 @@ fn sweep_drives(frame: &Frame<'_>, battle: &mut BattleState, combat: &mut Combat
     let mut plans = std::mem::take(&mut combat.sweeps);
     plan_sweeps(battle, &mut plans);
     for (r, plan) in battle.formation.regiments.iter().zip(&plans) {
-        let Some(plan) = plan else { continue };
+        if r.spec.frontage <= 1.0 {
+            continue;
+        }
         for bi in r.start..r.start + r.len {
             let m = &battle.formation.members[bi];
-            if !m.alive
-                || m.wounded
-                || m.routing
-                || !battle.columns.active[bi]
-                || battle.columns.targets[bi].is_some()
-                || matches!(combat.fighters[bi].action, Action::Wounded)
-            {
+            let fighter = &mut combat.fighters[bi];
+            let Some(plan) = plan.filter(|_| {
+                m.alive
+                    && !m.wounded
+                    && !m.routing
+                    && battle.columns.active[bi]
+                    && battle.columns.targets[bi].is_none()
+                    && !matches!(fighter.action, Action::Wounded)
+            }) else {
+                fighter.charge.rear_entry = None;
                 continue;
-            }
+            };
             let pos = battle.columns.positions[bi];
             let seated = m
                 .slot
                 .is_some_and(|slot| frame.entities.row(slot).entity_life.mount.vehicle.is_some());
             if !seated {
+                fighter.charge.rear_entry = None;
                 let kind = match plan {
                     Sweep::Chase(_) => Plan::Chase,
                     Sweep::Flank(_) => Plan::Flank,
@@ -296,7 +328,7 @@ fn sweep_drives(frame: &Frame<'_>, battle: &mut BattleState, combat: &mut Combat
                 pos[1],
                 pos[2] - (slot[2] - r.spec.origin[2]),
             ];
-            let heading = plan.heading(leader);
+            let heading = plan.heading(leader, &mut fighter.charge.rear_entry);
             battle.columns.drive[bi] = [heading[0], 0.0, heading[1]];
         }
     }
@@ -338,6 +370,8 @@ pub fn impact_bonus(elapsed: u64) -> f32 {
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Charge {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rear_entry: Option<FlankRoute>,
     impact: Option<u64>,
     refused: bool,
     reform_until: u64,

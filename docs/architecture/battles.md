@@ -151,9 +151,12 @@ edge. A regiment rides these sweeps as
 a block, never toward one shared point: each rider follows the sweep from its
 own file/rank slot. Targets and swings are laid round the regiments' live
 centroids, not their virtual leaders, which march ahead of files lagging on
-relief. A rider attacking closes on its own
-place round its target (golden-angle rings 1.2-3.6 blocks out), so riders that
-chose the same foe do not pile onto one block. The work counters bound visits,
+relief. Once a rider passes the rear plane, he keeps turning inward on the
+same side until that flank sweep ends or changes enemy. The inward waypoint
+is ahead of the plane, so returning across it must not reopen the outside leg.
+A rider attacking closes on its own place round its target (golden-angle rings
+1.2-3.6 blocks out), so riders that chose the same foe do not pile onto one block.
+The work counters bound visits,
 target checks, reaction checks, strikes, arc iterations and charge decisions;
 they are not a 20-TPS performance measurement.
 Mounted terrain turns are retained for up to 60 ticks, including while pursuing a
