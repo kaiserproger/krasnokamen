@@ -23,7 +23,10 @@ use crate::intent::{Footprint, Intent, IntentKind, InvClaim};
 use crate::tick::TickState;
 use mc_domain::{EntityId, Hand};
 use mc_placement::Face;
-use mc_plants::properties::{prop, with_prop};
+use mc_plants::{
+    properties::{prop, with_prop},
+    roll::{Roll, hash, mix},
+};
 
 /// What a block state means to farming.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1294,33 +1297,6 @@ fn same_block(blocks: &BlockRegistry, a: u32, b: u32) -> bool {
             .map(|state| state.block.raw_id)
     };
     raw(a).is_some() && raw(a) == raw(b)
-}
-
-/// SplitMix64 finaliser.
-fn mix(z: u64) -> u64 {
-    let z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
-    let z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    let z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    z ^ (z >> 31)
-}
-
-pub(crate) fn hash(parts: &[u64]) -> u64 {
-    parts.iter().fold(0, |acc, part| mix(acc ^ part))
-}
-
-/// A deterministic roll stream.
-pub(crate) struct Roll(u64);
-
-impl Roll {
-    pub(crate) fn new(seed: u64) -> Self {
-        Self(seed)
-    }
-
-    /// Uniform in `0..bound`.
-    pub(crate) fn below(&mut self, bound: u32) -> u32 {
-        self.0 = mix(self.0);
-        (((self.0 >> 32) * u64::from(bound)) >> 32) as u32
-    }
 }
 
 #[cfg(test)]

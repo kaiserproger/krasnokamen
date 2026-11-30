@@ -84,7 +84,7 @@ pub(crate) fn complete(state: &mut TickState, request: EyeUse, destination: (i32
     let owner_slot = state.entities.slot_of(request.actor).expect("live player");
     let owner = state.entities.row(owner_slot).uuid;
     let target = flight_target(origin, destination);
-    let roll = crate::farming::hash(&[
+    let roll = mc_plants::roll::hash(&[
         state.tick,
         request.actor.0 as u64,
         state.projectiles.spawned.len() as u64,

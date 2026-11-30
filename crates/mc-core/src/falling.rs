@@ -431,7 +431,7 @@ fn anvil_landing_state(
     if distance <= 0.0 {
         return Some(block);
     }
-    let roll = crate::farming::hash(&[
+    let roll = mc_plants::roll::hash(&[
         state.tick,
         state.entities.body(slot).id.0 as u64,
         u64::from(block),

@@ -1,7 +1,6 @@
 //! Bounded random-sample vegetation rules. All reads join the native plan.
 use super::*;
-use crate::farming::Roll;
-use mc_plants::properties::{prop, with_prop};
+use mc_plants::{properties::{prop, with_prop}, roll::Roll};
 
 fn get(read: &Read<'_>, at: BlockPos) -> Option<u32> {
     read.get_cached_block(old(at)).map(|id| id.0)

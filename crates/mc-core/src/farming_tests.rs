@@ -933,7 +933,7 @@ fn fungus_plans_include_normal_and_doubled_stems_with_wart_caps() {
             .iter()
             .filter(|(p, id)| p.x == pos.x && p.z == pos.z && *id == stem)
             .count();
-        let mut roll = crate::farming::Roll::new(seed);
+        let mut roll = mc_plants::roll::Roll::new(seed);
         let base = 4 + roll.below(10) as usize;
         let is_doubled = roll.below(12) == 0;
         assert_eq!(height, base * if is_doubled { 2 } else { 1 }, "seed {seed}");
