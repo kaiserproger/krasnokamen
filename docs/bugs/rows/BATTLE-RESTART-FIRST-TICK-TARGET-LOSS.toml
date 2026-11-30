@@ -6,13 +6,11 @@ severity = "major"
 status = "open"
 source = "A11 restart-custody evidence (receipts/A11BattleResume/FINDING.md): 3/3 SIGKILL/restart rounds on 47330cbbc; custody, formations, identities, positions and windups carried through, but only 4.6-4.9% of actor->target pairs stayed the same on the first recovered tick"
 repro = "command"
-regression = [] # No runnable ledger check is registered yet.
+regression = [
+  "cargo:mc-core:battle::tests::recovered_cold_actor_retains_target_without_searching_until_admission",
+  "cargo:mc-core:battle::persistence::tests::recovered_staged_archer_keeps_a_long_range_target_off_slice",
+  "harness:battle-crash-recovery:battle-resume-first-tick-target-retention",
+]
+proving_assertions = { "harness:battle-crash-recovery:battle-resume-first-tick-target-retention" = "first_tick_target_retention" }
+fix_commit = "patch:19f2504be1ab45898f66559470340234789b2f817fd9da15aa41a55fb3052926"
 failing_first = "reported"
-# Mechanism named by the A11 finding: `battle/persistence.rs` decodes the
-# columns, `battle/columns.rs` gates an actor on active simulation, and
-# `battle/targeting.rs` clears the target of an ineligible actor. Actors whose
-# chunk is cold (inactive by that tick's SimDebt record) on the first resumed
-# tick are ineligible, so their persisted target is cleared; targets only
-# rebuild as simulation resumes. The fix keeps a persisted target through
-# cold-chunk admission and re-evaluates it once the actor is actually
-# simulated, instead of clearing it on the first tick.

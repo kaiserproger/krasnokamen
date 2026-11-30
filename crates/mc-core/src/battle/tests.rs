@@ -270,6 +270,90 @@ fn native_target_update_is_sliced_and_rechecks_dead_factions_and_range() {
 }
 
 #[test]
+fn recovered_cold_actor_retains_target_without_searching_until_admission() {
+    use crate::boundary::ChunkPos;
+
+    let mut state = fixture();
+    let home = ChunkPos { x: 0, z: 0 };
+    let away = ChunkPos { x: 1, z: 0 };
+    state
+        .world
+        .ensure_blocking(&[(away, 0)].into_iter().collect());
+    let pos = [14.5, 64.0, 4.5];
+    let actor = spawn(&mut state, 1, "minecraft:husk", pos);
+    let enemy = spawn(&mut state, 2, "minecraft:husk", [17.5, 64.0, 4.5]);
+    let slot = state.entities.slot_of(actor).unwrap();
+    state
+        .hostile
+        .battle
+        .formation
+        .add_regiment(
+            formation::RegimentSpec {
+                id: 1,
+                faction: 1,
+                origin: pos,
+                facing: [0.0, 1.0],
+                files: 1,
+                frontage: 1.0,
+                order: formation::Order::Hold,
+            },
+            &[actor],
+        )
+        .unwrap();
+    state
+        .world
+        .set_active_chunks([home, away].into_iter().collect(), 1);
+    state.hostile.battle.running = true;
+    let current_target = |state: &crate::tick::TickState| {
+        state
+            .hostile
+            .battle
+            .columns
+            .target(slot)
+            .map(|target| target.id)
+    };
+    for _ in 0..RETARGET_TICKS {
+        step(&mut state);
+    }
+    assert_eq!(current_target(&state), Some(enemy));
+
+    let image = persistence::encode(&state).unwrap();
+    state.hostile.battle = persistence::decode(&image).unwrap();
+    persistence::restore(&mut state).unwrap();
+    state
+        .world
+        .set_active_chunks([away].into_iter().collect(), 2);
+    let nearer = spawn(&mut state, 2, "minecraft:husk", [15.5, 64.0, 4.5]);
+    for _ in 0..RETARGET_TICKS {
+        step(&mut state);
+        assert_eq!(current_target(&state), Some(enemy), "cold recovered actor");
+        assert!(state.hostile.battle.columns.look_by_slot[slot.0 as usize].is_none());
+    }
+
+    state
+        .world
+        .set_active_chunks([home, away].into_iter().collect(), 3);
+    while !retarget_due(actor, state.hostile.battle.elapsed_ticks) {
+        step(&mut state);
+        assert_eq!(current_target(&state), Some(enemy), "off-slice activation");
+    }
+    step(&mut state);
+    assert_eq!(
+        current_target(&state),
+        Some(nearer),
+        "normal retarget phase"
+    );
+
+    // Warmth is not the only eligibility condition: no-AI still clears.
+    state
+        .world
+        .set_active_chunks([away].into_iter().collect(), 4);
+    state.entities.row_mut(slot).controls.no_ai = true;
+    step(&mut state);
+    assert_eq!(current_target(&state), None);
+}
+
+#[test]
 fn archers_target_with_attack_range_not_melee_or_follow_range() {
     let mut state = fixture();
     let archer = spawn(&mut state, 1, "minecraft:skeleton", [1.0, 100.0, 1.0]);

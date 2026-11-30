@@ -213,6 +213,11 @@ impl Columns {
             self.targetable[bi] && !facts.no_ai && frame.world.is_active_position(chunk.x, chunk.z);
     }
 
+    pub(super) fn waiting_for_simulation(&self, bi: usize) -> bool {
+        // Together these distinguish a cold chunk from an actor that cannot act.
+        !self.active[bi] && self.targetable[bi] && !self.facts[bi].no_ai
+    }
+
     pub fn prepare(
         &mut self,
         frame: &Frame<'_>,
@@ -295,7 +300,9 @@ impl Columns {
         for (bi, slot) in self.slots.iter().enumerate() {
             if let Some(slot) = slot {
                 self.drive_by_slot[slot.0 as usize] = self.drive[bi];
-                self.look_by_slot[slot.0 as usize] = self.targets[bi].map(|target| target.pos);
+                if self.active[bi] {
+                    self.look_by_slot[slot.0 as usize] = self.targets[bi].map(|target| target.pos);
+                }
             }
         }
     }

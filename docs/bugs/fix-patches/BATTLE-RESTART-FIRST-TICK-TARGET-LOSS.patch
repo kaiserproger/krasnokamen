@@ -1,0 +1,149 @@
+diff --git a/crates/mc-core/src/battle/columns.rs b/crates/mc-core/src/battle/columns.rs
+index 7484ddef2..b046adf0d 100644
+--- a/crates/mc-core/src/battle/columns.rs
++++ b/crates/mc-core/src/battle/columns.rs
+@@ -213,6 +213,11 @@ impl Columns {
+             self.targetable[bi] && !facts.no_ai && frame.world.is_active_position(chunk.x, chunk.z);
+     }
+ 
++    pub(super) fn waiting_for_simulation(&self, bi: usize) -> bool {
++        // Together these distinguish a cold chunk from an actor that cannot act.
++        !self.active[bi] && self.targetable[bi] && !self.facts[bi].no_ai
++    }
++
+     pub fn prepare(
+         &mut self,
+         frame: &Frame<'_>,
+@@ -295,7 +300,9 @@ impl Columns {
+         for (bi, slot) in self.slots.iter().enumerate() {
+             if let Some(slot) = slot {
+                 self.drive_by_slot[slot.0 as usize] = self.drive[bi];
+-                self.look_by_slot[slot.0 as usize] = self.targets[bi].map(|target| target.pos);
++                if self.active[bi] {
++                    self.look_by_slot[slot.0 as usize] = self.targets[bi].map(|target| target.pos);
++                }
+             }
+         }
+     }
+diff --git a/crates/mc-core/src/battle/persistence.rs b/crates/mc-core/src/battle/persistence.rs
+index 3773b9775..aca502b89 100644
+--- a/crates/mc-core/src/battle/persistence.rs
++++ b/crates/mc-core/src/battle/persistence.rs
+@@ -575,6 +575,7 @@ pub(crate) fn restore(state: &mut TickState) -> Result<(), CoreError> {
+             member.pos = state.entities.pos(slot);
+         }
+     }
++    super::weapons::restore_staged_reach(&state.hostile.battle.combat, &mut state.entities);
+     state.hostile.battle.live.restore_connections();
+     Ok(())
+ }
+diff --git a/crates/mc-core/src/battle/staging.rs b/crates/mc-core/src/battle/staging.rs
+index d18ecf59f..104f4d31f 100644
+--- a/crates/mc-core/src/battle/staging.rs
++++ b/crates/mc-core/src/battle/staging.rs
+@@ -3,7 +3,7 @@ use crate::battle::formation::{MESH_INTERVAL, Order, RegimentSpec, slot_position
+ use crate::battle::ground::{self, Placement};
+ use crate::battle::ids::{EntityType, KitItem};
+ use crate::battle::live_players;
+-use crate::battle::weapons::Pair;
++use crate::battle::weapons::{Pair, STAGED_ARCHER_REACH};
+ use crate::boundary::{ChangeSet, ChunkPos};
+ use crate::tick::TickState;
+ use mc_command_args::CommandError;
+@@ -599,7 +599,7 @@ fn spawn(
+     row.persistent = true;
+     row.opaque_entity_fields = tag.to_vec();
+     if unit == Some(Kind::Archer) {
+-        row.attack_reach = 220.0;
++        row.attack_reach = STAGED_ARCHER_REACH;
+     }
+     changes.entities_spawned.push(id);
+     Ok(id)
+diff --git a/crates/mc-core/src/battle/targeting.rs b/crates/mc-core/src/battle/targeting.rs
+index a6a5bc97c..856aeb424 100644
+--- a/crates/mc-core/src/battle/targeting.rs
++++ b/crates/mc-core/src/battle/targeting.rs
+@@ -292,7 +292,15 @@ pub(super) fn eligible(
+     columns: &super::Columns,
+     bi: usize,
+ ) -> bool {
+-    if !columns.active[bi] || columns.carried[bi] {
++    columns.active[bi] && can_target(formation, columns, bi)
++}
++
++fn can_target(
++    formation: &super::formation::FormationRuntime,
++    columns: &super::Columns,
++    bi: usize,
++) -> bool {
++    if columns.carried[bi] {
+         return false;
+     }
+     if bi >= formation.members.len() {
+@@ -326,9 +334,9 @@ fn retained(
+     })
+ }
+ 
+-/// One immutable grid per tick; one tenth of eligible units reacquires.
+-/// Retained opponents are O(1)-validated every tick and replaced only on the
+-/// assigned phase. Fugitives and carried mounts do not pay for search.
++/// One immutable grid per tick; one tenth of active, eligible units reacquires.
++/// A cold row can keep a valid opponent but cannot acquire one. Fugitives
++/// (unless cornered) and carried mounts neither retain opponents nor search.
+ pub(crate) fn update(frame: &super::Frame<'_>, battle: &mut super::BattleState) {
+     battle
+         .grid
+@@ -349,12 +357,15 @@ pub(crate) fn update(frame: &super::Frame<'_>, battle: &mut super::BattleState)
+         let mut work = Work::default();
+         for (offset, target) in chunk.iter_mut().enumerate() {
+             let bi = chunk_index * TARGET_CHUNK + offset;
+-            if !eligible(formation, columns, bi) {
++            let active = columns.active[bi];
++            if !(active || target.is_some() && columns.waiting_for_simulation(bi))
++                || !can_target(formation, columns, bi)
++            {
+                 *target = None;
+                 continue;
+             }
+             let id = columns.ids[bi];
+-            if !retarget_due(id, tick) {
++            if !active || !retarget_due(id, tick) {
+                 *target = (*target).and_then(|target| retained(entities, columns, bi, target.id));
+                 continue;
+             }
+diff --git a/crates/mc-core/src/battle/weapons.rs b/crates/mc-core/src/battle/weapons.rs
+index 0f8588046..d70f2d602 100644
+--- a/crates/mc-core/src/battle/weapons.rs
++++ b/crates/mc-core/src/battle/weapons.rs
+@@ -31,6 +31,31 @@ pub(super) const ARCHER_SWORD: f64 = super::MELEE_ENGAGEMENT_REACH;
+ /// 30-tick draw, so the shot looses before he is back inside `ARCHER_SWORD`.
+ pub(super) const ARCHER_BOW: f64 = 10.0;
+ 
++/// Longbow sensor range for the authored battle kit, not a vanilla follow range.
++pub(super) const STAGED_ARCHER_REACH: f32 = 220.0;
++
++/// Native replay rebuilds sensor defaults from the mob blueprint. The durable
++/// kit identifies staged archers before and after the fighter claims its sidearm.
++pub(super) fn restore_staged_reach(
++    combat: &CombatRuntime,
++    entities: &mut crate::entities::EntityStore,
++) {
++    let unclaimed = combat.arsenal.0.iter().map(|(&id, (_, pair))| (id, *pair));
++    let claimed = combat
++        .ids
++        .iter()
++        .copied()
++        .zip(&combat.fighters)
++        .filter_map(|(id, fighter)| fighter.arms.stowed.as_deref().map(|(_, pair)| (id, *pair)));
++    for (id, pair) in unclaimed.chain(claimed) {
++        if pair == Pair::BowSword
++            && let Some(slot) = entities.slot_of(id)
++        {
++            entities.row_mut(slot).attack_reach = STAGED_ARCHER_REACH;
++        }
++    }
++}
++
+ /// What a kit pairs: the held weapon's class decides which of the two is in hand.
+ #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+ pub(crate) enum Pair {

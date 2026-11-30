@@ -920,6 +920,13 @@ never from a fresh copy of the saved hold's kit.
 No downtime catch-up or tag-based formation reconstruction occurs. Running
 state resumes automatically; paused state remains paused. `battle setup` reports
 the existing battle. Native backups retain this authority; Anvil does not.
+A temporarily cold actor keeps its retained opponent as long as the opposing
+body is still valid and within reach. It neither searches nor acts on that
+target until its chunk is simulated; admission alone does not discard the
+persisted decision. This does not change the battle image format.
+Native replay initializes sensor ranges from vanilla blueprints; battle
+recovery reconstructs the staged archer's authored range from its durable
+bow/sword kit, whether staged or already claimed by the fighter.
 Production-tick regressions:
 `battle_resume_wal_published_tick_excludes_inflight_decisions_and_motion`,
 `battle_resume_abrupt_checkpoint_commit_recovers_whole_history`,

@@ -31,6 +31,31 @@ pub(super) const ARCHER_SWORD: f64 = super::MELEE_ENGAGEMENT_REACH;
 /// 30-tick draw, so the shot looses before he is back inside `ARCHER_SWORD`.
 pub(super) const ARCHER_BOW: f64 = 10.0;
 
+/// Longbow sensor range for the authored battle kit, not a vanilla follow range.
+pub(super) const STAGED_ARCHER_REACH: f32 = 220.0;
+
+/// Native replay rebuilds sensor defaults from the mob blueprint. The durable
+/// kit identifies staged archers before and after the fighter claims its sidearm.
+pub(super) fn restore_staged_reach(
+    combat: &CombatRuntime,
+    entities: &mut crate::entities::EntityStore,
+) {
+    let unclaimed = combat.arsenal.0.iter().map(|(&id, (_, pair))| (id, *pair));
+    let claimed = combat
+        .ids
+        .iter()
+        .copied()
+        .zip(&combat.fighters)
+        .filter_map(|(id, fighter)| fighter.arms.stowed.as_deref().map(|(_, pair)| (id, *pair)));
+    for (id, pair) in unclaimed.chain(claimed) {
+        if pair == Pair::BowSword
+            && let Some(slot) = entities.slot_of(id)
+        {
+            entities.row_mut(slot).attack_reach = STAGED_ARCHER_REACH;
+        }
+    }
+}
+
 /// What a kit pairs: the held weapon's class decides which of the two is in hand.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Pair {

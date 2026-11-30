@@ -575,6 +575,7 @@ pub(crate) fn restore(state: &mut TickState) -> Result<(), CoreError> {
             member.pos = state.entities.pos(slot);
         }
     }
+    super::weapons::restore_staged_reach(&state.hostile.battle.combat, &mut state.entities);
     state.hostile.battle.live.restore_connections();
     Ok(())
 }

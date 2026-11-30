@@ -1,6 +1,6 @@
 """Battle crash-recovery real-client gate (profile ``battle-crash-recovery``).
 
-Three named scenarios share one lifecycle; each asserts its own verdict:
+The named scenarios share a lifecycle; each asserts its own verdict:
 
 * ``battle-kit-census`` — PovRed drops a kit piece, then SIGKILL -> recovery ->
   rejoin, death -> respawn and disconnect -> reconnect. A full crash census
@@ -9,6 +9,9 @@ Three named scenarios share one lifecycle; each asserts its own verdict:
 * ``battle-crash-handoff`` — SIGKILL before staging and staged-before-start: the
   battle runner keeps ``crash-handoff.json`` and the crash copy, recovery uses
   them and the real clients rejoin the recovered battle.
+* ``battle-resume-first-tick-target-retention`` — SIGKILL in running melee,
+  reconnect without repair, and compare the first recovered WAL tick's target
+  pairs with the last durable pre-cut tick and ordinary pre-cut steps.
 * ``battle-auth-hydration`` — a server with the first-party ``krasnokamen-auth``
   package; holder and spectator register, PovRed drops a kit piece, SIGKILL
   mid-battle, both rejoin locked (no kit, saved camera kept), then type ``/login``
@@ -1799,6 +1802,102 @@ def _authenticate(client: Horizon, password: str, register: bool) -> None:
         raise RuntimeError(f"{client.name} /{verb} not acknowledged ({error}); recent chat: {chat[:3000]}") from None
 
 
+def _battle_entries(frame: wal_frame.Frame):
+    for line in frame.payload.splitlines():
+        if b'"Battle' in line:
+            for dimension, entry in _visit(json.loads(line)):
+                if dimension == "minecraft:overworld" and ("Battle" in entry or "BattlePatch" in entry):
+                    yield entry
+
+
+def first_tick_target_samples(pre: dict[tuple[int, int], Path], recovery: dict[tuple[int, int], Path]):
+    """Fold the durable pre-cut history and read the very first tick after it, not telemetry."""
+    if not pre:
+        raise Incomplete("target retention: no complete pre-cut WAL batches")
+    last = max(hi for _, hi in pre)
+    # Ten ordinary one-tick comparisons immediately before the same cut.
+    samples, image = [], None
+    for span, path in sorted(pre.items()):
+        frame = wal_frame.read(path)
+        for entry in _battle_entries(frame):
+            image = fold_battle(image, entry)
+        if span[1] >= last - 10 and image is not None and image["battle"]["running"]:
+            samples.append((span, image["battle"]["elapsed_ticks"], _target_pairs(image)))
+    successor = min((span for span in recovery if span[1] > last), default=None)
+    if successor != (last + 1, last + 1):
+        raise Incomplete(f"target retention: no contiguous first recovered tick after {last}: {successor}")
+    recovered = wal_frame.read(recovery[successor])
+    # Recovery must publish a new full image, never fill omitted columns from the old image.
+    after = next((fold_battle(None, entry) for entry in _battle_entries(recovered) if "Battle" in entry), None)
+    if (frame.identity != recovered.identity or after is None or not after["battle"]["running"]
+            or [span for span, _, _ in samples] != [(tick, tick) for tick in range(last - 10, last + 1)]
+            or [tick for _, tick, _ in samples] != list(range(samples[-1][1] - 10, samples[-1][1] + 1))
+            or after["battle"]["elapsed_ticks"] != samples[-1][1] + 1):
+        raise Incomplete("target retention: WAL identity, full recovered image or battle clock is discontinuous")
+    return [pairs for _, _, pairs in samples], _target_pairs(after), last
+
+
+def _target_pairs(image: dict[str, Any]) -> set[tuple[int, int]]:
+    return {(actor, target["id"]) for actor, target, _ in image["columns"] if target is not None}
+
+
+def first_tick_target_retention(ctx: ProfileContext, inputs: dict[str, Any],
+                                report: dict[str, Any], display: str) -> None:
+    root = ctx.artifact_dir / "battle"
+    session = RunnerSession(ctx, inputs, root, display)
+    try:
+        session.start()
+        session.battle.watch_ready(root / "roster.ready", session.runner, timeout=1200, label="battle roster")
+        cut, before = session.first_strike()
+        (root / "cut-observation.json").write_text(json.dumps(cut, indent=2) + "\n")
+        (root / "before-observer.jsonl").write_text("".join(json.dumps(row) + "\n" for row in before))
+        log = FifoConsole(root)
+        log.wait(rf"Battle spectator placed: {VIEWER} target={HOLDER}")
+        pre = [client.capture("before-cut") for client in session.clients]
+        roles(report, "roles_before_cut", *pre, _holder_entity(log))
+        session.sigkill(report, "crash_handoff_preserved")
+        pre_batches = read_batches([root / "crash-copy" / "wal-archive"])
+
+        console = session.recover(archive=True)
+        for client in session.clients:
+            client.start(session.address, "after-crash")
+        entity = _holder_entity(console)
+        console.wait(rf"Battle live rearmed: {HOLDER} side=1")
+        console.wait(rf"Battle spectator placed: {VIEWER} target={HOLDER}")
+        # The log precedes delivery of the re-arm and camera packets.
+        session.holder.wait_kit(tuple(pre[0]["inventory"]["counts"]))
+        session.viewer.wait_camera(entity)
+        post = [client.capture("after-reconnect") for client in session.clients]
+        roles(report, "roles_after_cut", *post, entity, kit=pre[0]["inventory"]["counts"])
+        console.send("battle status")
+        console.wait(r"Battle running tick=")
+        strike, rows = session.first_strike(limit=RESUMED_STRIKE_TICK_LIMIT, need_fighting=False)
+        (root / "after-observer.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
+        check(report, "recovered_battle_strikes", strike["battle"]["strikes"] > 0, strike["battle"])
+        session.stop_recovery(report, "recovery_stopped_cleanly")
+
+        ordinary, recovered, last = first_tick_target_samples(
+            pre_batches, read_batches([root / "wal-archive-recovery"]))
+        if not all(ordinary) or len(ordinary[-1]) < 1000:
+            raise Incomplete(f"target retention: expected at least 1000 in-contact pairs at cut, got {len(ordinary[-1])}")
+        uninterrupted = [len(a & b) / len(a) for a, b in zip(ordinary[:-1], ordinary[1:], strict=True)]
+        retained = len(ordinary[-1] & recovered)
+        fraction = retained / len(ordinary[-1])
+        observation = {
+            "last_pre_cut_tick": last, "first_recovered_tick": last + 1,
+            "before_pairs": len(ordinary[-1]), "recovered_pairs": len(recovered),
+            "retained_pairs": retained, "retained_fraction": fraction,
+            "uninterrupted_fractions": uninterrupted,
+        }
+        (root / "first-tick-target-retention.json").write_text(json.dumps(observation, indent=2) + "\n")
+        # Allow ordinary targeting changes and a modest recovery-specific loss;
+        # the original defect instead retained fewer than one pair in twenty.
+        check(report, "first_tick_target_retention", fraction >= 0.85 and fraction >= min(uninterrupted) - 0.10,
+              observation)
+    finally:
+        session.close()
+
+
 def battle_image(history_batches: dict[tuple[int, int], Path], until: int) -> dict[str, Any] | None:
     """The durable overworld battle image at `until`: the last full WAL `Battle` image at or before it with every
     later `BattlePatch` through `until` folded in, stamped with the tick of the last battle record folded."""
@@ -1806,12 +1905,8 @@ def battle_image(history_batches: dict[tuple[int, int], Path], until: int) -> di
     for (low, high), path in sorted(history_batches.items()):
         if high > until:
             break
-        for line in wal_frame.read(path).payload.splitlines():
-            if b'"Battle' not in line:
-                continue
-            for dimension, entry in _visit(json.loads(line)):
-                if dimension == "minecraft:overworld" and ("Battle" in entry or "BattlePatch" in entry):
-                    image, tick = fold_battle(image, entry), high
+        for entry in _battle_entries(wal_frame.read(path)):
+            image, tick = fold_battle(image, entry), high
     return None if image is None else {"tick": tick, "image": image}
 
 
@@ -2062,6 +2157,7 @@ VERDICTS: dict[str, Callable[..., None]] = {
     "battle-rearm-recovery": kit_census,
     "battle-crash-handoff": crash_handoff,
     "battle-crash-handoff-stalled": crash_handoff,
+    "battle-resume-first-tick-target-retention": first_tick_target_retention,
     "battle-auth-hydration": auth_hydration,
 }
 
