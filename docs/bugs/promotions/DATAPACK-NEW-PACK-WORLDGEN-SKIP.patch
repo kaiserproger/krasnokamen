@@ -1,0 +1,85 @@
+diff --git a/crates/mc-core/src/datapacks.rs b/crates/mc-core/src/datapacks.rs
+index d141f372a..ebbb7982e 100644
+--- a/crates/mc-core/src/datapacks.rs
++++ b/crates/mc-core/src/datapacks.rs
+@@ -1427,13 +1427,10 @@ fn run_job(
+         // whose worldgen inputs changed refuses the reload.
+         Job::Reload => {
+             let base = base.ok_or("No base registry for the reload")?;
+-            let (packs, skipped) = PackSet::open(root, selection, |loaded| {
+-                let packs = loaded?;
+-                packs.install_content(&mut base.prepare_content())?;
+-                Ok::<_, String>(packs)
++            let running = running_identity(current)?;
++            let ((mut packs, registry), skipped) = PackSet::open(root, selection, |loaded| {
++                prepare_packs(loaded?, current, &running, Some(base))
+             })?;
+-            let (mut packs, registry) =
+-                prepare_packs(packs, current, &running_identity(current)?, Some(base))?;
+             packs.skipped = skipped;
+             Ok(Completed::Packs(Box::new(packs), registry))
+         }
+diff --git a/crates/mc-core/src/datapacks_worldgen.rs b/crates/mc-core/src/datapacks_worldgen.rs
+index c81f6d28c..f6983cf46 100644
+--- a/crates/mc-core/src/datapacks_worldgen.rs
++++ b/crates/mc-core/src/datapacks_worldgen.rs
+@@ -944,32 +944,33 @@ pub(crate) fn open(
+     reader: &mc_world::native::NativeCheckpointReader,
+     registry: &crate::registry::CoreRegistry,
+ ) -> Result<Opened, crate::CoreError> {
+-    let (mut packs, skipped) = PackSet::open(root, selection(replays)?, |loaded| {
+-        let packs = loaded?;
+-        packs.install_content(&mut registry.prepare_content())?;
+-        Ok::<_, String>(packs)
+-    })
+-    .map_err(crate::CoreError::Registry)?;
+-    let mut inputs = packs
+-        .prepare_worldgen(scratch, base)
+-        .map_err(crate::CoreError::Worldgen)?;
+-    let adoption = inputs.stage_identity(globals)?;
+-    adoption.validate_replay_baselines(replays, reader, registry)?;
+-    packs.bind_structure_catalog(adoption.catalog);
+-    inputs
+-        .validate(registry)
+-        .map_err(crate::CoreError::Worldgen)?;
+-    let mut content = registry.prepare_content();
+-    packs
+-        .install_content(&mut content)
+-        .map_err(crate::CoreError::Registry)?;
+-    packs.skipped = skipped;
+-    Ok(Opened {
+-        packs,
+-        inputs,
+-        registry: content,
+-        changed: adoption.changed,
+-    })
++    let ((mut opened, staged), skipped) = PackSet::open(root, selection(replays)?, |loaded| {
++        let mut packs = loaded.map_err(crate::CoreError::Registry)?;
++        let mut inputs = packs
++            .prepare_worldgen(scratch, base)
++            .map_err(crate::CoreError::Worldgen)?;
++        let mut staged = globals.clone();
++        let adoption = inputs.stage_identity(&mut staged)?;
++        adoption.validate_replay_baselines(replays, reader, registry)?;
++        packs.bind_structure_catalog(adoption.catalog);
++        inputs
++            .validate(registry)
++            .map_err(crate::CoreError::Worldgen)?;
++        let mut content = registry.prepare_content();
++        packs
++            .install_content(&mut content)
++            .map_err(crate::CoreError::Registry)?;
++        let opened = Opened {
++            packs,
++            inputs,
++            registry: content,
++            changed: adoption.changed,
++        };
++        Ok::<_, crate::CoreError>((opened, staged))
++    })?;
++    opened.packs.skipped = skipped;
++    *globals = staged;
++    Ok(opened)
+ }
+ 
+ #[cfg(test)]

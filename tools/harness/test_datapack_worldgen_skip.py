@@ -6,8 +6,8 @@ pre-fix start (the refusal the row records) and with a fixed start (the skip lin
 
 * `write_worldgen_pack` writes exactly the trigger the cargo oracle uses — a new pack with
   `data/mod/worldgen/structure_set/a.json`, which this server cannot prepare;
-* `wait_log_lines` is False on a log whose only worldgen line is the start refusal and True
-  once the skip warning names the pack and its cause.
+* `worldgen_skip_named` distinguishes the startup error from the named skip warning emitted
+  with that same error on a server that has the vanilla cache.
 """
 
 from __future__ import annotations
@@ -19,12 +19,12 @@ from pathlib import Path
 from tools.harness.backends import datapack_reload
 
 PREFIX_REFUSAL = (
-    'ERROR krasnokamen: refusing to start: Worldgen("Datapack worldgen requires the vanilla '
-    'gameplay cache")\n'
+    "ERROR krasnokamen: refusing to start: worldgen: Selected datapack resource "
+    "mod/worldgen/structure_set/a.json: structure set mod:a is missing field placement\n"
 )
 FIXED_SKIP = (
-    "WARN krasnokamen: Skipping new datapack file/newwg, it is not enabled: Datapack worldgen "
-    "requires the vanilla gameplay cache\n"
+    "WARN mc_core::core::recovery: Skipping new datapack file/newwg, it is not enabled: worldgen: "
+    "Selected datapack resource mod/worldgen/structure_set/a.json: structure set mod:a is missing field placement\n"
 )
 
 
@@ -39,23 +39,14 @@ class WorldgenSkipTest(unittest.TestCase):
                 "{}\n", "the worldgen input the server cannot prepare")
 
     def test_start_refusal_does_not_satisfy_the_assertion(self):
-        with tempfile.TemporaryDirectory() as root:
-            log = Path(root) / "server.log"
-            log.write_text(PREFIX_REFUSAL)
-            self.assertFalse(datapack_reload.wait_log_lines(
-                log, [f"Skipping new datapack {datapack_reload.WORLDGEN_ID}", "gameplay cache"], 0.4))
+        self.assertFalse(datapack_reload.worldgen_skip_named(PREFIX_REFUSAL))
 
     def test_skip_line_satisfies_the_assertion(self):
-        with tempfile.TemporaryDirectory() as root:
-            log = Path(root) / "server.log"
-            log.write_text("INFO krasnokamen: listening\n" + FIXED_SKIP)
-            self.assertTrue(datapack_reload.wait_log_lines(
-                log, [f"Skipping new datapack {datapack_reload.WORLDGEN_ID}", "gameplay cache"], 5.0))
+        self.assertTrue(datapack_reload.worldgen_skip_named("INFO krasnokamen: listening\n" + FIXED_SKIP))
 
-    def test_the_scenario_check_is_false_unless_the_start_completes_and_is_named(self):
-        # The scenario's own expression, both rows of its truth table.
-        for started, named, expected in ((False, False, False), (True, False, False), (True, True, True)):
-            self.assertIs(bool(started and named), expected, (started, named))
+    def test_unrelated_skip_and_refusal_lines_do_not_satisfy_the_assertion(self):
+        log = "WARN Skipping new datapack file/newwg, it is not enabled: missing pack.mcmeta\n" + PREFIX_REFUSAL
+        self.assertFalse(datapack_reload.worldgen_skip_named(log))
 
 
 if __name__ == "__main__":

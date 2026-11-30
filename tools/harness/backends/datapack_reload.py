@@ -1,4 +1,4 @@
-"""Native graphical datapack hot-reload gate (no restart, one live server).
+"""Native graphical datapack hot-reload and worldgen admission gate.
 
 A player puts one bone in the 2x2 crafting grid of the inventory screen and the
 output slot shows the vanilla bone meal recipe. While the server runs, the
@@ -13,7 +13,6 @@ import hashlib
 import json
 import os
 import subprocess
-import time
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -46,16 +45,30 @@ PACK_FILES = {
 }
 ZIP_PACK = "zipgems"
 ZIP_ID = f"file/{ZIP_PACK}.zip"
-# A new pack on disk whose worldgen inputs this server cannot prepare (the same trigger as the
-# cargo oracle `start_skips_a_new_worldgen_pack_it_cannot_prepare_and_loads_the_rest`): a worldgen
-# entry under a namespace the vanilla gameplay cache does not describe. At a start it must be
-# skipped and named, never refuse the start (DATAPACK-NEW-PACK-WORLDGEN-SKIP).
+# The Cargo oracle uses this same resource without a game data cache. This live
+# server has a cache, so it reaches schema validation and refuses the empty
+# structure set because it has no placement.
 WORLDGEN_PACK = "newwg"
 WORLDGEN_ID = f"file/{WORLDGEN_PACK}"
 WORLDGEN_FILES = {
     "pack.mcmeta": json.dumps({"pack": {"description": "Worldgen skip gate", "min_format": 121, "max_format": 121}}),
     "data/mod/worldgen/structure_set/a.json": "{}",
 }
+WORLDGEN_START_ERROR = "Selected datapack resource mod/worldgen/structure_set/a.json: structure set mod:a is missing field placement"
+WORLDGEN_SKIP_WARNING = f"Skipping new datapack {WORLDGEN_ID}, it is not enabled:"
+WORLDGEN_RELOAD_ERROR = "immutable generators cannot be reloaded"
+UNSUPPORTED_PACK = "unsupportedwg"
+UNSUPPORTED_ID = f"file/{UNSUPPORTED_PACK}"
+UNSUPPORTED_FILES = {
+    "data/mod/dimension/a.json": "{}",
+    "data/mod/worldgen/biome/b.json": "{}",
+    "data/mod/worldgen/structure/c.json": '{"type":"example:jigsaw"}',
+}
+UNSUPPORTED_ENTRIES = (
+    "mod/dimension/a.json",
+    "mod/worldgen/biome/b.json",
+    "mod/worldgen/structure/c.json (structure type example:jigsaw)",
+)
 
 TOOLS = frozenset({"minecraft_observe", "minecraft_wait_for_play", "minecraft_wait_for_state_change",
                    "minecraft_send_chat", "minecraft_wait_for_inventory", "minecraft_open_inventory",
@@ -92,22 +105,8 @@ def write_worldgen_pack(world: Path) -> Path:
     return root
 
 
-def wait_log_lines(path: Path, needles: list[str], timeout: float) -> bool:
-    """True once every needle is in the server's own log, bounded by `timeout`.
-
-    The start's warning lines are written by the server before it accepts connections; a
-    file tail is the only read of them the harness owns, and it ends at the deadline
-    instead of hanging the scenario."""
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        try:
-            text = path.read_text(errors="replace")
-        except OSError:
-            text = ""
-        if all(needle in text for needle in needles):
-            return True
-        time.sleep(0.2)
-    return False
+def worldgen_skip_named(log: str) -> bool:
+    return any(WORLDGEN_SKIP_WARNING in line and WORLDGEN_START_ERROR in line for line in log.splitlines())
 
 
 def run(ctx: ProfileContext) -> dict[str, Any]:
@@ -159,9 +158,8 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
         mcp.p4_window = ctx.client_evidence.get("window_focus")
         mcp.request_timeout_seconds = min(timeout + 10, 300.0)
         def restart_with_worldgen_pack() -> dict[str, Any]:
-            """Stop the server, put the worldgen pack in its world, start it again from the same config."""
+            """Stop the server and start it again with the same world and config."""
             nonlocal server, log
-            write_worldgen_pack(world)
             runtime.stop_process(server, interrupt=True)
             if log is not None:
                 log.close()
@@ -173,10 +171,12 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
             started = True
             try:
                 runtime.wait_port(port, min(timeout, 180.0), server, log_path=second)
-            except Exception:
+            except runtime.ChildExited:
+                # A crash, timeout or unrelated refusal is not this control.
+                if WORLDGEN_START_ERROR not in second.read_text(errors="replace"):
+                    raise
                 started = False
-            named = started and wait_log_lines(
-                second, [f"Skipping new datapack {WORLDGEN_ID}", "gameplay cache"], min(60.0, timeout))
+            named = started and worldgen_skip_named(second.read_text(errors="replace"))
             return {"started": started, "named": named, "log": str(second)}
         with ProbeSteps(mcp, artifact / "datapack-reload", timeout, "native-datapack-reload") as probe:
             require_tools(mcp.list_tools(), TOOLS, "datapack-reload")
@@ -361,17 +361,52 @@ def scenario(probe: ProbeSteps, artifact: Path, world: Path, address: str,
     says_after("list_keeps_a_selected_pack_that_no_longer_reads", "Round4Begin", "enabled", "file/madeit")
     madeit_metadata.write_bytes(original_metadata)
 
-    # DATAPACK-NEW-PACK-WORLDGEN-SKIP: a pack newly found on disk whose worldgen inputs this
-    # server cannot prepare is skipped and named, so it stops neither a start nor a reload. The
-    # server is restarted from the same config with the pack in its own world: pre-fix the
-    # caller trial returns the error and the port never opens, which is this assertion's red.
+    # This new pack must be skipped before the running generators can change,
+    # then skipped again at startup when structure-set validation refuses it.
     if restart_with_worldgen_pack is not None:
+        write_worldgen_pack(world)
+        reload_fence = "NewWorldgenReloadBegin"
+        fenced(reload_fence)
+        probe.fixture("reload")
+
+        def skipped_on_reload(chat: list[Any]) -> bool:
+            return (chat_says_after(chat, reload_fence, "Reloading!")
+                    and chat_says_after(chat, reload_fence, WORLDGEN_SKIP_WARNING, WORLDGEN_RELOAD_ERROR))
+
+        reply = probe.wait(
+            lambda state: skipped_on_reload(state.get("recent_chat", []))
+            or chat_says_after(state.get("recent_chat", []), reload_fence,
+                               WORLDGEN_RELOAD_ERROR, "old packs and selection retained"),
+            "new_worldgen_reload_answered", timeout_seconds=30)
+        chat = reply.get("recent_chat", [])
+        probe.report["worldgen_skip_reload_chat"] = chat
+        probe.call("minecraft_disconnect", {})
         restart = restart_with_worldgen_pack()
         probe.report["worldgen_skip_start"] = restart
         probe.check("new_worldgen_pack_skipped_and_named", bool(restart["started"] and restart["named"]))
-        probe.call("minecraft_disconnect", {})
+        probe.check("new_worldgen_pack_skipped_on_reload", skipped_on_reload(chat))
         probe.call("minecraft_connect", {"server_addr": address})
+        probe.call("minecraft_wait_for_play", {"timeout_seconds": probe.remaining()})
         probe.wait(lambda state: isinstance((state.get("player") or {}).get("x"), float),
                    "client_rejoins_after_the_skipped_pack")
         probe.fixture("datapack list available")
         says("skipped_worldgen_pack_is_listed_as_available", "available", WORLDGEN_ID)
+
+    # Explicit selection must refuse the pack and report the complete unsupported list to the client.
+    unsupported = packs_dir / UNSUPPORTED_PACK
+    unsupported.mkdir()
+    (unsupported / "pack.mcmeta").write_text(WORLDGEN_FILES["pack.mcmeta"])
+    for relative, text in UNSUPPORTED_FILES.items():
+        path = unsupported / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    fence = "UnsupportedWorldgenBegin"
+    fenced(fence)
+    probe.fixture(f"datapack enable {UNSUPPORTED_ID}")
+    refused = "old packs and selection retained"
+    reply = probe.wait(lambda state: chat_says_after(state.get("recent_chat", []), fence, UNSUPPORTED_ID, refused),
+                       "unsupported_worldgen_activation_refused", timeout_seconds=30)
+    chat = reply.get("recent_chat", [])
+    probe.report["unsupported_worldgen_activation_chat"] = chat
+    probe.check("unsupported_worldgen_refusal_names_every_entry",
+                chat_says_after(chat, fence, UNSUPPORTED_ID, refused, *UNSUPPORTED_ENTRIES))

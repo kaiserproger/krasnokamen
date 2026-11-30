@@ -1,0 +1,93 @@
+diff --git a/crates/mc-core/src/datapacks.rs b/crates/mc-core/src/datapacks.rs
+--- a/crates/mc-core/src/datapacks.rs
++++ b/crates/mc-core/src/datapacks.rs
+@@ -809,11 +809,21 @@
+                 .source
+                 .data_files(&mut remaining, &mut visited)
+                 .map_err(|e| format!("{id}: {e}"))?;
++            // Worldgen this server cannot generate refuses the whole pack, naming
++            // every such entry (a bounded list) instead of loading a partial pack.
++            let mut unsupported = Vec::new();
+             for (relative, bytes) in data {
+                 let add = || -> Result<(), String> {
+                     worldgen::validate_path(&relative)?;
+                     if worldgen::is_resource(&relative) {
+-                        let expanded = worldgen::validate_resource(&relative, &bytes)?;
++                        let expanded = match worldgen::validate_resource(&relative, &bytes) {
++                            Ok(expanded) => expanded,
++                            Err(worldgen::ResourceError::Unsupported(entry)) => {
++                                unsupported.push(entry);
++                                return Ok(());
++                            }
++                            Err(worldgen::ResourceError::Invalid(error)) => return Err(error),
++                        };
+                         remaining = remaining
+                             .checked_sub(expanded.saturating_sub(bytes.len()))
+                             .ok_or("Datapack expanded byte limit exceeded")?;
+@@ -828,6 +838,16 @@
+                     Ok(())
+                 };
+                 add().map_err(|e| format!("{id}: {relative}: {e}"))?;
++            }
++            if !unsupported.is_empty() {
++                const NAMED: usize = 8;
++                let mut named = unsupported[..unsupported.len().min(NAMED)].join(", ");
++                if unsupported.len() > NAMED {
++                    named.push_str(&format!(" and {} more", unsupported.len() - NAMED));
++                }
++                return Err(format!(
++                    "{id}: unsupported worldgen this server cannot generate: {named}"
++                ));
+             }
+             result.worldgen_layers.push(layer);
+         }
+diff --git a/crates/mc-core/src/datapacks_worldgen.rs b/crates/mc-core/src/datapacks_worldgen.rs
+--- a/crates/mc-core/src/datapacks_worldgen.rs
++++ b/crates/mc-core/src/datapacks_worldgen.rs
+@@ -197,7 +197,25 @@
+     })
+ }
+ 
+-pub(super) fn validate_resource(path: &str, bytes: &[u8]) -> Result<usize, String> {
++/// Why a worldgen resource of a pack cannot load.
++pub(super) enum ResourceError {
++    /// A kind or structure type this server cannot generate: the entry, named.
++    Unsupported(String),
++    /// Malformed bytes of a supported kind.
++    Invalid(String),
++}
++impl From<String> for ResourceError {
++    fn from(error: String) -> Self {
++        Self::Invalid(error)
++    }
++}
++impl From<&str> for ResourceError {
++    fn from(error: &str) -> Self {
++        Self::Invalid(error.to_owned())
++    }
++}
++
++pub(super) fn validate_resource(path: &str, bytes: &[u8]) -> Result<usize, ResourceError> {
+     let (_, tail) = path.split_once('/').ok_or("Missing namespace")?;
+     if tail.starts_with("structure/") && tail.ends_with(".nbt") {
+         let decoded;
+@@ -224,7 +242,7 @@
+         "tags/worldgen/biome/",
+     ];
+     if !tail.ends_with(".json") || !supported.iter().any(|prefix| tail.starts_with(prefix)) {
+-        return Err(format!("Unsupported datapack worldgen resource: {path}"));
++        return Err(ResourceError::Unsupported(path.to_owned()));
+     }
+     let value: serde_json::Value =
+         serde_json::from_slice(bytes).map_err(|e| format!("Invalid worldgen JSON: {e}"))?;
+@@ -235,7 +253,9 @@
+         let name = value["type"].as_str().ok_or("Structure requires type")?;
+         let kind = mc_data::Identifier::parse(name).map_err(|e| e.to_string())?;
+         if !mc_worldgen::village::supports_structure_type(&kind) {
+-            return Err(format!("Unsupported datapack structure type: {kind}"));
++            return Err(ResourceError::Unsupported(format!(
++                "{path} (structure type {kind})"
++            )));
+         }
+     }
+     if tail.starts_with("tags/") {

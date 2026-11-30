@@ -2313,13 +2313,13 @@ SCENARIOS: dict[str, Scenario] = {
     ),
     "native-datapack-reload": _entry(
         id="native-datapack-reload",
-        summary="Live /datapack enable and disable change the recipe a native player crafts, with no restart",
+        summary="Live datapack changes affect crafted output, and invalid worldgen is skipped or refused",
         owner="core:harness", evidence="graphical", profile="datapack-reload",
         requires=("xvfb",),
         sources=("tools/harness/backends/datapack_reload.py",),
         fixture="seed 82 isolated world; a pack replacing the bone meal recipe is written into the running server's world",
-        proves="the client's own crafting output slot shows the vanilla recipe, the pack's recipe after /datapack enable, and the vanilla recipe again after /datapack disable; a ZIP pack enables the same way; /datapack list shows a pack dropped into the folder without a reload and a pack made by /datapack create; the client is answered by a selector predicate=, /debug function, /debug start+stop and /data modify+get storage",
-        limits="recipe replacement only; the recipe book MCP read exposes display ids, not recipe contents; chat hover text is not readable through the MCP; block loot tables are covered by Rust tests",
+        proves="the client's craft reflects directory and ZIP recipe changes after enable/disable; live list, predicate, debug, and storage commands answer; reload and restart skip and name the invalid new worldgen pack and the client rejoins; enabling an unsupported worldgen pack is refused with every unsupported entry named in the client's reply",
+        limits="the recipe book MCP read exposes display ids, not recipe contents; chat hover text is not readable through the MCP; block loot tables are covered by Rust tests",
     ),
     "dh-baseline": _entry(
         id="dh-baseline", summary="Real Java DH baseline: MC 26.1.2 + DH 3.3.3 protocol 16",

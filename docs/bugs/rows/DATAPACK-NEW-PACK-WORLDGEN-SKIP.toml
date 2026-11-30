@@ -4,32 +4,24 @@ title = "A datapack newly found on disk whose worldgen inputs this server cannot
 area = "gameplay"
 repro = "manual"
 severity = "major"
-status = "open"
+status = "fixed"
 source = """Split from DATAPACK-WORLDGEN-OVERRIDES (final review 10, B4): the original report also claimed that a
-new pack holding unsupported worldgen is skipped and named. That half was never proven: in the withdrawn
-control the start-skip assertion stayed green and the real-client ref was unrunnable
-(docs/bugs/promotions/DATAPACK-WORLDGEN-OVERRIDES.json, negative_control:
-start_skips_A_new_worldgen_pack_it_cannot_prepare_and_loads_the_rest green; harness ref unrunnable). The
-behaviour is 1d8e57dd8's PackSet::open caller trial plus the worldgen input validation at
-datapacks_worldgen.rs:983-990 and the replay-baseline fence; a new pack joins only when content installs,
-worldgen inputs prepare and validate, and the fence accepts its identity."""
+new pack with unusable worldgen should be skipped and named. The withdrawn
+control left the start-skip assertion green and never reached the real-client
+assertion. The fix in 1d8e57dd8 adds worldgen preparation, validation and
+the replay-baseline fence to the caller trial, so failure in any of them
+does not admit the pack."""
 regression = ["cargo:mc-core:datapacks::worldgen::tests::start_skips_a_new_worldgen_pack_it_cannot_prepare_and_loads_the_rest", "harness:datapack-reload:native-datapack-reload"]
 proving_assertions = { "harness:datapack-reload:native-datapack-reload" = "new_worldgen_pack_skipped_and_named" }
-proving_refs = ["cargo:mc-core:datapacks::worldgen::tests::start_skips_a_new_worldgen_pack_it_cannot_prepare_and_loads_the_rest"]
 failing_first = "reported"
-fix_commit = "patch:7cbe9205537a5db15a7239da475c757211071d08c1c50173a76fa8847613b51b"
-repro_check = """RED control (keeps the API): in crates/mc-core/src/datapacks.rs the caller trial's
-`Err(error) => skipped.push(...)` becomes `Err(error) => return Err(error)`, so a new pack the world
-cannot open with refuses the start — the pre-fix outcome, with `PackSet::open`'s signature untouched (a
-whole reversal of 1d8e57dd8 is E0425 at game_clock_upgrade.rs:276). The registered test now asserts the
-recovery with a message instead of unwrapping it. Artifact 20261126T132012-test-h800hvvo: the unwrap
-version panicked with `Worldgen("Datapack worldgen requires the vanilla gameplay cache")` — the start
-refusal — and the strengthened assertion reports the same refusal at datapacks_worldgen_tests.rs:424.
-Green on the candidate: artifact recorded in HANDOFF (the same ref on the restored tree).
-
-Promotion is not ready: the row is `repro = manual` and the ledger requires a graphical harness ref plus
-a client receipt for such rows, while this is a server-start path with no scene ref. That is a
-proof-shape decision (the POL-2 / MECH-13 family: a start-path row whose symptom no client scene can
-show), and the fix patch has to be committed at
-docs/bugs/fix-patches/DATAPACK-NEW-PACK-WORLDGEN-SKIP.patch for a patch-mode promote.Real-client assertion added 2026-11-28 (HarnessAsserts): the existing native-datapack-reload scenario now stops its server, drops the same trigger the cargo oracle uses (data/mod/worldgen/structure_set/a.json) into the world's datapacks, starts the server again, and asserts `new_worldgen_pack_skipped_and_named` from the restarted server's own log (started AND the skip line names the pack and the vanilla gameplay cache), then rejoins the client and lists the pack. Pre-fix the caller trial returns the worldgen error, the port never opens, and that assertion is the red. It is new and has not yet been seen in a full scenario run; the red/green of its decision path are in receipts/HarnessAsserts/REPORT.md.
-"""
+fix_commit = "patch:1addda259c7ce90796ede193820e42bbeeb4754e0593aa4e615cb7d4c09213e2"
+repro_check = """Reversing the caller admission changes in 1d8e57dd8 restores the
+pre-fix order: pack trials only install content, then startup prepares and
+validates worldgen once, and reload checks the immutable generator only after
+selecting its packs. The retained Cargo startup test has no vanilla cache and
+asserts that recovery still opens with the bad pack skipped. The windowed
+datapack-reload scenario uses a real cache: the same empty structure set is
+refused for missing placement. It checks the reload's named skip and success
+reply, then the startup warning, client rejoin, and available pack listing.
+See docs/bugs/promotions/DATAPACK-NEW-PACK-WORLDGEN-SKIP.hunks.md."""
+promotion = "docs/bugs/promotions/DATAPACK-NEW-PACK-WORLDGEN-SKIP.json"

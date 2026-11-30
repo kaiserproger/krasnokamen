@@ -1,0 +1,83 @@
+{
+  "id": "DATAPACK-WORLDGEN-OVERRIDES",
+  "verdict": "promoted",
+  "fix_commit": "patch:754c55360371b45a0a5e5072fe581a522cfe921c3305dcc9cad433d2b61a6f61",
+  "fix_commit_full": "patch:754c55360371b45a0a5e5072fe581a522cfe921c3305dcc9cad433d2b61a6f61",
+  "promoted_at": "2026-11-30T07:38:46+00:00",
+  "tree_head": "2d504192e9be5b12b6280d3a63731bb0b42c5d52",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "f837fab37dc975ba5740460d63d4aa77471674c90347c467255d81f7a4b88cda",
+  "control_tree_head": "2d504192e9be5b12b6280d3a63731bb0b42c5d52",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "754c55360371b45a0a5e5072fe581a522cfe921c3305dcc9cad433d2b61a6f61",
+  "reversed_files": [
+    "crates/mc-core/src/datapacks.rs",
+    "crates/mc-core/src/datapacks_worldgen.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:datapacks::worldgen::tests::unsupported_worldgen_refusal_names_every_entry_and_supported_packs_load": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/datapacks_worldgen_tests.rs",
+        "line": 465,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "harness:datapack-reload:native-datapack-reload": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-datapack-reload --client native --windowed exited 1; see /run/media/kaiserroman/games/solaris-work/wt/DatapackWorldgenPromote/.analysis/validation/20261130T073012-ledger-promote-gqh8_1mu/regressions-client-6.log",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/DatapackWorldgenPromote/.analysis/validation/20261130T073012-ledger-promote-gqh8_1mu/client-artifacts/20261130T073606-native-datapack-reload-rukpnmxh/result.json",
+      "assertion": {
+        "name": "unsupported_worldgen_refusal_names_every_entry"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:datapacks::worldgen::tests::unsupported_worldgen_refusal_names_every_entry_and_supported_packs_load": {
+      "state": "green",
+      "detail": ""
+    },
+    "harness:datapack-reload:native-datapack-reload": {
+      "state": "green",
+      "detail": "",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/DatapackWorldgenPromote/.analysis/validation/20261130T073012-ledger-promote-gqh8_1mu/client-artifacts/20261130T073803-native-datapack-reload-qrkrtsdd/result.json"
+    }
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/DatapackWorldgenPromote/.analysis/validation/20261130T071224-native-datapack-reload-0tjtvefg/result.json",
+    "tree_head": "2d504192e9be5b12b6280d3a63731bb0b42c5d52",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "806488683fefebd802266516e6e67761755ae50d863bf718694162042d0cfc7f",
+    "covers": [
+      "harness:datapack-reload:native-datapack-reload"
+    ],
+    "profile": "datapack-reload"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11190,
+      "after": 11190,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/DatapackWorldgenPromote/.analysis/validation/20261130T073012-ledger-promote-gqh8_1mu"
+}
