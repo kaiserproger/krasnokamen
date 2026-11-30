@@ -253,6 +253,18 @@ pub(crate) fn breathe(air: i32, water: bool, movement: MovementClass) -> (i32, b
     }
 }
 
+pub(super) fn breathe_dolphin(air: i32, eye_in_water: bool) -> (i32, bool) {
+    if !eye_in_water {
+        return (4800, false);
+    }
+    let next = air.saturating_sub(1);
+    if next <= -20 {
+        (0, true)
+    } else {
+        (next, false)
+    }
+}
+
 fn water_body<S: BlockSampler>(sampler: &S, position: Vec3, aabb: Aabb) -> bool {
     if !position.x.is_finite()
         || !position.y.is_finite()
@@ -460,7 +472,7 @@ pub(crate) fn step<S: BlockSampler>(
             body.position.y + body.aabb.height * 0.9,
             body.position.z,
         );
-        crate::dolphin::breathe(
+        breathe_dolphin(
             input.air_supply,
             sampler.material_at(floor_i32(eye.x), floor_i32(eye.y), floor_i32(eye.z))
                 == BlockMaterial::Water,

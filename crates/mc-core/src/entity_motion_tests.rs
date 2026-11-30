@@ -667,6 +667,10 @@ fn aquatic_air_damage_boundary_resets_and_amphibious_never_suffocates_on_land() 
     assert_eq!(breathe(air, false, MovementClass::Swimmer), (0, true));
     assert_eq!(breathe(air, true, MovementClass::Swimmer), (300, false));
     assert_eq!(breathe(air, false, MovementClass::Amphibious), (300, false));
+    use crate::entity_motion::breathe_dolphin;
+    assert_eq!(breathe_dolphin(4800, true), (4799, false));
+    assert_eq!(breathe_dolphin(-19, true), (0, true));
+    assert_eq!(breathe_dolphin(50, false), (4800, false));
 }
 
 #[test]
