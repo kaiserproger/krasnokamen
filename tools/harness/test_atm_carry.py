@@ -6,10 +6,11 @@ from pathlib import Path
 import struct
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 import zlib
 
-from . import atm_carry, atm_evidence, atm_partial, profiles, scenarios
+from . import __main__ as cli, atm_carry, atm_evidence, atm_partial, preflight, profiles, scenarios
 from .backends import atm_structures
 
 
@@ -88,6 +89,18 @@ class CarryTests(unittest.TestCase):
 
 
 class NativeModeTests(unittest.TestCase):
+    def test_native_atm_structures_reaches_backend(self):
+        run = mock.Mock(return_value={})
+        with tempfile.TemporaryDirectory() as directory:
+            with mock.patch.object(cli, "ARTIFACT_ROOT", Path(directory)), \
+                    mock.patch.object(preflight, "check", return_value=set()), \
+                    mock.patch.dict(profiles.PROFILES["atm-structures"], {"run": run}):
+                self.assertEqual(cli.cmd_run([
+                    "scenario", "native-atm-structures", "--client", "native", "--windowed",
+                    "--timeout-seconds", "900",
+                ]), 0)
+        run.assert_called_once()
+
     def test_already_spectator_reconnect_needs_no_change_reply(self):
         class Probe:
             def __init__(self):
