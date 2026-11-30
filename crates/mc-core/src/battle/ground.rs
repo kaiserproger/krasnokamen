@@ -717,7 +717,8 @@ pub(crate) fn deflect_mounted(
                     return (out, Some(retained.way));
                 }
                 Steered::Bypass(out) => {
-                    let drive = withdrawal_bypass(world, registry, pos, half_width, out, retained);
+                    let drive =
+                        withdrawal_bypass(world, registry, pos, half_width, out, heading, retained);
                     return (drive, Some(drive));
                 }
                 Steered::Direct(out) => {
@@ -801,22 +802,35 @@ fn withdrawal_bypass(
     pos: [f64; 3],
     half_width: f64,
     out: [f64; 2],
+    heading: [f64; 2],
     retained: &mut Escape,
 ) -> [f64; 2] {
     let [x, z] = [retained.way[0] * out[0], retained.way[1] * out[1]];
     // A diagonal can be rejected at one edge of a terrace yet become clear
-    // again right after stepping onto the opposite diagonal. Use their shared
-    // axis when clear instead of repeating that lateral reversal every tick.
+    // again right after stepping onto the opposite diagonal. Keep their shared
+    // axis once it is clear, so the old diagonal cannot pull the horse back
+    // across the terrace as soon as one probe reopens.
     let straight = match (x > 0.0, z > 0.0) {
-        (true, false) if z < 0.0 => Some([out[0].signum(), 0.0]),
-        (false, true) if x < 0.0 => Some([0.0, out[1].signum()]),
+        (true, false) if z < 0.0 => {
+            let x = out[0].signum();
+            Some(([x, 0.0], x * heading[0] >= -heading[1].abs()))
+        }
+        (false, true) if x < 0.0 => {
+            let z = out[1].signum();
+            Some(([0.0, z], z * heading[1] >= -heading[0].abs()))
+        }
         _ => None,
     };
-    if let Some(way) = straight
+    if let Some((way, not_backtracking)) = straight
         && crossable(world, registry, pos, half_width, way)
     {
         let speed = mc_physics::mth::length2(out[0], out[1]);
         if let Some(drive) = slide(world, registry, pos, half_width, way.map(|v| v * speed)) {
+            // A step mostly back toward the enemy is temporary: keeping it
+            // instead of the diagonal can pull the horse back into a gully.
+            if not_backtracking {
+                retained.way = way;
+            }
             return drive;
         }
     }

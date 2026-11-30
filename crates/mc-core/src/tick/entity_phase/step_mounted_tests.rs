@@ -124,16 +124,13 @@ fn continuing_sway(samples: &[([f64; 3], u8)], min_step: f64) -> usize {
         .count()
 }
 
+type RetreatSample = ([f64; 3], u8);
+
 #[expect(
     clippy::disallowed_methods,
     reason = "Normalize the fixture's input vector at its recorded speed independently of production steering"
 )]
-fn replay_retreat(case: &str) {
-    // Positions and retained escape come from the late take's WAL; solid
-    // column heights and scenery come from the stopped seed-935 world.
-    let cases: Vec<Retreat> =
-        serde_json::from_str(include_str!("step_mounted_terrain.json")).unwrap();
-    let replay = cases.into_iter().find(|r| r.name == case).unwrap();
+fn retreat_samples(replay: &Retreat, battle_start: u64) -> (Vec<RetreatSample>, [f64; 3]) {
     let mut state = terrain_fixture(&replay.terrain);
     let (_, horse) = spawn_mount(&mut state, replay.start);
     state.entities.set_vel(horse, replay.velocity);
@@ -147,7 +144,7 @@ fn replay_retreat(case: &str) {
     columns.index_by_slot.resize(state.entities.len(), None);
     columns.index_by_slot[horse.0 as usize] = Some(0);
     columns.carried.push(true);
-    let mut escape = serde_json::from_value(replay.escape).unwrap();
+    let mut escape = serde::Deserialize::deserialize(&replay.escape).unwrap();
     let formation = FormationRuntime::default();
     let mut samples = Vec::new();
     for wire_tick in replay.first_tick..=replay.last_tick {
@@ -163,7 +160,7 @@ fn replay_retreat(case: &str) {
                 entities: &state.entities,
                 registry: &state.registry,
                 world: &state.world,
-                tick: wire_tick - 2486,
+                tick: wire_tick - battle_start - 1,
             },
             &formation,
             horse,
@@ -180,7 +177,16 @@ fn replay_retreat(case: &str) {
             samples.push((moved.pos, packet_yaw(moved.rotation[0])));
         }
     }
-    let end = state.entities.pos(horse);
+    (samples, state.entities.pos(horse))
+}
+
+fn replay_retreat(case: &str) {
+    // Positions and retained escape come from the late take's WAL; solid
+    // column heights and scenery come from the stopped seed-935 world.
+    let cases: Vec<Retreat> =
+        serde_json::from_str(include_str!("step_mounted_terrain.json")).unwrap();
+    let replay = cases.into_iter().find(|r| r.name == case).unwrap();
+    let (samples, end) = retreat_samples(&replay, 2485);
     assert_eq!(continuing_sway(&samples, 0.6), 0, "{case}: {samples:?}");
     // 1021 traverses a terrace toward +X/-Z; 1099 follows a shelf toward
     // +Z. A stall or a retreat in the opposite direction cannot pass.
@@ -210,6 +216,64 @@ fn battle_mount_wire_replay_rout_1099_early() {
 #[test]
 fn battle_mount_wire_replay_rout_1099_late() {
     replay_retreat("1099-b");
+}
+
+fn replay_terrace_1069(battle_start: u64, start: [f64; 3], velocity: [f64; 3], wire_yaws: [u8; 5]) {
+    // Round-five extended natural takes: WAL pose at 9544, the southwest
+    // escape installed at elapsed tick 7025, then wire samples 9545..9557.
+    let replay = Retreat {
+        name: "1069".to_owned(),
+        first_tick: 9545,
+        last_tick: 9557,
+        start,
+        velocity,
+        ground: false,
+        yaw: 765.0,
+        escape: serde_json::json!({
+            "way": [-std::f64::consts::FRAC_1_SQRT_2, std::f64::consts::FRAC_1_SQRT_2],
+            "until": 7085
+        }),
+        enemy: [-101.1, 143.526_000_000_001_52],
+        terrain: serde_json::from_str(include_str!("step_mounted_terrace_1069.json")).unwrap(),
+    };
+    let (samples, end) = retreat_samples(&replay, battle_start);
+    assert_eq!(
+        continuing_sway(&samples, 0.60),
+        0,
+        "horse 1069 at ticks 9545..9557: {samples:?}; recorded yaw bytes: {wire_yaws:?}"
+    );
+    assert!(
+        end[2] - samples[0].0[2] >= 2.4,
+        "horse 1069 stalled or doubled back on the terrace: {samples:?}"
+    );
+}
+
+#[test]
+fn battle_mount_wire_replay_rout_1069_extended() {
+    replay_terrace_1069(
+        2498,
+        [
+            -246.444_398_340_152_05,
+            101.419_999_986_886_98,
+            182.301_757_812_5,
+        ],
+        [-3.818_376_618_407_342, 8.399_999_737_739_563, 0.0],
+        [32, 224, 0, 224, 0],
+    );
+}
+
+#[test]
+fn battle_mount_wire_replay_rout_1069_confirmation() {
+    replay_terrace_1069(
+        2497,
+        [
+            -246.635_317_171_072_42,
+            101.753_199_974_036_22,
+            182.301_757_812_5,
+        ],
+        [-3.818_376_618_407_342, 6.663_999_742_984_772, 0.0],
+        [32, 0, 32, 224, 0],
+    );
 }
 
 #[test]

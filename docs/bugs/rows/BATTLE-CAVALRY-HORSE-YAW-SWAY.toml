@@ -22,6 +22,8 @@ regression = [
   "cargo:mc-core:tick::entity_phase::step::tests::mounted::battle_mount_wire_replay_detour_fast_1107",
   "cargo:mc-core:tick::entity_phase::step::tests::mounted::battle_mount_wire_replay_crowded_pursuit_2125",
   "cargo:mc-core:tick::entity_phase::step::tests::mounted::battle_mount_wire_replay_crowded_pursuit_1133",
+  "cargo:mc-core:tick::entity_phase::step::tests::mounted::battle_mount_wire_replay_rout_1069_extended",
+  "cargo:mc-core:tick::entity_phase::step::tests::mounted::battle_mount_wire_replay_rout_1069_confirmation",
   "harness:battle-cavalry-yaw:native-battle-cavalry-yaw",
 ]
 fix_commit = "patch:9e2ddbbe7e249b0b94c1fc538ac713a20d6cec271eb5d6d73ca645d0b2f3b4e7"
@@ -38,5 +40,6 @@ repro_check = [
   "Independent breaker extended take: 14 fast continued sway windows (1021 at 9908..9923, 1099 at 10046..10058 and 10208..10241) and the visible horse-69 ~45 degree slow oscillation. See receipts/BattleBreakerR2Kimi/REPORT.md and receipts/CavalryLateSlowSol/windows.json; focused steering and motion replays hit the same symptoms on 6d431592d.",
   "Round-three QA: horse 13 at wire ticks 2795..2804 and horse 1107 at 4146..4155. Both replay exact packet headings and server pose samples on 2dc46ce0a with the regression tests added. The candidate holds the retained terrain course through gap projection and side slide; see receipts/CavalryR3ResidualFix/red-exact/20261130T161058-test-m330goe_/test.log.",
   "Round-four QA: horse 2125 at wire ticks 3566..3578 (3/3 baselines), horse 1133 at 7945..7957 (first of 45 overlapping windows in the extended take). Both replay the exact old packet headings and poses on 5d44bc7f9; see receipts/CavalrySlow2125Fix/red/20261130T172155-test-b_gu022e/test.log and receipts/CavalryQARound4/result.yaml.",
+  "Round-five QA: horse 1069 at wire ticks 9545..9557 in both extended natural takes. The WAL keeps the old southwest escape while a clear south bypass is used; as probes reopen on the terrace the old diagonal pulls the horse back across it. Both focused replays match the old packet yaw bytes and WAL poses and report one fast sway window each on c1a241853 with only the tests added. See receipts/CavalryQARound5/result.yaml and receipts/Cavalry1069Fix/red/20261130T200635-test-ag3txu0s/test.log.",
 ]
 # promotion JSON retained as historical evidence only while open (see status comment).
