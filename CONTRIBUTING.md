@@ -61,14 +61,24 @@ memory ([protocol changes](docs/development/protocol-changes.md)).
 
 ## Run
 
+`example.toml` listens on all interfaces with **offline authentication**. For a
+local run, make an ignored copy of it:
+
 ```sh
-KRASNOKAMEN_CONTENT_CACHE="$PWD/data/vanilla" cargo run -p mc-edge --bin krasnokamen -- --config example.toml
+mkdir -p .analysis
+cp example.toml .analysis/local-server.toml
 ```
 
-Connect a Java 26.3 client to `127.0.0.1:25565`. `example.toml` listens on all
-interfaces with **offline authentication**: beyond local testing set
-`[auth].online_mode = true` and review `[network].bind_address`
-([operating guide](docs/OPERATING.md)).
+Set `[network].bind_address = "127.0.0.1"` in `.analysis/local-server.toml`
+before starting the server:
+
+```sh
+KRASNOKAMEN_CONTENT_CACHE="$PWD/data/vanilla" cargo run -p mc-edge --bin krasnokamen -- --config .analysis/local-server.toml
+```
+
+Connect a Java 26.3 client to `127.0.0.1:25565`. Type `stop` in the server
+console to shut down cleanly. For non-local use, enable `[auth].online_mode`
+and review the listen address and firewall ([operating guide](docs/OPERATING.md)).
 
 ## Validation
 
