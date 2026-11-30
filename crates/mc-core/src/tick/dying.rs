@@ -93,6 +93,7 @@ fn fall(state: &mut TickState, slot: EntitySlot) {
             facing: None,
             battle_facing: false,
             legacy_facing: false,
+            drive_yaw_on_clip: false,
             head_follows_body: false,
             hops: false,
             hop_delay_scale: 1,

@@ -61,6 +61,11 @@ fixed ledger rows that point to a promotion with a real-client receipt
 | Native client, singleplayer | Native-gated | 2026-11-28 `native-zombie-limb-uv`, `native-giant-limb-uv`, `native-pane-gui`, `native-entity-camel-husk`, `native-crossbow-pose`; 2026-11-27 `native-model-layers`; 2026-11-25 `native-sp-slow-machine` | `native-model-layers`: 101/101; `native-sp-slow-machine`: 15/15. 41 rows on client presentation. RC5 assets: see [Release](#release) |
 | Joins under load | Native-gated | 2026-11-24 `join-lag-gate` | 3/3, 23 passing runs. Measured numbers: [profiles](performance/PROFILES.md) |
 
+Battle mounts with no look target take their yaw from the steering drive on
+horizontally clipped steps instead of turning toward the surviving velocity
+axis. **Tested** in four seed-935 motion replays at the original packet cadence;
+the [real-client row](bugs/rows/BATTLE-CAVALRY-HORSE-YAW-SWAY.toml) remains open.
+
 Settlement charcoal for House torches is tested through native furnace cooking,
 collection into village storage, and funding the unchanged House bill. The
 same furnace can still supply active stone construction. No new live seed-24

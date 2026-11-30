@@ -10,6 +10,10 @@ regression = [
   "cargo:mc-core:battle::cavalry::tests::horse_1035_flank_does_not_reopen_the_outside_leg",
   "cargo:mc-core:battle::cavalry::tests::horse_keeps_its_run_out_when_the_combat_target_drops_or_swaps",
   "cargo:mc-core:battle::ground::tests::horse_keeps_its_new_detour_along_a_terrace",
+  "cargo:mc-core:tick::entity_phase::step::tests::battle_mount_wire_replay_2171",
+  "cargo:mc-core:tick::entity_phase::step::tests::battle_mount_wire_replay_2173",
+  "cargo:mc-core:tick::entity_phase::step::tests::battle_mount_wire_replay_1139",
+  "cargo:mc-core:tick::entity_phase::step::tests::battle_mount_wire_replay_63",
 ]
 failing_first = "not recorded"
 
@@ -19,4 +23,5 @@ failing_first = "not recorded"
 repro_check = [
   "Clean pin 7d9b9efdf1da: battle-base-935-native, 29 fast continuing four-step sway windows on 24 horses. The terrain-only candidate left 12; see receipts/BattleYawLive/LEDGER.md.",
   "Matched natural seed-935 field-1k take and direct server-tick trace: retained mounted detours and target-independent refused-charge run-outs; see receipts/CavalryYawFix/LEDGER.md.",
+  "Replayed all four clipping-linked windows from receipts/CavalrySwayPromote/residual-wire-motion.json through the entity worker, with the retained world terrain and three-tick yaw sample cadence. All four reproduce on 977366e54 with only the replay tests added; see receipts/CavalryBodyYawClip/red-fixture.log and terrain-probe.json.",
 ]
