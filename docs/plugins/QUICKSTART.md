@@ -6,7 +6,9 @@ Build a server-only Rust component that answers `/hello`. Start from the small
 
 ## Prerequisites
 
-Install Rust and Cargo with rustup and Git. Build the server and its content
+Install Rust and Cargo with rustup, Git, and the rest of the
+[build toolchain](../../README.md#build-from-source) (JDK 25 for content import;
+Clang and mold on Linux x86-64). Build the server and its content
 cache from the same checkout as the SDK: SDK and WIT are generated together;
 `krasnokamen:plugin@0.9.0` alone does not guarantee binary compatibility. Published
 rc.5 artifacts predate the rename and contain no first-plugin template; do not
