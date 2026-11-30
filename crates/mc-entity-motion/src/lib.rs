@@ -77,8 +77,8 @@ pub enum MountYaw {
     /// With no retained course, a physics clip must not vote a surviving
     /// velocity axis into a new heading.
     DriveOnClip,
-    /// A retained terrain decision. Gap projections and side slides change
-    /// the motion that fits this tick, not the direction it is trying to go.
+    /// The mount's selected steering course. Crowd projections and side slides
+    /// change the motion that fits this tick, not the direction it is trying to go.
     Course([f64; 2]),
 }
 

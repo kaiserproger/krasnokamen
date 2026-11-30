@@ -433,8 +433,7 @@ pub(crate) fn step(state: &mut TickState) -> Vec<Intent> {
             columns: &battle.columns,
         };
         battle.exposure.halt(Some(&sample));
-        battle.columns.drive_by_slot.clear();
-        battle.columns.look_by_slot.clear();
+        battle.columns.clear_projection(0);
         battle.facing.release(&state.entities);
         battle.output = output;
         timings.total_us = start.map_or(0, |start| start.elapsed().as_micros() as u64);

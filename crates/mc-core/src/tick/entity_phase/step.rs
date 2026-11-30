@@ -556,10 +556,10 @@ pub(in crate::tick) fn step_entity(
                 columns
                     .index(row.slot)
                     .filter(|&bi| columns.carried[bi])
-                    .map(|bi| {
+                    .map(|_| {
                         // A skipped or paused cavalry step did not publish a drive.
                         let course = if vel[0] != 0.0 || vel[2] != 0.0 {
-                            columns.escape[bi].and_then(|escape| escape.course())
+                            columns.mount_courses.get(&row.slot).copied()
                         } else {
                             None
                         };

@@ -8,6 +8,7 @@ use super::{
 };
 use crate::entities::{EntityKind, EntitySlot};
 use mc_domain::EntityId;
+use rustc_hash::FxHashMap;
 
 /// Cold-row facts, valid only until the next native wire mutation. The slot is
 /// merely an identity-checked lookup hint, including for dead retained bodies.
@@ -32,8 +33,8 @@ pub(crate) struct Columns {
     pub positions: Vec<[f64; 3]>,
     pub targets: Vec<Option<EnemyTarget>>,
     pub drive: Vec<[f64; 3]>,
-    /// A horse's way out of a terrain pocket (`ground::deflect_mounted`).
-    pub escape: Vec<Option<super::ground::Escape>>,
+    /// Retained terrain decisions belong to the mount, not its shifting battle column.
+    pub(super) escapes: FxHashMap<EntityId, super::ground::Escape>,
     pub ranged: Vec<bool>,
     pub reach: Vec<f64>,
     pub active: Vec<bool>,
@@ -42,6 +43,8 @@ pub(crate) struct Columns {
     pub index_by_slot: Vec<Option<usize>>,
     pub drive_by_slot: Vec<[f64; 3]>,
     pub look_by_slot: Vec<Option<[f64; 3]>>,
+    /// The selected travel course, before crowd projection and physics clipping.
+    pub(crate) mount_courses: FxHashMap<EntitySlot, [f64; 2]>,
     classification: Vec<Option<ClassificationKey>>,
     pub equipment_dirty: Vec<bool>,
     facts: Vec<StaticFacts>,
@@ -57,7 +60,9 @@ impl Columns {
             let index = self.ids.len() - 1;
             self.ids[index] = id;
             self.targets[index] = target;
-            self.escape[index] = escape;
+            if let Some(escape) = escape {
+                self.escapes.insert(id, escape);
+            }
         }
     }
 
@@ -68,7 +73,6 @@ impl Columns {
         self.positions.push([0.0; 3]);
         self.targets.push(None);
         self.drive.push([0.0; 3]);
-        self.escape.push(None);
         self.ranged.push(false);
         self.reach.push(0.0);
         self.active.push(false);
@@ -87,7 +91,6 @@ impl Columns {
         self.positions.truncate(len);
         self.targets.truncate(len);
         self.drive.truncate(len);
-        self.escape.truncate(len);
         self.ranged.truncate(len);
         self.reach.truncate(len);
         self.active.truncate(len);
@@ -133,7 +136,6 @@ impl Columns {
             self.targets[bi] = None;
             self.classification[bi] = None;
             self.facts[bi].valid = false;
-            self.escape[bi] = None;
         }
         if self.facts[bi].slot != slot {
             self.facts[bi].valid = false;
@@ -277,6 +279,15 @@ impl Columns {
         }
         counters.finish();
         self.truncate(len);
+        let indices = &self.index_by_slot;
+        let carried = &self.carried;
+        self.escapes.retain(|id, _| {
+            frame
+                .entities
+                .slot_of(*id)
+                .and_then(|slot| indices[slot.0 as usize])
+                .is_some_and(|bi| carried[bi])
+        });
         self.clear_projection(frame.entities.len());
     }
 
@@ -294,6 +305,7 @@ impl Columns {
         self.drive_by_slot.fill([0.0; 3]);
         self.look_by_slot.resize(len, None);
         self.look_by_slot.fill(None);
+        self.mount_courses.clear();
     }
 
     pub fn project(&mut self) {
@@ -312,7 +324,7 @@ impl Columns {
 mod tests {
     use super::Columns;
 
-    fn row_lengths(columns: &Columns) -> [usize; 15] {
+    fn row_lengths(columns: &Columns) -> [usize; 14] {
         [
             columns.ids.len(),
             columns.slots.len(),
@@ -320,7 +332,6 @@ mod tests {
             columns.positions.len(),
             columns.targets.len(),
             columns.drive.len(),
-            columns.escape.len(),
             columns.ranged.len(),
             columns.reach.len(),
             columns.active.len(),
@@ -342,6 +353,6 @@ mod tests {
             columns.truncate(1);
         }
         columns.append();
-        assert_eq!(row_lengths(&columns), [2; 15]);
+        assert_eq!(row_lengths(&columns), [2; 14]);
     }
 }

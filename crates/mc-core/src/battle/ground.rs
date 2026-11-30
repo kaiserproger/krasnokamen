@@ -675,22 +675,14 @@ const ESCAPE_TICKS: u64 = 60;
 pub(crate) struct Escape {
     way: [f64; 2],
     until: u64,
-    // The current steering step chose `way`, rather than a temporary bypass
-    // or the open-sky exit. Recomputed on use, not restored from a checkpoint.
-    #[serde(skip)]
-    follows_way: bool,
-}
-
-impl Escape {
-    pub(crate) fn course(self) -> Option<[f64; 2]> {
-        self.follows_way.then_some(self.way)
-    }
 }
 
 /// Mounted terrain turns persist for [`ESCAPE_TICKS`], so a formation slot
 /// behind a canopy-blocked step cannot pull a horse straight back into it.
 /// When every forward or lateral way is refused, try 135 then 180 degrees.
 /// The retained way still goes through the ordinary obstacle steering.
+/// The second result is a terrain-selected course, separate from the stride
+/// that fits the terrain. `None` leaves the original steering choice in charge.
 #[expect(
     clippy::too_many_arguments,
     reason = "terrain and retained movement inputs"
@@ -706,11 +698,10 @@ pub(crate) fn deflect_mounted(
     escape: &mut Option<Escape>,
     tick: u64,
     keep_bypass: bool,
-) -> [f64; 2] {
+) -> ([f64; 2], Option<[f64; 2]>) {
     let speed = mc_physics::mth::length2(drive[0], drive[1]);
     if let Some(retained) = escape.as_mut() {
-        retained.follows_way = false;
-        let Escape { way, until, .. } = *retained;
+        let Escape { way, until } = *retained;
         if tick < until && speed >= 1e-9 {
             match steer_branch(
                 world,
@@ -723,40 +714,45 @@ pub(crate) fn deflect_mounted(
             ) {
                 Steered::Bypass(out) if keep_bypass => {
                     retained.way = unit_way(out);
-                    retained.follows_way = true;
-                    return out;
+                    return (out, Some(retained.way));
                 }
                 Steered::Bypass(out) => {
-                    return withdrawal_bypass(world, registry, pos, half_width, out, retained);
+                    let drive = withdrawal_bypass(world, registry, pos, half_width, out, retained);
+                    return (drive, Some(drive));
                 }
                 Steered::Direct(out) => {
-                    retained.follows_way = true;
-                    return out;
+                    return (out, Some(way));
                 }
-                Steered::Egress(out) => return out,
+                Steered::Egress(out) => return (out, Some(out)),
                 Steered::Boxed(_) => {}
             }
         }
         *escape = None;
     }
-    let boxed = match steer(world, registry, pos, half_width, drive, heading, side) {
+    let steered = steer_branch(world, registry, pos, half_width, drive, heading, side);
+    let chosen = match steered {
+        Steered::Bypass(out) | Steered::Egress(out) => Some(out),
+        _ => None,
+    };
+    let boxed = match steered.into_result() {
         Ok(out) => {
             if out == drive {
-                return out;
+                return (out, chosen);
             }
             let moved = mc_physics::mth::length2(out[0], out[1]);
             // Retain a terrain turn of the requested velocity, not the
             // difference between a formation heading and crowd dressing.
             if moved > 1e-9 && out[0] * drive[0] + out[1] * drive[1] < moved * speed * 0.75 {
+                let way = out.map(|v| v / moved);
                 *escape = Some(Escape {
-                    way: out.map(|v| v / moved),
+                    way,
                     until: tick + ESCAPE_TICKS,
-                    follows_way: true,
                 });
+                return (out, Some(way));
             }
-            return out;
+            return (out, chosen);
         }
-        Err(boxed) if speed < 1e-9 => return boxed,
+        Err(boxed) if speed < 1e-9 => return (boxed, None),
         Err(boxed) => boxed,
     };
     let length = mc_physics::mth::length2(heading[0], heading[1]);
@@ -786,13 +782,12 @@ pub(crate) fn deflect_mounted(
                 *escape = Some(Escape {
                     way,
                     until: tick + ESCAPE_TICKS,
-                    follows_way: true,
                 });
-                return out;
+                return (out, Some(way));
             }
         }
     }
-    boxed
+    (boxed, None)
 }
 
 fn unit_way(drive: [f64; 2]) -> [f64; 2] {

@@ -1916,3 +1916,41 @@ fn riders_closing_on_one_foe_stay_a_horse_width_apart() {
         "horses inside each other: closest pair {closest:.2}: {horses:?}"
     );
 }
+
+/// Replays one cavalry decision with the target and neighbouring riders
+/// supplied by the frozen battle snapshot, not by a new fight.
+pub(crate) fn replay_pursuit(
+    state: &mut TickState,
+    bi: usize,
+    target: super::super::EnemyTarget,
+    neighbours: &[[f64; 3]],
+    tick: u64,
+) {
+    let mut battle = std::mem::take(&mut state.hostile.battle);
+    prepare(state, &mut battle, tick);
+    battle.columns.targets[bi] = Some(target);
+    for (member, &pos) in battle.formation.members[bi + 1..]
+        .iter_mut()
+        .zip(neighbours)
+    {
+        member.pos = pos;
+        member.alive = true;
+    }
+    battle
+        .formation
+        .neighbours
+        .rebuild(&battle.formation.members);
+    let frame = Frame {
+        entities: &state.entities,
+        registry: &state.registry,
+        world: &state.world,
+        tick,
+    };
+    let mut combat = std::mem::take(&mut battle.combat);
+    // Both riders had already committed; replay pursuit, not engagement admission.
+    combat.fighters[bi].charge.impact = Some(0);
+    step(&frame, &mut battle, &mut combat);
+    battle.combat = combat;
+    battle.columns.project();
+    state.hostile.battle = battle;
+}

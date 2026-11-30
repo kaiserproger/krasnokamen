@@ -98,7 +98,6 @@ fn mount_fixture(replay: &Replay) -> (TickState, EntitySlot) {
     columns.index_by_slot.resize(state.entities.len(), None);
     columns.index_by_slot[slot.0 as usize] = Some(0);
     columns.carried.push(true);
-    columns.escape.push(None);
     (state, slot)
 }
 

@@ -14,6 +14,8 @@ use mc_physics::entity_collision_26_1_2::{EntityPushInput, PushRecipient, vanill
 use mc_physics::mth;
 use rayon::prelude::*;
 
+pub(crate) use super::ground::Escape;
+
 pub(crate) const NEIGHBOURS: usize = 5;
 const CELL_CAP: usize = 8;
 pub(crate) const MIN_SPACING: f64 = 0.65;
@@ -317,7 +319,8 @@ pub(crate) enum Mover<'a> {
     /// A mounted body and its bounded way out of a terrain pocket
     /// ([`super::ground::deflect_mounted`]).
     Mounted {
-        escape: &'a mut Option<super::ground::Escape>,
+        escape: &'a mut Option<Escape>,
+        course: &'a mut Option<[f64; 2]>,
         /// Advancing horses retain any bypass; withdrawing horses keep
         /// purely lateral steps temporary so they can climb out of gullies.
         keep_bypass: bool,
@@ -348,19 +351,24 @@ pub(crate) fn around_obstacles(
         }
         Mover::Mounted {
             escape,
+            course,
             keep_bypass,
-        } => super::ground::deflect_mounted(
-            world,
-            registry,
-            pos,
-            half_width,
-            drive,
-            heading,
-            1.0,
-            escape,
-            frame.tick,
-            keep_bypass,
-        ),
+        } => {
+            let (drive, selected) = super::ground::deflect_mounted(
+                world,
+                registry,
+                pos,
+                half_width,
+                drive,
+                heading,
+                1.0,
+                escape,
+                frame.tick,
+                keep_bypass,
+            );
+            *course = selected;
+            drive
+        }
     };
     if turned == drive {
         return velocity;

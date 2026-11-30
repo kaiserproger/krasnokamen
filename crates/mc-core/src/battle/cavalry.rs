@@ -512,13 +512,13 @@ pub(super) fn step(frame: &Frame<'_>, battle: &mut BattleState, combat: &mut Com
         } else {
             charge.refusal_drive(position, frame.tick)
         };
-        let (mut velocity, heading) = if let Some(velocity) = run_out {
-            (velocity, None)
+        let (mut velocity, heading, pursuit) = if let Some(velocity) = run_out {
+            (velocity, None, None)
         } else if let Some(target) = battle.columns.targets[bi].as_ref().filter(|_| !withdrawing) {
             let Some(velocity) = pursuit_drive(frame, battle, combat, bi, position, target) else {
                 continue;
             };
-            (velocity, None)
+            (velocity, None, Some([velocity[0], velocity[2]]))
         } else {
             // Carry the formation's approach/withdrawal/rout direction on the
             // horse, never override a routing rider with an enemy pursuit.
@@ -563,7 +563,7 @@ pub(super) fn step(frame: &Frame<'_>, battle: &mut BattleState, combat: &mut Com
                 let slot = formation.heading_target(bi);
                 [slot[0] - position[0], slot[2] - position[2]]
             });
-            (velocity, heading)
+            (velocity, heading, None)
         };
         if !withdrawing {
             let push = horse_push(&battle.formation, bi, &near);
@@ -571,9 +571,14 @@ pub(super) fn step(frame: &Frame<'_>, battle: &mut BattleState, combat: &mut Com
             velocity[2] += push[1];
         }
         let velocity = battle.formation.constrain_velocity(position, velocity);
-        let heading = heading.unwrap_or([velocity[0], velocity[2]]);
+        let heading = heading.or(pursuit).unwrap_or([velocity[0], velocity[2]]);
+        let mut terrain_course = None;
+        let horse_id = battle.columns.ids[horse_bi];
+        let old_escape = battle.columns.escapes.get(&horse_id).copied();
+        let mut escape = old_escape;
         let mover = super::steering::Mover::Mounted {
-            escape: &mut battle.columns.escape[horse_bi],
+            escape: &mut escape,
+            course: &mut terrain_course,
             keep_bypass: !withdrawing,
         };
         let velocity = super::steering::around_obstacles(
@@ -584,6 +589,16 @@ pub(super) fn step(frame: &Frame<'_>, battle: &mut BattleState, combat: &mut Com
             heading,
             mover,
         );
+        if let Some(escape) = escape {
+            battle.columns.escapes.insert(horse_id, escape);
+        } else if old_escape.is_some() {
+            battle.columns.escapes.remove(&horse_id);
+        }
+        // A gap correction is a displacement budget, not an order to turn.
+        // Terrain may choose a new course, but a crowd alone never steers yaw.
+        if let Some(course) = terrain_course.or(pursuit) {
+            battle.columns.mount_courses.insert(horse, course);
+        }
         battle.columns.drive[horse_bi] =
             horse_gap(&battle.formation, bi, &near, position, velocity);
         battle.columns.drive[bi] = [0.0; 3];
@@ -676,3 +691,6 @@ pub(crate) fn replay_horse_gap(
 #[cfg(test)]
 #[path = "cavalry_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+pub(crate) use tests::replay_pursuit;

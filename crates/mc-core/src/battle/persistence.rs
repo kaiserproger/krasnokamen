@@ -109,7 +109,13 @@ fn columns(battle: &BattleState) -> Vec<Column> {
         .ids
         .iter()
         .enumerate()
-        .map(|(i, &id)| (id, battle.columns.targets[i], battle.columns.escape[i]))
+        .map(|(i, &id)| {
+            (
+                id,
+                battle.columns.targets[i],
+                battle.columns.escapes.get(&id).copied(),
+            )
+        })
         .collect()
 }
 
@@ -531,13 +537,7 @@ pub(crate) fn validate_replay(
     identities.extend(battle.live.historical_players());
     battle.live.validate_items(registry)?;
     let known = |id: EntityId| identities.contains(&id);
-    for (_, target, _) in battle
-        .columns
-        .ids
-        .iter()
-        .enumerate()
-        .map(|(i, id)| (*id, battle.columns.targets[i], battle.columns.escape[i]))
-    {
+    for &target in &battle.columns.targets {
         if let Some(target) = target
             && !known(target.id)
         {
