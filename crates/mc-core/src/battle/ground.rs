@@ -675,13 +675,26 @@ const ESCAPE_TICKS: u64 = 60;
 pub(crate) struct Escape {
     way: [f64; 2],
     until: u64,
+    // The current steering step chose `way`, rather than a temporary bypass
+    // or the open-sky exit. Recomputed on use, not restored from a checkpoint.
+    #[serde(skip)]
+    follows_way: bool,
+}
+
+impl Escape {
+    pub(crate) fn course(self) -> Option<[f64; 2]> {
+        self.follows_way.then_some(self.way)
+    }
 }
 
 /// Mounted terrain turns persist for [`ESCAPE_TICKS`], so a formation slot
 /// behind a canopy-blocked step cannot pull a horse straight back into it.
 /// When every forward or lateral way is refused, try 135 then 180 degrees.
 /// The retained way still goes through the ordinary obstacle steering.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "terrain and retained movement inputs"
+)]
 pub(crate) fn deflect_mounted(
     world: &ChunkWorld,
     registry: &CoreRegistry,
@@ -696,7 +709,8 @@ pub(crate) fn deflect_mounted(
 ) -> [f64; 2] {
     let speed = mc_physics::mth::length2(drive[0], drive[1]);
     if let Some(retained) = escape.as_mut() {
-        let Escape { way, until } = *retained;
+        retained.follows_way = false;
+        let Escape { way, until, .. } = *retained;
         if tick < until && speed >= 1e-9 {
             match steer_branch(
                 world,
@@ -709,12 +723,17 @@ pub(crate) fn deflect_mounted(
             ) {
                 Steered::Bypass(out) if keep_bypass => {
                     retained.way = unit_way(out);
+                    retained.follows_way = true;
                     return out;
                 }
                 Steered::Bypass(out) => {
                     return withdrawal_bypass(world, registry, pos, half_width, out, retained);
                 }
-                Steered::Direct(out) => return out,
+                Steered::Direct(out) => {
+                    retained.follows_way = true;
+                    return out;
+                }
+                Steered::Egress(out) => return out,
                 Steered::Boxed(_) => {}
             }
         }
@@ -732,6 +751,7 @@ pub(crate) fn deflect_mounted(
                 *escape = Some(Escape {
                     way: out.map(|v| v / moved),
                     until: tick + ESCAPE_TICKS,
+                    follows_way: true,
                 });
             }
             return out;
@@ -766,6 +786,7 @@ pub(crate) fn deflect_mounted(
                 *escape = Some(Escape {
                     way,
                     until: tick + ESCAPE_TICKS,
+                    follows_way: true,
                 });
                 return out;
             }
@@ -815,6 +836,8 @@ fn withdrawal_bypass(
 /// Direct or deflected travel, or the requested drive when no way is clear.
 enum Steered {
     Direct([f64; 2]),
+    /// An open-sky exit took precedence over the requested course.
+    Egress([f64; 2]),
     Bypass([f64; 2]),
     Boxed([f64; 2]),
 }
@@ -822,7 +845,7 @@ enum Steered {
 impl Steered {
     fn into_result(self) -> Result<[f64; 2], [f64; 2]> {
         match self {
-            Self::Direct(drive) | Self::Bypass(drive) => Ok(drive),
+            Self::Direct(drive) | Self::Egress(drive) | Self::Bypass(drive) => Ok(drive),
             Self::Boxed(drive) => Err(drive),
         }
     }
@@ -854,7 +877,8 @@ fn steer_branch(
     // (a body holding its slot has almost no drive), whatever its slot,
     // flight or crowd says; `crossable` never lets it under more rock.
     let speed = mc_physics::mth::length2(drive[0], drive[1]);
-    let (drive, heading, speed) = match exit(world, registry, pos) {
+    let egress = exit(world, registry, pos);
+    let (drive, heading, speed) = match egress {
         Some(out) => {
             let walk = speed.max(WALK_OUT);
             let length = mc_physics::mth::length2(out[0], out[1]);
@@ -877,7 +901,11 @@ fn steer_branch(
             dir.map(|v| v * speed)
         };
         if let Some(out) = slide(world, registry, pos, half_width, wanted) {
-            return Steered::Direct(out);
+            return if egress.is_some() {
+                Steered::Egress(out)
+            } else {
+                Steered::Direct(out)
+            };
         }
     }
     // A positive turn rotates toward the left of the heading. Blocks are

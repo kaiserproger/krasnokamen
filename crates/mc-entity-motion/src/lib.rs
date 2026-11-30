@@ -47,9 +47,8 @@ pub struct MotionInput {
     /// battle rows such as a NoAI mob), which turned this way before the
     /// motion split and must keep doing so.
     pub legacy_facing: bool,
-    /// An occupied battle mount with no look target keeps its steering yaw
-    /// when terrain clips a step on which the displacement hold lets it turn.
-    pub drive_yaw_on_clip: bool,
+    /// Heading chosen by the occupied battle mount's steering, when special.
+    pub mount_yaw: Option<MountYaw>,
     /// The mob's own body controller keeps the head on the body
     /// (`mc_blueprint::Capabilities::head_follows_body`); no head lag applies.
     pub head_follows_body: bool,
@@ -72,6 +71,24 @@ pub struct MotionInput {
     pub no_gravity: bool,
     pub id: i32,
     pub tick: u64,
+}
+
+pub enum MountYaw {
+    /// With no retained course, a physics clip must not vote a surviving
+    /// velocity axis into a new heading.
+    DriveOnClip,
+    /// A retained terrain decision. Gap projections and side slides change
+    /// the motion that fits this tick, not the direction it is trying to go.
+    Course([f64; 2]),
+}
+
+impl MountYaw {
+    fn direction(self, wanted: Vec3, clipped: bool) -> Option<Vec3> {
+        match self {
+            Self::Course([x, z]) => Some(Vec3::new(x, 0.0, z)),
+            Self::DriveOnClip => clipped.then_some(wanted),
+        }
+    }
 }
 
 pub struct MotionResult {
@@ -690,11 +707,11 @@ pub fn step<S: BlockSampler>(
         && battle_holds_facing(&input.body, &body)
     {
         recentred(input.rotation, input.rotation)
-    } else if input.drive_yaw_on_clip && resolved.horizontal_collision {
-        // Physics zeros a blocked velocity component, even when the body moved
-        // partway on that axis. The surviving component is not a steering
-        // decision. Take yaw from the drive and keep pitch on resolved motion.
-        let yaw = yaw_toward(input.rotation[0], wanted);
+    } else if let Some(heading) = input
+        .mount_yaw
+        .and_then(|yaw| yaw.direction(wanted, resolved.horizontal_collision))
+    {
+        let yaw = yaw_toward(input.rotation[0], heading);
         let pitch = pitch_toward(input.rotation[1], body.velocity);
         recentred(input.rotation, [yaw, pitch, yaw])
     } else if input.legacy_facing {

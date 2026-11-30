@@ -169,6 +169,10 @@ instead of pressing into a canopy-blocked step. When a riding horse needs
 another bypass during a detour, it retains the new way without extending the
 deadline. Withdrawing horses continue probing their original escape heading
 so they can climb out of narrow gullies.
+While a retained terrain course is steering a mount, the body faces that
+course rather than the stride left by a side slide, spacing constraint, or
+physics clip. A newly chosen course turns the body; an open-sky exit or a
+temporary withdrawal bypass isn't mistaken for the retained course.
 For a foot soldier fitting a stationary held slot, two individually clear
 bypasses can undo each other across the nearest-grid-axis boundary. If the
 nominal slot's footprint intersects the solid column refusing the direct

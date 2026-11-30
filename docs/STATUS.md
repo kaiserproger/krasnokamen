@@ -66,7 +66,10 @@ horizontally clipped steps instead of turning toward the surviving velocity
 axis. **Tested** in four seed-935 motion replays at the original packet cadence.
 Late retreat replays also keep moving without oscillating between terrain
 bypasses (14 original sway windows across three stretches), and a slow horse
-dresses its moving slot without crossing the file on every tick. The
+dresses its moving slot without crossing the file on every tick. Round-three
+wire replays cover a slow climb constrained by nearby horses and a gallop
+that brushes a trunk. Both keep the selected detour heading without changing
+the path or suppressing the gallop's subsequent pursuit turns. The
 [real-client row](bugs/rows/BATTLE-CAVALRY-HORSE-YAW-SWAY.toml) remains open
 pending independent QA of the residual fixes.
 

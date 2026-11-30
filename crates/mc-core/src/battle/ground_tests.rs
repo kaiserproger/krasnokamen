@@ -363,6 +363,7 @@ fn horse_keeps_its_new_detour_along_a_terrace() {
     let mut escape = Some(Escape {
         way: [-cardinal, cardinal],
         until: 30,
+        follows_way: false,
     });
     let start = pos;
     let mut previous: Option<f64> = None;

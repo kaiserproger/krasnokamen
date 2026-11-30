@@ -665,5 +665,14 @@ fn pursuit_drive(
 }
 
 #[cfg(test)]
+pub(crate) fn replay_horse_gap(
+    formation: &super::formation::FormationRuntime,
+    pos: [f64; 3],
+    velocity: [f64; 3],
+) -> [f64; 3] {
+    horse_gap(formation, 0, &horses_near(formation, 0), pos, velocity)
+}
+
+#[cfg(test)]
 #[path = "cavalry_tests.rs"]
 mod tests;
