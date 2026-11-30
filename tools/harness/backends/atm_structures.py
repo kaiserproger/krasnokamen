@@ -49,7 +49,19 @@ def chat(probe: ProbeSteps, command: str, label: str) -> list[str]:
         lines = [str(line) for line in state.get("recent_chat", [])]
         boundary = next((i for i, line in enumerate(lines) if fence in line), None)
         return lines[:boundary] if boundary is not None else []
-    state = probe.wait(lambda s: bool(newer(s)), label + "_reply")
+
+    def terminal(lines):
+        if not command.startswith("locate structure "):
+            return bool(lines)
+        if any("not_found" in line for line in lines):
+            return True
+        try:
+            locate_coordinates(lines, command.removeprefix("locate structure "))
+        except ValueError:
+            return False
+        return True
+
+    state = probe.wait(lambda s: terminal(newer(s)), label + "_reply")
     return newer(state)
 
 

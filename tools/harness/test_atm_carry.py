@@ -101,6 +101,30 @@ class NativeModeTests(unittest.TestCase):
                 ]), 0)
         run.assert_called_once()
 
+    def test_locate_waits_for_final_coordinates(self):
+        class Probe:
+            def __init__(self):
+                self.lines = []
+
+            def fixture(self, command):
+                if command.startswith("tellraw @s "):
+                    self.lines.insert(0, json.loads(command.removeprefix("tellraw @s ")))
+                elif command == "locate structure test:tower":
+                    self.lines.insert(0, "commands.locate.structure.searching")
+
+            def wait(self, predicate, label):
+                state = {"recent_chat": self.lines}
+                if label == "locate_0_reply" and not predicate(state):
+                    self.lines.insert(0, "The nearest test:tower is at [-3818, ~, -2026]")
+                    state = {"recent_chat": self.lines}
+                if not predicate(state):
+                    raise ValueError("no final reply: " + label)
+                return state
+
+        lines = atm_structures.chat(Probe(), "locate structure test:tower", "locate_0")
+        self.assertEqual(lines[0], "The nearest test:tower is at [-3818, ~, -2026]")
+        self.assertEqual(atm_structures.locate_coordinates(lines, "test:tower"), [-3818, -2026])
+
     def test_already_spectator_reconnect_needs_no_change_reply(self):
         class Probe:
             def __init__(self):
