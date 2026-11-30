@@ -1,12 +1,14 @@
 [[bug]]
 id = "BATTLE-HORSE-SADDLE-INTERACTION-LOST"
-title = "Successful-looking saddle interaction leaves a former cavalry horse unsaddled, preventing remount"
-area = "gameplay"
+title = "The battle remount diagnostic reports a former cavalry horse is unsaddled after the server accepts a saddle"
+area = "harness"
 severity = "major"
 status = "open"
-source = "BattleBreakerR2Kimi remount diagnostic on integrated 87fa76148, reproduced 2/2: the saddle interaction appears to succeed but the horse stays unsaddled, so the rider cannot remount. Evidence: /run/media/kaiserroman/games/solaris-work/receipts/BattleBreakerR2Kimi/REPORT.md and result.yaml. Also blocks the cavalry dismount/remount yaw coverage."
-repro = "client"
+source = "BattleBreakerR2Kimi finding-remount.json: horse 69, seed 935, ordinary and explicitly stepped ticks"
+repro = "script"
+regression = ["python:tools.harness.test_battle_fixture:PublishedBattleTests.test_saddle_and_remount_follow_compact_postimages"]
 failing_first = "reported"
 repro_check = [
-  "Dismount a cavalry horse during a sweep, then saddle it again through the client interaction: the horse must end up saddled and mountable; currently it remains unsaddled (2/2).",
+  "Parent observer with the regression added fails at None != saddle; see receipts/SaddleRemountSol/red.log.",
+  "In the unchanged QA WAL, compact EntityState at tick 2747 clears horse 69's dead-rider claim in both runs, then ticks 2763 (ordinary) / 2767 (stepped) attach one saddle. The old observer skipped these records, so both drivers stopped before attempting remount. See receipts/SaddleRemountSol/qa-wal-saddle.log and qa-observer-green.log.",
 ]

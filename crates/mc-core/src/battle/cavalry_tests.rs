@@ -1652,6 +1652,87 @@ fn a_rider_whose_horse_dies_walks_from_the_next_battle_tick() {
     );
 }
 
+#[test]
+fn a_cavalry_horse_accepts_a_player_saddle_after_its_rider_dies_mid_sweep() {
+    use super::super::formation::{Order, RegimentSpec};
+    use crate::boundary::PlayerInput;
+    use crate::mounts::tests::{hold, use_entity};
+    use crate::tick::run_tick;
+
+    let (mut state, player, pos) = fixture();
+    let place = [pos[0] - 2.0, pos[1], pos[2]];
+    let horse = spawn(&mut state, "horse", place);
+    let rider = spawn(&mut state, "husk", place);
+    let enemy = spawn(&mut state, "husk", [pos[0] + 24.0, pos[1], pos[2]]);
+    state.entities.set_faction(slot(&state, rider), 1);
+    state.entities.set_faction(slot(&state, enemy), 2);
+    mount(&mut state, rider, horse).unwrap();
+    for (id, faction, member, facing, frontage) in [
+        (1, 2, enemy, [-1.0, 0.0], 1.0),
+        (2, 1, rider, [1.0, 0.0], 2.0),
+    ] {
+        state
+            .hostile
+            .battle
+            .formation
+            .add_regiment(
+                RegimentSpec {
+                    id,
+                    faction,
+                    origin: state.entities.pos(slot(&state, member)),
+                    facing,
+                    files: 1,
+                    frontage,
+                    order: Order::Hold,
+                },
+                &[member],
+            )
+            .unwrap();
+    }
+    state.hostile.battle.formation.regiments[0].morale.broken = true;
+    state.hostile.battle.running = true;
+    run_tick(&mut state, &[]);
+    assert!(matches!(
+        state.hostile.battle.combat.sweeps[1],
+        Some(Sweep::Chase(_))
+    ));
+    assert_pair(&state, rider, horse);
+
+    let rider_uuid = state.entities.row(slot(&state, rider)).uuid;
+    let (kill, _) = crate::command_console::ConsoleCommand::new(format!("kill {rider_uuid}"));
+    run_tick(&mut state, &[PlayerInput::ConsoleCommand(kill)]);
+    assert!(state.entities.slot_of(rider).is_none());
+    let horse_slot = slot(&state, horse);
+    assert!(
+        state
+            .entities
+            .row(horse_slot)
+            .entity_life
+            .mount
+            .riders
+            .is_empty(),
+        "the fallen cavalry rider must lose its seat"
+    );
+    assert!(state.entities.row(horse_slot).loot.saddle.is_none());
+
+    hold(&mut state, player, "saddle", 1);
+    let saddle = state.players[&player].inventory.slots[0].clone();
+    run_tick(&mut state, &[use_entity(horse)]);
+    assert_eq!(
+        state.entities.row(horse_slot).loot.saddle.as_deref(),
+        Some(&saddle),
+        "the saddle must attach"
+    );
+    assert!(state.players[&player].inventory.slots[0].is_empty());
+
+    run_tick(&mut state, &[use_entity(horse)]);
+    assert_pair(&state, player, horse);
+    crate::mounts::dismount(&mut state, player);
+    assert!(crate::mounts::vehicle(&state, player).is_none());
+    run_tick(&mut state, &[use_entity(horse)]);
+    assert_pair(&state, player, horse);
+}
+
 /// Riders that chose the same foe close on their own places round it, so a
 /// pile of riders attacking one man gets drives that fan out. Riding at the
 /// foe itself gave every rider of a pile the same drive: in the G1 rehearsal
