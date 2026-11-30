@@ -1,0 +1,45 @@
+{
+  "id": "HARNESS-BATTLE-CAMERA-MISSING-RECORDER-TIMEOUT",
+  "verdict": "promoted",
+  "fix_commit": "loader:36c8d22d7b99fec39129e0efaf4e8beff9bf0ef0",
+  "fix_commit_full": "36c8d22d7b99fec39129e0efaf4e8beff9bf0ef0",
+  "promoted_at": "2026-11-30T11:39:54+00:00",
+  "tree_head": "f7ab9cd32e1d0a062ce2a2c0f3924ee474920104",
+  "tree_dirty": true,
+  "tree_sha256": "e6b51193f179d4a698f8f3e6b2250d249da8adc195413b78e1f1b1d0ce5825f4",
+  "loader_fix": true,
+  "control": "loader_reversal",
+  "control_tree": "loader_head",
+  "fix_patch_sha256": "c76c3a15e55376d3a7c5e9a3fe767b0107d1c4a5d3a5b1f152486fb5abea912d",
+  "reversed_files": [
+    "tools/battle_scenario.py"
+  ],
+  "kept_test_files": [
+    "tools/test_battle_scenario.py"
+  ],
+  "loader_checkout": {
+    "path": "/run/media/kaiserroman/games/solaris-work/solaris-loader",
+    "head": "36c8d22d7b99fec39129e0efaf4e8beff9bf0ef0",
+    "untracked": []
+  },
+  "negative_control": {
+    "loader:python:tools:test_battle_scenario.RunnerLifecycleTest.test_missing_recorder_exit_is_prompt_and_surfaced": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/tmp/ledger-client-control-155qbefm/ledger-loader-control-p1/tools/test_battle_scenario.py",
+        "line": 136,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "loader:python:tools:test_battle_scenario.RunnerLifecycleTest.test_missing_recorder_exit_is_prompt_and_surfaced": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "graphical_assertions": null,
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/solaris/.analysis/validation/20261130T113951-ledger-promote-_eq6b8v9"
+}
