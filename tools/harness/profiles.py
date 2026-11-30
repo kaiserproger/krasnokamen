@@ -1250,6 +1250,12 @@ def run_battle_dismount(ctx: ProfileContext) -> dict[str, Any]:
     return battle_dismount.run(ctx)
 
 
+def run_battle_cavalry_yaw(ctx: ProfileContext) -> dict[str, Any]:
+    from .backends import battle_cavalry_yaw
+
+    return battle_cavalry_yaw.run(ctx)
+
+
 Profile = Callable[[ProfileContext], dict[str, Any]]
 
 PROFILES: dict[str, dict[str, Any]] = {
@@ -1568,6 +1574,11 @@ PROFILES: dict[str, dict[str, Any]] = {
                        "fall to the walking speed (the sweep_drives skating symptom)",
         "run": run_battle_dismount,
     },
+    "battle-cavalry-yaw": {
+        "scope": "real-client",
+        "description": "Wire body yaw of galloping mounted horses in a seed-935 native battle",
+        "run": run_battle_cavalry_yaw,
+    },
     "battle-crash-recovery": {
         "scope": "real-client",
         "description": "SIGKILL battle recovery with real Horizon clients: full kit crash census, runner crash handoff, auth-locked role hydration (named scenarios only)",
@@ -1722,6 +1733,7 @@ PROFILE_PREREQUISITES = {
     "battle-crash-recovery": (("server_binary", "xvfb"), (), (), ()),
     "battle-live": (("server_binary", "xvfb"), (), (), ()),
     "battle-dismount": (("server_binary", "xvfb"), (), (), ()),
+    "battle-cavalry-yaw": (("server_binary", "xvfb"), ("client_binary", "client_data", "windowed_assets"), (), ()),
     "regression": ((), (), ("regression_client",), ()),
     "playable": ((), (), ("regression_client",), ()),
     "replay": ((), (), ("regression_client",), ()),

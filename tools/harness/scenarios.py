@@ -1636,6 +1636,17 @@ SCENARIOS: dict[str, Scenario] = {
                "100 published ticks of positions measure whether he keeps walking speed",
         limits="one rider and one horse; no sweep exposure makes the scene incomplete",
     ),
+    "native-battle-cavalry-yaw": _entry(
+        id="native-battle-cavalry-yaw", summary="Galloping battle horses do not alternate large body-yaw turns",
+        owner="core:harness", evidence="graphical", profile="battle-cavalry-yaw", client="native",
+        scenario_id="native-battle-cavalry-yaw", requires=("xvfb",),
+        sources=("tools/harness/backends/battle_cavalry_yaw.py",
+                 "tools/harness/backends/battle_cavalry_wire.py", "tools/battle/run-battle.py"),
+        fixture="240-second field-1k on the stopped natural seed-935 world, windowed native spectator and recorder",
+        proves="the recorder's received yaw has no four alternating >=45-degree turns while a mounted horse "
+               "gallops on a continuing path",
+        limits="one matched field; packet angles, not renderer interpolation or internal requested drive",
+    ),
     "battle-live-spectator-follows-respawn": _entry(
         id="battle-live-spectator-follows-respawn",
         summary="A spectator bound to a battle holder keeps his camera on him across death and respawn",
