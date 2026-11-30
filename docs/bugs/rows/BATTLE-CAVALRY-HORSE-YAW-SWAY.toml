@@ -14,7 +14,10 @@ regression = [
   "cargo:mc-core:tick::entity_phase::step::tests::battle_mount_wire_replay_2173",
   "cargo:mc-core:tick::entity_phase::step::tests::battle_mount_wire_replay_1139",
   "cargo:mc-core:tick::entity_phase::step::tests::battle_mount_wire_replay_63",
+  "harness:battle-cavalry-yaw:native-battle-cavalry-yaw",
 ]
+fix_commit = "patch:9e2ddbbe7e249b0b94c1fc538ac713a20d6cec271eb5d6d73ca645d0b2f3b4e7"
+proving_assertions = { "harness:battle-cavalry-yaw:native-battle-cavalry-yaw" = "no_fast_continuing_body_yaw_sway" }
 failing_first = "not recorded"
 
 # Books audit rows (owner D31, 2026-11-18, BooksLedger): every gap of receipts/Books/REPORT-R1..R6.md still open on main 5bdc02911.
