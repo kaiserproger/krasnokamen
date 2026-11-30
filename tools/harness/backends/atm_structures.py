@@ -72,6 +72,12 @@ def spectator(probe):
     probe.check("spectator", any("ATMCARRY_SPECTATOR_READY" in line for line in lines))
 
 
+def look_at(probe: ProbeSteps, camera: list[float], center: list[int]) -> None:
+    dx, dy, dz = center[0]-camera[0], center[1]-camera[1]-1.62, center[2]-camera[2]
+    probe.call("minecraft_look", {"yaw_deg": round(math.degrees(math.atan2(-dx, dz))),
+                                  "pitch_deg": round(-math.degrees(math.atan2(dy, math.hypot(dx, dz))))})
+
+
 def teleport(probe: ProbeSteps, xyz: list[float], label: str) -> None:
     probe.fixture("tp @s " + " ".join(str(v) for v in xyz))
     probe.wait(lambda s: all(abs(float(s.get("player", {}).get(axis, 1e10)) - value) < 2
@@ -238,9 +244,7 @@ def run(ctx) -> dict:
                 block = probe.call("minecraft_read_block", {"x": sx, "y": sy, "z": sz})
                 probe.check(f"{index}_block_{sx}_{sy}_{sz}", block.get("block_id") == expected)
                 observed.append(block)
-            dx, dy, dz = center[0]-camera[0], center[1]-camera[1]-1.62, center[2]-camera[2]
-            probe.call("minecraft_look", {"yaw_deg": math.degrees(math.atan2(-dx, dz)),
-                                          "pitch_deg": -math.degrees(math.atan2(dy, math.hypot(dx, dz)))})
+            look_at(probe, camera, center)
             probe.call("minecraft_wait_ticks", {"ticks": 2})
             site.update(client_blocks=observed, camera=camera, client_observation=probe.observe(),
                         screenshot=native_client.capture(probe.client, phase_dir, f"structure-{index}"))

@@ -101,6 +101,14 @@ class NativeModeTests(unittest.TestCase):
                 ]), 0)
         run.assert_called_once()
 
+    def test_structure_camera_rounds_native_look_degrees(self):
+        probe = mock.Mock()
+        atm_structures.look_at(probe, [0, 16, 0], [1, 0, 4])
+        probe.call.assert_called_once_with("minecraft_look", {"yaw_deg": -14, "pitch_deg": 77})
+        arguments = probe.call.call_args.args[1]
+        self.assertIsInstance(arguments["yaw_deg"], int)
+        self.assertIsInstance(arguments["pitch_deg"], int)
+
     def test_locate_waits_for_final_coordinates(self):
         class Probe:
             def __init__(self):
