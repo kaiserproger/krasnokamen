@@ -3,12 +3,14 @@ id = "BATTLE-HORSE-SADDLE-INTERACTION-LOST"
 title = "The battle remount diagnostic reports a former cavalry horse is unsaddled after the server accepts a saddle"
 area = "harness"
 severity = "major"
-status = "open"
+status = "fixed"
 source = "BattleBreakerR2Kimi finding-remount.json: horse 69, seed 935, ordinary and explicitly stepped ticks"
 repro = "script"
 regression = ["python:tools.harness.test_battle_fixture:PublishedBattleTests.test_saddle_and_remount_follow_compact_postimages"]
+fix_commit = "patch:7fee8f84f5f3207870af470f93cd5b2453f44a33dba33e7a05a5c33b4285de88"
 failing_first = "reported"
 repro_check = [
   "Parent observer with the regression added fails at None != saddle; see receipts/SaddleRemountSol/red.log.",
   "In the unchanged QA WAL, compact EntityState at tick 2747 clears horse 69's dead-rider claim in both runs, then ticks 2763 (ordinary) / 2767 (stepped) attach one saddle. The old observer skipped these records, so both drivers stopped before attempting remount. See receipts/SaddleRemountSol/qa-wal-saddle.log and qa-observer-green.log.",
 ]
+promotion = "docs/bugs/promotions/BATTLE-HORSE-SADDLE-INTERACTION-LOST.json"

@@ -1,0 +1,28 @@
+diff --git a/tools/harness/backends/battle_fixture.py b/tools/harness/backends/battle_fixture.py
+index e7659713a..c3432ac79 100644
+--- a/tools/harness/backends/battle_fixture.py
++++ b/tools/harness/backends/battle_fixture.py
+@@ -24,7 +24,9 @@ class PublishedBattle:
+             except wal_frame.TornFrame:
+                 break
+             for line in frame.payload.splitlines():
+-                if not any(key in line for key in (b'"Battle', b'"Entity"', b'"EntityMotion"', b'"RemoveEntity"')):
++                if not any(key in line for key in (
++                    b'"Battle', b'"Entity"', b'"EntityMotion"', b'"EntityState"', b'"RemoveEntity"'
++                )):
+                     continue
+                 for dimension, entry in battle_recovery._visit(json.loads(line)):
+                     if dimension != "minecraft:overworld":
+@@ -33,6 +35,12 @@ class PublishedBattle:
+                     if "Entity" in entry:
+                         entity = entry["Entity"]
+                         self.entities[entity["id"]] = entity
++                    if (post := entry.get("EntityState")) and post["id"] in self.entities:
++                        entity = self.entities[post["id"]]
++                        if post["tick"] >= entity["tick"]:
++                            state = post["state"]
++                            entity.update(state=state, tick=post["tick"], age=state["age"],
++                                          breed_cooldown=state["breed_cooldown"])
+                     if (motion := entry.get("EntityMotion")) and motion["id"] in self.entities:
+                         self.entities[motion["id"]].update(pos=motion["pos"], vel=motion["vel"])
+                     if "RemoveEntity" in entry:

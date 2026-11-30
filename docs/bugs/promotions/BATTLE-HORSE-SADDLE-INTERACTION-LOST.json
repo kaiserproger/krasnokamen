@@ -1,0 +1,56 @@
+{
+  "id": "BATTLE-HORSE-SADDLE-INTERACTION-LOST",
+  "verdict": "promoted",
+  "fix_commit": "patch:7fee8f84f5f3207870af470f93cd5b2453f44a33dba33e7a05a5c33b4285de88",
+  "fix_commit_full": "patch:7fee8f84f5f3207870af470f93cd5b2453f44a33dba33e7a05a5c33b4285de88",
+  "promoted_at": "2026-11-30T14:09:16+00:00",
+  "tree_head": "05a36e504e364eac4b3f4674bf03dc892846f97d",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "8156237b1c2a0f1f2ed0c22b6268b00e939f34da8cf4809bf94358433dcec04e",
+  "control_tree_head": "05a36e504e364eac4b3f4674bf03dc892846f97d",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "7fee8f84f5f3207870af470f93cd5b2453f44a33dba33e7a05a5c33b4285de88",
+  "reversed_files": [
+    "tools/harness/backends/battle_fixture.py"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "python:tools.harness.test_battle_fixture:PublishedBattleTests.test_saddle_and_remount_follow_compact_postimages": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/tmp/ledger-control-voyrqgq_/tree/tools/harness/test_battle_fixture.py",
+        "line": 40,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.harness.test_battle_fixture:PublishedBattleTests.test_saddle_and_remount_follow_compact_postimages": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19742,
+      "after": 19742,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/solaris/.analysis/validation/20261130T140502-ledger-promote-3bva5z4w"
+}
