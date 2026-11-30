@@ -372,12 +372,16 @@ fn flank_heading_swings_wide_then_behind_then_into_the_rear() {
     let flank = Flank {
         origin: [0.0, 64.0, 0.0],
         facing: [0.0, 1.0],
-        side: [-1.0, 0.0],
+        route: FlankRoute {
+            enemy: 2,
+            right: false,
+        },
         half_width: 22.5,
         depth: 20.0,
     };
-    let step = |pos: [f64; 3]| {
-        let h = flank.heading(pos);
+    let mut rear_entry = None;
+    let mut step = |pos: [f64; 3]| {
+        let h = flank.heading(pos, &mut rear_entry);
         let len = (h[0] * h[0] + h[1] * h[1]).sqrt();
         [h[0] / len, h[1] / len]
     };
@@ -390,6 +394,136 @@ fn flank_heading_swings_wide_then_behind_then_into_the_rear() {
     // Behind the last rank: turn in towards the rear half, not the front.
     let rear = step([-35.0, 64.0, -30.0]);
     assert!(rear[0] > 0.5 && rear[1] > 0.0, "{rear:?}");
+}
+
+#[test]
+fn flank_entry_survives_restore_but_does_not_carry_to_another_regiment() {
+    let mut charge: Charge =
+        serde_json::from_str(r#"{"impact":null,"refused":false,"reform_until":0}"#).unwrap();
+    let mut flank = Flank {
+        origin: [0.0, 64.0, 0.0],
+        facing: [0.0, 1.0],
+        route: FlankRoute {
+            enemy: 2,
+            right: false,
+        },
+        half_width: 22.5,
+        depth: 20.0,
+    };
+    flank.heading([-35.0, 64.0, -25.0], &mut charge.rear_entry);
+    let image = serde_json::to_string(&charge).unwrap();
+    charge = serde_json::from_str(&image).unwrap();
+
+    // The current regimental centroid would choose the other side, and the
+    // rider now stands ahead of the rear plane. He still rides into the rear.
+    flank.route.right = true;
+    let inside = [0.0, 64.0, -23.0];
+    let inward = flank.heading(inside, &mut charge.rear_entry);
+    assert!(inward[0] < 0.0 && inward[1] > 0.0, "{inward:?}");
+
+    // A new enemy needs a fresh outside leg, in the direction of its end file.
+    flank.route.enemy = 4;
+    let wide = flank.heading(inside, &mut charge.rear_entry);
+    assert!(wide[0] > 30.0, "{wide:?}");
+}
+
+#[test]
+fn horse_1035_flank_does_not_reopen_the_outside_leg() {
+    use super::super::formation::{Order, RegimentSpec};
+    let (mut state, _, start) = fixture();
+    let horse = spawn(&mut state, "horse", start);
+    let rider = spawn(&mut state, "husk", start);
+    state.entities.set_faction(slot(&state, rider), 1);
+    mount(&mut state, rider, horse).unwrap();
+    let mut battle = BattleState::default();
+    let spec = |id, faction, origin, z, files, frontage| RegimentSpec {
+        id,
+        faction,
+        origin,
+        facing: [0.0, z],
+        files,
+        frontage,
+        order: Order::Hold,
+    };
+    // Matched trace, horse 1035 at tick 4469, translated onto the fixture.
+    // Foot has half-width 24.5 and depth 10; the horse's file offset is +13 X.
+    let spears = [start[0] - 48.2334, start[1], start[2] - 14.0791];
+    let own_foot = spec(1, 1, spears, 1.0, 1, 1.0);
+    let enemy_foot = spec(2, 2, spears, -1.0, 50, 1.0);
+    let cavalry = spec(3, 1, start, 1.0, 20, 2.0);
+    let enemy_ids = std::array::from_fn::<_, 300, _>(|n| EntityId(1000 + n as i32));
+    let mut cavalry_ids = std::array::from_fn::<_, 20, _>(|n| EntityId(2000 + n as i32));
+    cavalry_ids[16] = rider;
+    for (regiment, ids) in [
+        (own_foot, [EntityId(999)].as_slice()),
+        (enemy_foot, enemy_ids.as_slice()),
+        (cavalry, cavalry_ids.as_slice()),
+    ] {
+        battle.formation.add_regiment(regiment, ids).unwrap();
+    }
+    prepare(&state, &mut battle, 4469);
+    battle.formation.regiments[0].enemy = Some(spears);
+    battle.formation.regiments[0].gap = 4.0;
+    let bi = index(&state, &battle, rider);
+    assert_eq!(battle.formation.members[bi].file, 16);
+    assert!(battle.columns.active[bi] && battle.columns.targets[bi].is_none());
+
+    // The fitted spear centroid drift (4473 interpolated) through the five
+    // windows in receipts/CavalryYawFix/RESIDUALS.md. Advance the horse by its
+    // own requested drive at the observed 4.6 blocks/s, not by recorded poses.
+    let drift = [
+        0.0, 0.0781, 0.1568, 0.2354, 0.3127, 0.3918, 0.4691, 0.5439, 0.6044, 0.6450, 0.6686, 0.6724,
+    ];
+    let mut combat = std::mem::take(&mut battle.combat);
+    let mut frame = Frame {
+        entities: &state.entities,
+        registry: &state.registry,
+        world: &state.world,
+        tick: 4469,
+    };
+    let mut position = start;
+    let bearings = drift.map(|dz| {
+        let enemy = &mut battle.formation.regiments[1];
+        enemy.live_count = 195;
+        enemy.live_sum = [spears[0], spears[1], spears[2] + dz].map(|v| v * 195.0);
+        battle.columns.positions[bi] = position;
+        sweep_drives(&frame, &mut battle, &mut combat);
+        frame.tick += 1;
+        let [dx, _, dz] = battle.columns.drive[bi];
+        let length = mth::length2(dx, dz);
+        assert!(length > 0.0, "the sweep must keep driving the horse");
+        let gallop = 4.6 * mc_physics::TICK_SECONDS / length;
+        position[0] += dx * gallop;
+        position[2] += dz * gallop;
+        (-dx).atan2(dz).to_degrees()
+    });
+    let turns: [f64; 11] =
+        std::array::from_fn(|i| (bearings[i + 1] - bearings[i] + 180.0).rem_euclid(360.0) - 180.0);
+    assert!(
+        !turns.windows(4).any(|w| w.iter().all(|v| v.abs() >= 45.0)
+            && w.windows(2).all(|p| p[0].signum() != p[1].signum())),
+        "alternating ≥45° requested drive turns: {turns:?}; bearings: {bearings:?}"
+    );
+    assert!(
+        position[0] < start[0] - 2.5,
+        "horse must ride into the rear"
+    );
+
+    // Combat takes over without a sweep override. On returning to the same
+    // flank after engagement, a rider in front of the rear plane goes round.
+    let combat_drive = [1.0, 0.0, 0.0];
+    battle.columns.positions[bi] = position;
+    battle.columns.drive[bi] = combat_drive;
+    battle.columns.targets[bi] = Some(super::super::EnemyTarget {
+        id: EntityId(1000),
+        pos: position,
+        distance: 1.0,
+    });
+    sweep_drives(&frame, &mut battle, &mut combat);
+    assert_eq!(battle.columns.drive[bi], combat_drive);
+    battle.columns.targets[bi] = None;
+    sweep_drives(&frame, &mut battle, &mut combat);
+    assert!(battle.columns.drive[bi][2] > 0.0);
 }
 
 #[test]
@@ -435,7 +569,7 @@ fn riders_swing_round_once_their_foot_closes_and_ride_down_a_rout() {
     };
     assert_eq!(plan.origin, [0.0, 64.0, 4.0]);
     // The riders sit on the enemy's -x side: they keep to that flank.
-    assert!(plan.side[0] < 0.0, "{plan:?}");
+    assert!(plan.route.right, "{plan:?}");
     assert!(plans[0].is_none() && plans[1].is_none());
     // Once that foot breaks, the riders ride down its fugitives instead.
     battle.formation.regiments[1].morale.broken = true;
@@ -936,11 +1070,14 @@ fn sweep_pass_with(flank: bool, dismounted: bool, closing: bool, record: bool) -
     let plan = combat.sweeps[2];
     let rider_pos = battle.columns.positions[rider_bi];
     let ridden = plan.map_or([0.0; 3], |plan| {
-        let heading = plan.heading([
-            rider_pos[0] - (place[0] - origin[0]),
-            rider_pos[1],
-            rider_pos[2] - (place[2] - origin[2]),
-        ]);
+        let heading = plan.heading(
+            [
+                rider_pos[0] - (place[0] - origin[0]),
+                rider_pos[1],
+                rider_pos[2] - (place[2] - origin[2]),
+            ],
+            &mut None,
+        );
         let length = mth::length2(heading[0], heading[1]);
         [heading[0] / length * 4.6, 0.0, heading[1] / length * 4.6]
     });
