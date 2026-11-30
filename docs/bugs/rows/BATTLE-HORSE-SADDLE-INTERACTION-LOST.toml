@@ -1,0 +1,12 @@
+[[bug]]
+id = "BATTLE-HORSE-SADDLE-INTERACTION-LOST"
+title = "Successful-looking saddle interaction leaves a former cavalry horse unsaddled, preventing remount"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "BattleBreakerR2Kimi remount diagnostic on integrated 87fa76148, reproduced 2/2: the saddle interaction appears to succeed but the horse stays unsaddled, so the rider cannot remount. Evidence: /run/media/kaiserroman/games/solaris-work/receipts/BattleBreakerR2Kimi/REPORT.md and result.yaml. Also blocks the cavalry dismount/remount yaw coverage."
+repro = "client"
+failing_first = "reported"
+repro_check = [
+  "Dismount a cavalry horse during a sweep, then saddle it again through the client interaction: the horse must end up saddled and mountable; currently it remains unsaddled (2/2).",
+]

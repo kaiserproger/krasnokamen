@@ -3,9 +3,13 @@ id = "HARNESS-JIGSAW-FRACTIONAL-PITCH-REJECTED"
 title = "Jigsaw photograph sends fractional pitch to integer-only native automation; minecraft_look rejects pitch_deg after 16 client block assertions"
 area = "harness"
 severity = "minor"
-status = "open"
+status = "fixed"
 source = "DatapackCoverageBreaker finding on integrated 87fa76148 (repro 2/2, jigsaw-3.log and confirm-look.log under /run/media/kaiserroman/games/solaris-work/receipts/DatapackCoverageBreaker). Prevents retaining the real-client structure photograph."
 repro = "script"
+regression = ["python:tools.harness.test_atm_carry:NativeModeTests.test_structure_camera_rounds_native_look_degrees"]
+fix_commit = "patch:0058cffe2e53fe811c8dbb2ce675c087e9a03674124511510891c0fdd55e050c"
+failing_first = "reported"
 repro_check = [
   "Run jigsaw-confirm.sh from receipts/DatapackCoverageBreaker with dispatch and locate workarounds applied: the look step must accept or correctly round the pitch and retain the photograph.",
 ]
+promotion = "docs/bugs/promotions/HARNESS-JIGSAW-FRACTIONAL-PITCH-REJECTED.json"

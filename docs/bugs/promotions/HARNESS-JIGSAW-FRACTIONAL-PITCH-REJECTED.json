@@ -1,0 +1,56 @@
+{
+  "id": "HARNESS-JIGSAW-FRACTIONAL-PITCH-REJECTED",
+  "verdict": "promoted",
+  "fix_commit": "patch:0058cffe2e53fe811c8dbb2ce675c087e9a03674124511510891c0fdd55e050c",
+  "fix_commit_full": "patch:0058cffe2e53fe811c8dbb2ce675c087e9a03674124511510891c0fdd55e050c",
+  "promoted_at": "2026-11-30T13:09:11+00:00",
+  "tree_head": "6d431592d9d15b9514c6ddd9fbfe105f2842b232",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "dfd116d6789a2028205a53f280887fa8ff5f413a4ffcafef4acbc11d971c032a",
+  "control_tree_head": "6d431592d9d15b9514c6ddd9fbfe105f2842b232",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "0058cffe2e53fe811c8dbb2ce675c087e9a03674124511510891c0fdd55e050c",
+  "reversed_files": [
+    "tools/harness/backends/atm_structures.py"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "python:tools.harness.test_atm_carry:NativeModeTests.test_structure_camera_rounds_native_look_degrees": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/usr/lib/python3.14/unittest/mock.py",
+        "line": 986,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.harness.test_atm_carry:NativeModeTests.test_structure_camera_rounds_native_look_degrees": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19732,
+      "after": 19732,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/solaris/.analysis/validation/20261130T130633-ledger-promote-t5r88bk9"
+}

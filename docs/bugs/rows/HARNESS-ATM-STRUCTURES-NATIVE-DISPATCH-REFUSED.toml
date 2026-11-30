@@ -3,9 +3,13 @@ id = "HARNESS-ATM-STRUCTURES-NATIVE-DISPATCH-REFUSED"
 title = "Registered native-atm-structures scenario is rejected by native profile dispatch: preflight reports atm-structures is not enabled for native"
 area = "harness"
 severity = "minor"
-status = "open"
+status = "fixed"
 source = "DatapackCoverageBreaker finding on integrated 87fa76148 (repro 2/2, jigsaw-1.log and jigsaw-confirm.log under /run/media/kaiserroman/games/solaris-work/receipts/DatapackCoverageBreaker). The supported-jigsaw branch of DATAPACK-WORLDGEN-OVERRIDES needs this gate."
 repro = "script"
+regression = ["python:tools.harness.test_atm_carry:NativeModeTests.test_native_atm_structures_reaches_backend"]
+fix_commit = "patch:8fe4c7ec36e8bd0f1727172a4b6df6b1cd897549b6ccc4101177ccba16148af7"
+failing_first = "reported"
 repro_check = [
   "python3 -m tools.harness run scenario native-atm-structures --client native --windowed --timeout-seconds 900 must reach the atm-structures backend; currently preflight refuses before any run.",
 ]
+promotion = "docs/bugs/promotions/HARNESS-ATM-STRUCTURES-NATIVE-DISPATCH-REFUSED.json"

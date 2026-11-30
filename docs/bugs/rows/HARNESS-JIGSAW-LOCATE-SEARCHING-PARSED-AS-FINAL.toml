@@ -3,9 +3,13 @@ id = "HARNESS-JIGSAW-LOCATE-SEARCHING-PARSED-AS-FINAL"
 title = "Jigsaw harness exits after receiving commands.locate.structure.searching instead of waiting for the final locate coordinates"
 area = "harness"
 severity = "minor"
-status = "open"
+status = "fixed"
 source = "DatapackCoverageBreaker finding on integrated 87fa76148 (repro 2/2, jigsaw-2.log and confirm-locate.log under /run/media/kaiserroman/games/solaris-work/receipts/DatapackCoverageBreaker). Blocks the registered native-atm-structures jigsaw verdict without an in-memory workaround."
 repro = "script"
+regression = ["python:tools.harness.test_atm_carry:NativeModeTests.test_locate_waits_for_final_coordinates"]
+fix_commit = "patch:4177e96be24980783f79eb544378abc45e344a3688b00ede0dcb63f05c4c022b"
+failing_first = "reported"
 repro_check = [
   "Run jigsaw-confirm.sh from receipts/DatapackCoverageBreaker with only the dispatch workaround applied: the locate variant must wait for the final coordinates, not the searching notification.",
 ]
+promotion = "docs/bugs/promotions/HARNESS-JIGSAW-LOCATE-SEARCHING-PARSED-AS-FINAL.json"
