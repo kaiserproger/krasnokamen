@@ -245,15 +245,19 @@ official server once and derive its game data from it:
 
 ```sh
 solaris content import --version 26.3 --download
+```
+
+> [!CAUTION]
+> The example config listens on all interfaces with **offline authentication**.
+> For local testing, set `[network].bind_address = "127.0.0.1"` in `example.toml`
+> before the first start. For anything beyond local testing, also set
+> `[auth].online_mode = true` and review your firewall.
+
+```sh
 solaris --config example.toml
 ```
 
 Then connect a Minecraft Java client (26.1.2 to 26.3) to `127.0.0.1:25565`.
-
-> [!CAUTION]
-> The example config listens on all interfaces with **offline authentication**.
-> For anything beyond local testing, set `[auth].online_mode = true` and review
-> `[network].bind_address` and your firewall.
 
 The first start creates an empty `plugins/` directory next to the config. Stop
 the server, then install the RC5 default plugins into it from the pinned commit
