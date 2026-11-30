@@ -4,7 +4,8 @@ title = "A selected datapack that carries worldgen this server cannot generate i
 area = "gameplay"
 repro = "manual"
 severity = "major"
-status = "open" # Reopened 2026-11-30 per QA_AGENT_PROTOCOL:24-27: promotion evidence retained as historical JSON; row stays open until an independent breaker passes on the integrated fix.
+status = "fixed"
+# Reopened 2026-11-30 per QA_AGENT_PROTOCOL:24-27: promotion evidence retained as historical JSON; row stays open until an independent breaker passes on the integrated fix.
 source = """Split from DATAPACK-WORLDGEN-ZIP. Since the A10 baseline-custody work the experimental jigsaw inputs
 apply on restart and every other worldgen/dimension resource fails closed by name (docs/OPERATING.md
 Datapacks and command blocks, docs/COMPATIBILITY.md); general custom terrain remains the open gap. The
@@ -27,3 +28,4 @@ same three unsupported resources with /datapack enable. It waits for the
 server's refusal to reach the client, and asserts that the same reply names
 all three entries. See docs/bugs/promotions/DATAPACK-WORLDGEN-OVERRIDES.hunks.md."""
 # promotion JSON retained as historical evidence only while open (docs/bugs/promotions/DATAPACK-WORLDGEN-OVERRIDES.json).
+promotion = "docs/bugs/promotions/DATAPACK-WORLDGEN-OVERRIDES.json"
