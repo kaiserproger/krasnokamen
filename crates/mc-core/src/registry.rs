@@ -301,6 +301,15 @@ impl std::fmt::Debug for CoreRegistry {
 }
 
 impl CoreRegistry {
+    pub(crate) fn plant_rules(&self) -> mc_plants::rules::PlantRules<'_> {
+        mc_plants::rules::PlantRules::new(
+            &self.blocks,
+            &self.materials,
+            &self.light,
+            self.states.air,
+        )
+    }
+
     /// Enabled datapack structures, including those with no resident starts yet.
     pub fn datapack_structures(&self) -> &[Identifier] {
         &self.datapack_structures

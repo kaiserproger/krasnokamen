@@ -13,11 +13,11 @@ pub(crate) fn schedule(state: &mut TickState, at: BlockPos, id: u32) {
         return;
     }
     let name = block.block.id.clone();
-    if !state.block_ticks.contains(crate::plants::old(at), &name, 0) {
+    if !state.block_ticks.contains(at, &name, 0) {
         state
             .block_ticks
             .schedule(mc_world::ScheduledBlockTick::new(
-                crate::plants::old(at),
+                at,
                 name,
                 state.tick.saturating_add(1),
                 0,
@@ -28,7 +28,7 @@ pub(crate) fn schedule(state: &mut TickState, at: BlockPos, id: u32) {
 /// `None` means an unloaded neighbour, never unsupported foliage.
 pub(crate) fn distance(state: &TickState, at: BlockPos) -> Option<u8> {
     let mut distance = 7;
-    for pos in crate::plants::neighbours(at) {
+    for pos in mc_plants::neighbors::neighbours(at) {
         let geometry = state.dimension.geometry();
         if !(geometry.min_y()..geometry.max_y()).contains(&pos.y) {
             continue;
@@ -63,13 +63,13 @@ pub(crate) fn scheduled(
         schedule(state, at, id);
         return true;
     };
-    if crate::farming::prop(&state.registry.blocks, id, "distance")
+    if mc_plants::properties::prop(&state.registry.blocks, id, "distance")
         .and_then(|value| value.parse::<u8>().ok())
         == Some(distance)
     {
         return true;
     }
-    if let Some(new) = crate::farming::with_prop(
+    if let Some(new) = mc_plants::properties::with_prop(
         &state.registry.blocks,
         id,
         "distance",
@@ -78,7 +78,7 @@ pub(crate) fn scheduled(
         state.world.set_block(at.x, at.y, at.z, new);
         writes.retain(|(pos, _)| *pos != at);
         writes.push((at, new));
-        for pos in crate::plants::neighbours(at) {
+        for pos in mc_plants::neighbors::neighbours(at) {
             if let Some(id) = state.world.block_at(pos.x, pos.y, pos.z) {
                 schedule(state, pos, id);
             }
@@ -88,8 +88,8 @@ pub(crate) fn scheduled(
 }
 
 pub(crate) fn decays(state: &TickState, at: BlockPos, id: u32) -> bool {
-    crate::farming::prop(&state.registry.blocks, id, "persistent") == Some("false")
-        && crate::farming::prop(&state.registry.blocks, id, "distance") == Some("7")
+    mc_plants::properties::prop(&state.registry.blocks, id, "persistent") == Some("false")
+        && mc_plants::properties::prop(&state.registry.blocks, id, "distance") == Some("7")
         // Guard against stale distance when a supporting log just appeared.
         && distance(state, at) == Some(7)
 }

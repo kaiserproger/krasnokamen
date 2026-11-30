@@ -23,6 +23,10 @@ use crate::intent::{Footprint, Intent, IntentKind, InvClaim};
 use crate::tick::TickState;
 use mc_domain::{EntityId, Hand};
 use mc_placement::Face;
+use mc_plants::{
+    properties::{prop, with_prop},
+    roll::{Roll, hash, mix},
+};
 
 /// What a block state means to farming.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -328,7 +332,7 @@ pub fn can_stand(state: &TickState, placed: u32, pos: BlockPos) -> bool {
         state.registry.farming.kind(placed),
         Kind::Crop | Kind::Sapling | Kind::Plant
     ) || state.world.block_at(pos.x, pos.y - 1, pos.z).is_some())
-        && crate::plants::can_stand(state, placed, pos)
+        && state.registry.plant_rules().can_stand(state, placed, pos)
 }
 
 pub(crate) fn use_intent(
@@ -399,8 +403,11 @@ pub(crate) fn plan_use_intent_at(
     let current = state.world.block_at(clicked.x, clicked.y, clicked.z)?;
     let kind = farming.kind(current);
     if item == "bone_meal" && kind != Kind::Crop {
-        let plan =
-            crate::plants::bonemeal(state, clicked, use_hash(planning_tick, entity, clicked))?;
+        let plan = state.registry.plant_rules().bonemeal(
+            state,
+            clicked,
+            use_hash(planning_tick, entity, clicked),
+        )?;
         let slot = crate::tick::held_slot_index(player, hand);
         let footprint = Footprint {
             block_expect: plan.expects,
@@ -606,7 +613,7 @@ struct Change {
 
 enum Outcome {
     Set(Vec<(BlockPos, u32)>),
-    Plants(crate::plants::Plan),
+    Plants(mc_plants::rules::Plan),
     LeafDecay,
     LeafRefresh,
     /// The block pops off and drops its loot.
@@ -614,7 +621,7 @@ enum Outcome {
     /// Egg blocks hatch: rewrite cells, then spawn live babies.
     Hatch {
         cells: Vec<(BlockPos, u32)>,
-        spawn: Vec<crate::plants::EggSpawn>,
+        spawn: Vec<EggSpawn>,
     },
 }
 
@@ -839,12 +846,12 @@ fn sample_chunk(
                 // `tick_cell`. Effect: the grass tick leaves the tick thread.
                 // Removal: leave `settled` as `None` for every kind.
                 let settled = matches!(kind, Kind::Grass | Kind::Mycelium)
-                    .then(|| grass(world, registry, at, &mut Roll::new(roll.0)));
+                    .then(|| grass(world, registry, at, &mut Roll::new(roll.seed())));
                 hits.push(Hit {
                     at,
                     id,
                     kind,
-                    roll: roll.0,
+                    roll: roll.seed(),
                     settled,
                 });
             }
@@ -927,6 +934,55 @@ pub(crate) fn catch_up_crops(
     images
 }
 
+/// One live birth staged by an egg hatch: mob type, position, health.
+struct EggSpawn {
+    type_id: u32,
+    pos: [f64; 3],
+    health: f32,
+}
+
+/// A hatched egg: block rewrites plus live births.
+struct Hatch {
+    cells: Vec<(BlockPos, u32)>,
+    spawn: Vec<EggSpawn>,
+}
+
+/// Vanilla turtle-egg random tick: crack staging at night on sand
+/// (hatch 0→1→2, then break into babies). Sniffer eggs and frogspawn use
+/// the scheduled clock (crate::eggs).
+fn egg_hatch(state: &TickState, at: BlockPos, id: u32, seed: u64) -> Option<Hatch> {
+    let (cells, spawn) = state.registry.plant_rules().egg_hatch(
+        state,
+        at,
+        id,
+        seed,
+        crate::natural_spawn::is_night(state.day_time),
+    )?;
+    let mut births = Vec::new();
+    for (name, pos) in spawn {
+        let type_id = state
+            .registry
+            .entity_types
+            .id_of(&mc_data::Identifier::parse(format!("minecraft:{name}")).ok()?)?;
+        let health = state
+            .registry
+            .blueprint(type_id)
+            .map_or(10.0, |blueprint| blueprint.params.max_health);
+        births.push(EggSpawn {
+            type_id,
+            pos,
+            health,
+        });
+    }
+    Some(Hatch {
+        cells: cells
+            .into_iter()
+            .map(|edit| (edit.pos, edit.new_state.0))
+            .collect(),
+        spawn: births,
+    })
+}
+
 fn tick_cell(
     state: &TickState,
     at: BlockPos,
@@ -972,13 +1028,17 @@ fn tick_cell(
         }
         Kind::Mineral => {
             let seed = hash(&[roll.below(u32::MAX) as u64, state.tick]);
-            if let Some(hatch) = crate::plants::egg_hatch(state, at, id, seed) {
+            if let Some(hatch) = egg_hatch(state, at, id, seed) {
                 Some(Outcome::Hatch {
                     cells: hatch.cells,
                     spawn: hatch.spawn,
                 })
             } else {
-                crate::plants::random_growth(state, at, id, seed).map(Outcome::Plants)
+                state
+                    .registry
+                    .plant_rules()
+                    .random_growth(state, at, id, seed)
+                    .map(Outcome::Plants)
             }
         }
         Kind::Plant => {
@@ -991,13 +1051,16 @@ fn tick_cell(
             } else if !can_stand(state, id, at) {
                 Some(Outcome::Pop)
             } else {
-                crate::plants::random_growth(
-                    state,
-                    at,
-                    id,
-                    hash(&[roll.below(u32::MAX) as u64, state.tick]),
-                )
-                .map(Outcome::Plants)
+                state
+                    .registry
+                    .plant_rules()
+                    .random_growth(
+                        state,
+                        at,
+                        id,
+                        hash(&[roll.below(u32::MAX) as u64, state.tick]),
+                    )
+                    .map(Outcome::Plants)
             }
         }
         Kind::Leaves => {
@@ -1258,37 +1321,16 @@ fn sapling(state: &TickState, at: BlockPos, id: u32, roll: &mut Roll) -> Option<
     if state.brightness(at.x, at.y + 1, at.z) < 9 || roll.below(7) != 0 {
         return None;
     }
-    crate::plants::random_growth(
-        state,
-        at,
-        id,
-        hash(&[roll.below(u32::MAX) as u64, state.tick]),
-    )
-    .map(Outcome::Plants)
-}
-
-pub(crate) fn prop<'a>(blocks: &'a BlockRegistry, state: u32, name: &str) -> Option<&'a str> {
-    blocks
-        .by_id(BlockStateId(state))?
-        .properties
-        .iter()
-        .find(|(key, _)| key == name)
-        .map(|(_, value)| value.as_str())
-}
-
-/// The state with one property changed.
-pub(crate) fn with_prop(
-    blocks: &BlockRegistry,
-    state: u32,
-    name: &str,
-    value: &str,
-) -> Option<u32> {
-    let current = blocks.by_id(BlockStateId(state))?;
-    let mut props = current.properties.clone();
-    props.iter_mut().find(|(key, _)| key == name)?.1 = value.to_owned();
-    blocks
-        .by_name_and_props(&current.block.id, &props)
-        .map(|id| id.0)
+    state
+        .registry
+        .plant_rules()
+        .random_growth(
+            state,
+            at,
+            id,
+            hash(&[roll.below(u32::MAX) as u64, state.tick]),
+        )
+        .map(Outcome::Plants)
 }
 
 /// `(age, max age)` of a crop state.
@@ -1317,33 +1359,6 @@ fn same_block(blocks: &BlockRegistry, a: u32, b: u32) -> bool {
             .map(|state| state.block.raw_id)
     };
     raw(a).is_some() && raw(a) == raw(b)
-}
-
-/// SplitMix64 finaliser.
-fn mix(z: u64) -> u64 {
-    let z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
-    let z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    let z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    z ^ (z >> 31)
-}
-
-pub(crate) fn hash(parts: &[u64]) -> u64 {
-    parts.iter().fold(0, |acc, part| mix(acc ^ part))
-}
-
-/// A deterministic roll stream.
-pub(crate) struct Roll(u64);
-
-impl Roll {
-    pub(crate) fn new(seed: u64) -> Self {
-        Self(seed)
-    }
-
-    /// Uniform in `0..bound`.
-    pub(crate) fn below(&mut self, bound: u32) -> u32 {
-        self.0 = mix(self.0);
-        (((self.0 >> 32) * u64::from(bound)) >> 32) as u32
-    }
 }
 
 #[cfg(test)]

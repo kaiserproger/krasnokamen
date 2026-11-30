@@ -430,7 +430,8 @@ fn updated_leaf_distance_remains_clearable_without_ignoring_other_properties() {
     );
     assert!(clearable(&state, at));
     let persistent =
-        crate::farming::with_prop(&state.registry.blocks, updated, "persistent", "true").unwrap();
+        mc_plants::properties::with_prop(&state.registry.blocks, updated, "persistent", "true")
+            .unwrap();
     state.world.set_block(at[0], at[1], at[2], persistent);
     assert!(
         !clearable(&state, at),
@@ -1244,7 +1245,7 @@ fn persistent_player_leaves_in_planted_halo_are_kept() {
     let leaves = block(&state, "minecraft:birch_leaves", &[("persistent", "true")]);
     state.world.set_block(at[0], at[1], at[2], leaves);
     assert_eq!(
-        crate::farming::prop(&state.registry.blocks, leaves, "persistent"),
+        mc_plants::properties::prop(&state.registry.blocks, leaves, "persistent"),
         Some("true")
     );
     assert!(!clearable_on_lot(&state, at, lot));
@@ -1317,7 +1318,7 @@ fn player_leaf_placement_is_persistent_and_protected_without_history() {
     for (pos, leaf) in placed {
         assert_eq!([pos.x, pos.y, pos.z], at);
         assert_eq!(
-            crate::farming::prop(&state.registry.blocks, leaf, "persistent"),
+            mc_plants::properties::prop(&state.registry.blocks, leaf, "persistent"),
             Some("true")
         );
         state.world.set_block(pos.x, pos.y, pos.z, leaf);

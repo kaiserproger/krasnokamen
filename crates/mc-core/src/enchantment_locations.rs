@@ -154,7 +154,7 @@ pub(crate) fn changed(state: &mut TickState, pos: BlockPos) {
     static ID: std::sync::LazyLock<mc_data::Identifier> = std::sync::LazyLock::new(|| {
         mc_data::Identifier::parse("minecraft:frosted_ice").expect("vanilla id")
     });
-    if frosted && !state.block_ticks.contains(crate::plants::old(pos), &ID, 0) {
+    if frosted && !state.block_ticks.contains(pos, &ID, 0) {
         let delay = 60 + (state.tick ^ pos.x as u64 ^ (pos.z as u64).rotate_left(17)) % 61;
         state
             .block_ticks

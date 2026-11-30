@@ -945,7 +945,7 @@ pub fn apply(state: &mut TickState, actor: EntityId, plan: &HarvestPlan) {
 /// through SplitMix: a bare multiplicative hash of sequential ids is an
 /// arithmetic progression mod 6001 that clusters the first layings early.
 fn egg_interval(id: EntityId, tick: u64) -> u32 {
-    6000 + (crate::farming::hash(&[id.0 as i64 as u64, tick, 0xE66_1A71]) % 6000) as u32
+    6000 + (mc_plants::roll::hash(&[id.0 as i64 as u64, tick, 0xE66_1A71]) % 6000) as u32
 }
 
 /// Every living animal advances even when its AI decision cadence is thinned.

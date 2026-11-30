@@ -110,7 +110,6 @@ fn sample_roll_prefix_matches_full_hash_fold() {
 /// The pre-parallel `sample`: one serial pass drawing, classifying and ticking
 /// each cell in turn.
 fn sample_reference(state: &mut TickState, speed: u32) -> Vec<super::Change> {
-    use super::{Roll, hash, mix};
     let farming = &state.registry.farming;
     let overlay = !state.world.overlay_is_empty();
     let mut changes = Vec::new();

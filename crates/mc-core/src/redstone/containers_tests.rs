@@ -1540,7 +1540,7 @@ fn s9_dispenser_bone_meal_grows_torchflower() {
     trigger(&mut state, HOPPER, &mut Vec::new(), &mut Vec::new());
     let id = state.world.block_at(target.x, target.y, target.z).unwrap();
     assert_eq!(
-        crate::farming::prop(&state.registry.blocks, id, "age"),
+        mc_plants::properties::prop(&state.registry.blocks, id, "age"),
         Some("1")
     );
     assert_eq!(state.block_entities[&key(HOPPER)].slots[0].count, 1);
@@ -1557,7 +1557,10 @@ fn dispenser_bone_meal_applies_complete_multicell_tree_plan_once() {
     let expected = (0..128)
         .find_map(|tick| {
             state.tick = tick;
-            crate::plants::bonemeal(&state, target, selection_seed(tick, target))
+            state
+                .registry
+                .plant_rules()
+                .bonemeal(&state, target, selection_seed(tick, target))
                 .filter(|plan| plan.writes.len() > 1)
         })
         .expect("a supported sapling has a complete tree-growth plan");

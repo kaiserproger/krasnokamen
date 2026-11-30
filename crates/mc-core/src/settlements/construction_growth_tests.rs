@@ -1142,7 +1142,11 @@ fn planted_sapling_before_admission(corridor: bool) {
     };
     let growth = (0..128)
         .find_map(|seed| {
-            crate::plants::bonemeal(&state, at, seed).filter(|plan| plan.writes.len() > 1)
+            state
+                .registry
+                .plant_rules()
+                .bonemeal(&state, at, seed)
+                .filter(|plan| plan.writes.len() > 1)
         })
         .expect("native tree growth plan");
     for (at, block) in growth.writes {
@@ -1729,7 +1733,7 @@ fn upgrade_beam() -> (
     ];
     let current = state.world.block_at(beam[0], beam[1], beam[2]).unwrap();
     assert_eq!(
-        crate::farming::prop(&state.registry.blocks, current, "axis"),
+        mc_plants::properties::prop(&state.registry.blocks, current, "axis"),
         Some("x")
     );
     assert_eq!(

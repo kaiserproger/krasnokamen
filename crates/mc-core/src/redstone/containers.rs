@@ -1417,7 +1417,7 @@ fn nonprojectile(
         let success = if let Some(grown) = crate::farming::bone_meal_state(state, target, seed) {
             super::set(state, writes, target, grown);
             true
-        } else if let Some(plan) = crate::plants::bonemeal(state, target, seed)
+        } else if let Some(plan) = state.registry.plant_rules().bonemeal(state, target, seed)
             && plan
                 .expects
                 .iter()

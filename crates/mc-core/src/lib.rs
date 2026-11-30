@@ -49,7 +49,6 @@ mod chests {
     mod tests;
 }
 pub mod chiseled_shelf;
-mod chorus;
 pub(crate) mod chunk_tickets;
 #[cfg(test)]
 mod combat {
@@ -175,7 +174,6 @@ mod parrot;
 mod physical_attacks;
 mod physical_defense;
 mod piglin;
-pub(crate) mod plants;
 pub mod player;
 pub mod plugin;
 #[cfg(test)]

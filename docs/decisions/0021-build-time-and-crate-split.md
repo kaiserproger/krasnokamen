@@ -469,6 +469,14 @@ with the kernel. `TickState`, battle projection and worker admission still
 belong to core, along with their integration tests and mounted replays.
 The clipped-step steering-yaw branch and its caller's mount selection are
 unchanged. The crate remains counted by the code-health split ratchet.
+**`mc-plants`:** Native growth, support and chorus rules moved below core.
+They consume block/material/light tables and the existing `PlantBlockRead`
+interface; the planner still records the same block preimages and does not
+write to the world. The mutually used property and roll functions moved with
+the rules rather than pulling the random-tick sampler into the crate. The
+sampler, neighbour-write and loot settlement, and hatch entity registration
+stay in core, as do the TickState and scheduled-fluid tests. The crate is in
+`split_crates`.
 
 **Build effect.** An edit inside a lower crate still rebuilds every crate above
 it (`mc-core`, then the server), so the server edit loop changes only by the

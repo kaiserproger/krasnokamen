@@ -925,7 +925,7 @@ fn fungus_plans_include_normal_and_doubled_stems_with_wart_caps() {
     plant(&mut state, 0, Y + 1, 0, "crimson_fungus", &[]);
     let (mut normal, mut doubled) = (false, false);
     for seed in 0..1000 {
-        let Some(plan) = crate::plants::bonemeal(&state, pos, seed) else {
+        let Some(plan) = state.registry.plant_rules().bonemeal(&state, pos, seed) else {
             continue;
         };
         let height = plan
@@ -933,7 +933,7 @@ fn fungus_plans_include_normal_and_doubled_stems_with_wart_caps() {
             .iter()
             .filter(|(p, id)| p.x == pos.x && p.z == pos.z && *id == stem)
             .count();
-        let mut roll = crate::farming::Roll::new(seed);
+        let mut roll = mc_plants::roll::Roll::new(seed);
         let base = 4 + roll.below(10) as usize;
         let is_doubled = roll.below(12) == 0;
         assert_eq!(height, base * if is_doubled { 2 } else { 1 }, "seed {seed}");
@@ -1256,7 +1256,10 @@ fn dripstone_grows_without_cauldron_below() {
     put(&mut state, 0, Y + 6, 0, cap);
     put(&mut state, 0, Y + 7, 0, water);
     assert!(
-        (0..10000).any(|seed| crate::plants::random_growth(&state, pos, tip, seed)
+        (0..10000).any(|seed| state
+            .registry
+            .plant_rules()
+            .random_growth(&state, pos, tip, seed)
             .is_some_and(|plan| plan.writes.iter().any(|(p, _)| p.y == Y + 4))),
         "water-fed dripstone must grow without a cauldron"
     );
@@ -1283,7 +1286,13 @@ fn amethyst_picks_only_one_random_face_per_tick() {
         put(&mut state, x, y, z, stone);
     }
     let count = (0..6000)
-        .filter(|seed| crate::plants::random_growth(&state, pos, budding, *seed).is_some())
+        .filter(|seed| {
+            state
+                .registry
+                .plant_rules()
+                .random_growth(&state, pos, budding, *seed)
+                .is_some()
+        })
         .count();
     assert!(
         (100..350).contains(&count),
@@ -1316,11 +1325,15 @@ fn amethyst_advances_waterlogged_buds_to_cluster() {
         );
         let plan = (0..1000)
             .find_map(|seed| {
-                crate::plants::random_growth(&state, pos, budding, seed).filter(|plan| {
-                    plan.writes
-                        .iter()
-                        .any(|(p, id)| p.x == 1 && p.y == Y + 4 && p.z == 0 && *id == expected)
-                })
+                state
+                    .registry
+                    .plant_rules()
+                    .random_growth(&state, pos, budding, seed)
+                    .filter(|plan| {
+                        plan.writes
+                            .iter()
+                            .any(|(p, id)| p.x == 1 && p.y == Y + 4 && p.z == 0 && *id == expected)
+                    })
             })
             .expect("next waterlogged stage");
         for (cell, id) in plan.writes {
@@ -1355,7 +1368,10 @@ fn dripstone_fills_water_and_grows_stalagmite() {
     put(&mut state, 0, Y + 1, 0, cauldron);
     let filled = block(&state, "water_cauldron", &[("level", "1")]);
     assert!((0..1000).any(|seed| {
-        crate::plants::random_growth(&state, pos, tip, seed)
+        state
+            .registry
+            .plant_rules()
+            .random_growth(&state, pos, tip, seed)
             .is_some_and(|plan| plan.writes.iter().any(|(_, id)| *id == filled))
     }));
     let air = state.registry.states.air;
@@ -1370,7 +1386,10 @@ fn dripstone_fills_water_and_grows_stalagmite() {
         ],
     );
     assert!((0..10000).any(|seed| {
-        crate::plants::random_growth(&state, pos, tip, seed)
+        state
+            .registry
+            .plant_rules()
+            .random_growth(&state, pos, tip, seed)
             .is_some_and(|plan| plan.writes.iter().any(|(_, id)| *id == stalagmite))
     }));
 }
@@ -1509,10 +1528,17 @@ fn water_fed_dripstone_growth_only_runs_at_column_start() {
     let mut positive = false;
     for seed in 0..10_000 {
         assert!(
-            crate::plants::random_growth(&state, middle, tip, seed).is_none(),
+            state
+                .registry
+                .plant_rules()
+                .random_growth(&state, middle, tip, seed)
+                .is_none(),
             "mid-column seed {seed}"
         );
-        positive |= crate::plants::random_growth(&state, start, top, seed)
+        positive |= state
+            .registry
+            .plant_rules()
+            .random_growth(&state, start, top, seed)
             .is_some_and(|plan| plan.writes.iter().any(|(pos, _)| pos.y == Y + 3));
     }
     assert!(
@@ -1609,11 +1635,19 @@ fn fertilizer_probability_boundaries_match_vanilla() {
             .0;
         put(&mut state, pos.x, pos.y, pos.z, id);
         assert!(
-            crate::plants::bonemeal(&state, pos, passing).is_some(),
+            state
+                .registry
+                .plant_rules()
+                .bonemeal(&state, pos, passing)
+                .is_some(),
             "{name} below threshold"
         );
         assert!(
-            crate::plants::bonemeal(&state, pos, failing).is_none(),
+            state
+                .registry
+                .plant_rules()
+                .bonemeal(&state, pos, failing)
+                .is_none(),
             "{name} at threshold"
         );
     }
@@ -1655,8 +1689,20 @@ fn dripstone_probability_boundaries_match_vanilla() {
         ),
     ] {
         put(&mut state, pos.x, pos.y + 2, pos.z, fluid);
-        assert!(crate::plants::random_growth(&state, pos, tip, passing).is_some());
-        assert!(crate::plants::random_growth(&state, pos, tip, failing).is_none());
+        assert!(
+            state
+                .registry
+                .plant_rules()
+                .random_growth(&state, pos, tip, passing)
+                .is_some()
+        );
+        assert!(
+            state
+                .registry
+                .plant_rules()
+                .random_growth(&state, pos, tip, failing)
+                .is_none()
+        );
     }
     let dripstone = block(&state, "dripstone_block", &[]);
     let water = state.registry.states.water_levels[0];
@@ -1666,8 +1712,20 @@ fn dripstone_probability_boundaries_match_vanilla() {
     put(&mut state, pos.x, Y + 1, pos.z, air);
     // Growth's first 24-bit draw is exactly 190887/190888; the following
     // draw chooses downward growth, with clear space below the tip.
-    assert!(crate::plants::random_growth(&state, pos, tip, 2_992_461_225_911_410_315).is_some());
-    assert!(crate::plants::random_growth(&state, pos, tip, 9_672_009_492_391_560_349).is_none());
+    assert!(
+        state
+            .registry
+            .plant_rules()
+            .random_growth(&state, pos, tip, 2_992_461_225_911_410_315)
+            .is_some()
+    );
+    assert!(
+        state
+            .registry
+            .plant_rules()
+            .random_growth(&state, pos, tip, 9_672_009_492_391_560_349)
+            .is_none()
+    );
 }
 
 #[test]

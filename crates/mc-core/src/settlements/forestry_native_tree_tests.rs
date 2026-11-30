@@ -16,7 +16,7 @@ pub(crate) fn grow(state: &mut TickState, root: [i32; 3], height: i32) -> HashSe
     };
     let growth = (0..256)
         .find_map(|seed| {
-            let plan = crate::plants::bonemeal(state, at, seed)?;
+            let plan = state.registry.plant_rules().bonemeal(state, at, seed)?;
             let top = plan
                 .writes
                 .iter()
@@ -71,7 +71,7 @@ pub(crate) fn overlapping(connected: bool) -> (TickState, SettlementId, [i32; 3]
         .block_at(witness[0], witness[1], witness[2])
         .unwrap();
     assert_eq!(
-        crate::farming::prop(&state.registry.blocks, leaf, "persistent"),
+        mc_plants::properties::prop(&state.registry.blocks, leaf, "persistent"),
         Some("false")
     );
     (state, id, root, witness)

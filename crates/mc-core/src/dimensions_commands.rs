@@ -184,7 +184,7 @@ pub(crate) fn commit(world: &mut TickState, changes: &mut ChangeSet) {
         let count = writes.len();
         for index in 0..count {
             let pos = writes[index].0;
-            crate::plants::neighbor_updates(world, pos, &mut writes, &mut spawned);
+            crate::tick::blocks::neighbor_updates(world, pos, &mut writes, &mut spawned);
         }
         crate::falling::start(world, &mut writes, &mut spawned);
         crate::signs::invalidate(world, &writes);
