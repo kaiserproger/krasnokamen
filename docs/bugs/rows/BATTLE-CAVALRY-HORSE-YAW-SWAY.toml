@@ -14,6 +14,10 @@ regression = [
   "cargo:mc-core:tick::entity_phase::step::tests::battle_mount_wire_replay_2173",
   "cargo:mc-core:tick::entity_phase::step::tests::battle_mount_wire_replay_1139",
   "cargo:mc-core:tick::entity_phase::step::tests::battle_mount_wire_replay_63",
+  "cargo:mc-core:tick::entity_phase::step::tests::mounted::battle_mount_wire_replay_rout_1021",
+  "cargo:mc-core:tick::entity_phase::step::tests::mounted::battle_mount_wire_replay_rout_1099_early",
+  "cargo:mc-core:tick::entity_phase::step::tests::mounted::battle_mount_wire_replay_rout_1099_late",
+  "cargo:mc-core:tick::entity_phase::step::tests::mounted::battle_mount_wire_replay_slow_slot_69",
   "harness:battle-cavalry-yaw:native-battle-cavalry-yaw",
 ]
 fix_commit = "patch:9e2ddbbe7e249b0b94c1fc538ac713a20d6cec271eb5d6d73ca645d0b2f3b4e7"
@@ -27,5 +31,6 @@ repro_check = [
   "Clean pin 7d9b9efdf1da: battle-base-935-native, 29 fast continuing four-step sway windows on 24 horses. The terrain-only candidate left 12; see receipts/BattleYawLive/LEDGER.md.",
   "Matched natural seed-935 field-1k take and direct server-tick trace: retained mounted detours and target-independent refused-charge run-outs; see receipts/CavalryYawFix/LEDGER.md.",
   "Replayed all four clipping-linked windows from receipts/CavalrySwayPromote/residual-wire-motion.json through the entity worker, with the retained world terrain and three-tick yaw sample cadence. All four reproduce on 977366e54 with only the replay tests added; see receipts/CavalryBodyYawClip/red-fixture.log and terrain-probe.json.",
+  "Independent breaker extended take: 14 fast continued sway windows (1021 at 9908..9923, 1099 at 10046..10058 and 10208..10241) and the visible horse-69 ~45 degree slow oscillation. See receipts/BattleBreakerR2Kimi/REPORT.md and receipts/CavalryLateSlowSol/windows.json; focused steering and motion replays hit the same symptoms on 6d431592d.",
 ]
 # promotion JSON retained as historical evidence only while open (see status comment).

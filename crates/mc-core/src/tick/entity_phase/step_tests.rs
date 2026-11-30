@@ -79,17 +79,7 @@ fn mount_fixture(replay: &Replay) -> (TickState, EntitySlot) {
         }
     }
     state.world.fold_overlay();
-    let spawn = |state: &mut TickState, name| {
-        let type_id = state.registry.entity_type_id(name).expect("entity type");
-        state.spawn_mob(type_id, replay.start, 20.0)
-    };
-    let horse = spawn(&mut state, "minecraft:horse");
-    let rider = spawn(&mut state, "minecraft:husk");
-    let slot = state.entities.slot_of(horse).unwrap();
-    state
-        .entities
-        .set_faction(state.entities.slot_of(rider).unwrap(), 1);
-    crate::battle::cavalry::mount(&mut state, rider, horse).unwrap();
+    let (_, slot) = spawn_mount(&mut state, replay.start);
     let [vx, vz] = replay.drives[0];
     state
         .entities
@@ -110,6 +100,23 @@ fn mount_fixture(replay: &Replay) -> (TickState, EntitySlot) {
     columns.carried.push(true);
     (state, slot)
 }
+
+fn spawn_mount(state: &mut TickState, start: [f64; 3]) -> (EntityId, EntitySlot) {
+    let spawn = |state: &mut TickState, name| {
+        let type_id = state.registry.entity_type_id(name).expect("entity type");
+        state.spawn_mob(type_id, start, 20.0)
+    };
+    let horse = spawn(state, "minecraft:horse");
+    let rider = spawn(state, "minecraft:husk");
+    state
+        .entities
+        .set_faction(state.entities.slot_of(rider).unwrap(), 1);
+    crate::battle::cavalry::mount(state, rider, horse).unwrap();
+    (rider, state.entities.slot_of(horse).unwrap())
+}
+
+#[path = "step_mounted_tests.rs"]
+mod mounted;
 
 fn replay_step(state: &TickState, slot: EntitySlot) -> MoveWrite {
     let no_targets = || TargetGrid::linear(&[]);

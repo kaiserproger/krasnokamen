@@ -545,11 +545,16 @@ pub(super) fn step(frame: &Frame<'_>, battle: &mut BattleState, combat: &mut Com
                         .get(member.regiment)
                         .is_some_and(Option::is_some)
                 {
-                    let slot = formation.heading_target(bi);
+                    let (slot, _) = formation.destination(bi);
                     let away = mth::length2(slot[0] - position[0], slot[2] - position[2]);
-                    let leader =
-                        formation.regiments[member.regiment].speed.abs() / mc_physics::TICK_SECONDS;
-                    mounted_speed = mounted_speed.min((leader + away * SLOT_CATCH_UP).max(speed));
+                    let tick = mc_physics::TICK_SECONDS;
+                    let leader = formation.regiments[member.regiment].speed.abs() / tick;
+                    // The pace is a speed limit, not a minimum step. Near a
+                    // moving slot that step overshot the file and made the
+                    // next dressing correction cross it in the other direction.
+                    mounted_speed = mounted_speed
+                        .min((leader + away * SLOT_CATCH_UP).max(speed))
+                        .min(away / tick);
                 }
                 velocity[0] *= mounted_speed / speed;
                 velocity[2] *= mounted_speed / speed;

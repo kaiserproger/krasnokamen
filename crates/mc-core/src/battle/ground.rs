@@ -695,7 +695,8 @@ pub(crate) fn deflect_mounted(
     keep_bypass: bool,
 ) -> [f64; 2] {
     let speed = mc_physics::mth::length2(drive[0], drive[1]);
-    if let Some(Escape { way, until }) = *escape {
+    if let Some(retained) = escape.as_mut() {
+        let Escape { way, until } = *retained;
         if tick < until && speed >= 1e-9 {
             match steer_branch(
                 world,
@@ -707,16 +708,13 @@ pub(crate) fn deflect_mounted(
                 side,
             ) {
                 Steered::Bypass(out) if keep_bypass => {
-                    // Follow the new bypass rather than re-asking for the
-                    // blocked way on the next step. Keep the original deadline.
-                    let moved = mc_physics::mth::length2(out[0], out[1]);
-                    *escape = Some(Escape {
-                        way: out.map(|v| v / moved),
-                        until,
-                    });
+                    retained.way = unit_way(out);
                     return out;
                 }
-                Steered::Direct(out) | Steered::Bypass(out) => return out,
+                Steered::Bypass(out) => {
+                    return withdrawal_bypass(world, registry, pos, half_width, out, retained);
+                }
+                Steered::Direct(out) => return out,
                 Steered::Boxed(_) => {}
             }
         }
@@ -774,6 +772,44 @@ pub(crate) fn deflect_mounted(
         }
     }
     boxed
+}
+
+fn unit_way(drive: [f64; 2]) -> [f64; 2] {
+    let speed = mc_physics::mth::length2(drive[0], drive[1]);
+    drive.map(|v| v / speed)
+}
+
+fn withdrawal_bypass(
+    world: &ChunkWorld,
+    registry: &CoreRegistry,
+    pos: [f64; 3],
+    half_width: f64,
+    out: [f64; 2],
+    retained: &mut Escape,
+) -> [f64; 2] {
+    let [x, z] = [retained.way[0] * out[0], retained.way[1] * out[1]];
+    // A diagonal can be rejected at one edge of a terrace yet become clear
+    // again right after stepping onto the opposite diagonal. Use their shared
+    // axis when clear instead of repeating that lateral reversal every tick.
+    let straight = match (x > 0.0, z > 0.0) {
+        (true, false) if z < 0.0 => Some([out[0].signum(), 0.0]),
+        (false, true) if x < 0.0 => Some([0.0, out[1].signum()]),
+        _ => None,
+    };
+    if let Some(way) = straight
+        && crossable(world, registry, pos, half_width, way)
+    {
+        let speed = mc_physics::mth::length2(out[0], out[1]);
+        if let Some(drive) = slide(world, registry, pos, half_width, way.map(|v| v * speed)) {
+            return drive;
+        }
+    }
+    // Follow a real forward detour without renewing the escape, but keep
+    // lateral steps temporary so a withdrawing horse can leave a gully.
+    if x >= 0.0 && z >= 0.0 && (x > 0.0 || z > 0.0) {
+        retained.way = unit_way(out);
+    }
+    out
 }
 
 /// Direct or deflected travel, or the requested drive when no way is clear.
