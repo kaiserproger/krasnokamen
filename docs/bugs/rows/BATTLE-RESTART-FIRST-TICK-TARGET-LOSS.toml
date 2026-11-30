@@ -3,8 +3,8 @@ id = "BATTLE-RESTART-FIRST-TICK-TARGET-LOSS"
 title = "On resume, 94-95% of per-unit target slots empty on the first recovered tick because targeting clears a cold-chunk actor's persisted target"
 area = "gameplay"
 severity = "major"
-status = "open"
-source = "A11 restart-custody evidence (receipts/A11BattleResume/FINDING.md): 3/3 SIGKILL/restart rounds on 47330cbbc; custody, formations, identities, positions and windups carried through, but only 4.6-4.9% of actor->target pairs stayed the same on the first recovered tick"
+status = "fixed"
+source = "A11 restart-custody evidence (receipts/A11BattleResume/FINDING.md): 3/3 SIGKILL/restart rounds on 47330cbbc; custody, formations, identities, positions and windups carried through, but only 4.6-4.9% of actor->target pairs stayed the same on the first recovered tick. Integrated nonincremental release 5453b2976 passed the registered SIGKILL continuation with live holder and spectator rejoin in all three repeats (98.8-99.2% retained); raw receipts: <work>/receipts/A11Repeats2/continuation-{1,2,3}/."
 repro = "command"
 regression = [
   "cargo:mc-core:battle::tests::recovered_cold_actor_retains_target_without_searching_until_admission",
@@ -14,3 +14,4 @@ regression = [
 proving_assertions = { "harness:battle-crash-recovery:battle-resume-first-tick-target-retention" = "first_tick_target_retention" }
 fix_commit = "patch:19f2504be1ab45898f66559470340234789b2f817fd9da15aa41a55fb3052926"
 failing_first = "reported"
+promotion = "docs/bugs/promotions/BATTLE-RESTART-FIRST-TICK-TARGET-LOSS.json"

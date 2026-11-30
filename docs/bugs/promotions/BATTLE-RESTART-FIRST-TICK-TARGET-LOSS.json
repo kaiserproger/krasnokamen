@@ -1,0 +1,100 @@
+{
+  "id": "BATTLE-RESTART-FIRST-TICK-TARGET-LOSS",
+  "verdict": "promoted",
+  "fix_commit": "patch:19f2504be1ab45898f66559470340234789b2f817fd9da15aa41a55fb3052926",
+  "fix_commit_full": "patch:19f2504be1ab45898f66559470340234789b2f817fd9da15aa41a55fb3052926",
+  "promoted_at": "2026-11-30T07:53:37+00:00",
+  "tree_head": "5453b29762c135dbf051a411a9f27a6a369692f6",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "b010084856a39ff10fa643d5d8d8c250c6107bc663eb4192a430bcc1735b5912",
+  "control_tree_head": "5453b29762c135dbf051a411a9f27a6a369692f6",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "19f2504be1ab45898f66559470340234789b2f817fd9da15aa41a55fb3052926",
+  "reversed_files": [
+    "crates/mc-core/src/battle/columns.rs",
+    "crates/mc-core/src/battle/persistence.rs",
+    "crates/mc-core/src/battle/staging.rs",
+    "crates/mc-core/src/battle/targeting.rs",
+    "crates/mc-core/src/battle/weapons.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:battle::tests::recovered_cold_actor_retains_target_without_searching_until_admission": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/battle/tests.rs",
+        "line": 329,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "cargo:mc-core:battle::persistence::tests::recovered_staged_archer_keeps_a_long_range_target_off_slice": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/battle/persistence_tests.rs",
+        "line": 348,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "harness:battle-crash-recovery:battle-resume-first-tick-target-retention": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario battle-resume-first-tick-target-retention exited 1; see /run/media/kaiserroman/games/solaris-work/wt/A11Repeats2/.analysis/validation/20261130T074232-ledger-promote-7czgfktq/regressions-client-6.log",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/A11Repeats2/.analysis/validation/20261130T074232-ledger-promote-7czgfktq/client-artifacts/20261130T074802-battle-resume-first-tick-target-retention-tr4y6pph/result.json",
+      "assertion": {
+        "name": "first_tick_target_retention"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:battle::tests::recovered_cold_actor_retains_target_without_searching_until_admission": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:battle::persistence::tests::recovered_staged_archer_keeps_a_long_range_target_off_slice": {
+      "state": "green",
+      "detail": ""
+    },
+    "harness:battle-crash-recovery:battle-resume-first-tick-target-retention": {
+      "state": "green",
+      "detail": "",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/A11Repeats2/.analysis/validation/20261130T074232-ledger-promote-7czgfktq/client-artifacts/20261130T075116-battle-resume-first-tick-target-retention-9coako3s/result.json"
+    }
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/receipts/A11Repeats2/continuation-3/20261130T073602-battle-resume-first-tick-target-retention-lyv15s73/result.json",
+    "tree_head": "5453b29762c135dbf051a411a9f27a6a369692f6",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "8028ae255e4200a20d04cc3f11e3242cf3faaa69554d97db53d25110f5b608ff",
+    "covers": [
+      "harness:battle-crash-recovery:battle-resume-first-tick-target-retention"
+    ],
+    "profile": "battle-crash-recovery"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11194,
+      "after": 11194,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/A11Repeats2/.analysis/validation/20261130T074232-ledger-promote-7czgfktq"
+}
