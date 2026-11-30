@@ -3,13 +3,13 @@
   "verdict": "promoted",
   "fix_commit": "patch:754c55360371b45a0a5e5072fe581a522cfe921c3305dcc9cad433d2b61a6f61",
   "fix_commit_full": "patch:754c55360371b45a0a5e5072fe581a522cfe921c3305dcc9cad433d2b61a6f61",
-  "promoted_at": "2026-11-30T07:38:46+00:00",
-  "tree_head": "2d504192e9be5b12b6280d3a63731bb0b42c5d52",
+  "promoted_at": "2026-11-30T18:31:13+00:00",
+  "tree_head": "2dc46ce0ac26bf8f96d12ed465b3b6dcaecee40f",
   "tree_dirty": false,
   "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
   "control_tree": "head",
   "control_tree_sha256": "f837fab37dc975ba5740460d63d4aa77471674c90347c467255d81f7a4b88cda",
-  "control_tree_head": "2d504192e9be5b12b6280d3a63731bb0b42c5d52",
+  "control_tree_head": "2dc46ce0ac26bf8f96d12ed465b3b6dcaecee40f",
   "control": "reversed_fix_hunks",
   "control_b": null,
   "fix_patch_sha256": "754c55360371b45a0a5e5072fe581a522cfe921c3305dcc9cad433d2b61a6f61",
@@ -31,8 +31,8 @@
     },
     "harness:datapack-reload:native-datapack-reload": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-datapack-reload --client native --windowed exited 1; see /run/media/kaiserroman/games/solaris-work/wt/DatapackWorldgenPromote/.analysis/validation/20261130T073012-ledger-promote-gqh8_1mu/regressions-client-6.log",
-      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/DatapackWorldgenPromote/.analysis/validation/20261130T073012-ledger-promote-gqh8_1mu/client-artifacts/20261130T073606-native-datapack-reload-rukpnmxh/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-datapack-reload --client native --windowed exited 1; see /run/media/kaiserroman/games/solaris-work/wt/DatapackRepromote/.analysis/validation/20261130T182351-ledger-promote-jrhq72_f/regressions-client-6.log",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/DatapackRepromote/.analysis/validation/20261130T182351-ledger-promote-jrhq72_f/client-artifacts/20261130T182859-native-datapack-reload-pgsgdu_z/result.json",
       "assertion": {
         "name": "unsupported_worldgen_refusal_names_every_entry"
       }
@@ -46,15 +46,15 @@
     "harness:datapack-reload:native-datapack-reload": {
       "state": "green",
       "detail": "",
-      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/DatapackWorldgenPromote/.analysis/validation/20261130T073012-ledger-promote-gqh8_1mu/client-artifacts/20261130T073803-native-datapack-reload-qrkrtsdd/result.json"
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/DatapackRepromote/.analysis/validation/20261130T182351-ledger-promote-jrhq72_f/client-artifacts/20261130T183032-native-datapack-reload-x873_ny5/result.json"
     }
   },
   "client_receipt": {
-    "path": "/run/media/kaiserroman/games/solaris-work/wt/DatapackWorldgenPromote/.analysis/validation/20261130T071224-native-datapack-reload-0tjtvefg/result.json",
-    "tree_head": "2d504192e9be5b12b6280d3a63731bb0b42c5d52",
+    "path": "/run/media/kaiserroman/games/solaris-work/solaris/.analysis/validation/20261130T155554-native-datapack-reload-cvo1e378/result.json",
+    "tree_head": "2dc46ce0ac26bf8f96d12ed465b3b6dcaecee40f",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "server_binary_sha256": "806488683fefebd802266516e6e67761755ae50d863bf718694162042d0cfc7f",
+    "server_binary_sha256": "4adde3dc954985bce61b79b7f404c74f787560a6c725eb81616b2bc5942e7f86",
     "covers": [
       "harness:datapack-reload:native-datapack-reload"
     ],
@@ -65,8 +65,8 @@
       "mc-core"
     ],
     "tests": {
-      "baseline": 11190,
-      "after": 11190,
+      "baseline": 11126,
+      "after": 11126,
       "lost": [],
       "newly_ignored": [],
       "added": []
@@ -79,5 +79,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/DatapackWorldgenPromote/.analysis/validation/20261130T073012-ledger-promote-gqh8_1mu"
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/DatapackRepromote/.analysis/validation/20261130T182351-ledger-promote-jrhq72_f"
 }
