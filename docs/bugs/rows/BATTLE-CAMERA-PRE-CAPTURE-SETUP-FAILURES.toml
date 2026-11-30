@@ -1,0 +1,13 @@
+[[bug]]
+id = "BATTLE-CAMERA-PRE-CAPTURE-SETUP-FAILURES"
+title = "Java battle end-camera intermittently fails before its capture assertion: five blue targets unreachable within the combat deadline (1/4) and pre-capture player death before the kill hook (1/2)"
+area = "harness"
+severity = "major"
+status = "open"
+source = "CameraRepassBreaker on integrated a089ca550 (pin 99da53359ca8): runs/20261130T184121-java-battle-end-camera-9zht321y/java-battle.json (five blue targets unreachable; confirmation passed) and runs/20261130T184834-java-battle-end-camera-jlarfuip/java-battle.json (minecraft_wait_ticks failed because the player died before the server-kill hook). CLASSIFY product pathing vs fixture before any product edit. Blocks re-acceptance of JAVA-BATTLE-TAKE-END-CAMERA."
+repro = "script"
+failing_first = "reported"
+repro_check = [
+  "receipts/CameraRepassBreaker/run.sh base4 — the seed-46 scenario must reach and evaluate the end-camera assertion; currently five blue targets can be unreachable within the combat deadline (1/4 provisioned runs).",
+  "receipts/CameraRepassBreaker/run.sh before — the pre-capture kill hook must be reached; currently the player can die first (1/2 attempts).",
+]
