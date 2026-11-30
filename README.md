@@ -255,9 +255,17 @@ Then connect a Minecraft Java client (26.1.2 to 26.3) to `127.0.0.1:25565`.
 > For anything beyond local testing, set `[auth].online_mode = true` and review
 > `[network].bind_address` and your firewall.
 
-The first start creates an empty `plugins/` directory next to the config; copy
-packages from the [default plugins](https://github.com/kaiserproger/krasnokamen-default-plugins)
-at tag `v1.0.0-rc.5` into it and restart to deploy them. Deploying that release's
+The first start creates an empty `plugins/` directory next to the config. Stop
+the server, then install the RC5 default plugins into it from the pinned commit
+(the release has no plugin tag; this is the commit its release notes name):
+
+```sh
+git clone https://github.com/kaiserproger/krasnokamen-default-plugins.git
+git -C krasnokamen-default-plugins switch --detach d2f3022f03ebdb20228797bd22e9b17affb6338c
+bash krasnokamen-default-plugins/install.sh --directory plugins
+```
+
+Restart the server to deploy them. Deploying that release's
 `solaris-auth` locks every new session until the player runs `/register` or `/login`.
 
 To bring an existing vanilla world, stop the server and convert it once:
@@ -288,9 +296,9 @@ To use server jars you already have, replace `--download` with
 
 For plugins with a source-built server, follow the
 [default-plugins deployment workflow](https://github.com/kaiserproger/krasnokamen-default-plugins#deployment-workflow)
-using a plugin checkout compatible with this server's SDK/WIT. The RC5 plugin
-tag in the release quick start above is for the RC5 release, not a guarantee
-of compatibility with current source.
+using a plugin checkout compatible with this server's SDK/WIT. The pinned RC5
+plugin commit in the release quick start above is for the RC5 release, not a
+guarantee of compatibility with current source.
 
 ## FAQ
 
