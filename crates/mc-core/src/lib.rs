@@ -49,7 +49,6 @@ mod chests {
     mod tests;
 }
 pub mod chiseled_shelf;
-mod chorus;
 pub(crate) mod chunk_tickets;
 #[cfg(test)]
 mod combat {

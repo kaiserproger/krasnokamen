@@ -113,7 +113,7 @@ pub(crate) fn random_growth(state: &TickState, at: BlockPos, id: u32, seed: u64)
             | "brown_mushroom" | "red_mushroom" => growth::random(read, at, id, seed),
             "pointed_dripstone" => growth::dripstone(read, at, id, seed),
             "budding_amethyst" => growth::amethyst(read, at, seed),
-            "chorus_flower" => crate::chorus::growth(blocks, read, pos, BlockStateId(id), seed),
+            "chorus_flower" => mc_plants::chorus::growth(blocks, read, pos, BlockStateId(id), seed),
             "bamboo_sapling" => rules::bamboo_sapling_growth_edits(blocks, read, pos, seed),
             "cactus" | "sugar_cane" | "bamboo" => {
                 rules::vertical_plant_growth_edits(blocks, read, pos, BlockStateId(id), seed)
@@ -271,7 +271,7 @@ pub(crate) fn can_stand(state: &TickState, id: u32, at: BlockPos) -> bool {
     let sand = matches!(support, "sand" | "red_sand" | "suspicious_sand");
     match path {
         "chorus_flower" | "chorus_plant" => {
-            crate::chorus::supported(state, at, path == "chorus_flower")
+            mc_plants::chorus::supported(&state.registry.blocks, state, at, path == "chorus_flower")
         }
         "wheat"
         | "carrots"
@@ -444,7 +444,9 @@ pub(crate) fn neighbor_updates(
                 state.world.set_block(at.x, at.y, at.z, new);
                 writes.retain(|(pos, _)| *pos != at);
                 writes.push((at, new));
-            } else if let Some(new) = crate::chorus::connections(state, at, id) {
+            } else if let Some(new) =
+                mc_plants::chorus::connections(&state.registry.blocks, state, at, id)
+            {
                 state.world.set_block(at.x, at.y, at.z, new);
                 writes.retain(|(pos, _)| *pos != at);
                 writes.push((at, new));

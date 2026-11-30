@@ -41,7 +41,7 @@ fn resolve(blocks: &BlockRegistry, name: &str, props: &[(&str, &str)]) -> Option
     )
 }
 
-pub(crate) fn growth(
+pub fn growth(
     blocks: &BlockRegistry,
     world: &impl PlantBlockRead,
     pos: BlockPos,
@@ -188,25 +188,14 @@ pub(crate) fn growth(
     }])
 }
 
-fn native_path(state: &crate::tick::TickState, at: crate::boundary::BlockPos) -> Option<&str> {
-    Some(
-        state
-            .registry
-            .blocks
-            .by_id(BlockStateId(state.world.block_at(at.x, at.y, at.z)?))?
-            .block
-            .id
-            .path(),
-    )
-}
-
-pub(crate) fn supported(
-    state: &crate::tick::TickState,
-    at: crate::boundary::BlockPos,
+pub fn supported(
+    blocks: &BlockRegistry,
+    world: &impl PlantBlockRead,
+    at: BlockPos,
     flower: bool,
 ) -> bool {
-    let below = crate::boundary::BlockPos { y: at.y - 1, ..at };
-    let Some(base) = native_path(state, below) else {
+    let below = BlockPos { y: at.y - 1, ..at };
+    let Some(base) = path(blocks, world, below) else {
         return true;
     };
     if matches!(base, "end_stone" | "chorus_plant") {
@@ -216,16 +205,17 @@ pub(crate) fn supported(
         return false;
     }
     let mut supports = 0;
-    for side in mc_plants::neighbors::horizontal(at) {
-        let Some(path) = native_path(state, side) else {
+    for side in crate::neighbors::horizontal(at) {
+        let Some(path) = path(blocks, world, side) else {
             return true;
         };
         if path == "chorus_plant" {
             if flower
                 || matches!(
-                    native_path(
-                        state,
-                        crate::boundary::BlockPos {
+                    path(
+                        blocks,
+                        world,
+                        BlockPos {
                             y: side.y - 1,
                             ..side
                         }
@@ -242,19 +232,20 @@ pub(crate) fn supported(
     if flower { supports == 1 } else { supports > 0 }
 }
 
-pub(crate) fn connections(
-    state: &crate::tick::TickState,
-    at: crate::boundary::BlockPos,
+pub fn connections(
+    blocks: &BlockRegistry,
+    world: &impl PlantBlockRead,
+    at: BlockPos,
     id: u32,
 ) -> Option<u32> {
-    if native_path(state, at)? != "chorus_plant" {
+    if path(blocks, world, at)? != "chorus_plant" {
         return None;
     }
-    let positions = mc_plants::neighbors::neighbours(at);
+    let positions = crate::neighbors::neighbours(at);
     let names = ["west", "east", "north", "south", "down", "up"];
     let mut props = [("", "false"); 6];
     for i in 0..6 {
-        let path = native_path(state, positions[i])?;
+        let path = path(blocks, world, positions[i])?;
         props[i] = (
             names[i],
             if matches!(path, "chorus_plant" | "chorus_flower") || i == 4 && path == "end_stone" {
@@ -264,6 +255,6 @@ pub(crate) fn connections(
             },
         );
     }
-    let new = resolve(&state.registry.blocks, "chorus_plant", &props)?.0;
+    let new = resolve(blocks, "chorus_plant", &props)?.0;
     (new != id).then_some(new)
 }

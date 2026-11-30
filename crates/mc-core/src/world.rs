@@ -1742,3 +1742,13 @@ impl crate::tick::TickState {
             .map_or(0, |(sky, block)| sky.max(block))
     }
 }
+
+impl mc_world::plant_rules_26_1_2::PlantBlockRead for crate::tick::TickState {
+    fn get_cached_block(&self, pos: mc_world::BlockPos) -> Option<BlockStateId> {
+        self.world.block_at(pos.x, pos.y, pos.z).map(BlockStateId)
+    }
+
+    fn combined_light_at(&self, pos: mc_world::BlockPos) -> Option<u8> {
+        Some(self.raw_brightness(pos.x, pos.y, pos.z))
+    }
+}
