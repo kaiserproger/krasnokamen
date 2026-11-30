@@ -115,7 +115,7 @@ domain("fluids", ["core:fluids.rs", "core:fluid_ticks.rs", "core:fluid_buckets.r
     ("buckets", "fill/empty water, lava, powder snow buckets", "source removed/placed; bucket exchanged", {"src": ["core:fluid_buckets.rs"], "custody": True}),
     ("water_in_nether", "empty water bucket in nether", "evaporates; bucket emptied", {"dims": ["the_nether"]}),
     ("waterlogging", "waterlog/drain slabs, stairs, fences", "waterlogged property; flows out on break", {}),
-    ("entity_push_items", "items and mobs in flowing water", "pushed along flow", {"src": ["core:item_motion.rs", "core:entity_motion.rs"]}),
+    ("entity_push_items", "items and mobs in flowing water", "pushed along flow", {"src": ["core:item_motion.rs", "crates/mc-entity-motion/src/lib.rs"]}),
     ("fire_extinguish", "water flows onto fire/campfire", "fire removed; campfire extinguished", {"src": ["core:fire.rs"]}),
     ("concrete_powder", "concrete powder touches water", "hardens to concrete", {"src": ["core:falling.rs"]}),
     ("sponge", "place sponge in water", "vanilla: absorbs water within 7, becomes wet sponge", {"status": "no_code_hit"}),

@@ -2,7 +2,7 @@
  "frozen_at": "2026-11-14T22:09:25+07:00",
  "wave1_id_set_sha256": "711552f5f156bbd75cbf7861fd526a001d6ddfe52c88423326d763afc4f23dfa",
  "id_set_hash_rule": "sha256 of the sorted wave-1 scenario ids joined by '\\n' (no trailing newline)",
- "matrix_yaml_sha256": "6c3841f889d495f6128e5761d3be67925260d3f0e355f0ff86b6cbbbb21f4e90",
+ "matrix_yaml_sha256": "cc94b62e2371872d06176b81152c93ca30e2b06a3a86808a5896eee53e67fd6a",
  "wave1_scenarios": 1432,
  "by_client": {
   "fabric_distant_horizons": 44,
