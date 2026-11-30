@@ -197,7 +197,7 @@ fn mature_crop(state: &TickState, pos: BlockPos) -> Option<(u32, i32, u32)> {
     if age != maximum {
         return None;
     }
-    let replanted = crate::farming::with_prop(&state.registry.blocks, id, "age", "0")?;
+    let replanted = mc_plants::properties::with_prop(&state.registry.blocks, id, "age", "0")?;
     Some((item_id(state, item)?, count, replanted))
 }
 

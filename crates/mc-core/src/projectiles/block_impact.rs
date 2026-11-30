@@ -259,7 +259,7 @@ fn light_candle(
     if !unlit || !dry || !burning(state, slot, record) || !zone_allows(state, record, pos) {
         return;
     }
-    if let Some(lit) = crate::farming::with_prop(blocks, id, "lit", "true") {
+    if let Some(lit) = mc_plants::properties::with_prop(blocks, id, "lit", "true") {
         state.write_block(pos, lit);
     }
 }

@@ -23,7 +23,7 @@ use crate::intent::{Footprint, Intent, IntentKind, InvClaim};
 use crate::tick::TickState;
 use mc_domain::{EntityId, Hand};
 use mc_placement::Face;
-use mc_plants::properties::prop;
+use mc_plants::properties::{prop, with_prop};
 
 /// What a block state means to farming.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1266,21 +1266,6 @@ fn sapling(state: &TickState, at: BlockPos, id: u32, roll: &mut Roll) -> Option<
         hash(&[roll.below(u32::MAX) as u64, state.tick]),
     )
     .map(Outcome::Plants)
-}
-
-/// The state with one property changed.
-pub(crate) fn with_prop(
-    blocks: &BlockRegistry,
-    state: u32,
-    name: &str,
-    value: &str,
-) -> Option<u32> {
-    let current = blocks.by_id(BlockStateId(state))?;
-    let mut props = current.properties.clone();
-    props.iter_mut().find(|(key, _)| key == name)?.1 = value.to_owned();
-    blocks
-        .by_name_and_props(&current.block.id, &props)
-        .map(|id| id.0)
 }
 
 /// `(age, max age)` of a crop state.

@@ -78,7 +78,7 @@ fn set_tilt(
     writes: Option<&mut Vec<(BlockPos, u32)>>,
 ) -> Option<Tilt> {
     let (current, old) = leaf(state, pos)?;
-    let next = crate::farming::with_prop(&state.registry.blocks, current, "tilt", tilt.name())?;
+    let next = mc_plants::properties::with_prop(&state.registry.blocks, current, "tilt", tilt.name())?;
     match writes {
         Some(writes) => crate::redstone::set(state, writes, pos, next),
         None if next != current => state.write_block(pos, next),

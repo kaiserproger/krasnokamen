@@ -69,7 +69,7 @@ pub(crate) fn scheduled(
     {
         return true;
     }
-    if let Some(new) = crate::farming::with_prop(
+    if let Some(new) = mc_plants::properties::with_prop(
         &state.registry.blocks,
         id,
         "distance",

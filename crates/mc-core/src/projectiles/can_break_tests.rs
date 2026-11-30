@@ -101,7 +101,7 @@ fn state_properties_match_exact_values_and_ordered_ranges() {
     let mut state = state(None);
     place(&mut state, POS, "minecraft:wheat");
     let id = state.world.block_at(POS.x, POS.y, POS.z).unwrap();
-    let aged = crate::farming::with_prop(&state.registry.blocks, id, "age", "3").unwrap();
+    let aged = mc_plants::properties::with_prop(&state.registry.blocks, id, "age", "3").unwrap();
     state.world.set_block(POS.x, POS.y, POS.z, aged);
     let with_state = |properties: Tag| compound(&[("state", properties)]);
     for (properties, admitted) in [

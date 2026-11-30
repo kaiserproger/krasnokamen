@@ -512,8 +512,8 @@ fn bell_wall_update(state: &TickState, at: BlockPos, id: u32) -> Option<u32> {
     if front == back {
         return None;
     }
-    let single = crate::farming::with_prop(blocks, id, "attachment", "single_wall")?;
-    crate::farming::with_prop(
+    let single = mc_plants::properties::with_prop(blocks, id, "attachment", "single_wall")?;
+    mc_plants::properties::with_prop(
         blocks,
         single,
         "facing",
