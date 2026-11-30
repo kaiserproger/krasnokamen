@@ -1207,6 +1207,11 @@ mod tests {
     fn selected_root_must_supply_catalogs_even_after_a_fixture_loaded() {
         let _fixture = CoreRegistry::load(None).expect("local vanilla fixture");
         let empty = tempfile::tempdir().unwrap();
+        // The selected root supplies every catalog, not the cached fixture's: a valid
+        // language file lets the load proceed to the still-absent loot tables.
+        let lang_dir = empty.path().join("assets/minecraft/lang");
+        std::fs::create_dir_all(&lang_dir).unwrap();
+        std::fs::write(lang_dir.join("en_us.json"), "{}").unwrap();
         let error = CoreRegistry::load(Some(empty.path()))
             .unwrap_err()
             .to_string();
