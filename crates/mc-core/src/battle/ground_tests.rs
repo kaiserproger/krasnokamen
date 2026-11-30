@@ -380,7 +380,7 @@ fn horse_keeps_its_new_detour_along_a_terrace() {
             tick,
             true,
         );
-        let angle = out[0].atan2(out[1]).to_degrees();
+        let angle = mc_physics::mth::atan2(out[0], out[1]).to_degrees();
         if let Some(last) = previous {
             let turn = (angle - last + 180.0).rem_euclid(360.0) - 180.0;
             assert!(

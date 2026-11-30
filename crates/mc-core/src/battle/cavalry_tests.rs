@@ -577,7 +577,7 @@ fn horse_1035_flank_does_not_reopen_the_outside_leg() {
         let gallop = 4.6 * mc_physics::TICK_SECONDS / length;
         position[0] += dx * gallop;
         position[2] += dz * gallop;
-        (-dx).atan2(dz).to_degrees()
+        mth::atan2(-dx, dz).to_degrees()
     });
     let turns: [f64; 11] =
         std::array::from_fn(|i| (bearings[i + 1] - bearings[i] + 180.0).rem_euclid(360.0) - 180.0);
