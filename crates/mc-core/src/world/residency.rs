@@ -192,9 +192,7 @@ impl ChunkWorld {
                 if !self.apply_inhabited_image(*pos, &mut chunk) {
                     continue;
                 }
-                self.chunks.insert(*pos, chunk);
-                self.active_revision += 1;
-                self.bump_revision(*pos);
+                self.admit_resident(*pos, chunk);
                 loaded.push(*pos);
             } else if ordered {
                 break;
@@ -379,10 +377,22 @@ impl ChunkWorld {
                 dirty_sections: None,
             });
         }
+        self.admit_resident(pos, chunk);
+        true
+    }
+
+    fn admit_resident(&mut self, pos: ChunkPos, chunk: Arc<Chunk>) {
         self.chunks.insert(pos, chunk);
         self.active_revision += 1;
         self.bump_revision(pos);
-        true
+        tracing::debug!(
+            target: "chunk_residency",
+            dimension = self.source.dimension,
+            chunk_x = pos.x,
+            chunk_z = pos.z,
+            tick = self.sim_tick,
+            "chunk admitted"
+        );
     }
 
     /// A load may have read native storage before an absent counter capture

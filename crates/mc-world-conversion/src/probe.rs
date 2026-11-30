@@ -1,5 +1,5 @@
 //! Read-only probe of a stopped native world: exact blocks, their typed
-//! container contents, stored player inventories and stored item entities.
+//! container contents, stored player inventories, item entities and one selected entity.
 //!
 //! Scope matches the census: the pinned native checkpoint only, the journal is
 //! never replayed, and a world with complete journal batches after its
@@ -21,8 +21,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 const SCOPE: &str = "pinned native checkpoint only: requested block states and their typed container \
-contents, stored player inventories (inventory, cursor, crafting grid) and stored item entities; no \
-journal replay, no Core load, no tick; refused when journal batches follow the checkpoint";
+contents, stored player inventories (inventory, cursor, crafting grid), stored item entities and \
+the requested entity UUID; no journal replay, no Core load, no tick; refused when journal batches \
+follow the checkpoint";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ProbeItem {
@@ -65,6 +66,17 @@ pub struct ProbeEntity {
     pub count: i32,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ProbeEntityState {
+    pub uuid: String,
+    pub dimension: String,
+    pub entity_type: Option<String>,
+    pub position: [f64; 3],
+    pub alive: bool,
+    pub health: f32,
+    pub villager_age: Option<i32>,
+}
+
 /// Durable operator evidence; only a fully completed probe reports PASS.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ProbeReceipt {
@@ -78,6 +90,8 @@ pub struct ProbeReceipt {
     pub blocks: Vec<ProbeBlock>,
     pub players: Vec<ProbePlayer>,
     pub item_entities: Vec<ProbeEntity>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub selected_entities: Vec<ProbeEntityState>,
     pub source_unchanged: Option<bool>,
     pub hash_algorithm: String,
     pub input_hashes: BTreeMap<String, String>,
@@ -89,6 +103,7 @@ pub fn probe_native(
     config: &CoreConfig,
     source: &Path,
     blocks: &[[i32; 3]],
+    entity_uuid: Option<uuid::Uuid>,
     receipt_path: &Path,
 ) -> Result<ProbeReceipt, CoreError> {
     let receipt_parent = receipt_path
@@ -115,7 +130,7 @@ pub fn probe_native(
         hash_algorithm: "CRC32".into(),
         ..Default::default()
     };
-    let result = probe(config, source, blocks, &mut receipt);
+    let result = probe(config, source, blocks, entity_uuid, &mut receipt);
     if let Err(error) = &result {
         receipt.status = "FAIL".into();
         receipt.error = Some(error.to_string());
@@ -129,6 +144,7 @@ fn probe(
     config: &CoreConfig,
     source: &Path,
     blocks: &[[i32; 3]],
+    entity_uuid: Option<uuid::Uuid>,
     receipt: &mut ProbeReceipt,
 ) -> Result<(), CoreError> {
     let source = fs::canonicalize(source).map_err(fail)?;
@@ -311,13 +327,14 @@ fn probe(
         receipt.players.push(probe);
     }
 
-    // Stored item entities, hydrated through the same validator recovery uses.
+    // Stored entities, hydrated through the same validator recovery uses.
     let mut scratch = Replay::default();
     reader
         .visit_entities(|entity: NativeEntitySnapshot| {
             let Some(payload) = &entity.payload else {
                 return Ok(());
             };
+            let selected = entity_uuid.filter(|uuid| *uuid.as_bytes() == entity.identity);
             let entity_dimension = match entity.dimension {
                 0 => Dimension::Overworld,
                 1 => Dimension::Nether,
@@ -334,6 +351,21 @@ fn probe(
                 manifest.tick,
             )?;
             for record in scratch.entities.values() {
+                if selected.is_some_and(|uuid| record.uuid.parse::<uuid::Uuid>().ok() == Some(uuid))
+                {
+                    receipt.selected_entities.push(ProbeEntityState {
+                        uuid: record.uuid.clone(),
+                        dimension: entity_dimension.name().into(),
+                        entity_type: registry
+                            .entity_types
+                            .name_of(record.type_id)
+                            .map(|id| id.as_str().to_owned()),
+                        position: record.pos,
+                        alive: record.alive,
+                        health: record.health,
+                        villager_age: record.villager.as_ref().map(|villager| villager.age),
+                    });
+                }
                 let Some(stack) = record.item.as_ref().filter(|stack| !stack.is_empty()) else {
                     continue;
                 };

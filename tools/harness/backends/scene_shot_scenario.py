@@ -130,6 +130,7 @@ NAMED_FIXTURES = {
     "native-village-distant-job": "village_distant_job_scene.json",
     "native-village-deep-water": "village_deep_water_scene.json",
     "native-village-baby-water": "village_baby_water_scene.json",
+    "native-village-baby-water-reload": "village_baby_water_scene.json",
     "native-village-mob-doors": "village_mob_doors_scene.json",
     "native-village-after-hours-job": "village_after_hours_job_scene.json",
     "native-village-breeding": "village_breeding_scene.json",
@@ -321,10 +322,18 @@ def run(
     ctx: ProfileContext,
     scenario: dict[str, Any] | None = None,
     script: Callable[[ProbeSteps, Path, list[dict[str, Any]], str], list[str]] = execute,
+    *,
+    start_frozen: bool = False,
 ) -> dict[str, Any]:
     """Run one scene; other profiles can supply a scenario and Python script."""
     (scenario, seed, server_view, spawn_protection, operator, username,
      client_latency_ms, settings, timeout) = validate_scenario(ctx, scenario)
+    if ctx.scenario_id in ("native-village-baby-water", "native-village-baby-water-reload"):
+        from . import village_baby_water
+
+        if ctx.scenario_id == "native-village-baby-water-reload":
+            return village_baby_water.reload(ctx, scenario)
+        script = village_baby_water.residency
     if ctx.scenario_id == "native-f3-construction-supply":
         from .f3_construction_supply import execute as script
         from .f3_construction_supply import retained_world
@@ -409,6 +418,8 @@ def run(
         os.mkfifo(artifact / "console.fifo")
         console_fd = os.open(artifact / "console.fifo", os.O_RDWR)  # read+write: never blocks, never sees EOF
     server_command = [str(binary), "--config", str(config)] + ([] if console_fd is not None else ["--no-console"])
+    if start_frozen:
+        server_command.append("--start-frozen")
     ctx.commands.append(server_command)
     ctx.cwds.append(str(runtime.REPO_ROOT))
     ctx.exits.append(None)
@@ -425,7 +436,12 @@ def run(
         with binary.open("rb") as server_executable:
             server_hash = hashlib.file_digest(server_executable, "sha256").hexdigest()
         ctx.client_evidence.update(server_binary_path=str(binary), server_binary_sha256=server_hash)
-        server = runtime.start_server(server_command, cwd=runtime.REPO_ROOT, stdin=console_fd, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        server_env = None
+        if ctx.scenario_id == "native-village-baby-water":
+            server_env = {**os.environ, "RUST_LOG": "info,chunk_residency=debug"}
+        server = runtime.start_server(server_command, cwd=runtime.REPO_ROOT, env=server_env,
+                                      stdin=console_fd, stdout=log, stderr=subprocess.STDOUT,
+                                      start_new_session=True)
         runtime.wait_port(port, timeout, server, log_path=artifact / "server.log")
         client_port = port
         (artifact / "lifecycle-progress.json").write_text(json.dumps({"phase": "proxy_start", "timeout_seconds": 8, "started_unix": time.time()}) + "\n")
