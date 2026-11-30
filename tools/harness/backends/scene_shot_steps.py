@@ -51,6 +51,9 @@ def scene_mcp_calls(steps: list[dict[str, Any]], client: str = 'native'):
             yield SCENE_TOOLS[kind], value["args"]
         elif kind in ("timed_entities", "require_entities", "assert_entities"):
             yield "minecraft_list_entities", value["args"]
+            if kind == "assert_entities" and "wait_seconds" in value:
+                yield "minecraft_observe", {}
+                yield "minecraft_wait_for_state_change", {"observed_version": 1, "timeout_seconds": 0.1}
         elif kind == "attack_entity":
             yield "minecraft_list_entities", {"radius": 32, "limit": 128}
             yield "minecraft_approach_entity", {"entity_id": 1, "timeout_seconds": min(value["timeout_seconds"], 30)}
@@ -343,7 +346,7 @@ def validate_steps(steps: list[dict[str, Any]], client: str) -> None:
         elif kind == "assert_entities":
             valid = (client == "native" and isinstance(value, dict)
                      and set(value) <= {"name", "args", "entity_type", "box", "min", "max",
-                                        "max_height", "profession", "baby", "sleeping"}
+                                        "max_height", "profession", "baby", "sleeping", "wait_seconds"}
                      and {"name", "args", "entity_type", "min"} <= set(value)
                      and isinstance(value["name"], str)
                      and re.fullmatch(r"[A-Za-z0-9_-]+", value["name"])
@@ -360,6 +363,10 @@ def validate_steps(steps: list[dict[str, Any]], client: str) -> None:
                           or (isinstance(value["box"], list) and len(value["box"]) == 6
                               and all(type(n) in (int, float) and math.isfinite(n)
                                       for n in value["box"]))))
+            if valid and "wait_seconds" in value:
+                wait = value["wait_seconds"]
+                valid = (value["min"] > 0 and "box" in value
+                         and type(wait) in (int, float) and 0.1 <= wait <= 120)
         elif kind == "require_entities":
             valid = (isinstance(value, dict) and set(value) == {"name", "args", "types"}
                      and isinstance(value["name"], str)

@@ -520,18 +520,34 @@ def execute(probe: ProbeSteps, artifact: Path, steps: list[dict[str, Any]], clie
             receipt.write_text(json.dumps(result, indent=2) + "\n")
             probe.report.setdefault("terrain_waits", []).append({"receipt": str(receipt), "result": result})
         elif kind == "assert_entities":
-            result = probe.call("minecraft_list_entities", value["args"])
-            entities = result.get("entities")
-            if not isinstance(entities, list) or any(not isinstance(row, dict) for row in entities):
-                raise RuntimeError("entity snapshot omitted entities")
-            if result.get("truncated") is not False:
-                raise RuntimeError("entity snapshot is truncated or omitted truncation status")
-            if type(result.get("game_time")) is not int:
-                raise RuntimeError("entity snapshot omitted same-thread game_time")
-            found = matching_entities(entities, value)
-            (artifact / f"{value['name']}.json").write_text(json.dumps(
-                {"game_time": result["game_time"], "spec": value, "matched": found,
-                 "received": entities}, indent=2) + "\n")
+            def snapshot():
+                result = probe.call("minecraft_list_entities", value["args"])
+                entities = result.get("entities")
+                if not isinstance(entities, list) or any(not isinstance(row, dict) for row in entities):
+                    raise RuntimeError("entity snapshot omitted entities")
+                if result.get("truncated") is not False:
+                    raise RuntimeError("entity snapshot is truncated or omitted truncation status")
+                if type(result.get("game_time")) is not int:
+                    raise RuntimeError("entity snapshot omitted same-thread game_time")
+                found = matching_entities(entities, value)
+                (artifact / f"{value['name']}.json").write_text(json.dumps(
+                    {"game_time": result["game_time"], "spec": value, "matched": found,
+                     "received": entities}, indent=2) + "\n")
+                return found
+
+            if "wait_seconds" in value:
+                # ProbeSteps.wait reads the event version before sampling entities, so a
+                # position update between these calls cannot strand the wait.
+                def arrived(_):
+                    nonlocal found
+                    found = snapshot()
+                    return len(found) >= value["min"]
+
+                found = []
+                probe.wait(arrived, f"{value['name']}_received",
+                           timeout_seconds=value["wait_seconds"], record=False)
+            else:
+                found = snapshot()
             probe.check(f"{value['name']}_min", len(found) >= value["min"])
             if "max" in value:
                 probe.check(f"{value['name']}_max", len(found) <= value["max"])

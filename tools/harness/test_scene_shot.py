@@ -176,6 +176,53 @@ class SceneShotTests(unittest.TestCase):
                 scene_shot.execute(probe, root, [step])
                 self.assertTrue(probe.checks["golems_min"] and probe.checks["golems_max"])
 
+    def test_baby_bank_waits_for_position_after_ordered_teleport(self):
+        from tools.harness.backends.probe_steps import ProbeSteps
+
+        class Client:
+            def __init__(self):
+                self.chat = []
+                self.x = 1003.5
+
+            def call_tool(self, name, args):
+                if name == "minecraft_wait_for_play":
+                    return {"in_play": True}
+                if name == "minecraft_send_chat":
+                    if args["message"].startswith("say "):
+                        self.chat.append(args["message"][4:])
+                    return {"status": "ok"}
+                if name == "minecraft_wait_ticks":
+                    return {"status": "ok"}
+                if name == "minecraft_observe":
+                    return {"in_play": True, "state_version": 8, "recent_chat": self.chat[:]}
+                if name == "minecraft_list_entities":
+                    return {"truncated": False, "game_time": 851, "entities": [
+                        {"entity_type": "minecraft:villager", "received_baby": True,
+                         "x": self.x, "y": 200.0, "z": 1002.5},
+                    ]}
+                if name == "minecraft_wait_for_state_change":
+                    # Command processing alone does not deliver the entity position.
+                    if len(self.chat) != 1 or args["observed_version"] != 8:
+                        raise AssertionError("position wait did not follow the ordered fence")
+                    self.x = 1017.5
+                    return {"state_version": 9}
+                raise AssertionError(f"unexpected MCP call: {name}")
+
+        fixture = Path(scene_shot.__file__).parents[1] / "village_baby_water_scene.json"
+        steps = json.loads(fixture.read_text())["steps"]
+        for label in ("baby_starts_on_bank_dry", "baby_starts_on_bank"):
+            end = next(i for i, step in enumerate(steps)
+                       if step.get("assert_entities", {}).get("name") == label)
+            start = next(i for i in range(end - 1, -1, -1)
+                         if steps[i].get("cmd", "").startswith("tp @e["))
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                with ProbeSteps(Client(), root, 5, "scene-shot") as probe:
+                    scene_shot.execute(probe, root, steps[start:end + 1])
+                receipt = json.loads((root / f"{label}.json").read_text())
+                self.assertEqual([row["x"] for row in receipt["matched"]], [1017.5])
+                self.assertTrue(probe.report["assertions"][f"{label}_min"])
+
     def test_assert_block_compares_the_client_block_read(self):
         class Probe:
             def __init__(self, result):

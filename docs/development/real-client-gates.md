@@ -329,6 +329,9 @@ Rules that bite:
 - `require_entities` proves presence in the client snapshot, not in the frame.
   `assert_entities` counts only received entities in the radius/box and refuses
   snapshots whose `truncated` is true or missing.
+  For fixture arrival, use `wait_seconds` (0.1–120 s, with a box and positive
+  `min`) after an ordered command fence. The wait wakes on client state changes
+  and records the snapshot that reached the minimum before checking the count.
 - `assert_player_sleeping` and `assert_entities` `sleeping` read received pose
   metadata (wire index 6, pose 2), never the predicted pose; missing metadata is
   an error.
