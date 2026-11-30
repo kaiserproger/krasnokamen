@@ -2,11 +2,11 @@
 
 Scope: the README quickstart as landed in d4bc9a4f84 (pinned-commit plugin
 install) and 898adde04 (offline-auth CAUTION + loopback bind before first
-start). Every documented step was executed verbatim during the 2026-11-29
-public replay; the raw logs are retained on disk under
-`/run/media/kaiserroman/games/solaris-work/wt/DocsReplay/.analysis/public-replay/`
-(abbreviated `$PR` below). No new run was needed: the doc edits changed only
-the instruction text/order to match what the replay already did successfully.
+start). The 2026-11-29 public replay exercised the loopback install and
+plugin deployment procedure before these edits. The raw logs are retained
+under `/run/media/kaiserroman/games/solaris-work/wt/DocsReplay/.analysis/public-replay/`
+(abbreviated `$PR` below). This maps the retained evidence; it is not a new
+run of the landed README.
 
 | Landed README step | Executed evidence (raw) |
 |---|---|
@@ -14,18 +14,18 @@ the instruction text/order to match what the replay already did successfully.
 | `curl -fsSLo example.toml …/example.toml` | same attempt logs |
 | `solaris content import --version 26.3 --download` | same; 74.65 s / 91.56 s, both jars fetched |
 | CAUTION: `bind_address = "127.0.0.1"` before first start | `$PR/a6-rc5-1/loopback.toml` (bind + port edited before first run) |
-| `solaris --config example.toml` first start; `plugins/` created empty; `stop` | `$PR/a6-rc5-1/server.log`, `$PR/a6-rc5-1/runtime.log`; plugins/ empty, exit 0 |
+| First start; `plugins/` created empty; `stop` | `$PR/a6-rc5-1/server.log`, `$PR/a6-rc5-1/runtime.log`; `solaris --config loopback.toml` on port 25661, plugins/ empty, exit 0 |
+| Connect a Minecraft Java 26.3 client before installing plugins | Not exercised; the first start used a TCP probe without a game handshake (`FINDING.md:21`). |
 | Clone plugins repo, `git switch --detach d2f3022f03ebdb20228797bd22e9b17affb6338c` | `$PR/a6-rc5-1/plugins-clone.log`, `$PR/a6-rc5-1/plugin-src` (detached at pinned SHA) |
 | `bash krasnokamen-default-plugins/install.sh --directory plugins` | `$PR/a6-rc5-1/plugins-workaround.log`; 5 packages (`solaris-{audit,economy,essentials,permissions,towns}`) |
 | Restart to deploy | `$PR/a6-rc5-1/server-plugins.log`: `plugin.runtime_ready loaded_packages=5`, listener on 127.0.0.1 |
-| Player uses the server after restart: `/money` | `$PR/a6-rc5-1/real-money.log`: `sent={"status":"ok","sent_as":"command"}`, `server_reply=["Balance: 100 coins."]`, `server_exit=0`; raw server/client logs in `$PR/a6-rc5-1/real-money/` |
+| Native RC5 headless client after restart: `/money` (one run) | `$PR/a6-rc5-1/real-money.log`: `sent={"status":"ok","sent_as":"command"}`, `server_reply=["Balance: 100 coins."]`, `server_exit=0`; raw server/client logs in `$PR/a6-rc5-1/real-money/` |
 
 Notes:
-- The replay predates the README edits, but the executed route is identical to
-  the landed text (the edits wrote the replay's working workaround into the
-  README as the official route). A6's Krasnokamen documented route therefore
-  has direct raw evidence; the A6 overall verdict stays FAIL on the Horizon
-  entry path only (FINDING.md), unchanged by this mapping.
+- The landed README now describes the pinned-commit workaround that loaded
+  five packages. This did not install `solaris-auth` or exercise
+  `/register` or `/login`. The A6 Horizon entry-path failure in `FINDING.md`
+  is unchanged.
 - A re-replay attempt (bg_13324) was cancelled before any client download: its
   helper renamed the client archive so the published checksum file could not
   match. That was a defect in the throwaway re-replay script, not in the
