@@ -185,7 +185,7 @@ fn world_census_takes_source_and_receipt_only() {
 }
 
 #[test]
-fn world_probe_takes_source_receipt_and_blocks() {
+fn world_probe_takes_source_receipt_blocks_and_optional_entity() {
     let cli = Cli::try_parse_from([
         "krasnokamen",
         "--config",
@@ -200,6 +200,8 @@ fn world_probe_takes_source_receipt_and_blocks() {
         "-574,71,320",
         "--block",
         "8,-60,8",
+        "--entity",
+        "00000000-0000-0000-0000-000000000040",
     ])
     .unwrap();
     assert_eq!(cli.config, PathBuf::from("probe.toml"));
@@ -212,6 +214,7 @@ fn world_probe_takes_source_receipt_and_blocks() {
     assert_eq!(paths.source, PathBuf::from("world"));
     assert_eq!(paths.receipt, PathBuf::from("probe.json"));
     assert_eq!(paths.blocks, vec![[-574, 71, 320], [8, -60, 8]]);
+    assert_eq!(paths.entity, Some(uuid::Uuid::from_u128(0x40)));
     for invalid in [
         vec!["--source", "world", "--receipt", "probe.json"],
         vec![
@@ -237,6 +240,16 @@ fn world_probe_takes_source_receipt_and_blocks() {
             "probe.json",
             "--block",
             "1,two,3",
+        ],
+        vec![
+            "--source",
+            "world",
+            "--receipt",
+            "probe.json",
+            "--block",
+            "1,2,3",
+            "--entity",
+            "not-a-uuid",
         ],
     ] {
         let mut args = vec!["krasnokamen", "world", "probe"];

@@ -297,6 +297,13 @@ Start a failing gate from its receipt
 and classify it (fixture, environment, stale binary, product) before you change
 product code.
 
+**A tick-phase trace missed a real chunk re-admission.** Same-dimension teleport
+can admit terrain while refreshing the destination snapshot, outside the usual
+dimension tick. A residency witness belongs at the resident map insert/remove
+boundaries and must include cache hits. Check: match the exact chunk's events
+before departure, while away, and after return; client chunk packets alone
+do not prove that the server ever evicted it.
+
 **A stale `-javaagent` can silently disable MCP.** The plain-Java chat scene
 (2026-11-29) used the harness's direct Mojang launch, despite a provisional
 Gradle command in the failed receipt. Its default agent jar read obsolete

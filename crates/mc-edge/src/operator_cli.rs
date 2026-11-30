@@ -204,6 +204,9 @@ pub struct ProbePaths {
         allow_hyphen_values = true
     )]
     blocks: Vec<[i32; 3]>,
+    /// Optional UUID of a stored entity to read (any dimension).
+    #[arg(long)]
+    entity: Option<uuid::Uuid>,
 }
 
 #[derive(Debug, Args)]
@@ -413,6 +416,7 @@ async fn run_world(
                 &config,
                 &paths.source,
                 &paths.blocks,
+                paths.entity,
                 &paths.receipt,
             )?;
         }

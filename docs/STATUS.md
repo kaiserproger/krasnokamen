@@ -113,6 +113,12 @@ process with an available worksite; the shallower exit-clearance probe is a
 deliberate vanilla deviation. Trial-4 Builder escape and construction progress
 have not yet been observed with a real client.
 
+The baby-villager pond gate checks actual server eviction and re-admission of
+the bank chunk, then checks the returning client's received baby UUID. Its
+restart companion probes the stopped save for the submerged baby and both
+water cells, then captures that baby on a frozen reopen before testing survival
+with the clock running again.
+
 ## Coverage by client
 
 What each client can be asked for today. `yes`: works; `part`: works with the

@@ -33,6 +33,8 @@ python3 -m tools.harness run constantinople -- --plan DIR --world NATIVE_WORLD \
   block state and typed container slots plus every stored player inventory and
   every stored item entity, so custody and duplication questions are answered
   from the saved image instead of a live counter.
+  Add `--entity UUID` to report that checkpoint entity's dimension, position, life
+  state and villager age (when applicable) alongside the block reads.
 - `preservation --source STOPPED_IMPORT_INPUT --world CANONICAL_ANVIL_EXPORT
   --output .../preservation.json` compares import input with the stopped native
   export across every dimension (entity/passenger and block-entity counts, stored

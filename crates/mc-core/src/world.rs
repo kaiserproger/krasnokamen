@@ -721,6 +721,14 @@ impl ChunkWorld {
             if let Some(chunk) = self.chunks.remove(&pos) {
                 evicted.push(pos);
                 self.recent.insert(pos, chunk);
+                tracing::debug!(
+                    target: "chunk_residency",
+                    dimension = self.source.dimension,
+                    chunk_x = pos.x,
+                    chunk_z = pos.z,
+                    tick = self.sim_tick,
+                    "chunk evicted"
+                );
             }
         }
         self.eviction_check = check;

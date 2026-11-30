@@ -190,7 +190,9 @@ fn probe_reports_grave_slots_player_inventory_and_stored_drops() {
     let before = hashes(&fixture.world).unwrap();
     let out = tempfile::tempdir().unwrap();
     let path = out.path().join("probe.json");
-    let receipt = probe_native(&fixture.config, &fixture.world, &[GRAVE], &path).unwrap();
+    let uuid = uuid::Uuid::from_u128(0x40);
+    let receipt =
+        probe_native(&fixture.config, &fixture.world, &[GRAVE], Some(uuid), &path).unwrap();
     assert_eq!(receipt.status, "PASS");
     assert!(receipt.read_only);
     assert_eq!(receipt.checkpoint_tick, Some(fixture.tick));
@@ -247,6 +249,15 @@ fn probe_reports_grave_slots_player_inventory_and_stored_drops() {
         }]
     );
     assert_eq!(read(&path).blocks, receipt.blocks);
+    let [selected] = receipt.selected_entities.as_slice() else {
+        panic!("expected the requested stored entity");
+    };
+    assert_eq!(selected.uuid, uuid.to_string());
+    assert_eq!(selected.dimension, "minecraft:overworld");
+    assert_eq!(selected.entity_type.as_deref(), Some("minecraft:item"));
+    assert_eq!(selected.position, [1.5, 80.0, 1.5]);
+    assert_eq!(selected.villager_age, None);
+    assert_eq!(read(&path).selected_entities, receipt.selected_entities);
     assert_eq!(
         hashes(&fixture.world).unwrap(),
         before,
@@ -262,6 +273,7 @@ fn probe_reports_no_copies_after_custody() {
         &fixture.config,
         &fixture.world,
         &[GRAVE],
+        Some(uuid::Uuid::from_u128(0x40)),
         &out.path().join("p.json"),
     )
     .unwrap();
@@ -269,6 +281,7 @@ fn probe_reports_no_copies_after_custody() {
     assert_eq!(receipt.players.len(), 1);
     assert!(receipt.players[0].items.is_empty());
     assert!(receipt.item_entities.is_empty());
+    assert!(receipt.selected_entities.is_empty());
     assert_eq!(
         receipt.blocks[0].items.len(),
         1,
@@ -287,6 +300,7 @@ fn probe_refuses_missing_native_world_without_touching_source() {
         &crate::test_support::config(source.clone(), SEED),
         &source,
         &[GRAVE],
+        None,
         &path,
     )
     .unwrap_err()
@@ -315,7 +329,7 @@ fn probe_refuses_journal_tail_instead_of_reporting_a_stale_image() {
     let before = hashes(&fixture.world).unwrap();
     let out = tempfile::tempdir().unwrap();
     let path = out.path().join("p.json");
-    let error = probe_native(&fixture.config, &fixture.world, &[GRAVE], &path)
+    let error = probe_native(&fixture.config, &fixture.world, &[GRAVE], None, &path)
         .unwrap_err()
         .to_string();
     assert!(
@@ -330,7 +344,7 @@ fn probe_refuses_journal_tail_instead_of_reporting_a_stale_image() {
 fn probe_receipt_inside_source_is_refused_without_writing() {
     let fixture = world(Vec::new(), None);
     let path = fixture.world.join("probe.json");
-    assert!(probe_native(&fixture.config, &fixture.world, &[GRAVE], &path).is_err());
+    assert!(probe_native(&fixture.config, &fixture.world, &[GRAVE], None, &path).is_err());
     assert!(!path.exists());
 }
 
@@ -359,6 +373,7 @@ fn probe_keeps_a_store_ahead_of_its_marker_byte_identical_and_refuses_a_foreign_
         &fixture.config,
         &fixture.world,
         &[GRAVE],
+        None,
         &out.path().join("ahead.json"),
     )
     .unwrap();
@@ -386,6 +401,7 @@ fn probe_keeps_a_store_ahead_of_its_marker_byte_identical_and_refuses_a_foreign_
         &fixture.config,
         &fixture.world,
         &[],
+        None,
         &out.path().join("foreign.json"),
     )
     .unwrap_err()

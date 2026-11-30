@@ -1909,12 +1909,24 @@ SCENARIOS: dict[str, Scenario] = {
         id="native-village-baby-water", summary="A bound baby villager does not route onto a two-deep pond floor",
         owner="core:harness", evidence="graphical", profile="scene-shot",
         scenario_id="native-village-baby-water", requires=("xvfb",),
-        sources=("tools/harness/village_baby_water_scene.json",),
+        sources=("tools/harness/village_baby_water_scene.json", "tools/harness/backends/village_baby_water.py"),
         fixture="private native client; one bound resident with a certified home, aged to a baby; "
                 "the single dry path home is then flooded to two blocks under a low roof",
         proves="the received baby reaches its bed at night over the dry path but does not enter "
-               "the flooded floor route from the same dry start; the client verifies both water rows",
+               "the flooded floor route from the same dry start; the client verifies both water rows, "
+               "then departs and returns across a server eviction and re-admission of the baby's chunk",
         limits="one baby with a home, no alternate route or zombie; measures received positions, not swim animation",
+    ),
+    "native-village-baby-water-reload": _entry(
+        id="native-village-baby-water-reload", summary="A submerged baby is visible on frozen restart and survives unfreeze",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-village-baby-water-reload", requires=("xvfb",),
+        sources=("tools/harness/village_baby_water_scene.json", "tools/harness/backends/village_baby_water.py"),
+        fixture="private native client; the bound baby from the pond route is placed in two-deep water under "
+                "a tick freeze; clean stop, read-only world probe and a fresh client after a frozen restart",
+        proves="checkpoint holds the same live baby at the pond floor and both cells are water; its baby rig "
+               "is drawn at those coordinates before simulation advances; the same baby survives resumed ticks",
+        limits="operator placement is only the reload fixture; not evidence that the baby can path into water",
     ),
     "native-village-mob-doors": _entry(
         id="native-village-mob-doors", summary="Residents open and close poplar and copper doors; an iron door keeps its resident in",
