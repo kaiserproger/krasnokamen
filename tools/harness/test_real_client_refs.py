@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 import unittest
@@ -9,7 +10,6 @@ from tools.harness import ledger, profiles, regressions
 
 class RealClientRefTests(unittest.TestCase):
     def test_battle_ref_requires_late_capture_result(self):
-        import json
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             binary = root / "krasnokamen"
@@ -24,6 +24,37 @@ class RealClientRefTests(unittest.TestCase):
                     profiles.run_java_battle(ctx)
                 (root / "java-battle.json").write_text(json.dumps({"functional_passed": True, "checks": {"late_camera_capture": True}}))
                 self.assertTrue(profiles.run_java_battle(ctx)["checks"]["late_camera_capture"])
+
+    def test_failed_battle_driver_reports_only_the_end_camera_assertion(self):
+        from tools.harness import __main__ as harness, preflight
+        from tools.harness.runtime import ChildExited
+
+        scenario = "java-battle-end-camera"
+        assertion = "server_alive_before_capture"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            binary = root / "krasnokamen"
+            binary.write_bytes(b"server")
+            env = {"KRASNOKAMEN_SERVER_BINARY": str(binary), "KRASNOKAMEN_CLIENT_BINARY": "/recorder",
+                   "KRASNOKAMEN_BATTLE_RECORDER_DATA": "/data", "KRASNOKAMEN_BATTLE_WORLD": "/world",
+                   "KRASNOKAMEN_BATTLE_PACK_ROOT": "/pack", "KRASNOKAMEN_BATTLE_HIT_COUNTER": "/counter"}
+            error = ChildExited("battle driver exited 1", 1, root / "java-battle-driver.log")
+            with patch.dict(os.environ, env), patch.object(preflight, "check", return_value=set()), \
+                    patch.object(profiles, "_run_command", side_effect=error), \
+                    patch.object(harness, "_new_artifact_dir", return_value=root):
+                for report, expected in (
+                    ({"functional_passed": False,
+                      "error": f"RuntimeError: {scenario} assertion failed: {assertion}"}, assertion),
+                    ({"functional_passed": True, "checks": {"late_camera_capture": True}}, None),
+                    ({"functional_passed": False, "error": "RuntimeError: client left Play"}, None),
+                ):
+                    with self.subTest(report=report):
+                        (root / "java-battle.json").write_text(json.dumps(report))
+                        self.assertEqual(harness.cmd_run(["scenario", scenario, "--platform", "neoforge"]), 1)
+                        receipt = json.loads((root / "result.json").read_text())
+                        self.assertEqual(receipt["status"], "failed")
+                        self.assertEqual(receipt["details"]["failure"]["exit_code"], 1)
+                        self.assertEqual(ledger._scenario_assertion_failed(receipt, scenario), expected)
 
     def test_mixed_version_observer_detects_overwritten_or_deleted_classes(self):
         from tools.harness.loader_mixed_version import class_hashes
