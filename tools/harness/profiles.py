@@ -1203,10 +1203,25 @@ def run_java_battle(ctx: ProfileContext) -> dict[str, Any]:
                  "--pack-root", os.environ["KRASNOKAMEN_BATTLE_PACK_ROOT"],
                  "--hit-counter", os.environ["KRASNOKAMEN_BATTLE_HIT_COUNTER"],
                  "--seed", "46", "--duration", "150", "--late-capture"]
-    _run_command([sys.executable, str(driver), "--repo-root", str(REPO_ROOT),
-                  "--artifact-dir", str(ctx.artifact_dir), "--platform", ctx.platform,
-                  *extra], ctx, "java-battle-driver.log")
-    result = json.loads((ctx.artifact_dir / "java-battle.json").read_text())
+    report_path = ctx.artifact_dir / "java-battle.json"
+    try:
+        _run_command([sys.executable, str(driver), "--repo-root", str(REPO_ROOT),
+                      "--artifact-dir", str(ctx.artifact_dir), "--platform", ctx.platform,
+                      *extra], ctx, "java-battle-driver.log")
+    except ChildExited as error:
+        if ctx.scenario_id == "java-battle-end-camera" and error.returncode == 1:
+            # The Loader reports this assertion before returning 1. Other exits
+            # (including client startup failures) are not camera evidence.
+            try:
+                failed = json.loads(report_path.read_text())
+            except (OSError, ValueError):
+                failed = None
+            message = "java-battle-end-camera assertion failed: server_alive_before_capture"
+            if (isinstance(failed, dict) and failed.get("functional_passed") is False
+                    and failed.get("error") == f"RuntimeError: {message}"):
+                raise AssertionError(message) from error
+        raise
+    result = json.loads(report_path.read_text())
     if not result.get("functional_passed"):
         raise RuntimeError(f"Java battle functional gate failed: {result.get('error', result)}")
     if ctx.scenario_id == "java-battle-end-camera" and result.get("checks", {}).get("late_camera_capture") is not True:
