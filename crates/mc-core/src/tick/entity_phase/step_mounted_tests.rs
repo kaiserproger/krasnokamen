@@ -78,6 +78,10 @@ fn apply_step(state: &mut TickState, horse: EntitySlot) -> MoveWrite {
     moved
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "Match the recorded wire observer's Euclidean angle and distance tests, not the game's math tables"
+)]
 fn continuing_fast_sway(samples: &[([f64; 3], u8)]) -> usize {
     samples
         .windows(5)
@@ -99,6 +103,10 @@ fn continuing_fast_sway(samples: &[([f64; 3], u8)]) -> usize {
         .count()
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "Normalize the fixture's input vector at its recorded speed independently of production steering"
+)]
 fn replay_retreat(case: &str) {
     // Positions and retained escape come from the late take's WAL; solid
     // column heights and scenery come from the stopped seed-935 world.
