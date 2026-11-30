@@ -1,0 +1,98 @@
+diff --git a/crates/mc-core/src/natural_spawn_audit_s12_tests.rs b/crates/mc-core/src/natural_spawn_audit_s12_tests.rs
+index 326c66f1d..30eb27507 100644
+--- a/crates/mc-core/src/natural_spawn_audit_s12_tests.rs
++++ b/crates/mc-core/src/natural_spawn_audit_s12_tests.rs
+@@ -657,10 +657,10 @@ fn maintenance_on_the_pool_matches_exhaustive_for_a_large_population() {
+     assert!(actual.appearance_changed.len() >= 4);
+ }
+ 
+-fn observer(state: &mut TickState) {
++fn observer(state: &mut TickState) -> Vec<mc_world::ChunkPos> {
+     let number = state.players.len() as u64 + 1;
+     let connection = mc_domain::ConnectionId(number);
+-    crate::tick::run_tick(
++    let (output, _, _) = crate::tick::run_tick(
+         state,
+         &[crate::boundary::PlayerInput::Join {
+             connection,
+@@ -675,6 +675,50 @@ fn observer(state: &mut TickState) {
+     state
+         .entities
+         .set_pos(slot, [number as f64 + 0.5, 250.0, 0.5]);
++    output.changes.chunks_loaded.clone()
++}
++
++#[derive(Debug)]
++struct FixtureSnapshot {
++    tick: u64,
++    positions: Vec<[f64; 3]>,
++    cells: std::collections::BTreeMap<(i32, i32), (bool, bool, bool)>,
++    loaded: Vec<mc_world::ChunkPos>,
++}
++
++fn fixture_snapshot(state: &mut TickState, loaded: Vec<mc_world::ChunkPos>) -> FixtureSnapshot {
++    let mut players: Vec<_> = state.players.keys().filter_map(|id| {
++        state.entities.slot_of(*id).map(|slot| (*id, state.entities.pos(slot)))
++    }).collect();
++    players.sort_unstable_by_key(|(id, _)| id.0);
++    let positions: Vec<_> = players.into_iter().map(|(_, pos)| pos).collect();
++    let mut cells = std::collections::BTreeMap::new();
++    for pos in &positions {
++        let (x, z) = chunk_of(*pos);
++        for x in x - 8..=x + 8 {
++            for z in z - 8..=z + 8 {
++                let pos = mc_world::ChunkPos { x, z };
++                cells.insert((x, z), (state.world.has_chunk(x, z),
++                    state.world.was_entity_active(pos), state.world.is_active(x, z)));
++            }
++        }
++    }
++    census(state, &positions);
++    let eligible = state.spawn_census.eligible.clone();
++    old_census(state, &positions);
++    assert_eq!(eligible, state.spawn_census.eligible, "same-state collectors");
++    FixtureSnapshot { tick: state.tick, positions, cells, loaded }
++}
++
++fn compare_fixture_inputs(a: &FixtureSnapshot, b: &FixtureSnapshot, label: &str) {
++    assert_eq!(a.positions, b.positions, "observer positions at {label}");
++    let differences: Vec<_> = a.cells.iter().filter_map(|(cell, left)| {
++        let right = b.cells.get(cell);
++        (Some(left) != right).then_some((*cell, left, right))
++    }).collect();
++    assert!(differences.iter().all(|(_, a, b)| b.is_some_and(|b| a.2 == b.2)),
++        "{label}: ticks {} {}; positions {:?} / {:?}; loaded {:?} / {:?}; cell (resident,demand,active) differences {differences:?}",
++        a.tick, b.tick, a.positions, b.positions, a.loaded, b.loaded);
+ }
+ 
+ #[test]
+@@ -683,15 +727,26 @@ fn whole_pass_matches_old_spawn_output_and_cadence() {
+         for enabled in [false, true] {
+             let mut actual = fixture();
+             let mut expected = fixture();
++            let mut snapshots = Vec::new();
++            for _ in 0..observer_count {
++                let loaded = observer(&mut actual);
++                snapshots.push(fixture_snapshot(&mut actual, loaded));
++            }
++            for (join, snapshot) in snapshots.iter().enumerate() {
++                let loaded = observer(&mut expected);
++                let other = fixture_snapshot(&mut expected, loaded);
++                compare_fixture_inputs(snapshot, &other,
++                    &format!("join {} of {observer_count}, enabled={enabled}", join + 1));
++            }
+             for state in [&mut actual, &mut expected] {
+-                for _ in 0..observer_count {
+-                    observer(state);
+-                }
+                 mixed(state);
+                 state
+                     .gamerules
+                     .insert("spawn_mobs".into(), enabled.to_string());
+             }
++            let a = fixture_snapshot(&mut actual, Vec::new());
++            let b = fixture_snapshot(&mut expected, Vec::new());
++            compare_fixture_inputs(&a, &b, &format!("before pass: observers={observer_count}, enabled={enabled}"));
+             let mut births = 0;
+             for tick in (399..=528).chain([800]) {
+                 actual.tick = tick;
