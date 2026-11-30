@@ -681,7 +681,12 @@ pub(crate) struct Escape {
 /// behind a canopy-blocked step cannot pull a horse straight back into it.
 /// When every forward or lateral way is refused, try 135 then 180 degrees.
 /// The retained way still goes through the ordinary obstacle steering.
-#[allow(clippy::too_many_arguments)]
+/// The second result is a terrain-selected course, separate from the stride
+/// that fits the terrain. `None` leaves the original steering choice in charge.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "terrain and retained movement inputs"
+)]
 pub(crate) fn deflect_mounted(
     world: &ChunkWorld,
     registry: &CoreRegistry,
@@ -693,7 +698,7 @@ pub(crate) fn deflect_mounted(
     escape: &mut Option<Escape>,
     tick: u64,
     keep_bypass: bool,
-) -> [f64; 2] {
+) -> ([f64; 2], Option<[f64; 2]>) {
     let speed = mc_physics::mth::length2(drive[0], drive[1]);
     if let Some(retained) = escape.as_mut() {
         let Escape { way, until } = *retained;
@@ -709,34 +714,45 @@ pub(crate) fn deflect_mounted(
             ) {
                 Steered::Bypass(out) if keep_bypass => {
                     retained.way = unit_way(out);
-                    return out;
+                    return (out, Some(retained.way));
                 }
                 Steered::Bypass(out) => {
-                    return withdrawal_bypass(world, registry, pos, half_width, out, retained);
+                    let drive = withdrawal_bypass(world, registry, pos, half_width, out, retained);
+                    return (drive, Some(drive));
                 }
-                Steered::Direct(out) => return out,
+                Steered::Direct(out) => {
+                    return (out, Some(way));
+                }
+                Steered::Egress(out) => return (out, Some(out)),
                 Steered::Boxed(_) => {}
             }
         }
         *escape = None;
     }
-    let boxed = match steer(world, registry, pos, half_width, drive, heading, side) {
+    let steered = steer_branch(world, registry, pos, half_width, drive, heading, side);
+    let chosen = match steered {
+        Steered::Bypass(out) | Steered::Egress(out) => Some(out),
+        _ => None,
+    };
+    let boxed = match steered.into_result() {
         Ok(out) => {
             if out == drive {
-                return out;
+                return (out, chosen);
             }
             let moved = mc_physics::mth::length2(out[0], out[1]);
             // Retain a terrain turn of the requested velocity, not the
             // difference between a formation heading and crowd dressing.
             if moved > 1e-9 && out[0] * drive[0] + out[1] * drive[1] < moved * speed * 0.75 {
+                let way = out.map(|v| v / moved);
                 *escape = Some(Escape {
-                    way: out.map(|v| v / moved),
+                    way,
                     until: tick + ESCAPE_TICKS,
                 });
+                return (out, Some(way));
             }
-            return out;
+            return (out, chosen);
         }
-        Err(boxed) if speed < 1e-9 => return boxed,
+        Err(boxed) if speed < 1e-9 => return (boxed, None),
         Err(boxed) => boxed,
     };
     let length = mc_physics::mth::length2(heading[0], heading[1]);
@@ -767,11 +783,11 @@ pub(crate) fn deflect_mounted(
                     way,
                     until: tick + ESCAPE_TICKS,
                 });
-                return out;
+                return (out, Some(way));
             }
         }
     }
-    boxed
+    (boxed, None)
 }
 
 fn unit_way(drive: [f64; 2]) -> [f64; 2] {
@@ -815,6 +831,8 @@ fn withdrawal_bypass(
 /// Direct or deflected travel, or the requested drive when no way is clear.
 enum Steered {
     Direct([f64; 2]),
+    /// An open-sky exit took precedence over the requested course.
+    Egress([f64; 2]),
     Bypass([f64; 2]),
     Boxed([f64; 2]),
 }
@@ -822,7 +840,7 @@ enum Steered {
 impl Steered {
     fn into_result(self) -> Result<[f64; 2], [f64; 2]> {
         match self {
-            Self::Direct(drive) | Self::Bypass(drive) => Ok(drive),
+            Self::Direct(drive) | Self::Egress(drive) | Self::Bypass(drive) => Ok(drive),
             Self::Boxed(drive) => Err(drive),
         }
     }
@@ -854,7 +872,8 @@ fn steer_branch(
     // (a body holding its slot has almost no drive), whatever its slot,
     // flight or crowd says; `crossable` never lets it under more rock.
     let speed = mc_physics::mth::length2(drive[0], drive[1]);
-    let (drive, heading, speed) = match exit(world, registry, pos) {
+    let egress = exit(world, registry, pos);
+    let (drive, heading, speed) = match egress {
         Some(out) => {
             let walk = speed.max(WALK_OUT);
             let length = mc_physics::mth::length2(out[0], out[1]);
@@ -877,7 +896,11 @@ fn steer_branch(
             dir.map(|v| v * speed)
         };
         if let Some(out) = slide(world, registry, pos, half_width, wanted) {
-            return Steered::Direct(out);
+            return if egress.is_some() {
+                Steered::Egress(out)
+            } else {
+                Steered::Direct(out)
+            };
         }
     }
     // A positive turn rotates toward the left of the heading. Blocks are

@@ -1,6 +1,6 @@
-//! Residuals from the late seed-935 run and the slow horse-69 close-up.
+//! Mounted motion replays of the seed-935 battle recordings.
 use super::*;
-use crate::battle::formation::{Order, RegimentSpec};
+use crate::battle::formation::{FormationRuntime, Order, RegimentSpec};
 use crate::battle::steering::{Mover, around_obstacles};
 
 #[derive(serde::Deserialize)]
@@ -14,6 +14,12 @@ struct Retreat {
     yaw: f32,
     escape: serde_json::Value,
     enemy: [f64; 2],
+    #[serde(flatten)]
+    terrain: Terrain,
+}
+
+#[derive(serde::Deserialize)]
+struct Terrain {
     origin: [i32; 3],
     height: Vec<String>,
     scenery: HashMap<String, Vec<(i32, i32, Vec<i32>)>>,
@@ -36,13 +42,13 @@ fn world_fixture(x: std::ops::RangeInclusive<i32>, z: std::ops::RangeInclusive<i
     state
 }
 
-fn terrain_fixture(replay: &Retreat) -> TickState {
-    let [x, y, z] = replay.origin;
+fn terrain_fixture(terrain: &Terrain) -> TickState {
+    let [x, y, z] = terrain.origin;
     let mut state = world_fixture(
-        x..=x + replay.height[0].len() as i32 - 1,
-        z..=z + replay.height.len() as i32 - 1,
+        x..=x + terrain.height[0].len() as i32 - 1,
+        z..=z + terrain.height.len() as i32 - 1,
     );
-    for (dz, row) in replay.height.iter().enumerate() {
+    for (dz, row) in terrain.height.iter().enumerate() {
         for (dx, top) in row.chars().enumerate() {
             let height = top.to_digit(16).unwrap() as i32;
             for dy in -3..height {
@@ -55,7 +61,7 @@ fn terrain_fixture(replay: &Retreat) -> TickState {
             }
         }
     }
-    for (name, columns) in &replay.scenery {
+    for (name, columns) in &terrain.scenery {
         let id = mc_data::Identifier::parse(name).unwrap();
         let block = state.registry.blocks.block(&id).unwrap().default.0;
         for (x, z, ys) in columns {
@@ -78,11 +84,26 @@ fn apply_step(state: &mut TickState, horse: EntitySlot) -> MoveWrite {
     moved
 }
 
+fn apply_projected_mount(
+    state: &mut TickState,
+    horse: EntitySlot,
+    drive: [f64; 3],
+    course: Option<[f64; 2]>,
+) -> MoveWrite {
+    let columns = &mut state.hostile.battle.columns;
+    columns.mount_courses.clear();
+    if let Some(course) = course {
+        columns.mount_courses.insert(horse, course);
+    }
+    columns.drive_by_slot[horse.0 as usize] = drive;
+    apply_step(state, horse)
+}
+
 #[expect(
     clippy::disallowed_methods,
     reason = "Match the recorded wire observer's Euclidean angle and distance tests, not the game's math tables"
 )]
-fn continuing_fast_sway(samples: &[([f64; 3], u8)]) -> usize {
+fn continuing_sway(samples: &[([f64; 3], u8)], min_step: f64) -> usize {
     samples
         .windows(5)
         .filter(|sample| {
@@ -92,7 +113,7 @@ fn continuing_fast_sway(samples: &[([f64; 3], u8)]) -> usize {
                 ([b[0] - a[0], b[2] - a[2]], yaw_b.wrapping_sub(yaw_a) as i8)
             });
             intervals.iter().all(|([x, z], turn)| {
-                x.hypot(*z) >= 0.6 && (32..128).contains(&turn.unsigned_abs())
+                x.hypot(*z) >= min_step && (32..128).contains(&turn.unsigned_abs())
             }) && intervals.windows(2).all(|pair| {
                 let ([x, z], a) = pair[0];
                 let ([u, v], b) = pair[1];
@@ -113,7 +134,7 @@ fn replay_retreat(case: &str) {
     let cases: Vec<Retreat> =
         serde_json::from_str(include_str!("step_mounted_terrain.json")).unwrap();
     let replay = cases.into_iter().find(|r| r.name == case).unwrap();
-    let mut state = terrain_fixture(&replay);
+    let mut state = terrain_fixture(&replay.terrain);
     let (_, horse) = spawn_mount(&mut state, replay.start);
     state.entities.set_vel(horse, replay.velocity);
     state.entities.set_ground(horse, replay.ground);
@@ -127,7 +148,7 @@ fn replay_retreat(case: &str) {
     columns.index_by_slot[horse.0 as usize] = Some(0);
     columns.carried.push(true);
     let mut escape = serde_json::from_value(replay.escape).unwrap();
-    let formation = crate::battle::formation::FormationRuntime::default();
+    let formation = FormationRuntime::default();
     let mut samples = Vec::new();
     for wire_tick in replay.first_tick..=replay.last_tick {
         state.tick = wire_tick;
@@ -136,6 +157,7 @@ fn replay_retreat(case: &str) {
         // that points back through the enemy line onto that facing.
         let [dx, dz] = [pos[0] - replay.enemy[0], -(pos[2] - replay.enemy[1]).abs()];
         let speed = 5.4 / dx.hypot(dz);
+        let mut course = None;
         let velocity = around_obstacles(
             &crate::battle::Frame {
                 entities: &state.entities,
@@ -149,17 +171,17 @@ fn replay_retreat(case: &str) {
             [dx, dz],
             Mover::Mounted {
                 escape: &mut escape,
+                course: &mut course,
                 keep_bypass: false,
             },
         );
-        state.hostile.battle.columns.drive_by_slot[horse.0 as usize] = velocity;
-        let moved = apply_step(&mut state, horse);
+        let moved = apply_projected_mount(&mut state, horse, velocity, course);
         if (wire_tick - replay.first_tick).is_multiple_of(3) {
             samples.push((moved.pos, packet_yaw(moved.rotation[0])));
         }
     }
     let end = state.entities.pos(horse);
-    assert_eq!(continuing_fast_sway(&samples), 0, "{case}: {samples:?}");
+    assert_eq!(continuing_sway(&samples, 0.6), 0, "{case}: {samples:?}");
     // 1021 traverses a terrace toward +X/-Z; 1099 follows a shelf toward
     // +Z. A stall or a retreat in the opposite direction cannot pass.
     let [dx, dz] = [end[0] - replay.start[0], end[2] - replay.start[2]];
@@ -253,4 +275,302 @@ fn battle_mount_wire_replay_slow_slot_69() {
         (last[0] - 8.3).abs() < 1.0e-9 && (last[2] - 9.46).abs() < 1.0e-9 && *yaw == 0,
         "horse must settle on the file and keep its leader's walking pace: {samples:?}"
     );
+}
+
+#[derive(serde::Deserialize)]
+struct CapturedDetour {
+    terrain: Terrain,
+    pos: [f64; 3],
+    vel: [f64; 3],
+    yaw: f32,
+    ground: bool,
+    escape: serde_json::Value,
+    first_elapsed: u64,
+    positions: [[f64; 3]; 5],
+    neighbours: Vec<Vec<[f64; 3]>>,
+    pursuit: Vec<[f64; 2]>,
+}
+
+fn detour_neighbours() -> FormationRuntime {
+    let mut formation = FormationRuntime::default();
+    formation
+        .add_regiment(
+            RegimentSpec {
+                id: 1,
+                faction: 1,
+                origin: [0.0; 3],
+                facing: [0.0, 1.0],
+                files: 4,
+                frontage: 2.0,
+                order: Order::Advance,
+            },
+            &[EntityId(12), EntityId(16), EntityId(52), EntityId(54)],
+        )
+        .unwrap();
+    formation
+}
+
+fn detour_sample(
+    replay: &CapturedDetour,
+    state: &mut TickState,
+    formation: &mut FormationRuntime,
+    slots: (EntitySlot, EntitySlot),
+    offset: usize,
+    escape: &mut Option<crate::battle::steering::Escape>,
+) -> MoveWrite {
+    let (rider, horse) = slots;
+    let elapsed = replay.first_elapsed + offset as u64;
+    state.tick = elapsed;
+    let speed = if replay.pursuit.is_empty() { 4.6 } else { 6.4 };
+    // During the retained leg only the requested speed matters. After expiry,
+    // replay the actual approach to the two successive combat targets.
+    let [x, z] = replay
+        .pursuit
+        .get(offset.saturating_sub(9))
+        .copied()
+        .unwrap_or([0.0, speed]);
+    let mut course = None;
+    let drive = around_obstacles(
+        &crate::battle::Frame {
+            entities: &state.entities,
+            registry: &state.registry,
+            world: &state.world,
+            tick: elapsed - 1, // WAL elapsed is the post-step clock.
+        },
+        formation,
+        horse,
+        [x, 0.0, z],
+        [x, z],
+        Mover::Mounted {
+            escape,
+            course: &mut course,
+            keep_bypass: true,
+        },
+    );
+    let drive = if let Some(neighbours) = replay.neighbours.get(offset) {
+        formation.members[0].pos = state.entities.pos(rider);
+        for (i, member) in formation.members.iter_mut().skip(1).enumerate() {
+            member.alive = neighbours.get(i).is_some_and(|&pos| {
+                member.pos = pos;
+                true
+            });
+        }
+        formation.neighbours.rebuild(&formation.members);
+        crate::battle::cavalry::replay_horse_gap(formation, state.entities.pos(horse), drive)
+    } else {
+        drive
+    };
+    apply_projected_mount(state, horse, drive, course)
+}
+
+fn replay_detour(case: &str, min_step: f64, expected_yaws: [u8; 5]) {
+    let mut cases: HashMap<String, CapturedDetour> =
+        serde_json::from_str(include_str!("step_mounted_detours.json")).unwrap();
+    let replay = cases.remove(case).unwrap();
+    let mut state = terrain_fixture(&replay.terrain);
+    let (rider, horse) = spawn_mount(&mut state, replay.pos);
+    let rider = state.entities.slot_of(rider).unwrap();
+    state.entities.set_ground(horse, replay.ground);
+    state.entities.set_vel(horse, replay.vel);
+    state
+        .entities
+        .set_facing(horse, [replay.yaw, 0.0, replay.yaw]);
+    state.entities.prepare_motion_hints(&state.registry);
+    let columns = &mut state.hostile.battle.columns;
+    columns.drive_by_slot.resize(state.entities.len(), [0.0; 3]);
+    columns.index_by_slot.resize(state.entities.len(), None);
+    columns.index_by_slot[horse.0 as usize] = Some(0);
+    columns.carried.push(true);
+    let mut escape = serde::Deserialize::deserialize(&replay.escape).unwrap();
+    let mut formation = detour_neighbours();
+    formation.members[0].alive = true;
+    let mut samples = [([0.0; 3], 0); 5];
+    for i in 0..13 {
+        let moved = detour_sample(
+            &replay,
+            &mut state,
+            &mut formation,
+            (rider, horse),
+            i,
+            &mut escape,
+        );
+        if i % 3 == 0 {
+            samples[i / 3] = (moved.pos, packet_yaw(moved.rotation[0]));
+        }
+    }
+    for ((pos, _), recorded) in samples.iter().zip(replay.positions) {
+        assert!(
+            pos.iter()
+                .zip(recorded)
+                .all(|(a, b)| (a - b).abs() < 1.0e-5),
+            "horse {case} did not follow the recorded course: {samples:?}"
+        );
+    }
+    let yaw = samples.map(|(_, yaw)| yaw);
+    assert_eq!(
+        continuing_sway(&samples, min_step),
+        0,
+        "horse {case}: alternating packet turns in recorded continuing motion: {yaw:?}"
+    );
+    assert_eq!(
+        yaw, expected_yaws,
+        "horse {case} must face its selected leg"
+    );
+}
+
+#[test]
+fn battle_mount_wire_replay_detour_slow_13() {
+    // Original wire ticks 2792..2804. Matching recapture WAL ticks 2858..2870:
+    // the same SE detour climbs two steps while the spacing projection bends it.
+    replay_detour("13", 0.15, [160; 5]);
+}
+
+#[test]
+fn battle_mount_wire_replay_detour_fast_1107() {
+    // Wire and WAL ticks 4143..4155: brush a trunk during the NW detour,
+    // then keep the genuine turns onto the post-detour pursuit legs.
+    replay_detour("1107", 0.60, [96, 96, 96, 155, 115]);
+}
+
+#[derive(serde::Deserialize)]
+struct PursuitReplay {
+    terrain: Terrain,
+    pos: [f64; 3],
+    vel: [f64; 3],
+    yaw: f32,
+    ground: bool,
+    wire_tick: u64,
+    index: usize,
+    enemy: i32,
+    neighbour_ids: Vec<i32>,
+    inputs: [PursuitInput; 12],
+    positions: [[f64; 3]; 5],
+    wire_yaws: [u8; 5],
+}
+
+#[derive(serde::Deserialize)]
+struct PursuitInput([f64; 3], Vec<[f64; 3]>);
+
+fn pursuit_formation(replay: &PursuitReplay, rider: EntityId) -> FormationRuntime {
+    let mut formation = FormationRuntime::default();
+    // Empty roster entries preserve the real battle index, which determines
+    // the rider's individual pursuit point around the opponent.
+    let mut ids: Vec<_> = (0..replay.index)
+        .map(|i| EntityId(100_000 + i as i32))
+        .collect();
+    ids.push(rider);
+    ids.extend(replay.neighbour_ids.iter().copied().map(EntityId));
+    for (i, regiment) in ids.chunks(1000).enumerate() {
+        formation
+            .add_regiment(
+                RegimentSpec {
+                    id: i as u32 + 1,
+                    faction: 1,
+                    origin: replay.pos,
+                    facing: [0.0, -1.0],
+                    files: 1,
+                    frontage: 2.0,
+                    order: Order::Hold,
+                },
+                regiment,
+            )
+            .unwrap();
+    }
+    formation
+}
+
+fn replay_crowded_pursuit(case: &str) {
+    let mut cases: HashMap<String, PursuitReplay> =
+        serde_json::from_str(include_str!("step_mounted_pursuit.json")).unwrap();
+    let replay = cases.remove(case).unwrap();
+    let mut state = terrain_fixture(&replay.terrain);
+    // At tick 3573 the live horse's derived battle column rose from 2169
+    // to 2170 while its accepted terrain bypass still had 59 ticks left.
+    let newcomer = (case == "2125").then(|| {
+        let kind = state.registry.entity_type_id("minecraft:husk").unwrap();
+        let id = state.spawn_mob(kind, replay.pos, 20.0);
+        state.entities.slot_of(id).unwrap()
+    });
+    let (rider, horse) = spawn_mount(&mut state, replay.pos);
+    state.entities.set_ground(horse, replay.ground);
+    state.entities.set_vel(horse, replay.vel);
+    state
+        .entities
+        .set_facing(horse, [replay.yaw, 0.0, replay.yaw]);
+    state.entities.prepare_motion_hints(&state.registry);
+    state.hostile.battle.formation = pursuit_formation(&replay, rider);
+    let mut samples = [(replay.pos, packet_yaw(replay.yaw)); 5];
+    for (offset, PursuitInput(pos, neighbours)) in replay.inputs.iter().enumerate() {
+        state.tick = replay.wire_tick + offset as u64 + 1;
+        if state.tick == 3573
+            && let Some(slot) = newcomer
+        {
+            state.entities.set_faction(slot, 1);
+        }
+        let target = crate::battle::EnemyTarget {
+            id: EntityId(replay.enemy),
+            pos: *pos,
+            distance: 0.0, // Only the captured position feeds the cavalry pass.
+        };
+        crate::battle::cavalry::replay_pursuit(
+            &mut state,
+            replay.index,
+            target,
+            neighbours,
+            replay.wire_tick - 2485 + offset as u64,
+        );
+        let moved = apply_step(&mut state, horse);
+        if (offset + 1).is_multiple_of(3) {
+            samples[(offset + 1) / 3] = (moved.pos, packet_yaw(moved.rotation[0]));
+        }
+    }
+    let yaws = samples.map(|(_, yaw)| yaw);
+    let exact_samples = if newcomer.is_some() { 3 } else { samples.len() };
+    for ((pos, _), recorded) in samples[..exact_samples].iter().zip(replay.positions) {
+        assert!(
+            pos.iter()
+                .zip(recorded)
+                .all(|(a, b)| (a - b).abs() < 1.0e-5),
+            "horse {case} did not follow the recorded course: {samples:?}"
+        );
+    }
+    assert_eq!(
+        continuing_sway(&samples, 0.15),
+        0,
+        "horse {case} at tick {}: {yaws:?}; recorded wire: {:?}; samples: {samples:?}",
+        replay.wire_tick,
+        replay.wire_yaws,
+    );
+    if newcomer.is_some() {
+        assert_eq!(
+            &yaws[2..],
+            &[96; 3],
+            "horse must keep its northwest bypass across tail churn"
+        );
+        let ([x0, _, z0], _) = samples[2];
+        let ([x1, _, z1], _) = samples[4];
+        assert!(
+            x0 - x1 > 1.0 && z0 - z1 > 1.0,
+            "horse stalled on its northwest bypass after tail churn: {samples:?}"
+        );
+    } else {
+        assert!(
+            yaws[1..].iter().all(|yaw| (145..=148).contains(yaw)),
+            "horse must face its northeast pursuit, not either crowd correction: {yaws:?}"
+        );
+    }
+}
+
+#[test]
+fn battle_mount_wire_replay_crowded_pursuit_2125() {
+    // All three round-four baselines: wire ticks 3566..3578. Target 1036
+    // stays selected across the terrace jump, bypass, and crowded landing.
+    replay_crowded_pursuit("2125");
+}
+
+#[test]
+fn battle_mount_wire_replay_crowded_pursuit_1133() {
+    // Extended round-four take: first window at wire ticks 7945..7957.
+    // Horse 1133 keeps pursuing target 26 in a moving pocket of neighbours.
+    replay_crowded_pursuit("1133");
 }

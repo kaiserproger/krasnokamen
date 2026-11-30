@@ -304,7 +304,7 @@ fn projected_horse_turns_leave_canopy_blocked_terrace_pockets() {
         ([41.7, 65.0, -70.698_242_187_5], [0.0, 3.252]),
     ] {
         let mut escape = None;
-        let out = deflect_mounted(
+        let (out, _) = deflect_mounted(
             &state.world,
             &state.registry,
             pos,
@@ -368,7 +368,7 @@ fn horse_keeps_its_new_detour_along_a_terrace() {
     let mut previous: Option<f64> = None;
     let mut previous_turn = 0.0_f64;
     for tick in 1..=8 {
-        let out = deflect_mounted(
+        let (out, _) = deflect_mounted(
             &state.world,
             &state.registry,
             pos,

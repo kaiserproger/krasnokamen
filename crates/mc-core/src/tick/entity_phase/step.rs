@@ -551,13 +551,26 @@ pub(in crate::tick) fn step_entity(
                 .flatten(),
             battle_facing: battle_motion,
             legacy_facing: row.battle,
-            drive_yaw_on_clip: battle_motion
-                && look_target.is_none()
-                && ctx
-                    .battle
-                    .columns
+            mount_yaw: if battle_motion && look_target.is_none() {
+                let columns = &ctx.battle.columns;
+                columns
                     .index(row.slot)
-                    .is_some_and(|bi| ctx.battle.columns.carried[bi]),
+                    .filter(|&bi| columns.carried[bi])
+                    .map(|_| {
+                        // A skipped or paused cavalry step did not publish a drive.
+                        let course = if vel[0] != 0.0 || vel[2] != 0.0 {
+                            columns.mount_courses.get(&row.slot).copied()
+                        } else {
+                            None
+                        };
+                        course.map_or(
+                            mc_entity_motion::MountYaw::DriveOnClip,
+                            mc_entity_motion::MountYaw::Course,
+                        )
+                    })
+            } else {
+                None
+            },
             head_follows_body: row.head_follows_body,
             hops: row.hops && !row.standing,
             hop_delay_scale: hop.map_or(1, |(delay, _)| delay),

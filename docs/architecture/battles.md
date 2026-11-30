@@ -169,6 +169,11 @@ instead of pressing into a canopy-blocked step. When a riding horse needs
 another bypass during a detour, it retains the new way without extending the
 deadline. Withdrawing horses continue probing their original escape heading
 so they can climb out of narrow gullies.
+A mount keeps its terrain escape by entity identity, even when the derived
+battle columns are rebuilt in a different order. Mounted pursuit selects its
+course before crowd push and gap reservation. The body faces that course or
+the terrain's selected bypass; the stride left by a gap projection, slide or
+physics clip does not rewrite the steering choice.
 For a foot soldier fitting a stationary held slot, two individually clear
 bypasses can undo each other across the nearest-grid-axis boundary. If the
 nominal slot's footprint intersects the solid column refusing the direct
