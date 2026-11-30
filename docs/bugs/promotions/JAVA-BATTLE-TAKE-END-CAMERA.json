@@ -1,0 +1,105 @@
+{
+  "id": "JAVA-BATTLE-TAKE-END-CAMERA",
+  "verdict": "promoted",
+  "fix_commit": "patch:d7b99317ffa96bb69e9e3b8c04942a13b85ad1895cabe358875b4da1db3bc80e",
+  "fix_commit_full": "patch:d7b99317ffa96bb69e9e3b8c04942a13b85ad1895cabe358875b4da1db3bc80e",
+  "promoted_at": "2026-11-30T06:54:44+00:00",
+  "tree_head": "51af8bde3dc2d92882a8b4ded3c8504cc086c03d",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "1abbc7e39160c2f4cbddfb3ac7232edccb462d1d07308ac0729e2baad39eeb7e",
+  "control_tree_head": "51af8bde3dc2d92882a8b4ded3c8504cc086c03d",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "d7b99317ffa96bb69e9e3b8c04942a13b85ad1895cabe358875b4da1db3bc80e",
+  "reversed_files": [
+    "tools/battle/run-battle.py"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "harness:java-battle-functional:java-battle-end-camera": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario java-battle-end-camera --client java --platform neoforge --timeout-seconds 1800 exited 1; see /run/media/kaiserroman/games/solaris-work/wt/BattleTakeEndCamera/.analysis/validation/20261130T064445-ledger-promote-19250for/regressions-client-4.log",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/BattleTakeEndCamera/.analysis/validation/20261130T064445-ledger-promote-19250for/client-artifacts/20261130T064721-java-battle-end-camera-ovx27fh_/result.json",
+      "assertion": {
+        "name": "server_alive_before_capture"
+      }
+    },
+    "python:tools.battle.test_run_battle:BattleRunnerTests.test_completion_barrier_accepts_capture_before_recorder_finishes": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/tools/battle/test_run_battle.py",
+        "line": 511,
+        "error": "AssertionError"
+      }
+    },
+    "python:tools.battle.test_run_battle:BattleRunnerTests.test_completion_barrier_deadline_fails_closed": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/tools/battle/test_run_battle.py",
+        "line": 495,
+        "error": "AssertionError"
+      }
+    },
+    "python:tools.battle.test_run_battle:BattleRunnerTests.test_completion_barrier_holds_shutdown_until_scenario_releases": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/tools/battle/test_run_battle.py",
+        "line": 477,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "harness:java-battle-functional:java-battle-end-camera": {
+      "state": "green",
+      "detail": "",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/BattleTakeEndCamera/.analysis/validation/20261130T064445-ledger-promote-19250for/client-artifacts/20261130T065101-java-battle-end-camera-fpgmhndt/result.json"
+    },
+    "python:tools.battle.test_run_battle:BattleRunnerTests.test_completion_barrier_accepts_capture_before_recorder_finishes": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.battle.test_run_battle:BattleRunnerTests.test_completion_barrier_deadline_fails_closed": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.battle.test_run_battle:BattleRunnerTests.test_completion_barrier_holds_shutdown_until_scenario_releases": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/BattleTakeEndCamera/.analysis/validation/20261130T064040-java-battle-end-camera-ov2ptx6r/result.json",
+    "tree_head": "51af8bde3dc2d92882a8b4ded3c8504cc086c03d",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "f227be2b16a34a2fcf6de6762c6cbe11cd77c8325603f99db278d736897e156a",
+    "covers": [
+      "harness:java-battle-functional:java-battle-end-camera"
+    ],
+    "profile": "java-battle-functional"
+  },
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19676,
+      "after": 19676,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/BattleTakeEndCamera/.analysis/validation/20261130T064445-ledger-promote-19250for"
+}
