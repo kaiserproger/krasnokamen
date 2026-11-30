@@ -3,7 +3,7 @@ id = "JAVA-BATTLE-TAKE-END-CAMERA"
 title = "The battle runner shuts the server down while the Loader scenario is still capturing its end camera"
 area = "harness"
 severity = "major"
-status = "fixed"
+status = "open" # Reopened 2026-11-30 per QA_AGENT_PROTOCOL:24-27: promotion evidence retained as historical JSON; row stays open until an independent breaker passes on the integrated fix.
 source = "Stage3 LoaderObs seed-46 Java battle: tools/battle/run-battle.py stopped the server right after the finite recorder wait while the CamSpec shield capture was still running (receipts/LoaderObs)"
 repro = "client"
 regression = [
@@ -16,4 +16,4 @@ proving_assertions = { "harness:java-battle-functional:java-battle-end-camera" =
 fix_commit = "patch:d7b99317ffa96bb69e9e3b8c04942a13b85ad1895cabe358875b4da1db3bc80e"
 failing_first = "reported"
 repro_check = "The runner waits on a bounded inotify/pidfd barrier before shutting down. The reversed NeoForge scene stopped before capture and failed server_alive_before_capture; the restored scene observed completion.ready with the server alive, took the screenshot, and released completion.done. The promotion receipt retains both scenes and the three Python barrier checks."
-promotion = "docs/bugs/promotions/JAVA-BATTLE-TAKE-END-CAMERA.json"
+# promotion JSON retained as historical evidence only while open (docs/bugs/promotions/JAVA-BATTLE-TAKE-END-CAMERA.json).

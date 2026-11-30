@@ -26,13 +26,14 @@ Opus reviewers for the five held fixes.
 
 ## Conclusion for the owner
 
-Opus/Claude review capacity is **NOT available** in practice: every committee-opus
+This session could not obtain an Opus review. The Anthropic reply in
+`A11Review.jsonl` at `06:16:20.172Z` was HTTP 403 `permission_error` with
+`error_code=verification_required`, not a quota error. Every committee-opus
 spawn fell back to `openai-codex/gpt-6.2-sol` within ~1 s of launch. The earlier
-"Opus availability confirmed" claim is retracted — a completed run proved only
-that the fallback chain works, not that Opus served it.
+"Opus availability confirmed" claim is retracted: Opus did not write the vote.
 
-Consequence: all five held fixes (styled-names 270d78001514, PackReloadFix
-31af4a946, cavalry in cd524ca56, basin aab173f14, A11 245cc68548c5) remain
-**held for an eligible non-OpenAI review**. No review was completed; nothing was
-landed from this attempt. A11 additionally still needs ≥3 SIGKILL continuations
-on the integrated release pin after a valid review.
+All five fixes still lack an eligible review from this attempt: styled names
+`270d78001514`, PackReloadFix `31af4a946`, cavalry in `cd524ca56`, basin
+`aab173f14`, and A11 `245cc68548c5`. The basin fix was already on `main` before
+this attempt; no fix landed as part of it. A11 still needs ≥3 SIGKILL
+continuations on the integrated release pin after a valid review.

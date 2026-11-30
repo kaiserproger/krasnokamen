@@ -4,7 +4,7 @@ title = "A datapack newly found on disk whose worldgen inputs this server cannot
 area = "gameplay"
 repro = "manual"
 severity = "major"
-status = "fixed"
+status = "open" # Reopened 2026-11-30 per QA_AGENT_PROTOCOL:24-27: promotion evidence retained as historical JSON; row stays open until an independent breaker passes on the integrated fix.
 source = """Split from DATAPACK-WORLDGEN-OVERRIDES (final review 10, B4): the original report also claimed that a
 new pack with unusable worldgen should be skipped and named. The withdrawn
 control left the start-skip assertion green and never reached the real-client
@@ -24,4 +24,4 @@ datapack-reload scenario uses a real cache: the same empty structure set is
 refused for missing placement. It checks the reload's named skip and success
 reply, then the startup warning, client rejoin, and available pack listing.
 See docs/bugs/promotions/DATAPACK-NEW-PACK-WORLDGEN-SKIP.hunks.md."""
-promotion = "docs/bugs/promotions/DATAPACK-NEW-PACK-WORLDGEN-SKIP.json"
+# promotion JSON retained as historical evidence only while open (docs/bugs/promotions/DATAPACK-NEW-PACK-WORLDGEN-SKIP.json).
