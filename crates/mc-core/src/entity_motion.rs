@@ -47,6 +47,9 @@ pub(crate) struct MotionInput {
     /// battle rows such as a NoAI mob), which turned this way before the
     /// motion split and must keep doing so.
     pub legacy_facing: bool,
+    /// An occupied battle mount with no look target keeps its steering yaw
+    /// when terrain clips a step on which the displacement hold lets it turn.
+    pub drive_yaw_on_clip: bool,
     /// The mob's own body controller keeps the head on the body
     /// ([`Capabilities::head_follows_body`]); no head lag applies.
     pub head_follows_body: bool,
@@ -663,10 +666,8 @@ pub(crate) fn step<S: BlockSampler>(
             impulse[axis] = next;
         }
     }
-    // The battle policy is frozen for this freeze (the candidate A/B measured
-    // more rotation and head traffic on the A1 scene): battle rows keep facing
-    // the resolved velocity, the hold above unchanged. A projected battle row
-    // writes its published facing (D36).
+    // A projected battle row writes its published facing (D36); other battle
+    // rows retain the displacement hold and the legacy look.
     let rotation = if let Some(rotation) = input
         .facing
         .and_then(|facing| facing.written(&input.body, &body))
@@ -677,6 +678,13 @@ pub(crate) fn step<S: BlockSampler>(
         && battle_holds_facing(&input.body, &body)
     {
         recentred(input.rotation, input.rotation)
+    } else if input.drive_yaw_on_clip && resolved.horizontal_collision {
+        // Physics zeros a blocked velocity component, even when the body moved
+        // partway on that axis. The surviving component is not a steering
+        // decision. Take yaw from the drive and keep pitch on resolved motion.
+        let yaw = yaw_toward(input.rotation[0], wanted);
+        let pitch = pitch_toward(input.rotation[1], body.velocity);
+        recentred(input.rotation, [yaw, pitch, yaw])
     } else if input.legacy_facing {
         let turned = look(
             input.rotation,
@@ -746,9 +754,6 @@ pub(crate) fn hop_due(id: i32, tick: u64, delay_scale: u64, aggressive: bool) ->
 /// up to 90 degrees per tick (receipts/BattleJitterClient). A steady walk turns
 /// at any speed above the floor: each step agrees with the previous velocity. A
 /// deliberate turn-around holds for one tick, then turns.
-///
-/// Cavalry residual: horse turns at gallop speed are steering, not
-/// reversals, and this rule leaves them.
 fn battle_holds_facing(before: &EntityBody, after: &EntityBody) -> bool {
     let dx = after.position.x - before.position.x;
     let dz = after.position.z - before.position.z;

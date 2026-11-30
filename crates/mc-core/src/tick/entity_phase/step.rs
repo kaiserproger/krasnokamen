@@ -531,6 +531,7 @@ pub(in crate::tick) fn step_entity(
         });
         (scale, lift)
     });
+    let battle_motion = row.battle && !row.standing;
     let motion = crate::entity_motion::step(
         crate::entity_motion::MotionInput {
             body: mc_physics::EntityBody {
@@ -547,11 +548,18 @@ pub(in crate::tick) fn step_entity(
             impulse: row.horizontal_impulse,
             rotation: row.rotation,
             look_target,
-            facing: (row.battle && !row.standing)
+            facing: battle_motion
                 .then(|| ctx.battle.facing.of(row.slot))
                 .flatten(),
-            battle_facing: row.battle && !row.standing,
+            battle_facing: battle_motion,
             legacy_facing: row.battle,
+            drive_yaw_on_clip: battle_motion
+                && look_target.is_none()
+                && ctx
+                    .battle
+                    .columns
+                    .index(row.slot)
+                    .is_some_and(|bi| ctx.battle.columns.carried[bi]),
             head_follows_body: row.head_follows_body,
             hops: row.hops && !row.standing,
             hop_delay_scale: hop.map_or(1, |(delay, _)| delay),
@@ -687,3 +695,7 @@ pub(in crate::tick) fn collect_pickup_intents_from(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "step_tests.rs"]
+mod tests;

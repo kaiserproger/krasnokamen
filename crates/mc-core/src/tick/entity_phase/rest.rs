@@ -294,6 +294,7 @@ pub(in crate::tick) fn idle_wander_motion_unchanged(view: &PrepView, slot: Entit
             facing: None,
             battle_facing: false,
             legacy_facing: false,
+            drive_yaw_on_clip: false,
             head_follows_body: capabilities.head_follows_body,
             hops: false,
             hop_delay_scale: 1,
