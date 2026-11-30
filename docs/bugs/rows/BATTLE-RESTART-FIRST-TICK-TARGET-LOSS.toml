@@ -14,4 +14,6 @@ regression = [
 proving_assertions = { "harness:battle-crash-recovery:battle-resume-first-tick-target-retention" = "first_tick_target_retention" }
 fix_commit = "patch:19f2504be1ab45898f66559470340234789b2f817fd9da15aa41a55fb3052926"
 failing_first = "reported"
-promotion = "docs/bugs/promotions/BATTLE-RESTART-FIRST-TICK-TARGET-LOSS.json"
+# Historical promotion evidence (not an active promotion while open):
+# docs/bugs/promotions/BATTLE-RESTART-FIRST-TICK-TARGET-LOSS.json — reversed-hunks red/green
+# plus 3/3 SIGKILL continuations on 5453b2976; re-land only after the independent breaker passes.
