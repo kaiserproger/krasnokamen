@@ -375,6 +375,13 @@ from a later query of native state; acceptance needs world evidence (block
 states before and after, item transfers), not reply strings or HP loss. Check:
 the gate asserts the world change ([durable operation receipts](plugins/OPERATIONS.md#native-server)).
 
+**An old full entity image made a successful saddle look lost.** The battle
+observer ignored compact `EntityState` postimages, so it kept the dead rider
+and empty saddle from before the action. When a gate reads a WAL field, fold
+the compact records that own it as well as the full image. Check: the
+observer sees saddle and rider changes on the same entity without a new
+`Entity` record.
+
 ## Code
 
 **Per-tick fields journaled as full images flooded the WAL.** Writing an entity

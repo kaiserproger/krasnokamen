@@ -66,6 +66,11 @@ horizontally clipped steps instead of turning toward the surviving velocity
 axis. **Tested** in four seed-935 motion replays at the original packet cadence;
 the [real-client row](bugs/rows/BATTLE-CAVALRY-HORSE-YAW-SWAY.toml) remains open.
 
+Battle remount diagnostics now read compact WAL entity-state postimages. Both
+seed-935 QA runs had attached a saddle to the former cavalry horse; the
+observer had kept reporting the older unsaddled image. See the
+[open observer row](bugs/rows/BATTLE-HORSE-SADDLE-INTERACTION-LOST.toml).
+
 Settlement charcoal for House torches is tested through native furnace cooking,
 collection into village storage, and funding the unchanged House bill. The
 same furnace can still supply active stone construction. No new live seed-24
