@@ -14,6 +14,7 @@ workspace = true
 [dependencies]
 mc-data = { path = "../mc-data" }
 mc-blueprint = { path = "../mc-blueprint" }
+mc-entity-motion = { path = "../mc-entity-motion" }
 mc-books = { path = "../mc-books" }
 mc-command-args = { path = "../mc-command-args" }
 mc-command-feedback = { path = "../mc-command-feedback" }

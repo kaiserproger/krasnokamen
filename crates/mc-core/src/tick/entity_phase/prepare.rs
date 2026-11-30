@@ -549,7 +549,7 @@ fn read_row_with(
         });
     let hop_tick = hops
         && !fields.no_ai()
-        && crate::entity_motion::hop_due(body.id.0, view.tick, hop_delay_scale, aggressive);
+        && mc_entity_motion::hop_due(body.id.0, view.tick, hop_delay_scale, aggressive);
     let think = battle || motion_thinks(view.tick, flags, period) || hop_tick;
     let needs_rare = match cold {
         Some(row) => {

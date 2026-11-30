@@ -2,7 +2,7 @@
 //! merge stay in the ordinary tick owners; battle policy lives in this module.
 //!
 //! Facing is one exception: a moving battle body without a look target holds
-//! its rotation on a tiny or reversing step (`entity_motion::step`, the
+//! its rotation on a tiny or reversing step (`mc_entity_motion::step`, the
 //! battle-only `battle_holds_facing` rule), so soldiers dressing their slot do
 //! not swing. It covers every battle row that is not standing: foot soldiers,
 //! horses and mounted riders. Remaining cavalry residual: horse turns at

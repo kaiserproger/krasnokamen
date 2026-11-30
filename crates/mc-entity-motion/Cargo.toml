@@ -1,0 +1,19 @@
+[package]
+name = "mc-entity-motion"
+description = "Bounded entity locomotion, collision and facing kernels (Krasnokamen)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+mc-blueprint = { path = "../mc-blueprint" }
+mc-physics = { path = "../mc-physics" }
+
+[dev-dependencies]
+mc-data = { path = "../mc-data" }

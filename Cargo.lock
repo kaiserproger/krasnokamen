@@ -1872,6 +1872,7 @@ dependencies = [
  "mc-command-snbt",
  "mc-data",
  "mc-domain",
+ "mc-entity-motion",
  "mc-inventory",
  "mc-item-perf",
  "mc-light",
@@ -1980,6 +1981,15 @@ dependencies = [
  "workspace-features",
  "zip",
  "zstd",
+]
+
+[[package]]
+name = "mc-entity-motion"
+version = "1.0.0-rc.5"
+dependencies = [
+ "mc-blueprint",
+ "mc-data",
+ "mc-physics",
 ]
 
 [[package]]

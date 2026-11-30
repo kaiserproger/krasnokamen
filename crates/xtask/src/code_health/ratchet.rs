@@ -59,7 +59,8 @@ pub(super) const CEILINGS: Ceilings = Ceilings {
     // D128 chunk-loader combined with that batch: 176 modules.
     // D124 survival combined with inventory, placement, light and chunk-loader: 174 modules.
     // D161 mc-blueprint leaves the cycle at 174: blueprint and species were already outside it.
-    cycle_modules: 174,
+    // mc-entity-motion takes the motion kernel and its dolphin air edge out of core.
+    cycle_modules: 173,
     // Offline conversion/tools moved above core, 2026-11-08:
     // canonical code-health measured 2617 literals and 114 path comparisons.
     // Canonical ITEM_REGISTRY cutover, 2026-11-11: measured 2598, no spare headroom.
@@ -203,6 +204,7 @@ pub(super) const CEILINGS: Ceilings = Ceilings {
         "mc-command-nbt-path",
         "mc-command-snbt",
         "mc-chunk-loader",
+        "mc-entity-motion",
         "mc-inventory",
         "mc-item-perf",
         "mc-light",

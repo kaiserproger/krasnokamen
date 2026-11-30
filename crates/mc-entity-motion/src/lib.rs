@@ -26,9 +26,9 @@ const MAX_HEAD_YAW: f32 = 75.0;
 /// Vanilla `BodyRotationControl.isMoving` (and the native client's copy): an
 /// xz displacement squared above this is a moving body, whose drawn body is
 /// the sent yaw.
-pub(crate) const MOVING: f64 = 2.500_000_277_905_201e-7;
+pub const MOVING: f64 = 2.500_000_277_905_201e-7;
 
-pub(crate) struct MotionInput {
+pub struct MotionInput {
     pub body: EntityBody,
     pub movement: MovementClass,
     /// Standing locomotion decision, separate from combat momentum.
@@ -51,7 +51,7 @@ pub(crate) struct MotionInput {
     /// when terrain clips a step on which the displacement hold lets it turn.
     pub drive_yaw_on_clip: bool,
     /// The mob's own body controller keeps the head on the body
-    /// ([`Capabilities::head_follows_body`]); no head lag applies.
+    /// (`mc_blueprint::Capabilities::head_follows_body`); no head lag applies.
     pub head_follows_body: bool,
     /// Vanilla slime/magma-cube locomotion (`Slime$SlimeMoveControl`): hop
     /// every 10..29 ticks (`MagmaCube.getJumpDelay` multiplies that by four)
@@ -74,7 +74,7 @@ pub(crate) struct MotionInput {
     pub tick: u64,
 }
 
-pub(crate) struct MotionResult {
+pub struct MotionResult {
     pub body: EntityBody,
     pub impulse: [f64; 2],
     pub rotation: [f32; 3],
@@ -87,7 +87,7 @@ pub(crate) struct MotionResult {
 /// A battle row's facing for one tick, published once by `battle::facing::project`
 /// and read by both the rest guard and the step, so the two never disagree.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum Facing {
+pub enum Facing {
     /// A projected row: the step writes `rotation`; on a tick the body really
     /// moves (vanilla `BodyRotationControl.isMoving`) the client takes the sent
     /// yaw as the drawn body, so the step writes `body` as the yaw.
@@ -106,7 +106,7 @@ pub(crate) enum Facing {
 impl Facing {
     /// The rest guard: a `Set` row rests when its skipped step would write
     /// exactly `stored`, a `Look` row when the previous guard admitted `stored`.
-    pub(crate) fn rests(self, stored: [f32; 3]) -> bool {
+    pub fn rests(self, stored: [f32; 3]) -> bool {
         matches!(self, Facing::Set { rotation, .. } | Facing::Look { rest: Some(rotation) }
             if rotation.map(f32::to_bits) == stored.map(f32::to_bits))
     }
@@ -125,7 +125,7 @@ impl Facing {
     }
 }
 
-pub(crate) fn unit(id: i32, epoch: u64) -> f64 {
+pub fn unit(id: i32, epoch: u64) -> f64 {
     let mut hash = (id as u64)
         .wrapping_mul(0x9E37_79B9_7F4A_7C15)
         .wrapping_add(epoch.wrapping_mul(0xBF58_476D_1CE4_E5B9));
@@ -135,7 +135,7 @@ pub(crate) fn unit(id: i32, epoch: u64) -> f64 {
     hash as f64 / u64::MAX as f64
 }
 
-pub(crate) fn wander(movement: MovementClass, id: i32, tick: u64, speed: f32) -> [f64; 3] {
+pub fn wander(movement: MovementClass, id: i32, tick: u64, speed: f32) -> [f64; 3] {
     let phase = tick.wrapping_add((id as u64).wrapping_mul(0x9E37_79B9));
     if phase % WANDER_EPISODE >= WANDER_WALK {
         return [0.0; 3];
@@ -148,7 +148,7 @@ pub(crate) fn wander(movement: MovementClass, id: i32, tick: u64, speed: f32) ->
 /// its only translation and must not be gated by the walker clock. Vanilla
 /// keeps a wanted direction for the whole stroll, so every hop of a strolling
 /// slime moves it.
-pub(crate) fn wander_heading(movement: MovementClass, id: i32, tick: u64, speed: f32) -> [f64; 3] {
+pub fn wander_heading(movement: MovementClass, id: i32, tick: u64, speed: f32) -> [f64; 3] {
     if matches!(
         movement,
         MovementClass::Stationary
@@ -176,7 +176,7 @@ pub(crate) fn wander_heading(movement: MovementClass, id: i32, tick: u64, speed:
     ]
 }
 
-pub(crate) fn steer(
+pub fn steer(
     movement: MovementClass,
     position: [f64; 3],
     target: [f64; 3],
@@ -202,7 +202,7 @@ pub(crate) fn steer(
 
 /// Panic has no idle part of a wander episode. A known attacker supplies the
 /// escape direction; otherwise use the entity's deterministic episode heading.
-pub(crate) fn panic(
+pub fn panic(
     movement: MovementClass,
     id: i32,
     tick: u64,
@@ -241,7 +241,7 @@ pub(crate) fn panic(
 }
 
 /// AbstractFish's dry-air boundary; amphibious bodies do not suffocate on land.
-pub(crate) fn breathe(air: i32, water: bool, movement: MovementClass) -> (i32, bool) {
+fn breathe(air: i32, water: bool, movement: MovementClass) -> (i32, bool) {
     if movement != MovementClass::Swimmer || water {
         return (300, false);
     }
@@ -253,7 +253,7 @@ pub(crate) fn breathe(air: i32, water: bool, movement: MovementClass) -> (i32, b
     }
 }
 
-pub(super) fn breathe_dolphin(air: i32, eye_in_water: bool) -> (i32, bool) {
+fn breathe_dolphin(air: i32, eye_in_water: bool) -> (i32, bool) {
     if !eye_in_water {
         return (4800, false);
     }
@@ -393,7 +393,7 @@ fn follow_head(head: f32, yaw: f32) -> f32 {
     yaw + off.clamp(-MAX_HEAD_YAW, MAX_HEAD_YAW)
 }
 
-pub(crate) fn look(
+pub fn look(
     rotation: [f32; 3],
     position: Vec3,
     velocity: Vec3,
@@ -439,7 +439,7 @@ fn move_look(
     [yaw, pitch_toward(rotation[1], resolved), head]
 }
 
-pub(crate) fn step<S: BlockSampler>(
+pub fn step<S: BlockSampler>(
     mut input: MotionInput,
     sampler: &S,
     loaded: impl Fn(i32, i32) -> bool,
@@ -748,7 +748,7 @@ fn recentred(before: [f32; 3], after: [f32; 3]) -> [f32; 3] {
 /// delay, exactly like vanilla. This deterministic phase is an absolute clock,
 /// not vanilla's delay counted only while on the ground, so the observed period
 /// of a hopping body is the delay plus its flight time.
-pub(crate) fn hop_due(id: i32, tick: u64, delay_scale: u64, aggressive: bool) -> bool {
+pub fn hop_due(id: i32, tick: u64, delay_scale: u64, aggressive: bool) -> bool {
     let base = 10 + (unit(id, 0) * 20.0) as u64;
     let mut period = base.saturating_mul(delay_scale.max(1));
     if aggressive {
@@ -772,3 +772,6 @@ fn battle_holds_facing(before: &EntityBody, after: &EntityBody) -> bool {
     dx * dx + dz * dz <= BATTLE_HOLD_STEP * BATTLE_HOLD_STEP
         || dx * before.velocity.x + dz * before.velocity.z < 0.0
 }
+
+#[cfg(test)]
+mod entity_motion_tests;

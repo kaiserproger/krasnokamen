@@ -22,15 +22,15 @@ pub(super) fn idle(row: &ReadRow, ctx: &StepCtx, look: &mut Option<[f64; 3]>) ->
         if distance(row.pos, target) <= stop {
             return [0.0; 3];
         }
-        return crate::entity_motion::steer(row.movement, row.pos, target, f64::from(row.speed));
+        return mc_entity_motion::steer(row.movement, row.pos, target, f64::from(row.speed));
     }
     if row.hops {
         // `SlimeMoveControl` has no traction between hops, so a hop is a
         // hopper's only translation: the walker dwell phase must not silence
         // the direction it carries.
-        return crate::entity_motion::wander_heading(row.movement, row.id.0, ctx.tick, row.speed);
+        return mc_entity_motion::wander_heading(row.movement, row.id.0, ctx.tick, row.speed);
     }
-    crate::entity_motion::wander(row.movement, row.id.0, ctx.tick, row.speed)
+    mc_entity_motion::wander(row.movement, row.id.0, ctx.tick, row.speed)
 }
 
 fn target(row: &ReadRow, ctx: &StepCtx) -> Option<([f64; 3], f64)> {

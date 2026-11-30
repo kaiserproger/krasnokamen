@@ -74,7 +74,7 @@ pub(crate) fn drive(
         if distance(target) < 2.25 {
             return Some([0.0; 3]);
         }
-        return Some(crate::entity_motion::steer(
+        return Some(mc_entity_motion::steer(
             mc_blueprint::MovementClass::Swimmer,
             pos,
             target,
@@ -91,7 +91,7 @@ pub(crate) fn drive(
     if distance(target) < 6.25 {
         return Some([0.0; 3]);
     }
-    Some(crate::entity_motion::steer(
+    Some(mc_entity_motion::steer(
         mc_blueprint::MovementClass::Swimmer,
         pos,
         target,

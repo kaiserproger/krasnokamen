@@ -1136,8 +1136,8 @@ fn resting_battle_row_with_a_look_target_faces_it_and_then_rests() {
         // What the client draws: the projection's body for a split row (its
         // stored yaw stands), the stored yaw for the whole-body look.
         let drawn = |state: &TickState| match state.hostile.battle.facing.of(slot) {
-            Some(crate::entity_motion::Facing::Set { body, .. }) => body,
-            Some(crate::entity_motion::Facing::Look { .. }) => state.entities.rot(slot)[0],
+            Some(mc_entity_motion::Facing::Set { body, .. }) => body,
+            Some(mc_entity_motion::Facing::Look { .. }) => state.entities.rot(slot)[0],
             other => panic!("{species}: {other:?}"),
         };
         // Inside the dead zone the row keeps resting: 10 degrees off +z.
@@ -1187,7 +1187,7 @@ fn resting_battle_row_with_a_look_target_faces_it_and_then_rests() {
         );
         if matches!(
             state.hostile.battle.facing.of(slot),
-            Some(crate::entity_motion::Facing::Set { .. })
+            Some(mc_entity_motion::Facing::Set { .. })
         ) {
             assert_eq!(
                 yaw.to_bits(),
@@ -1320,7 +1320,7 @@ fn battle_rider_without_target_holds_yaw_pitch_and_head() {
         rotation.map(f32::to_bits),
         "the rider holds yaw, pitch and head"
     );
-    let old = crate::entity_motion::look(
+    let old = mc_entity_motion::look(
         rotation,
         mc_physics::Vec3::new(write.pos[0], write.pos[1], write.pos[2]),
         mc_physics::Vec3::new(write.vel[0], write.vel[1], write.vel[2]),
@@ -1437,8 +1437,8 @@ fn far_idle_slime_does_not_rest_on_its_hop_tick() {
     let tick = (1..400)
         .find(|&tick| {
             !motion_thinks(tick, flags, period)
-                && crate::entity_motion::hop_due(id.0, tick, 1, false)
-                && crate::entity_motion::wander(
+                && mc_entity_motion::hop_due(id.0, tick, 1, false)
+                && mc_entity_motion::wander(
                     state.entities.body(slot).movement,
                     id.0,
                     tick,
@@ -1498,8 +1498,7 @@ fn far_slime_hop_tick_is_an_ai_decision_tick() {
     let period = MOB_FAR_PERIOD as u8;
     let hop_tick = (1..400)
         .find(|&tick| {
-            !motion_thinks(tick, flags, period)
-                && crate::entity_motion::hop_due(id.0, tick, 1, false)
+            !motion_thinks(tick, flags, period) && mc_entity_motion::hop_due(id.0, tick, 1, false)
         })
         .expect("a non-decision hop tick");
     state.tick = hop_tick;
@@ -1509,8 +1508,7 @@ fn far_slime_hop_tick_is_an_ai_decision_tick() {
     assert!(row.hops);
     let calm = (1..400)
         .find(|&tick| {
-            !motion_thinks(tick, flags, period)
-                && !crate::entity_motion::hop_due(id.0, tick, 1, false)
+            !motion_thinks(tick, flags, period) && !mc_entity_motion::hop_due(id.0, tick, 1, false)
         })
         .expect("a calm non-decision tick");
     state.tick = calm;
@@ -1538,7 +1536,7 @@ fn far_resting_cow_levitates_on_non_decision_tick() {
     state.tick = (1..120)
         .find(|&tick| {
             !motion_thinks(tick, flags, period)
-                && crate::entity_motion::wander(
+                && mc_entity_motion::wander(
                     state.entities.body(slot).movement,
                     id.0,
                     tick,
@@ -1583,7 +1581,7 @@ fn pending_console_support_removal_wakes_far_resting_cow() {
     state.tick = (1..120)
         .find(|&tick| {
             !motion_thinks(tick, flags, period)
-                && crate::entity_motion::wander(
+                && mc_entity_motion::wander(
                     state.entities.body(slot).movement,
                     id.0,
                     tick,
@@ -1635,7 +1633,7 @@ fn idle_wander_decision_proof_keeps_air_support_and_goal_changes_live() {
     let id = state.entities.body(slot).id;
     state.tick = (1..120)
         .find(|&tick| {
-            crate::entity_motion::wander(state.entities.body(slot).movement, id.0, tick, 1.0)
+            mc_entity_motion::wander(state.entities.body(slot).movement, id.0, tick, 1.0)
                 == [0.0; 3]
         })
         .unwrap();
@@ -1715,7 +1713,7 @@ fn idle_cow_ignores_non_food_but_wakes_for_food_in_either_hand() {
     state.entities.set_ground(slot, true);
     state.tick = (1..120)
         .find(|&tick| {
-            crate::entity_motion::wander(state.entities.body(slot).movement, cow.0, tick, 1.0)
+            mc_entity_motion::wander(state.entities.body(slot).movement, cow.0, tick, 1.0)
                 == [0.0; 3]
         })
         .unwrap();
@@ -1775,7 +1773,7 @@ fn early_rest_refuses_a_settling_head_at_every_activation_period() {
     state.entities.set_ground(slot, true);
     state.tick = (1..120)
         .find(|&tick| {
-            crate::entity_motion::wander(state.entities.body(slot).movement, cow.0, tick, 1.0)
+            mc_entity_motion::wander(state.entities.body(slot).movement, cow.0, tick, 1.0)
                 == [0.0; 3]
         })
         .unwrap();
@@ -1816,7 +1814,7 @@ fn targetless_chaser_decision_rest_keeps_all_target_classes_live() {
         let id = state.entities.body(slot).id;
         state.tick = (1..120)
             .find(|&tick| {
-                crate::entity_motion::wander(state.entities.body(slot).movement, id.0, tick, 1.0)
+                mc_entity_motion::wander(state.entities.body(slot).movement, id.0, tick, 1.0)
                     == [0.0; 3]
             })
             .unwrap();
@@ -1850,7 +1848,7 @@ fn idle_zombie() -> (TickState, EntitySlot) {
         .find(|&tick| {
             tick.wrapping_add(id.0 as u64)
                 .is_multiple_of(MOB_FAR_PERIOD)
-                && crate::entity_motion::wander(state.entities.body(slot).movement, id.0, tick, 1.0)
+                && mc_entity_motion::wander(state.entities.body(slot).movement, id.0, tick, 1.0)
                     == [0.0; 3]
         })
         .unwrap();
@@ -2365,7 +2363,7 @@ fn rest_proof_memo_skips_repeats_and_yields_to_geometry_and_state_changes() {
     let id = state.entities.body(slot).id;
     state.tick = (1..120)
         .find(|&tick| {
-            crate::entity_motion::wander(state.entities.body(slot).movement, id.0, tick, 1.0)
+            mc_entity_motion::wander(state.entities.body(slot).movement, id.0, tick, 1.0)
                 == [0.0; 3]
         })
         .unwrap();

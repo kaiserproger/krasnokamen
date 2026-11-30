@@ -18,6 +18,8 @@ installs ([ADR 0015](decisions/0015-multiversion-protocol-translation.md)).
   `crates/mc-blueprint` owns the mob species/blueprint data contract: movement
   classes, goals, sensors, parameters, capabilities and vanilla tables; it names
   no core type and the core executes that data during its entity phase.
+  `crates/mc-entity-motion` owns the bounded locomotion, collision and facing
+  kernel. The core entity phase still admits and commits entity moves.
   `crates/mc-books` owns bounded book-content validation and replacement-stack
   encoding. It depends only on `mc-data` and `mc-nbt`; `mc-core` retains player
   session, inventory custody and authoritative publication in tick book actions.

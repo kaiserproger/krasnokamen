@@ -462,6 +462,14 @@ their pure tests, become the crate by `git mv`. Out-edges cut:
 `hit_type_name`/`hit_type_id`. The crate is in `split_crates`. No behaviour,
 encoded record or call order changes.
 
+**`mc-entity-motion`:** the bounded locomotion, collision and facing kernel
+moves below core, using the existing `mc-blueprint` movement and aquatic
+types and `mc-physics` collision primitives. The pure dolphin air rule moves
+with the kernel. `TickState`, battle projection and worker admission still
+belong to core, along with their integration tests and mounted replays.
+The clipped-step steering-yaw branch and its caller's mount selection are
+unchanged. The crate remains counted by the code-health split ratchet.
+
 **Build effect.** An edit inside a lower crate still rebuilds every crate above
 it (`mc-core`, then the server), so the server edit loop changes only by the
 lines that left `mc-core`; the crate's own test loop (`cargo test -p
