@@ -34,6 +34,7 @@ spawn fell back to `openai-codex/gpt-6.2-sol` within ~1 s of launch. The earlier
 
 All five fixes still lack an eligible review from this attempt: styled names
 `270d78001514`, PackReloadFix `31af4a946`, cavalry in `cd524ca56`, basin
-`aab173f14`, and A11 `245cc68548c5`. The basin fix was already on `main` before
-this attempt; no fix landed as part of it. A11 still needs ≥3 SIGKILL
-continuations on the integrated release pin after a valid review.
+`aab173f14`, and A11 `245cc68548c5`. At this attempt, the basin commit was in
+`main`'s ancestry, but `0d5282098` had reverted the fix. No fix landed in this
+attempt. At that point, A11 still needed ≥3 SIGKILL continuations on the
+integrated release pin after a valid review.
