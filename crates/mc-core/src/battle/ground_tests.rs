@@ -314,6 +314,7 @@ fn projected_horse_turns_leave_canopy_blocked_terrace_pockets() {
             1.0,
             &mut escape,
             0,
+            true,
         );
         let speed = mc_physics::mth::length2(out[0], out[1]);
         assert!(
@@ -331,6 +332,72 @@ fn projected_horse_turns_leave_canopy_blocked_terrace_pockets() {
             "projected turn cannot be walked at {pos:?}: {out:?}"
         );
     }
+}
+
+#[test]
+fn horse_keeps_its_new_detour_along_a_terrace() {
+    // The shelf under horse 2201 in the live seed-935 take. West of
+    // the horse the ground falls away; east of it the shelf widens.
+    let mut state = relief_fixture();
+    patch(
+        &mut state,
+        &[
+            [91, 91, 91, 91, 92, 92, 94, 94, 95, 95],
+            [94, 91, 91, 92, 92, 94, 94, 95, 95, 95],
+            [94, 91, 91, 94, 94, 94, 95, 95, 95, 95],
+            [94, 91, 91, 94, 95, 95, 95, 95, 95, 95],
+            [94, 91, 91, 95, 95, 95, 95, 95, 95, 95],
+            [94, 91, 91, 95, 95, 95, 95, 95, 95, 95],
+            [94, 91, 95, 95, 95, 95, 95, 95, 95, 95],
+            [94, 95, 95, 95, 95, 95, 95, 95, 95, 95],
+            [95, 95, 91, 92, 95, 95, 95, 95, 95, 95],
+            [95, 95, 91, 92, 94, 95, 95, 95, 95, 95],
+            [95, 95, 91, 93, 95, 95, 95, 95, 96, 96],
+        ],
+        [-185, 130],
+        [189, -30, -126],
+    );
+    let mut pos = [8.343_160_425, 65.0, 7.897_047_553];
+    let cardinal = std::f64::consts::FRAC_1_SQRT_2;
+    let drive = [-6.4 * cardinal; 2];
+    let mut escape = Some(Escape {
+        way: [-cardinal, cardinal],
+        until: 30,
+    });
+    let start = pos;
+    let mut previous: Option<f64> = None;
+    let mut previous_turn = 0.0_f64;
+    for tick in 1..=8 {
+        let out = deflect_mounted(
+            &state.world,
+            &state.registry,
+            pos,
+            0.698_242_187_5,
+            drive,
+            drive,
+            1.0,
+            &mut escape,
+            tick,
+            true,
+        );
+        let angle = out[0].atan2(out[1]).to_degrees();
+        if let Some(last) = previous {
+            let turn = (angle - last + 180.0).rem_euclid(360.0) - 180.0;
+            assert!(
+                turn.abs() < 45.0 || previous_turn.abs() < 45.0 || turn * previous_turn >= 0.0,
+                "detour swung back at {pos:?}: {previous_turn:.2} then {turn:.2} degrees"
+            );
+            previous_turn = turn;
+        }
+        previous = Some(angle);
+        pos[0] += out[0] * mc_physics::TICK_SECONDS;
+        pos[2] += out[1] * mc_physics::TICK_SECONDS;
+    }
+    assert!(
+        pos[2] > start[2] + 1.0,
+        "horse stalled on the shelf: {pos:?}"
+    );
+    assert_eq!(escape.unwrap().until, 30, "a reroute extended the escape");
 }
 
 #[test]

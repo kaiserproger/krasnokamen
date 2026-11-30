@@ -25,6 +25,11 @@ const HORSE_PUSH: f64 = 3.0;
 /// (6.4 blocks per second) of each of two horses closing head on, so none is
 /// first seen already inside the spacing. The candidate window ends at 2.
 const HORSE_SENSE: f64 = 2.0;
+/// Clear melee acquisition range plus one horse on each side of the path.
+const RUN_OUT_DISTANCE: f64 = super::targeting::MELEE_ENGAGEMENT_REACH + 2.0 * HORSE_SPACING;
+const RUN_OUT_SPEED: f64 = 5.4;
+/// A blocked or fenced-in horse cannot hold the maneuver indefinitely.
+const RUN_OUT_TICKS: u64 = 60;
 /// Golden angle: consecutive riders' attack places round one target never line up.
 const ATTACK_ANGLE: f64 = 2.399_963_229_728_653;
 /// Fugitives whose live centre is this close to the bounds have reached the
@@ -375,12 +380,57 @@ pub(super) struct Charge {
     impact: Option<u64>,
     refused: bool,
     reform_until: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    run_out: Option<[f64; 2]>,
 }
 
 impl Charge {
     pub(super) fn bonus(&self, tick: u64) -> f32 {
         self.impact
             .map_or(0.0, |start| impact_bonus(tick.saturating_sub(start)))
+    }
+
+    fn refusal_drive(&mut self, pos: [f64; 3], tick: u64) -> Option<[f64; 3]> {
+        let goal = self.run_out?;
+        let delta = [goal[0] - pos[0], goal[1] - pos[2]];
+        let distance = mth::length2(delta[0], delta[1]);
+        if distance <= RUN_OUT_SPEED * mc_physics::TICK_SECONDS || tick >= self.reform_until {
+            self.end_refusal();
+            return None;
+        }
+        let scale = RUN_OUT_SPEED / distance;
+        Some([delta[0] * scale, 0.0, delta[1] * scale])
+    }
+
+    fn end_refusal(&mut self) {
+        self.run_out = None;
+        self.refused = false;
+    }
+
+    fn start_refusal(
+        &mut self,
+        tick: u64,
+        pos: [f64; 3],
+        toward: [f64; 2],
+        facing: [f64; 2],
+    ) -> [f64; 3] {
+        let right = [-facing[1], facing[0]];
+        let side = if toward[0] * right[0] + toward[1] * right[1] > 0.0 {
+            -1.0
+        } else {
+            1.0
+        };
+        let way = super::steering::unit(
+            [right[0] * side - toward[0], right[1] * side - toward[1]],
+            toward.map(|v| -v),
+        );
+        self.refused = true;
+        self.reform_until = tick + RUN_OUT_TICKS;
+        self.run_out = Some([
+            pos[0] + way[0] * RUN_OUT_DISTANCE,
+            pos[2] + way[1] * RUN_OUT_DISTANCE,
+        ]);
+        [way[0] * RUN_OUT_SPEED, 0.0, way[1] * RUN_OUT_SPEED]
     }
 }
 
@@ -451,12 +501,30 @@ pub(super) fn step(frame: &Frame<'_>, battle: &mut BattleState, combat: &mut Com
         let wounded = matches!(combat.fighters[bi].action, Action::Wounded);
         let near = horses_near(&battle.formation, bi);
         let routing = super::combat::context(battle, bi).is_some_and(|c| c.routing);
-        if wounded || routing || battle.columns.targets[bi].is_none() {
+        let withdrawing = wounded || routing;
+        let position = frame.entities.pos(horse);
+        let charge = &mut combat.fighters[bi].charge;
+        // A run-out belongs to the refused charge, not the per-tick combat
+        // target: neither a new opponent nor crossing melee reach changes it.
+        let run_out = if withdrawing {
+            charge.end_refusal();
+            None
+        } else {
+            charge.refusal_drive(position, frame.tick)
+        };
+        let (mut velocity, heading) = if let Some(velocity) = run_out {
+            (velocity, None)
+        } else if let Some(target) = battle.columns.targets[bi].as_ref().filter(|_| !withdrawing) {
+            let Some(velocity) = pursuit_drive(frame, battle, combat, bi, position, target) else {
+                continue;
+            };
+            (velocity, None)
+        } else {
             // Carry the formation's approach/withdrawal/rout direction on the
             // horse, never override a routing rider with an enemy pursuit.
             let mut velocity = battle.columns.drive[bi];
             let speed = mth::length2(velocity[0], velocity[2]);
-            let position = frame.entities.pos(horse);
+            let formation = &battle.formation;
             if speed > 0.001 {
                 let mut mounted_speed: f64 = if wounded {
                     0.8
@@ -465,7 +533,6 @@ pub(super) fn step(frame: &Frame<'_>, battle: &mut BattleState, combat: &mut Com
                 } else {
                     4.6
                 };
-                let formation = &battle.formation;
                 // A rider dressing his place keeps its pace: the leader's speed plus a
                 // catch-up that grows with the distance, never the full trot for a
                 // hand's breadth (which overshot the place every tick and left the
@@ -487,124 +554,109 @@ pub(super) fn step(frame: &Frame<'_>, battle: &mut BattleState, combat: &mut Com
                 velocity[0] *= mounted_speed / speed;
                 velocity[2] *= mounted_speed / speed;
             }
-            if !wounded && !routing {
-                let push = horse_push(&battle.formation, bi, &near);
-                velocity[0] += push[0];
-                velocity[2] += push[1];
-            }
-            let velocity = battle.formation.constrain_velocity(position, velocity);
-            // A rider in the formation heads for its slot; another keeps its drive.
-            let formation = &battle.formation;
-            let heading = if bi < formation.members.len() {
+            let heading = formation.members.get(bi).map(|_| {
                 let slot = formation.heading_target(bi);
                 [slot[0] - position[0], slot[2] - position[2]]
-            } else {
-                [velocity[0], velocity[2]]
-            };
-            // A target or slot cannot make a canopy-blocked step jumpable:
-            // every mounted body takes the bounded way out of a pocket.
-            let mover = super::steering::Mover::Mounted(&mut battle.columns.escape[horse_bi]);
-            let velocity = super::steering::around_obstacles(
-                frame, formation, horse, velocity, heading, mover,
-            );
-            let velocity = horse_gap(&battle.formation, bi, &near, position, velocity);
-            battle.columns.drive[horse_bi] = velocity;
-            battle.columns.drive[bi] = [0.0; 3];
-            continue;
-        }
-        let target = battle.columns.targets[bi].as_ref().expect("targeted rider");
-        let position = frame.entities.pos(horse);
-        let delta = [target.pos[0] - position[0], target.pos[2] - position[2]];
-        let distance = mth::length2(delta[0], delta[1]);
-        if distance < 0.001 {
-            continue;
-        }
-        let toward = [delta[0] / distance, delta[1] / distance];
-        let target_bi = frame
-            .entities
-            .slot_of(target.id)
-            .and_then(|slot| battle.columns.index(slot));
-        let context = target_bi.and_then(|bi| super::combat::context(battle, bi));
-        // Horsemen close with other horsemen; only a steady FOOT front refuses.
-        let mounted = target_bi.is_some_and(|bi| {
-            battle
-                .formation
-                .members
-                .get(bi)
-                .is_some_and(|m| battle.formation.regiments[m.regiment].spec.frontage > 1.0)
-        });
-        let frontal =
-            context.is_some_and(|c| -(toward[0] * c.facing[0] + toward[1] * c.facing[1]) > 0.5);
-        let contact = if context.is_some_and(|c| c.routing) {
-            Contact::Pursuit
-        } else if !frontal || mounted {
-            Contact::Flank
-        } else if context.is_some_and(|c| c.wavering || c.morale < 50.0) {
-            Contact::Wavering
-        } else {
-            Contact::SteadyFront
+            });
+            (velocity, heading)
         };
-        let charge = &mut combat.fighters[bi].charge;
-        if distance > 46.0 && frame.tick >= charge.reform_until {
-            charge.impact = None;
-            charge.refused = false;
+        if !withdrawing {
+            let push = horse_push(&battle.formation, bi, &near);
+            velocity[0] += push[0];
+            velocity[2] += push[1];
         }
-        if distance <= 6.0 && charge.impact.is_none() && !charge.refused {
-            combat.work.charge_checks += 1;
-            if charge_decision(contact) == Decision::Refuse {
-                charge.refused = true;
-                charge.reform_until = frame.tick + REFORM_TICKS;
-            } else {
-                charge.impact = Some(frame.tick);
-                charge.reform_until = frame.tick + REFORM_TICKS;
-            }
-        }
-        let velocity = if charge.refused {
-            // Run out toward the nearer flank; never steer through the steady line.
-            let facing = context.map_or([-toward[0], -toward[1]], |c| c.facing);
-            let right = [-facing[1], facing[0]];
-            let side = if -delta[0] * right[0] - delta[1] * right[1] >= 0.0 {
-                1.0
-            } else {
-                -1.0
-            };
-            [
-                (right[0] * side - toward[0]) * 3.8,
-                0.0,
-                (right[1] * side - toward[1]) * 3.8,
-            ]
-        } else {
-            // Each rider closes on its own place round its target: angle from
-            // its column index, four rings 1.2..3.6 blocks out. Riding at the
-            // target itself piled every rider that chose the same foe onto
-            // one block (76 riders on two foot in the G1 rehearsal).
-            let angle = bi as f64 * ATTACK_ANGLE;
-            let (sin, cos) = (f64::from(mth::sin(angle)), f64::from(mth::cos(angle)));
-            let ring = 1.2 + 0.8 * (bi % 4) as f64;
-            let place = [
-                target.pos[0] + cos * ring - position[0],
-                target.pos[2] + sin * ring - position[2],
-            ];
-            let gap = mth::length2(place[0], place[1]);
-            let way = super::steering::unit(place, toward);
-            let speed = (if distance <= 46.0 { 6.4 } else { 4.6 }) * (gap / 0.5).min(1.0);
-            [way[0] * speed, 0.0, way[1] * speed]
-        };
-        let push = horse_push(&battle.formation, bi, &near);
-        let velocity = [velocity[0] + push[0], velocity[1], velocity[2] + push[1]];
         let velocity = battle.formation.constrain_velocity(position, velocity);
+        let heading = heading.unwrap_or([velocity[0], velocity[2]]);
+        let mover = super::steering::Mover::Mounted {
+            escape: &mut battle.columns.escape[horse_bi],
+            keep_bypass: !withdrawing,
+        };
         let velocity = super::steering::around_obstacles(
             frame,
             &battle.formation,
             horse,
             velocity,
-            [velocity[0], velocity[2]],
-            super::steering::Mover::Mounted(&mut battle.columns.escape[horse_bi]),
+            heading,
+            mover,
         );
-        let velocity = horse_gap(&battle.formation, bi, &near, position, velocity);
-        battle.columns.drive[horse_bi] = velocity;
+        battle.columns.drive[horse_bi] =
+            horse_gap(&battle.formation, bi, &near, position, velocity);
         battle.columns.drive[bi] = [0.0; 3];
     }
+}
+
+fn pursuit_drive(
+    frame: &Frame<'_>,
+    battle: &BattleState,
+    combat: &mut CombatRuntime,
+    bi: usize,
+    position: [f64; 3],
+    target: &super::EnemyTarget,
+) -> Option<[f64; 3]> {
+    let delta = [target.pos[0] - position[0], target.pos[2] - position[2]];
+    let distance = mth::length2(delta[0], delta[1]);
+    if distance < 0.001 {
+        return None;
+    }
+    let toward = [delta[0] / distance, delta[1] / distance];
+    let target_bi = frame
+        .entities
+        .slot_of(target.id)
+        .and_then(|slot| battle.columns.index(slot));
+    let context = target_bi.and_then(|bi| super::combat::context(battle, bi));
+    // Horsemen close with other horsemen; only a steady FOOT front refuses.
+    let mounted = target_bi.is_some_and(|bi| {
+        battle
+            .formation
+            .members
+            .get(bi)
+            .is_some_and(|m| battle.formation.regiments[m.regiment].spec.frontage > 1.0)
+    });
+    let frontal =
+        context.is_some_and(|c| -(toward[0] * c.facing[0] + toward[1] * c.facing[1]) > 0.5);
+    let contact = if context.is_some_and(|c| c.routing) {
+        Contact::Pursuit
+    } else if !frontal || mounted {
+        Contact::Flank
+    } else if context.is_some_and(|c| c.wavering || c.morale < 50.0) {
+        Contact::Wavering
+    } else {
+        Contact::SteadyFront
+    };
+    let charge = &mut combat.fighters[bi].charge;
+    if distance > 46.0 && frame.tick >= charge.reform_until {
+        charge.impact = None;
+        charge.end_refusal();
+    }
+    // Older battle images can restore a refusal without its run-out point.
+    if charge.refused {
+        let facing = context.map_or(toward.map(|v| -v), |c| c.facing);
+        return Some(charge.start_refusal(frame.tick, position, toward, facing));
+    }
+    if distance <= 6.0 && charge.impact.is_none() {
+        combat.work.charge_checks += 1;
+        if charge_decision(contact) == Decision::Refuse {
+            let facing = context.expect("steady front has formation context").facing;
+            return Some(charge.start_refusal(frame.tick, position, toward, facing));
+        }
+        charge.impact = Some(frame.tick);
+        charge.reform_until = frame.tick + REFORM_TICKS;
+    }
+    // Each rider closes on its own place round its target: angle from
+    // its column index, four rings 1.2..3.6 blocks out. Riding at the
+    // target itself piled every rider that chose the same foe onto
+    // one block (76 riders on two foot in the G1 rehearsal).
+    let angle = bi as f64 * ATTACK_ANGLE;
+    let (sin, cos) = (f64::from(mth::sin(angle)), f64::from(mth::cos(angle)));
+    let ring = 1.2 + 0.8 * (bi % 4) as f64;
+    let place = [
+        target.pos[0] + cos * ring - position[0],
+        target.pos[2] + sin * ring - position[2],
+    ];
+    let gap = mth::length2(place[0], place[1]);
+    let way = super::steering::unit(place, toward);
+    let speed = (if distance <= 46.0 { 6.4 } else { 4.6 }) * (gap / 0.5).min(1.0);
+    Some([way[0] * speed, 0.0, way[1] * speed])
 }
 
 #[cfg(test)]

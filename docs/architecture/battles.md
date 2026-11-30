@@ -141,11 +141,14 @@ one-HP hurts.
 Each regiment has an absolute staggered phase, including after wavering/rejoin;
 the soldiers within that regiment still draw and release together. The staged
 battle uses sustained cadence; there is no unused opening-burst control.
-Horses refuse steady frontal foot ranks and run out to a flank; accepted charge
-bonus decays over 260 ticks. Once their own foot closes, unengaged riders swing
-round the nearest enemy foot regiment into its rear, and ride down the
-fugitives of the nearest broken foot regiment until those reach the edge of
-the field. A rider who fled to the edge rallies there and rides back until he
+Horses refuse steady frontal foot ranks and run out to a flank. A refusal
+holds its chosen exit point even when the combat target changes or goes out
+of reach. The maneuver ends at the exit, on wound or rout, or after 60 ticks
+if blocked. Accepted charge bonus decays over 260 ticks. Once their own foot
+closes, unengaged riders swing round the nearest enemy foot regiment into its
+rear and ride down the fugitives of the nearest broken foot regiment until
+those reach the edge of the field. A rider who fled to the edge rallies there
+and rides back until he
 falls, even when his regiment has broken; foot fugitives stay at bay on the
 edge. A regiment rides these sweeps as
 a block, never toward one shared point: each rider follows the sweep from its
@@ -162,8 +165,10 @@ they are not a 20-TPS performance measurement.
 Mounted terrain turns are retained for up to 60 ticks, including while pursuing a
 target or formation slot. A side slide must retain the headroom required by
 steps in its projected direction; otherwise steering weighs another direction
-instead of pressing into a canopy-blocked step. The bounded detour prevents
-the slot from pulling the horse back into the same obstacle on its next tick.
+instead of pressing into a canopy-blocked step. When a riding horse needs
+another bypass during a detour, it retains the new way without extending the
+deadline. Withdrawing horses continue probing their original escape heading
+so they can climb out of narrow gullies.
 For a foot soldier fitting a stationary held slot, two individually clear
 bypasses can undo each other across the nearest-grid-axis boundary. If the
 nominal slot's footprint intersects the solid column refusing the direct

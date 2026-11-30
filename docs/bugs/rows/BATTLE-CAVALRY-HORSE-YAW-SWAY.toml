@@ -8,10 +8,15 @@ source = "BattleYawHold residual 2026-11-17 (receipts/BattleYawHold/RESULTS.md:4
 repro = "client"
 regression = [
   "cargo:mc-core:battle::cavalry::tests::horse_1035_flank_does_not_reopen_the_outside_leg",
+  "cargo:mc-core:battle::cavalry::tests::horse_keeps_its_run_out_when_the_combat_target_drops_or_swaps",
+  "cargo:mc-core:battle::ground::tests::horse_keeps_its_new_detour_along_a_terrace",
 ]
 failing_first = "not recorded"
 
 # Books audit rows (owner D31, 2026-11-18, BooksLedger): every gap of receipts/Books/REPORT-R1..R6.md still open on main 5bdc02911.
 # Gap-to-row table, skipped gaps and their closing commits: receipts/Books/LEDGER-FILING.md. Ideas live in receipts/Perf1M/BOOKS-IDEAS.md.
 # Severity: the reports rank classes, not blocker/major/minor. Data loss, corruption and security gaps file as major; perf and hygiene gaps as minor.
-repro_check = ["Current clean pin 7d9b9efdf1da reproduces: battle-base-935-native, 29 fast continuing four-step sway windows on 24 horses. A matched live trace observes both terrain and assigned-drive/target-transition mechanisms. Retaining a new terrain bypass rather than its stale predecessor went red/green in a focused regression but left 12 fast continuing sway windows in the matched candidate take; no fix accepted. See receipts/BattleYawLive/LEDGER.md."]
+repro_check = [
+  "Clean pin 7d9b9efdf1da: battle-base-935-native, 29 fast continuing four-step sway windows on 24 horses. The terrain-only candidate left 12; see receipts/BattleYawLive/LEDGER.md.",
+  "Matched natural seed-935 field-1k take and direct server-tick trace: retained mounted detours and target-independent refused-charge run-outs; see receipts/CavalryYawFix/LEDGER.md.",
+]
