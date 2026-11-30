@@ -294,7 +294,7 @@ fn battle_resume_rebuilds_facing_from_the_journaled_pose() {
             if !drill.state.entities.body(slot).alive {
                 continue;
             }
-            let Some(crate::entity_motion::Facing::Set { body, .. }) =
+            let Some(mc_entity_motion::Facing::Set { body, .. }) =
                 drill.state.hostile.battle.facing.of(slot)
             else {
                 continue;

@@ -696,7 +696,7 @@ pub(super) fn resolve_body_motion(
         velocity[1] = (velocity[1] - mc_physics::GRAVITY_BLOCKS_PER_SECOND_SQUARED * dt)
             .max(mc_physics::TERMINAL_VELOCITY_BLOCKS_PER_SECOND);
     }
-    if deep && crate::entity_motion::unit(body.id.0, state.tick) < SWIM_CHANCE {
+    if deep && mc_entity_motion::unit(body.id.0, state.tick) < SWIM_CHANCE {
         velocity[1] += SWIM_JUMP_BLOCKS_PER_SECOND;
     }
     let mut horizontal = [0.0; 2];

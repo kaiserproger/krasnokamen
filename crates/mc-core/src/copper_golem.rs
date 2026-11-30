@@ -523,7 +523,7 @@ fn move_to(state: &mut TickState, slot: EntitySlot, target: Option<[f64; 3]>) {
     let pos = state.entities.pos(slot);
     let body = state.entities.body(slot);
     let horizontal = target
-        .map(|p| crate::entity_motion::steer(mc_blueprint::MovementClass::Walker, pos, p, 3.0))
+        .map(|p| mc_entity_motion::steer(mc_blueprint::MovementClass::Walker, pos, p, 3.0))
         .unwrap_or([0.0; 3]);
     let dt = mc_physics::TICK_SECONDS;
     let velocity = [

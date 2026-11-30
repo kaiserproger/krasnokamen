@@ -149,7 +149,7 @@ pub(in crate::tick) fn step_entity(
                 .flatten();
         }
     } else if let RareMotion::Plugin(target) = row.rare_motion {
-        vel = crate::entity_motion::steer(row.movement, row.pos, target, f64::from(row.speed));
+        vel = mc_entity_motion::steer(row.movement, row.pos, target, f64::from(row.speed));
         look_target = Some(target);
     } else if row.standing {
         // Riding/sitting suppress decisions, never gravity or collision.
@@ -166,7 +166,7 @@ pub(in crate::tick) fn step_entity(
             .filter(|(_, at)| tick.saturating_sub(*at) < 100)
             .and_then(|(attacker, _)| ctx.entities.slot_of(attacker))
             .map(|attacker| ctx.entities.pos(attacker));
-        vel = crate::entity_motion::panic(
+        vel = mc_entity_motion::panic(
             row.movement,
             row.id.0,
             tick,
@@ -183,22 +183,21 @@ pub(in crate::tick) fn step_entity(
             row.pos[1],
             row.pos[2] + row.pos[2] - threat[2],
         ];
-        vel =
-            crate::entity_motion::steer(row.movement, row.pos, target, f64::from(row.speed) * 1.2);
+        vel = mc_entity_motion::steer(row.movement, row.pos, target, f64::from(row.speed) * 1.2);
     } else if crate::goat::is_goat(row.type_id)
         && let Some((target, speed)) = crate::goat::drive(ctx.entities.row(row.slot))
     {
-        vel = crate::entity_motion::steer(row.movement, row.pos, target, speed);
+        vel = mc_entity_motion::steer(row.movement, row.pos, target, speed);
         look_target = Some(target);
     } else if crate::turtle::is_turtle(row.type_id)
         && let Some((target, speed)) = crate::turtle::drive(ctx.entities.row(row.slot))
     {
-        vel = crate::entity_motion::steer(row.movement, row.pos, target, speed);
+        vel = mc_entity_motion::steer(row.movement, row.pos, target, speed);
         look_target = Some(target);
     } else if mc_blueprint::is_frog(row.type_id)
         && let Some((target, speed)) = crate::frog::drive(ctx.entities.row(row.slot))
     {
-        vel = crate::entity_motion::steer(row.movement, row.pos, target, speed);
+        vel = mc_entity_motion::steer(row.movement, row.pos, target, speed);
         look_target = Some(target);
     } else if crate::cat::is_cat(row.type_id)
         && let Some((target, speed)) = crate::cat::drive(
@@ -206,12 +205,12 @@ pub(in crate::tick) fn step_entity(
             ctx.entities.row(row.slot).speed,
         )
     {
-        vel = crate::entity_motion::steer(row.movement, row.pos, target, speed);
+        vel = mc_entity_motion::steer(row.movement, row.pos, target, speed);
         look_target = Some(target);
     } else if !row.breed_ready
         && let Some((target, speed)) = crate::sniffer::drive(ctx.entities.row(row.slot))
     {
-        vel = crate::entity_motion::steer(row.movement, row.pos, target, speed);
+        vel = mc_entity_motion::steer(row.movement, row.pos, target, speed);
         look_target = Some(target);
     } else if !think {
         // A mob standing on the ground with no standing decision has nothing
@@ -252,7 +251,7 @@ pub(in crate::tick) fn step_entity(
             row.vel[2] - row.horizontal_impulse[1],
         ];
     } else if let RareMotion::Gold(target) = row.rare_motion {
-        vel = crate::entity_motion::steer(row.movement, row.pos, target, f64::from(row.speed));
+        vel = mc_entity_motion::steer(row.movement, row.pos, target, f64::from(row.speed));
         look_target = Some(target);
     } else if crate::piglin::is_hoglin_type(row.type_id)
         && let Some(target) = crate::piglin::warped_fungus(row.pos, registry, block_at)
@@ -262,14 +261,13 @@ pub(in crate::tick) fn step_entity(
             row.pos[1],
             row.pos[2] * 2.0 - target[2],
         ];
-        vel = crate::entity_motion::steer(row.movement, row.pos, away, f64::from(row.speed));
+        vel = mc_entity_motion::steer(row.movement, row.pos, away, f64::from(row.speed));
     } else if registry
         .blueprint(row.type_id)
         .is_some_and(|bp| bp.capabilities.avoids_armadillos)
         && let Some(target) = crate::armadillo::flee_target(ctx.entities, row.pos)
     {
-        vel =
-            crate::entity_motion::steer(row.movement, row.pos, target, f64::from(row.speed) * 1.2);
+        vel = mc_entity_motion::steer(row.movement, row.pos, target, f64::from(row.speed) * 1.2);
     } else if row.chaser && !row.breed_ready {
         // Goals by priority: MeleeAttack, MeleeChase, Wander. Only chasers
         // need the nearest live player (compact table, no full-row scan).
@@ -396,7 +394,7 @@ pub(in crate::tick) fn step_entity(
                     });
                 }
                 if ranged && dist < crate::hostile::BOW_BACKOFF {
-                    vel = crate::entity_motion::steer(
+                    vel = mc_entity_motion::steer(
                         row.movement,
                         row.pos,
                         target_pos,
@@ -406,7 +404,7 @@ pub(in crate::tick) fn step_entity(
                 }
                 acted = true;
             } else if dist > 0.5 {
-                vel = crate::entity_motion::steer(
+                vel = mc_entity_motion::steer(
                     row.movement,
                     row.pos,
                     target_pos,
@@ -532,8 +530,8 @@ pub(in crate::tick) fn step_entity(
         (scale, lift)
     });
     let battle_motion = row.battle && !row.standing;
-    let motion = crate::entity_motion::step(
-        crate::entity_motion::MotionInput {
+    let motion = mc_entity_motion::step(
+        mc_entity_motion::MotionInput {
             body: mc_physics::EntityBody {
                 position: mc_physics::Vec3::new(row.pos[0], row.pos[1], row.pos[2]),
                 velocity: mc_physics::Vec3::new(row.vel[0], row.vel[1], row.vel[2]),

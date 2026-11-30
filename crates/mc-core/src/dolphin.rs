@@ -40,18 +40,6 @@ pub(crate) fn initialize(state: &mut TickState, slot: EntitySlot, type_id: u32) 
     }
 }
 
-pub(crate) fn breathe(air: i32, eye_in_water: bool) -> (i32, bool) {
-    if !eye_in_water {
-        return (4800, false);
-    }
-    let next = air.saturating_sub(1);
-    if next <= -20 {
-        (0, true)
-    } else {
-        (next, false)
-    }
-}
-
 /// A low-air dolphin surfaces before anything else; a fed dolphin follows its
 /// treasure water waypoint through the normal entity step, then a wet player
 /// (the Grace pass separately requires swimming), or a floating toy.
@@ -86,7 +74,7 @@ pub(crate) fn drive(
         if distance(target) < 2.25 {
             return Some([0.0; 3]);
         }
-        return Some(crate::entity_motion::steer(
+        return Some(mc_entity_motion::steer(
             mc_blueprint::MovementClass::Swimmer,
             pos,
             target,
@@ -103,7 +91,7 @@ pub(crate) fn drive(
     if distance(target) < 6.25 {
         return Some([0.0; 3]);
     }
-    Some(crate::entity_motion::steer(
+    Some(mc_entity_motion::steer(
         mc_blueprint::MovementClass::Swimmer,
         pos,
         target,

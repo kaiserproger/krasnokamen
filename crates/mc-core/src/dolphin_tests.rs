@@ -254,9 +254,6 @@ fn dolphin_follows_surfaces_and_plays_without_item_duplication() {
 }
 #[test]
 fn dolphin_air_depletes_underwater_and_refills_at_surface() {
-    assert_eq!(breathe(4800, true), (4799, false));
-    assert_eq!(breathe(-19, true), (0, true));
-    assert_eq!(breathe(50, false), (4800, false));
     let (mut state, _, dolphin) = fixture();
     let slot = state.entities.slot_of(dolphin).unwrap();
     assert_eq!(state.entities.body(slot).air_supply, 4800);

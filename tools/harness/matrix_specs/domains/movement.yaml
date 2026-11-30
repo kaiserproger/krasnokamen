@@ -71,7 +71,7 @@ subjects:
       - bl:movement.swim_and_sink/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0
     status: adapter_authored_not_matrix_verified
     server_evidence:
-      - crates/mc-core/src/entity_motion.rs
+      - crates/mc-entity-motion/src/lib.rs
       - crates/mc-core/src/tick/input/movement.rs
       - crates/mc-core/src/contact_hazards.rs
     preconditions:

@@ -28,8 +28,8 @@ use super::Frame;
 use super::columns::Columns;
 use super::combat::CombatRuntime;
 use crate::entities::{EntityKind, EntitySlot};
-use crate::entity_motion::{Facing, MOVING};
 use mc_domain::EntityId;
+use mc_entity_motion::{Facing, MOVING};
 use mc_physics::{Vec3, mth};
 
 /// Trigger: the smoothed bearing this far off the head starts a turn.
@@ -345,7 +345,7 @@ fn old_rest(stored: [f32; 3], position: [f64; 3], aim: [f64; 3]) -> bool {
     if stored[2] != stored[0] {
         return false;
     }
-    let turned = crate::entity_motion::look(
+    let turned = mc_entity_motion::look(
         stored,
         Vec3::new(position[0], position[1], position[2]),
         Vec3::ZERO,

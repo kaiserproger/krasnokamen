@@ -259,22 +259,22 @@ pub(crate) fn run(state: &mut TickState, intents: &mut Vec<Intent>) {
         let drive = if stop {
             [0.0; 3]
         } else if let Some(at) = destination {
-            crate::entity_motion::steer(
+            mc_entity_motion::steer(
                 state.entities.body(slot).movement,
                 pos,
                 at,
                 f64::from(row.speed),
             )
         } else {
-            crate::entity_motion::wander(
+            mc_entity_motion::wander(
                 state.entities.body(slot).movement,
                 id.0,
                 state.tick,
                 row.speed,
             )
         };
-        let motion = crate::entity_motion::step(
-            crate::entity_motion::MotionInput {
+        let motion = mc_entity_motion::step(
+            mc_entity_motion::MotionInput {
                 body: EntityBody {
                     position: Vec3::new(pos[0], pos[1], pos[2]),
                     velocity: {

@@ -58,7 +58,7 @@ domain("session", ["edge:login.rs", "edge:handshake.rs", "edge:configuration.rs"
 domain("movement", ["core:tick/input/movement.rs", "core:contact_hazards.rs"], ["walk_move", "read_world_state"], [
     ("walk_sprint_jump", "walk, sprint, sprint-jump across flat ground and over 1-block steps", "moves accepted without correction; speeds within vanilla bounds (sprint ~5.6 b/s); food exhaustion accrues in survival", {"caps": ["jump_sneak_sprint_inputs"]}),
     ("sneak_edge", "sneak to a block edge and keep pushing outward", "player does not fall off the edge while sneaking (vanilla edge clamp)", {"caps": ["jump_sneak_sprint_inputs"]}),
-    ("swim_and_sink", "enter deep water, swim up/down, sprint-swim", "swim pose, buoyancy, air supply decreases underwater", {"src": ["core:entity_motion.rs"]}),
+    ("swim_and_sink", "enter deep water, swim up/down, sprint-swim", "swim pose, buoyancy, air supply decreases underwater", {"src": ["crates/mc-entity-motion/src/lib.rs"]}),
     ("climb", "climb ladder, vine, scaffolding; sneak on ladder", "climbable blocks allow vertical motion; sneak holds position; no fall damage while climbing", {}),
     ("step_up_slab_stairs", "walk onto slabs/stairs", "0.6-block step-up without jump; no correction", {}),
     ("surface_modifiers", "walk on ice/blue ice, slime, honey, soul sand, magma (sneaking)", "slip/bounce/slow per block; soul sand slow; magma hurts unless sneaking", {}),

@@ -236,7 +236,7 @@ subjects:
     status: adapter_authored_not_matrix_verified
     server_evidence:
       - crates/mc-core/src/item_motion.rs
-      - crates/mc-core/src/entity_motion.rs
+      - crates/mc-entity-motion/src/lib.rs
       - crates/mc-core/src/fluids.rs
       - crates/mc-core/src/fluid_ticks.rs
       - crates/mc-core/src/fluid_buckets.rs

@@ -119,7 +119,6 @@ pub mod entities;
 pub mod entity_controls;
 pub mod entity_life;
 pub mod entity_loot;
-pub mod entity_motion;
 mod entity_uuid;
 pub mod experience_orbs;
 pub mod explosion;
@@ -251,7 +250,7 @@ mod entity_life_tests;
 #[cfg(test)]
 mod entity_loot_tests;
 #[cfg(test)]
-mod entity_motion_tests;
+mod entity_motion_tick_tests;
 #[cfg(test)]
 mod entity_uuid_tests;
 #[cfg(test)]

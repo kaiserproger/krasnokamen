@@ -1450,11 +1450,12 @@ dimensions:
         - walk_move
         - read_world_state
         sources:
-        - crates/mc-core/src/entity_motion.rs
+        - crates/mc-entity-motion/src/lib.rs
         - crates/mc-core/src/tick/input/movement.rs
         - crates/mc-core/src/contact_hazards.rs
         unit_tests:
-        - crates/mc-core/src/entity_motion_tests.rs
+        - crates/mc-entity-motion/src/entity_motion_tests.rs
+        - crates/mc-core/src/entity_motion_tick_tests.rs
         - crates/mc-core/src/contact_hazards_tests.rs
         dims:
         - overworld
@@ -11630,13 +11631,14 @@ dimensions:
         - read_world_state
         sources:
         - crates/mc-core/src/item_motion.rs
-        - crates/mc-core/src/entity_motion.rs
+        - crates/mc-entity-motion/src/lib.rs
         - crates/mc-core/src/fluids.rs
         - crates/mc-core/src/fluid_ticks.rs
         - crates/mc-core/src/fluid_buckets.rs
         unit_tests:
         - crates/mc-core/src/item_motion_tests.rs
-        - crates/mc-core/src/entity_motion_tests.rs
+        - crates/mc-entity-motion/src/entity_motion_tests.rs
+        - crates/mc-core/src/entity_motion_tick_tests.rs
         - crates/mc-core/src/fluids_tests.rs
         dims:
         - overworld
@@ -18323,7 +18325,7 @@ dimensions:
         - crates/mc-core/src/commands_tests.rs
         - crates/mc-core/src/datapack_commands_tests.rs
         - crates/mc-core/src/dimensions_tests.rs
-        - crates/mc-core/src/entity_motion_tests.rs
+        - crates/mc-core/src/entity_motion_tick_tests.rs
         - crates/mc-core/src/input_log_tests.rs
         - crates/mc-core/src/native_checkpoint_tests.rs
         - crates/mc-core/src/replay_determinism_tests.rs
@@ -18489,7 +18491,7 @@ dimensions:
         - crates/mc-core/src/commands_tests.rs
         - crates/mc-core/src/composter_tests.rs
         - crates/mc-core/src/dimensions_tests.rs
-        - crates/mc-core/src/entity_motion_tests.rs
+        - crates/mc-core/src/entity_motion_tick_tests.rs
         - crates/mc-core/src/input_log_tests.rs
         - crates/mc-core/src/replay_determinism_tests.rs
         - crates/mc-core/src/sculk_tests.rs
@@ -24179,7 +24181,7 @@ dimensions:
         - crates/mc-core/src/build_precommit_tests.rs
         - crates/mc-core/src/command_execution_tests.rs
         - crates/mc-core/src/commands_tests.rs
-        - crates/mc-core/src/entity_motion_tests.rs
+        - crates/mc-core/src/entity_motion_tick_tests.rs
         - crates/mc-core/src/farming_tests.rs
         - crates/mc-core/src/fire_tests.rs
         - crates/mc-core/src/leaves_tests.rs
@@ -24408,7 +24410,7 @@ dimensions:
         - crates/mc-core/src/end_fight/tests.rs
         - crates/mc-core/src/ender_chest_tests.rs
         - crates/mc-core/src/enderman_tests.rs
-        - crates/mc-core/src/entity_motion_tests.rs
+        - crates/mc-core/src/entity_motion_tick_tests.rs
         - crates/mc-core/src/entity_phase_tests.rs
         - crates/mc-core/src/entity_prephase_tests.rs
         - crates/mc-core/src/entity_state_persistence_tests.rs
@@ -24889,7 +24891,7 @@ dimensions:
         - crates/mc-data/src/mob_behavior_26_1_2.rs
         unit_tests:
         - crates/mc-core/src/armor_stand_tests.rs
-        - crates/mc-core/src/entity_motion_tests.rs
+        - crates/mc-core/src/entity_motion_tick_tests.rs
         - crates/mc-core/src/mob_lanes_tests.rs
         - crates/mc-core/src/projectiles/flight_tests.rs
         - crates/mc-core/src/projectiles/flight_top100_h02_tests.rs
@@ -24973,7 +24975,7 @@ dimensions:
         - crates/mc-data/src/mob_behavior_26_1_2.rs
         unit_tests:
         - crates/mc-core/src/blueprint_tests.rs
-        - crates/mc-core/src/entity_motion_tests.rs
+        - crates/mc-core/src/entity_motion_tick_tests.rs
         - crates/mc-core/src/natural_spawn_breadth_tests.rs
         dims:
         - overworld
@@ -25399,7 +25401,7 @@ dimensions:
         unit_tests:
         - crates/mc-core/src/blueprint_tests.rs
         - crates/mc-core/src/dolphin_tests.rs
-        - crates/mc-core/src/entity_motion_tests.rs
+        - crates/mc-core/src/entity_motion_tick_tests.rs
         - crates/mc-core/src/natural_spawn_breadth_tests.rs
         dims:
         - overworld
@@ -25499,7 +25501,8 @@ dimensions:
         - crates/mc-core/src/entity_body_tests.rs
         - crates/mc-core/src/entity_loot_tests.rs
         - crates/mc-core/src/entity_motion_hint_tests.rs
-        - crates/mc-core/src/entity_motion_tests.rs
+        - crates/mc-core/src/entity_motion_tick_tests.rs
+        - crates/mc-entity-motion/src/entity_motion_tests.rs
         - crates/mc-core/src/entity_phase_tests.rs
         - crates/mc-core/src/entity_prephase_tests.rs
         - crates/mc-core/src/entity_state_persistence_tests.rs
@@ -26061,7 +26064,7 @@ dimensions:
         - crates/mc-core/src/hostile.rs
         - crates/mc-data/src/mob_behavior_26_1_2.rs
         unit_tests:
-        - crates/mc-core/src/entity_motion_tests.rs
+        - crates/mc-core/src/entity_motion_tick_tests.rs
         dims:
         - overworld
         - the_nether
@@ -27015,7 +27018,7 @@ dimensions:
         - crates/mc-core/src/command_selector_predicate_tests.rs
         - crates/mc-core/src/contact_hazards_tests.rs
         - crates/mc-core/src/core_checkpoint_custody_tests.rs
-        - crates/mc-core/src/entity_motion_tests.rs
+        - crates/mc-entity-motion/src/entity_motion_tests.rs
         - crates/mc-core/src/entity_phase_tests.rs
         - crates/mc-core/src/entity_prephase_tests.rs
         - crates/mc-core/src/natural_spawn_tests.rs
@@ -27407,7 +27410,7 @@ dimensions:
         - crates/mc-core/src/contact_hazards_tests.rs
         - crates/mc-core/src/core/motion_tests.rs
         - crates/mc-core/src/core_checkpoint_custody_tests.rs
-        - crates/mc-core/src/entity_motion_tests.rs
+        - crates/mc-entity-motion/src/entity_motion_tests.rs
         - crates/mc-core/src/entity_phase_tests.rs
         - crates/mc-core/src/entity_prephase_tests.rs
         - crates/mc-core/src/entity_state_persistence_tests.rs
@@ -27771,7 +27774,8 @@ dimensions:
         - crates/mc-core/src/blueprint_tests.rs
         - crates/mc-core/src/contact_hazards_tests.rs
         - crates/mc-core/src/enchantment_tick_tests.rs
-        - crates/mc-core/src/entity_motion_tests.rs
+        - crates/mc-core/src/entity_motion_tick_tests.rs
+        - crates/mc-entity-motion/src/entity_motion_tests.rs
         - crates/mc-core/src/entity_phase_tests.rs
         - crates/mc-core/src/entity_prephase_tests.rs
         - crates/mc-core/src/hostile_tests.rs
@@ -28648,7 +28652,7 @@ dimensions:
         - crates/mc-core/src/effects_tests.rs
         - crates/mc-core/src/entities_tests.rs
         - crates/mc-core/src/entity_loot_tests.rs
-        - crates/mc-core/src/entity_motion_tests.rs
+        - crates/mc-entity-motion/src/entity_motion_tests.rs
         - crates/mc-core/src/entity_phase_tests.rs
         - crates/mc-core/src/entity_prephase_tests.rs
         - crates/mc-core/src/interact_parity_tests.rs
@@ -37387,7 +37391,7 @@ scenarios:
     status: unit_only
     unit:
     - crates/mc-core/src/armor_stand_tests.rs
-    - crates/mc-core/src/entity_motion_tests.rs
+    - crates/mc-core/src/entity_motion_tick_tests.rs
     - crates/mc-core/src/mob_lanes_tests.rs
     - crates/mc-core/src/projectiles/flight_tests.rs
 - id: pw:block_place.banner/forge_krasnokamen_loader/adventure/the_end/easy/2/duplicate_login/pause_when_empty_resume/op_2
@@ -39516,7 +39520,8 @@ scenarios:
     status: unit_only
     unit:
     - crates/mc-core/src/item_motion_tests.rs
-    - crates/mc-core/src/entity_motion_tests.rs
+    - crates/mc-entity-motion/src/entity_motion_tests.rs
+    - crates/mc-core/src/entity_motion_tick_tests.rs
     - crates/mc-core/src/fluids_tests.rs
 - id: pw:combat.crossbow/vanilla_java_26_1_2/adventure/the_end/normal/1/normal/clean_restart_mid_action/non_op_0
   cell: combat.crossbow/vanilla_java_26_1_2/adventure/the_end/normal/1/normal/clean_restart_mid_action/non_op_0
@@ -42411,7 +42416,7 @@ scenarios:
     status: unit_only
     unit:
     - crates/mc-core/src/blueprint_tests.rs
-    - crates/mc-core/src/entity_motion_tests.rs
+    - crates/mc-core/src/entity_motion_tick_tests.rs
     - crates/mc-core/src/natural_spawn_breadth_tests.rs
 - id: pw:fluids.infinite_water_source/fabric_krasnokamen_loader/adventure/overworld/easy/1/slow_reader_backpressure/steady/op_1
   cell: fluids.infinite_water_source/fabric_krasnokamen_loader/adventure/overworld/easy/1/slow_reader_backpressure/steady/op_1
@@ -52462,7 +52467,8 @@ scenarios:
     e2e:
     - m94-07/07a-route-deep-water
     unit:
-    - crates/mc-core/src/entity_motion_tests.rs
+    - crates/mc-entity-motion/src/entity_motion_tests.rs
+    - crates/mc-core/src/entity_motion_tick_tests.rs
     - crates/mc-core/src/contact_hazards_tests.rs
 - id: bl:movement.step_up_slab_stairs/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0
   cell: movement.step_up_slab_stairs/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0
@@ -65116,7 +65122,7 @@ scenarios:
     unit:
     - crates/mc-core/src/blueprint_tests.rs
     - crates/mc-core/src/dolphin_tests.rs
-    - crates/mc-core/src/entity_motion_tests.rs
+    - crates/mc-core/src/entity_motion_tick_tests.rs
     - crates/mc-core/src/natural_spawn_breadth_tests.rs
 - id: bl:mobs.copper_golem/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/op_2
   cell: mobs.copper_golem/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/op_2
@@ -65575,7 +65581,7 @@ scenarios:
   existing_coverage:
     status: unit_only
     unit:
-    - crates/mc-core/src/entity_motion_tests.rs
+    - crates/mc-core/src/entity_motion_tick_tests.rs
 - id: bl:mobs.ghast/vanilla_java_26_1_2/survival/the_nether/normal/1/normal/steady/op_2
   cell: mobs.ghast/vanilla_java_26_1_2/survival/the_nether/normal/1/normal/steady/op_2
   origin: baseline
@@ -66591,7 +66597,7 @@ scenarios:
     - crates/mc-core/src/contact_hazards_tests.rs
     - crates/mc-core/src/core/motion_tests.rs
     - crates/mc-core/src/core_checkpoint_custody_tests.rs
-    - crates/mc-core/src/entity_motion_tests.rs
+    - crates/mc-entity-motion/src/entity_motion_tests.rs
 - id: bl:mobs.shulker/vanilla_java_26_1_2/survival/the_end/normal/1/normal/steady/op_2
   cell: mobs.shulker/vanilla_java_26_1_2/survival/the_end/normal/1/normal/steady/op_2
   origin: baseline
@@ -66855,7 +66861,7 @@ scenarios:
     - crates/mc-core/src/blueprint_tests.rs
     - crates/mc-core/src/contact_hazards_tests.rs
     - crates/mc-core/src/enchantment_tick_tests.rs
-    - crates/mc-core/src/entity_motion_tests.rs
+    - crates/mc-core/src/entity_motion_tick_tests.rs
 - id: bl:mobs.squid/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/op_2
   cell: mobs.squid/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/op_2
   origin: baseline

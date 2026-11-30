@@ -111,7 +111,7 @@ pub(in crate::tick) fn early_entity_rest(
         let aggressive = (blueprint.capabilities.hop_lift_per_size > 0.0
             || view.entities.row(slot).loot.slime_size.unwrap_or(1) > 1)
             && view.hostile.targets.contains_key(&body.id);
-        if crate::entity_motion::hop_due(
+        if mc_entity_motion::hop_due(
             body.id.0,
             view.tick,
             blueprint.capabilities.hop_delay_scale.max(1),
@@ -206,9 +206,9 @@ fn idle_rest_proved(view: &PrepView, slot: EntitySlot, flags: u16) -> bool {
     };
     // The slime driver steers through `wander_heading`; `wander` is the same
     // walker's next step, and between hops the hop block leaves the horizontal
-    // velocity alone (entity_motion.rs), so a non-zero `wander` here is exactly
+    // velocity alone (`mc_entity_motion::step`), so a non-zero `wander` here is exactly
     // a non-zero horizontal drive.
-    if crate::entity_motion::wander(
+    if mc_entity_motion::wander(
         body.movement,
         body.id.0,
         view.tick,
@@ -253,7 +253,7 @@ pub(in crate::tick) fn idle_wander_motion_unchanged(view: &PrepView, slot: Entit
     REST_PHYSICS_PROOFS.with(|runs| runs.set(runs.get() + 1));
     let body = &view.bodies[slot.0 as usize];
     let row = view.entities.row(slot);
-    if crate::entity_motion::wander(body.movement, body.id.0, view.tick, row.speed) != [0.0; 3] {
+    if mc_entity_motion::wander(body.movement, body.id.0, view.tick, row.speed) != [0.0; 3] {
         return false;
     }
     let pos = view.positions[slot.0 as usize];
@@ -283,8 +283,8 @@ pub(in crate::tick) fn idle_wander_motion_unchanged(view: &PrepView, slot: Entit
     };
     let effects =
         (view.entities.motion_flags(slot) & MOTION_EFFECTS != 0).then_some(&row.active_effects);
-    let result = crate::entity_motion::step(
-        crate::entity_motion::MotionInput {
+    let result = mc_entity_motion::step(
+        mc_entity_motion::MotionInput {
             body: physics_body,
             movement: body.movement,
             drive: [0.0; 3],

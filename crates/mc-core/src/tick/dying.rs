@@ -74,8 +74,8 @@ fn fall(state: &mut TickState, slot: EntitySlot) {
         block_at: &|x, y, z| reader.block_at(x, y, z),
         registry: &state.registry,
     };
-    let result = crate::entity_motion::step(
-        crate::entity_motion::MotionInput {
+    let result = mc_entity_motion::step(
+        mc_entity_motion::MotionInput {
             body: mc_physics::EntityBody {
                 position: mc_physics::Vec3::new(pos[0], pos[1], pos[2]),
                 velocity: mc_physics::Vec3::new(vel[0], vel[1], vel[2]),
