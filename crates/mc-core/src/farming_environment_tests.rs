@@ -159,7 +159,7 @@ fn gap_mature_stems_require_soil_and_growth_roll() {
     put(&mut state, at.x, at.y, at.z, stem);
     assert!(crate::plants::random_growth(&state, at, stem, 1).is_none());
     let air = state.registry.states.air;
-    for side in crate::plants::horizontal(at) {
+    for side in mc_plants::neighbors::horizontal(at) {
         put(&mut state, side.x, side.y - 1, side.z, air);
     }
     assert!(crate::plants::random_growth(&state, at, stem, 0).is_none());

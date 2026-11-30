@@ -216,7 +216,7 @@ pub(crate) fn supported(
         return false;
     }
     let mut supports = 0;
-    for side in crate::plants::horizontal(at) {
+    for side in mc_plants::neighbors::horizontal(at) {
         let Some(path) = native_path(state, side) else {
             return true;
         };
@@ -250,7 +250,7 @@ pub(crate) fn connections(
     if native_path(state, at)? != "chorus_plant" {
         return None;
     }
-    let positions = crate::plants::neighbours(at);
+    let positions = mc_plants::neighbors::neighbours(at);
     let names = ["west", "east", "north", "south", "down", "up"];
     let mut props = [("", "false"); 6];
     for i in 0..6 {

@@ -10,6 +10,7 @@ use rustc_hash::FxHashMap;
 use crate::boundary::BlockPos;
 use crate::tick::TickState;
 use mc_domain::EntityId;
+use mc_plants::neighbors::{horizontal, neighbours};
 
 #[path = "plants_growth.rs"]
 mod growth;
@@ -396,27 +397,6 @@ pub(crate) fn can_stand(state: &TickState, id: u32, at: BlockPos) -> bool {
         }
         _ => true,
     }
-}
-
-pub(crate) fn horizontal(at: BlockPos) -> [BlockPos; 4] {
-    [
-        BlockPos { x: at.x - 1, ..at },
-        BlockPos { x: at.x + 1, ..at },
-        BlockPos { z: at.z - 1, ..at },
-        BlockPos { z: at.z + 1, ..at },
-    ]
-}
-
-pub(crate) fn neighbours(at: BlockPos) -> [BlockPos; 6] {
-    let [a, b, c, d] = horizontal(at);
-    [
-        a,
-        b,
-        c,
-        d,
-        BlockPos { y: at.y - 1, ..at },
-        BlockPos { y: at.y + 1, ..at },
-    ]
 }
 
 /// Called for each settled block write; cascades through unsupported columns.

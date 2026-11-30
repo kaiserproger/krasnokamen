@@ -607,7 +607,7 @@ pub(crate) fn respawn_player(
             position,
             state: next,
         });
-        for cell in crate::plants::neighbours(position) {
+        for cell in mc_plants::neighbors::neighbours(position) {
             crate::redstone::schedule_cell(state, cell, 1, 0);
         }
     }

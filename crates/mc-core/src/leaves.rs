@@ -28,7 +28,7 @@ pub(crate) fn schedule(state: &mut TickState, at: BlockPos, id: u32) {
 /// `None` means an unloaded neighbour, never unsupported foliage.
 pub(crate) fn distance(state: &TickState, at: BlockPos) -> Option<u8> {
     let mut distance = 7;
-    for pos in crate::plants::neighbours(at) {
+    for pos in mc_plants::neighbors::neighbours(at) {
         let geometry = state.dimension.geometry();
         if !(geometry.min_y()..geometry.max_y()).contains(&pos.y) {
             continue;
@@ -78,7 +78,7 @@ pub(crate) fn scheduled(
         state.world.set_block(at.x, at.y, at.z, new);
         writes.retain(|(pos, _)| *pos != at);
         writes.push((at, new));
-        for pos in crate::plants::neighbours(at) {
+        for pos in mc_plants::neighbors::neighbours(at) {
             if let Some(id) = state.world.block_at(pos.x, pos.y, pos.z) {
                 schedule(state, pos, id);
             }
