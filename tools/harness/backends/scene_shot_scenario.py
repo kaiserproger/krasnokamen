@@ -129,6 +129,7 @@ NAMED_FIXTURES = {
     "native-village-late-job": "village_late_job_scene.json",
     "native-village-distant-job": "village_distant_job_scene.json",
     "native-village-deep-water": "village_deep_water_scene.json",
+    "native-village-baby-water": "village_baby_water_scene.json",
     "native-village-mob-doors": "village_mob_doors_scene.json",
     "native-village-after-hours-job": "village_after_hours_job_scene.json",
     "native-village-breeding": "village_breeding_scene.json",
