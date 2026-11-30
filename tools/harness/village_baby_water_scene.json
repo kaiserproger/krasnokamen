@@ -1,0 +1,338 @@
+{
+  "seed": 100,
+  "server_view_distance": 6,
+  "steps": [
+    {
+      "wait_play": true
+    },
+    {
+      "cmd": "gamemode creative"
+    },
+    {
+      "tp": [
+        1006.5,
+        207,
+        1008.5,
+        180,
+        38
+      ]
+    },
+    {
+      "wait_ticks": 100
+    },
+    {
+      "cmd": "gamerule advance_time false"
+    },
+    {
+      "cmd": "gamerule spawn_mobs false"
+    },
+    {
+      "cmd": "gamerule random_tick_speed 0"
+    },
+    {
+      "cmd": "time set 18000"
+    },
+    {
+      "cmd": "fill 998 199 998 1022 199 1010 minecraft:stone"
+    },
+    {
+      "cmd": "setblock 1013 203 1008 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1009 199 1002 1017 199 1002 minecraft:sea_lantern"
+    },
+    {
+      "cmd": "fill 1000 203 1000 1004 203 1004 minecraft:oak_planks"
+    },
+    {
+      "cmd": "fill 1000 200 1000 1004 202 1000 minecraft:cobblestone"
+    },
+    {
+      "cmd": "fill 1000 200 1004 1004 202 1004 minecraft:cobblestone"
+    },
+    {
+      "cmd": "fill 1000 200 1000 1000 202 1004 minecraft:cobblestone"
+    },
+    {
+      "cmd": "fill 1004 200 1000 1004 202 1004 minecraft:cobblestone"
+    },
+    {
+      "cmd": "setblock 1004 200 1002 minecraft:oak_door[facing=west,half=lower,hinge=left,open=false]"
+    },
+    {
+      "cmd": "setblock 1004 201 1002 minecraft:oak_door[facing=west,half=upper,hinge=left,open=false]"
+    },
+    {
+      "cmd": "setblock 1001 200 1002 minecraft:red_bed[facing=east,part=foot,occupied=false]"
+    },
+    {
+      "cmd": "setblock 1002 200 1002 minecraft:red_bed[facing=east,part=head,occupied=false]"
+    },
+    {
+      "cmd": "fill 1005 200 1001 1021 203 1001 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1005 200 1003 1021 203 1003 minecraft:glass"
+    },
+    {
+      "cmd": "fill 1021 200 1002 1021 203 1002 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1009 202 1002 1013 202 1002 minecraft:glass"
+    },
+    {
+      "cmd": "fill 1008 200 1002 1008 201 1002 minecraft:oak_wall_sign[facing=south,waterlogged=false]"
+    },
+    {
+      "cmd": "fill 1014 200 1002 1014 201 1002 minecraft:oak_wall_sign[facing=south,waterlogged=false]"
+    },
+    {
+      "tp": [
+        1006.5,
+        200,
+        1006.5,
+        180,
+        0
+      ]
+    },
+    {
+      "cmd": "settlement create fordqa 32"
+    },
+    {
+      "cmd": "say ford_created"
+    },
+    {
+      "wait_chat": "ford_created"
+    },
+    {
+      "cmd": "settlement building certify house 1000 199 1000 1004 203 1004"
+    },
+    {
+      "cmd": "summon minecraft:villager 1003.5 200 1002.5 {Tags:[\"fordqa_subject\"]}"
+    },
+    {
+      "cmd": "settlement bind fordqa"
+    },
+    {
+      "wait_chat": "to fordqa."
+    },
+    {
+      "wait_ticks": 160
+    },
+    {
+      "assert_entities": {
+        "name": "bound_resident_has_home",
+        "args": {
+          "radius": 32
+        },
+        "entity_type": "minecraft:villager",
+        "baby": false,
+        "sleeping": true,
+        "box": [
+          1000,
+          199,
+          1000,
+          1004,
+          202,
+          1004
+        ],
+        "min": 1
+      }
+    },
+    {
+      "cmd": "time set 6000"
+    },
+    {
+      "wait_ticks": 30
+    },
+    {
+      "cmd": "data merge entity @e[type=minecraft:villager,tag=fordqa_subject,limit=1] {Age:-24000}"
+    },
+    {
+      "cmd": "tp @e[type=minecraft:villager,tag=fordqa_subject,limit=1] 1017.5 200 1002.5"
+    },
+    {
+      "wait_ticks": 5
+    },
+    {
+      "assert_entities": {
+        "name": "baby_starts_on_bank_dry",
+        "args": {
+          "radius": 32
+        },
+        "entity_type": "minecraft:villager",
+        "baby": true,
+        "box": [
+          1015,
+          199.95,
+          1002,
+          1020.99,
+          200.1,
+          1003
+        ],
+        "min": 1
+      }
+    },
+    {
+      "cmd": "time set 18000"
+    },
+    {
+      "wait_ticks": 240
+    },
+    {
+      "assert_entities": {
+        "name": "baby_walks_home_over_dry_floor",
+        "args": {
+          "radius": 32
+        },
+        "entity_type": "minecraft:villager",
+        "baby": true,
+        "sleeping": true,
+        "box": [
+          1000,
+          199,
+          1000,
+          1004,
+          202,
+          1004
+        ],
+        "min": 1
+      }
+    },
+    {
+      "cmd": "time set 6000"
+    },
+    {
+      "wait_ticks": 30
+    },
+    {
+      "cmd": "fill 1009 200 1002 1013 201 1002 minecraft:water"
+    },
+    {
+      "tp": [
+        1013.5,
+        204,
+        1008.5,
+        180,
+        28
+      ]
+    },
+    {
+      "assert_block": {
+        "name": "pond_floor_water",
+        "args": {
+          "x": 1012,
+          "y": 200,
+          "z": 1002
+        },
+        "expect": "minecraft:water"
+      }
+    },
+    {
+      "assert_block": {
+        "name": "pond_upper_water",
+        "args": {
+          "x": 1012,
+          "y": 201,
+          "z": 1002
+        },
+        "expect": "minecraft:water"
+      }
+    },
+    {
+      "cmd": "tp @e[type=minecraft:villager,tag=fordqa_subject,limit=1] 1017.5 200 1002.5"
+    },
+    {
+      "wait_ticks": 3
+    },
+    {
+      "assert_entities": {
+        "name": "baby_starts_on_bank",
+        "args": {
+          "radius": 32
+        },
+        "entity_type": "minecraft:villager",
+        "baby": true,
+        "box": [
+          1015,
+          199.95,
+          1002,
+          1020.99,
+          200.1,
+          1003
+        ],
+        "min": 1
+      }
+    },
+    {
+      "cmd": "time set 18000"
+    },
+    {
+      "wait_ticks": 90
+    },
+    {
+      "shot": "baby-pond-route"
+    },
+    {
+      "assert_block": {
+        "name": "bank_floor_cell_dry",
+        "args": {
+          "x": 1015,
+          "y": 200,
+          "z": 1002
+        },
+        "expect": "minecraft:air"
+      }
+    },
+    {
+      "assert_block": {
+        "name": "bank_upper_cell_dry",
+        "args": {
+          "x": 1015,
+          "y": 201,
+          "z": 1002
+        },
+        "expect": "minecraft:air"
+      }
+    },
+    {
+      "assert_entities": {
+        "name": "baby_avoids_pond_floor",
+        "args": {
+          "radius": 32
+        },
+        "entity_type": "minecraft:villager",
+        "baby": true,
+        "box": [
+          1009,
+          199.95,
+          1002,
+          1013.99,
+          201.05,
+          1003
+        ],
+        "min": 0,
+        "max": 0
+      }
+    },
+    {
+      "assert_entities": {
+        "name": "same_baby_remains_on_dry_bank",
+        "args": {
+          "radius": 32
+        },
+        "entity_type": "minecraft:villager",
+        "baby": true,
+        "box": [
+          1014,
+          199.95,
+          1002,
+          1020.99,
+          200.1,
+          1003
+        ],
+        "min": 1
+      }
+    }
+  ]
+}
