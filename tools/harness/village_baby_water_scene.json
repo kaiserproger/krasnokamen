@@ -152,11 +152,15 @@
       "cmd": "tp @e[type=minecraft:villager,tag=fordqa_subject,limit=1] 1017.5 200 1002.5"
     },
     {
-      "wait_ticks": 5
+      "cmd": "say fordqa_dry_bank_teleport_processed"
+    },
+    {
+      "wait_chat": "fordqa_dry_bank_teleport_processed"
     },
     {
       "assert_entities": {
         "name": "baby_starts_on_bank_dry",
+        "wait_seconds": 10,
         "args": {
           "radius": 32
         },
@@ -243,11 +247,15 @@
       "cmd": "tp @e[type=minecraft:villager,tag=fordqa_subject,limit=1] 1017.5 200 1002.5"
     },
     {
-      "wait_ticks": 3
+      "cmd": "say fordqa_flooded_bank_teleport_processed"
+    },
+    {
+      "wait_chat": "fordqa_flooded_bank_teleport_processed"
     },
     {
       "assert_entities": {
         "name": "baby_starts_on_bank",
+        "wait_seconds": 10,
         "args": {
           "radius": 32
         },
