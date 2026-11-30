@@ -1,0 +1,168 @@
+{
+  "id": "BATTLE-CAVALRY-HORSE-YAW-SWAY",
+  "verdict": "promoted",
+  "fix_commit": "patch:9e2ddbbe7e249b0b94c1fc538ac713a20d6cec271eb5d6d73ca645d0b2f3b4e7",
+  "fix_commit_full": "patch:9e2ddbbe7e249b0b94c1fc538ac713a20d6cec271eb5d6d73ca645d0b2f3b4e7",
+  "promoted_at": "2026-11-30T09:53:05+00:00",
+  "tree_head": "39476a1e02c19d8a178ef7c0b93824453ea57031",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "400764eb62321ec7c7382277ff7f23a5360b8852e8c2ba2603ffdb8e7e53cef8",
+  "control_tree_head": "39476a1e02c19d8a178ef7c0b93824453ea57031",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "9e2ddbbe7e249b0b94c1fc538ac713a20d6cec271eb5d6d73ca645d0b2f3b4e7",
+  "reversed_files": [
+    "crates/mc-core/src/battle/cavalry.rs",
+    "crates/mc-core/src/battle/ground.rs",
+    "crates/mc-core/src/entity_motion.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:battle::cavalry::tests::horse_1035_flank_does_not_reopen_the_outside_leg": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/battle/cavalry_tests.rs",
+        "line": 584,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "cargo:mc-core:tick::entity_phase::step::tests::battle_mount_wire_replay_2171": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/tick/entity_phase/step_tests.rs",
+        "line": 197,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "cargo:mc-core:battle::ground::tests::horse_keeps_its_new_detour_along_a_terrace": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/battle/ground_tests.rs",
+        "line": 386,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "cargo:mc-core:tick::entity_phase::step::tests::battle_mount_wire_replay_1139": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/tick/entity_phase/step_tests.rs",
+        "line": 197,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "cargo:mc-core:tick::entity_phase::step::tests::battle_mount_wire_replay_63": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/tick/entity_phase/step_tests.rs",
+        "line": 197,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "cargo:mc-core:tick::entity_phase::step::tests::battle_mount_wire_replay_2173": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/tick/entity_phase/step_tests.rs",
+        "line": 197,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "cargo:mc-core:battle::cavalry::tests::horse_keeps_its_run_out_when_the_combat_target_drops_or_swaps": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/battle/cavalry_tests.rs",
+        "line": 300,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "harness:battle-cavalry-yaw:native-battle-cavalry-yaw": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-battle-cavalry-yaw --client native --windowed exited 1; see /run/media/kaiserroman/games/solaris-work/wt/CavalrySwayFinal/.analysis/validation/20261130T093837-ledger-promote-5vcaz9jp/regressions-client-6.log",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/CavalrySwayFinal/.analysis/validation/20261130T093837-ledger-promote-5vcaz9jp/client-artifacts/20261130T094327-native-battle-cavalry-yaw-ppss37gq/result.json",
+      "assertion": {
+        "name": "no_fast_continuing_body_yaw_sway"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:battle::cavalry::tests::horse_1035_flank_does_not_reopen_the_outside_leg": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:tick::entity_phase::step::tests::battle_mount_wire_replay_2171": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:battle::ground::tests::horse_keeps_its_new_detour_along_a_terrace": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:tick::entity_phase::step::tests::battle_mount_wire_replay_1139": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:tick::entity_phase::step::tests::battle_mount_wire_replay_63": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:tick::entity_phase::step::tests::battle_mount_wire_replay_2173": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:battle::cavalry::tests::horse_keeps_its_run_out_when_the_combat_target_drops_or_swaps": {
+      "state": "green",
+      "detail": ""
+    },
+    "harness:battle-cavalry-yaw:native-battle-cavalry-yaw": {
+      "state": "green",
+      "detail": "",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/CavalrySwayFinal/.analysis/validation/20261130T093837-ledger-promote-5vcaz9jp/client-artifacts/20261130T094842-native-battle-cavalry-yaw-iehpvx34/result.json"
+    }
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/CavalrySwayFinal/.analysis/validation/20261130T093056-native-battle-cavalry-yaw-mocwcquo/result.json",
+    "tree_head": "39476a1e02c19d8a178ef7c0b93824453ea57031",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "1e23610a4bb6ccb80c4a28c060daf9457494dc899c66ffa87bf0e445f60514e2",
+    "covers": [
+      "harness:battle-cavalry-yaw:native-battle-cavalry-yaw"
+    ],
+    "profile": "battle-cavalry-yaw"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11228,
+      "after": 11228,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/CavalrySwayFinal/.analysis/validation/20261130T093837-ledger-promote-5vcaz9jp"
+}
