@@ -318,8 +318,8 @@ pub(crate) enum Mover<'a> {
     /// ([`super::ground::deflect_mounted`]).
     Mounted {
         escape: &'a mut Option<super::ground::Escape>,
-        /// Withdrawal keeps the original escape heading so riders can climb
-        /// out of narrow gullies instead of committing to each side step.
+        /// Advancing horses retain any bypass; withdrawing horses keep
+        /// purely lateral steps temporary so they can climb out of gullies.
         keep_bypass: bool,
     },
 }

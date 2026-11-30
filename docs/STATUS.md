@@ -63,8 +63,12 @@ fixed ledger rows that point to a promotion with a real-client receipt
 
 Battle mounts with no look target take their yaw from the steering drive on
 horizontally clipped steps instead of turning toward the surviving velocity
-axis. **Tested** in four seed-935 motion replays at the original packet cadence;
-the [real-client row](bugs/rows/BATTLE-CAVALRY-HORSE-YAW-SWAY.toml) remains open.
+axis. **Tested** in four seed-935 motion replays at the original packet cadence.
+Late retreat replays also keep moving without oscillating between terrain
+bypasses (14 original sway windows across three stretches), and a slow horse
+dresses its moving slot without crossing the file on every tick. The
+[real-client row](bugs/rows/BATTLE-CAVALRY-HORSE-YAW-SWAY.toml) remains open
+pending independent QA of the residual fixes.
 
 Settlement charcoal for House torches is tested through native furnace cooking,
 collection into village storage, and funding the unchanged House bill. The
