@@ -257,7 +257,7 @@ solaris content import --version 26.3 --download
 solaris --config example.toml
 ```
 
-Then connect a Minecraft Java client (26.1.2 to 26.3) to `127.0.0.1:25565`.
+Then connect a Minecraft Java 26.3 client to `127.0.0.1:25565`.
 
 The first start creates an empty `plugins/` directory next to the config. Stop
 the server, then install the RC5 default plugins into it from the pinned commit
