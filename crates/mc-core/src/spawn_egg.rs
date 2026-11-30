@@ -227,7 +227,7 @@ pub(crate) fn use_on(
     if crate::tick::held_debit_below_floor(state, actor, hand, 1) {
         return true;
     }
-    let custom_name = stack.custom_name.as_deref().map(str::to_owned);
+    let custom_name = stack.custom_name_value();
     let id = state.spawn_mob(type_id, pos, health);
     if let Some(name) = custom_name {
         let slot = state.entities.slot_of(id).expect("spawned egg mob");

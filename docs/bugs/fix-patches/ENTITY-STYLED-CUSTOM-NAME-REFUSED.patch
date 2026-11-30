@@ -1,0 +1,32 @@
+diff --git a/crates/mc-core/src/command_summon.rs b/crates/mc-core/src/command_summon.rs
+index 1914e8325..83527edf5 100644
+--- a/crates/mc-core/src/command_summon.rs
++++ b/crates/mc-core/src/command_summon.rs
+@@ -648,20 +649,14 @@ fn authored_fields(
+                 }
+                 Tag::Compound(normalized)
+             }
++            // Keep the previous canonical form for an unstyled literal.
++            // Other components reach the name decoder intact.
+             "CustomName" => match value {
+-                Tag::String(_) => value.clone(),
+-                Tag::Compound(component)
+-                    if component.len() == 1
+-                        && component[0].0 == "text"
+-                        && matches!(component[0].1, Tag::String(_)) =>
+-                {
+-                    component[0].1.clone()
+-                }
+-                _ => {
+-                    return Err(error(
+-                        "Unsupported CustomName text component: expected literal string or {text:string}",
+-                    ));
+-                }
++                Tag::Compound(fields) => match fields.as_slice() {
++                    [(key, literal @ Tag::String(_))] if key == "text" => literal.clone(),
++                    _ => value.clone(),
++                },
++                _ => value.clone(),
+             },
+             "Type" => {
+                 if !matches!(value, Tag::String(_)) {

@@ -16,27 +16,15 @@ pub(crate) struct ConsoleState {
     drained: std::sync::atomic::AtomicU64,
     ready: tokio::sync::Notify,
     pub(crate) running: std::sync::atomic::AtomicBool,
-    language: std::collections::HashMap<String, String>,
+    language: Arc<std::collections::HashMap<String, String>>,
 }
 
 impl ConsoleState {
-    pub(crate) fn load(root: &std::path::Path) -> anyhow::Result<Self> {
-        // Embedded registry data (`mc_data::krasnokamen_required_data`) has no
-        // directory and no language file; console feedback keeps raw keys.
-        if !root.is_dir() {
-            return Ok(Self::default());
-        }
-        let path = root.join("assets/minecraft/lang/en_us.json");
-        let bytes = std::fs::read(&path).map_err(|error| {
-            anyhow::anyhow!(
-                "cannot read {}: {error}; reimport vanilla content",
-                path.display()
-            )
-        })?;
-        Ok(Self {
-            language: serde_json::from_slice(&bytes)?,
+    pub(crate) fn new(language: Arc<std::collections::HashMap<String, String>>) -> Self {
+        Self {
+            language,
             ..Self::default()
-        })
+        }
     }
 
     pub(crate) fn feedback(&self, message: &str) {
@@ -232,98 +220,23 @@ pub(crate) fn print_line(message: &str) {
     let _ = stdout.flush();
 }
 
-fn component_text(
-    component: &mc_nbt::Tag,
-    language: &std::collections::HashMap<String, String>,
-) -> String {
-    use mc_nbt::Tag;
-    match component {
-        Tag::String(text) => text.clone(),
-        Tag::List(list) => list
-            .elements
-            .iter()
-            .map(|value| component_text(value, language))
-            .collect(),
-        Tag::Compound(fields) => {
-            let field = |key: &str| {
-                fields
-                    .iter()
-                    .find(|(name, _)| name == key)
-                    .map(|(_, value)| value)
-            };
-            let mut text = if let Some(text) = field("text") {
-                component_text(text, language)
-            } else if let Some(Tag::String(key)) = field("translate") {
-                let fallback = match field("fallback") {
-                    Some(Tag::String(value)) => value.as_str(),
-                    _ => key,
-                };
-                let template = language.get(key).map_or(fallback, String::as_str);
-                let args = match field("with") {
-                    Some(Tag::List(args)) => args
-                        .elements
-                        .iter()
-                        .map(|arg| component_text(arg, language))
-                        .collect::<Vec<_>>(),
-                    _ => Vec::new(),
-                };
-                let mut rendered = String::new();
-                let mut rest = template;
-                let mut next = 0usize;
-                while let Some(index) = rest.find('%') {
-                    rendered.push_str(&rest[..index]);
-                    rest = &rest[index + 1..];
-                    if let Some(suffix) = rest.strip_prefix('%') {
-                        rendered.push('%');
-                        rest = suffix;
-                    } else if let Some(suffix) = rest.strip_prefix('s') {
-                        if let Some(arg) = args.get(next) {
-                            rendered.push_str(arg);
-                        }
-                        next += 1;
-                        rest = suffix;
-                    } else {
-                        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
-                        if digits > 0 && rest[digits..].starts_with("$s") {
-                            if let Ok(index) = rest[..digits].parse::<usize>()
-                                && let Some(arg) =
-                                    index.checked_sub(1).and_then(|index| args.get(index))
-                            {
-                                rendered.push_str(arg);
-                            }
-                            rest = &rest[digits + 2..];
-                        } else {
-                            rendered.push('%');
-                        }
-                    }
-                }
-                rendered.push_str(rest);
-                rendered
-            } else {
-                String::new()
-            };
-            if let Some(extra) = field("extra") {
-                text.push_str(&component_text(extra, language));
-            }
-            text
-        }
-        _ => String::new(),
-    }
-}
-
 pub(crate) fn output(state: &ConsoleState, changes: &[PlayerChange]) {
+    use mc_data::text_component::component_text;
+
     for change in changes {
         match change {
             PlayerChange::Chat { message, .. } => state.feedback(message),
-            PlayerChange::StyledChat { content, .. } => {
-                state.feedback(&component_text(content, &state.language))
-            }
             PlayerChange::Disconnect { reason, .. } => state.feedback(reason),
-            PlayerChange::Title(
+            PlayerChange::StyledChat { content, .. }
+            | PlayerChange::Title(
                 mc_core::boundary::TitleChange::Title(content)
                 | mc_core::boundary::TitleChange::Subtitle(content)
                 | mc_core::boundary::TitleChange::ActionBar(content),
-            ) => state.feedback(&component_text(content, &state.language)),
+            ) => {
+                if let Some(text) = component_text(content, Some(&state.language)) {
+                    state.feedback(&text);
+                }
+            }
             // The reliable outbox folds a long run of text lines into one burst.
             PlayerChange::TextBurst { lines } => output(state, lines),
             _ => {}

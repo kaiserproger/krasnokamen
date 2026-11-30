@@ -729,7 +729,8 @@ pub struct EntityAppearance {
     pub stinger_count: i32,
     /// Player absorption hearts; other living entities do not expose this accessor.
     pub absorption: f32,
-    pub custom_name: Option<String>,
+    /// Vanilla `CustomName`: the display text plus any styled component.
+    pub custom_name: Option<mc_data::Name>,
     /// Vanilla `CustomNameVisible` / Entity.DATA_CUSTOM_NAME_VISIBLE.
     pub custom_name_visible: bool,
     /// Type-specific values the client needs (variant, color, profession,

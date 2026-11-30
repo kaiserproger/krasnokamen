@@ -115,7 +115,7 @@ pub(crate) fn appearance_from_vanilla_entity(
     }
     for (key, tag) in &record.extra_fields {
         match (key.as_str(), tag) {
-            ("CustomName", mc_nbt::Tag::String(name)) => image.custom_name = Some(name.clone()),
+            ("CustomName", _) => image.custom_name = mc_data::Name::from_nbt(tag),
             ("CustomNameVisible", mc_nbt::Tag::Byte(value)) => {
                 image.custom_name_visible = *value != 0;
             }
@@ -547,7 +547,7 @@ pub(super) fn entity_capture_record(
         .expect("live entity equipment satisfies persistence invariants"),
     );
     if let Some(name) = &row.appearance.custom_name {
-        extra_fields.push(("CustomName".into(), mc_nbt::Tag::String(name.clone())));
+        extra_fields.push(("CustomName".into(), name.to_nbt()));
     }
     extra_fields.push((
         "CustomNameVisible".into(),

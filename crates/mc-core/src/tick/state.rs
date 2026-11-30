@@ -236,7 +236,9 @@ impl TickState {
             // The traced source is the trace file, not the player.
             trace.on_message(&match &change {
                 PlayerChange::Chat { message } => message.clone(),
-                PlayerChange::StyledChat { content } => crate::command_debug::plain(content),
+                PlayerChange::StyledChat { content } => {
+                    mc_data::text_component::debug_text(content)
+                }
                 _ => String::new(),
             });
             return;

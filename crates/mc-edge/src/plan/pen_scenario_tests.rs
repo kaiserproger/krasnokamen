@@ -879,7 +879,7 @@ fn rename_step(
     out: &mut TickOutput,
 ) {
     let mut appearance = (*store.row(slot).appearance).clone();
-    appearance.custom_name = Some(name.to_owned());
+    appearance.custom_name = Some(mc_data::Name::plain(name));
     store.row_mut(slot).appearance = Arc::new(appearance);
     let snapshot = Arc::get_mut(&mut out.snapshot).expect("sole snapshot owner");
     snapshot.tick += 1;

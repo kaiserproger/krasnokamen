@@ -995,7 +995,12 @@ fn copper_oxidation_statue_keeps_facing_pose_name_and_checkpoint() {
             next_weather: 0,
         },
     )));
-    Arc::make_mut(&mut state.entities.row_mut(slot).appearance).custom_name = Some("Sorter".into());
+    let styled = mc_nbt::Tag::Compound(vec![
+        ("text".into(), mc_nbt::Tag::String("Sorter".into())),
+        ("color".into(), mc_nbt::Tag::String("red".into())),
+    ]);
+    Arc::make_mut(&mut state.entities.row_mut(slot).appearance).custom_name =
+        mc_data::Name::from_nbt(&styled);
     let mut writes = Vec::new();
     crate::copper_golem::tick(&mut state, &mut writes);
     assert!(state.entities.slot_of(id).is_none());
@@ -1063,6 +1068,16 @@ fn copper_oxidation_statue_keeps_facing_pose_name_and_checkpoint() {
             .custom_name
             .as_deref(),
         Some("Sorter")
+    );
+    assert_eq!(
+        restored
+            .entities
+            .row(revived)
+            .appearance
+            .custom_name
+            .as_ref()
+            .map(mc_data::Name::to_nbt),
+        Some(styled)
     );
     assert_eq!(restored.entities.rot(revived)[0], 90.0);
     assert_eq!(restored.players[&player].inventory.slots[0].damage, Some(4));

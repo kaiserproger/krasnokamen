@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::{Identifier, ItemEnchantment};
+use crate::{Identifier, ItemEnchantment, Name};
 pub mod death_protection;
 mod station_nbt;
 
@@ -412,6 +412,18 @@ impl ExtendedItemComponents {
     }
 }
 
+fn matches_name_baseline(text: Option<&str>, bytes: Option<&[u8]>) -> bool {
+    let (Some(text), Some(mut bytes)) = (text, bytes) else {
+        return text.is_none() && bytes.is_none();
+    };
+    let Ok(mc_nbt::Tag::Compound(fields)) = mc_nbt::read_network_value(&mut bytes) else {
+        return false;
+    };
+    bytes.is_empty()
+        && matches!(fields.as_slice(), [(key, mc_nbt::Tag::String(baseline))]
+            if key == "text" && baseline == text)
+}
+
 #[derive(Debug, Clone, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct ItemStack {
     pub count: i32,
@@ -515,6 +527,47 @@ impl ItemStack {
         self.custom_name = Some(name.into().into_boxed_str());
         self.clear_preserved_component("minecraft:custom_name");
         self
+    }
+
+    /// The full custom name, using the stored component if the typed text
+    /// still matches its saved baseline, even if the projection changed.
+    #[must_use]
+    pub fn custom_name_value(&self) -> Option<Name> {
+        let text = self.custom_name.as_deref();
+        let styled = self
+            .extended()
+            .preserved_components
+            .iter()
+            .find(|component| component.name == crate::item_nbt::CUSTOM_NAME_COMPONENT)
+            .filter(|component| matches_name_baseline(text, component.baseline.as_deref()))
+            .and_then(|component| Name::from_component_bytes(&component.value));
+        styled.or_else(|| text.map(Name::plain))
+    }
+
+    /// Replace the custom name, keeping a styled component the name carries.
+    pub fn set_custom_name(&mut self, name: Option<&Name>) {
+        use crate::item_nbt::{CUSTOM_NAME_COMPONENT, component_bytes, literal_name_component};
+
+        self.clear_preserved_component(CUSTOM_NAME_COMPONENT);
+        let Some(name) = name else {
+            self.custom_name = None;
+            return;
+        };
+        let Some(component) = name.component() else {
+            self.custom_name = Some(name.text().into());
+            return;
+        };
+        // A list can project more text than one NBT string can hold. Keep such
+        // a component without a typed projection rather than dropping it.
+        let baseline = component_bytes(&literal_name_component(name.text())).ok();
+        self.custom_name = baseline.as_ref().map(|_| name.text().into());
+        self.extended_mut()
+            .preserved_components
+            .push(PreservedItemComponent {
+                name: CUSTOM_NAME_COMPONENT.into(),
+                value: component.to_vec(),
+                baseline,
+            });
     }
 
     #[must_use]

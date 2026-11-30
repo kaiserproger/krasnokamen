@@ -222,21 +222,25 @@ fn set_component_field(fields: &mut Vec<(String, Tag)>, name: &str, value: Tag) 
     }
 }
 
-/// Project literal names for typed consumers; the complete component is preserved.
+/// Project the typed name while preserving its original component in NBT.
 fn custom_name_component(fields: &[(String, Tag)]) -> Option<String> {
     let Tag::Compound(components) = field(fields, "components")? else {
         return None;
     };
-    match field(components, CUSTOM_NAME_COMPONENT)? {
-        Tag::String(value) => Some(value.clone()),
-        Tag::Compound(component) => string_field(component, "text").map(str::to_owned),
-        _ => None,
-    }
+    crate::text_component::component_text(field(components, CUSTOM_NAME_COMPONENT)?, None)
+        .filter(|text| mc_nbt::string_fits(text))
 }
 
 fn set_custom_name_component(fields: &mut Vec<(String, Tag)>, custom_name: &str) {
-    let value = Tag::Compound(vec![("text".into(), Tag::String(custom_name.to_owned()))]);
-    set_component_field(fields, CUSTOM_NAME_COMPONENT, value);
+    set_component_field(
+        fields,
+        CUSTOM_NAME_COMPONENT,
+        literal_name_component(custom_name),
+    );
+}
+
+pub(crate) fn literal_name_component(text: &str) -> Tag {
+    Tag::Compound(vec![("text".into(), Tag::String(text.to_owned()))])
 }
 
 fn item_model_component(fields: &[(String, Tag)]) -> Result<Option<Arc<Identifier>>, ItemNbtError> {
@@ -389,7 +393,7 @@ fn stew_effects_save(fields: &mut Vec<(String, Tag)>, effects: &[StewEffect]) {
     }
 }
 
-fn component_bytes(tag: &Tag) -> Result<Vec<u8>, ItemNbtError> {
+pub(crate) fn component_bytes(tag: &Tag) -> Result<Vec<u8>, ItemNbtError> {
     let mut bytes = Vec::new();
     mc_nbt::write_network_value(&mut bytes, tag)
         .map_err(|error| ItemNbtError::InvalidComponent(error.to_string()))?;
@@ -556,6 +560,45 @@ mod tests {
         assert!(fields.iter().all(|(key, _)| key != "Inventory"));
         let back = stack_from_fields(&items, &fields).expect("decode");
         assert_eq!(back.as_ref(), Some(&stack));
+    }
+
+    #[test]
+    fn styled_item_name_projects_extras_and_keeps_old_baselines() {
+        let items = items();
+        let sword_id = mc_data_item_id(&items, "minecraft:diamond_sword");
+        let component = Tag::Compound(vec![
+            ("text".into(), Tag::String("A".into())),
+            (
+                "extra".into(),
+                Tag::List(mc_nbt::ListTag {
+                    element_type: mc_nbt::tag_type::COMPOUND,
+                    elements: vec![literal_name_component("B")],
+                }),
+            ),
+        ]);
+        let mut stack = stack_from_resolved_component_patch(
+            &items,
+            sword_id,
+            vec![(CUSTOM_NAME_COMPONENT.into(), component.clone())],
+        )
+        .unwrap();
+        assert_eq!(stack.custom_name.as_deref(), Some("AB"));
+
+        // Older saves held the full component but used only "A" for the
+        // typed field. Reading them must not turn the name back into a literal.
+        stack.custom_name = Some("A".into());
+        stack.extended_mut().preserved_components[0].baseline =
+            Some(component_bytes(&literal_name_component("A")).unwrap());
+        let name = stack.custom_name_value().unwrap();
+        assert_eq!(name.text(), "AB");
+        assert_eq!(name.to_nbt(), component);
+
+        // A typed mutation must still supersede the preserved value.
+        stack.custom_name = Some("AB".into());
+        assert_eq!(
+            stack.custom_name_value().unwrap().to_nbt(),
+            Tag::String("AB".into())
+        );
     }
 
     #[test]

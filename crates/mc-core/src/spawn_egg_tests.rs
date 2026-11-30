@@ -12,7 +12,24 @@ fn spawn_egg_villager_and_single_debit_survive_wal_replay_and_native_restart() {
         .items
         .id_of(&Identifier::parse("minecraft:villager_spawn_egg").unwrap())
         .unwrap();
-    state.players.get_mut(&actor).unwrap().inventory.slots[0] = ItemStack::new(item, 2);
+    let styled = mc_nbt::Tag::Compound(vec![
+        (
+            "keybind".into(),
+            mc_nbt::Tag::String("key.inventory".into()),
+        ),
+        ("color".into(), mc_nbt::Tag::String("red".into())),
+    ]);
+    let mut egg = mc_data::item_nbt::stack_from_resolved_component_patch(
+        &state.registry.items,
+        item,
+        vec![(
+            mc_data::item_nbt::CUSTOM_NAME_COMPONENT.into(),
+            styled.clone(),
+        )],
+    )
+    .unwrap();
+    egg.count = 2;
+    state.players.get_mut(&actor).unwrap().inventory.slots[0] = egg;
     let actor_uuid = state
         .entities
         .row(state.entities.slot_of(actor).unwrap())
@@ -76,6 +93,10 @@ fn spawn_egg_villager_and_single_debit_survive_wal_replay_and_native_restart() {
     let native = natives[0];
     assert_eq!(native.wire_id, id.0);
     assert_eq!(native.id, "minecraft:villager");
+    assert_eq!(
+        mc_data::item_nbt::field(&native.extra_fields, "CustomName"),
+        Some(&styled)
+    );
     let _image = EntityStateImage::from_record(&state.registry, native).unwrap();
     let restored = crate::villager::persistence::villager_from_fields(
         &state.registry.items,

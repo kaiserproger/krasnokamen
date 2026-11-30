@@ -81,6 +81,13 @@ detached builder's carry read no longer answers NotFound).
 A native settlement regression covers an available resident claiming the first
 farm slot ahead of a competing lumber camp once Storage is certified, harvesting
 a mature crop, and putting food into Storage. Seed-24 growth was not rerun.
+**Tested:** Entity `CustomName` retains styled components when summoned,
+imported from Anvil, or transferred from a name tag, spawn egg or vehicle.
+Tests cover plain and styled WAL/Anvil reopen, and compare plain, styled and
+keybind metadata with packets captured from a local vanilla 26.3 server.
+Exact `name=` selectors and command display names include styled components'
+siblings and substitute arguments in translatable names using server English.
+See the [styled names receipt](../receipts/StyledNames/LEDGER.md).
 
 ## Coverage by client
 
@@ -129,8 +136,7 @@ by its evidence above. Ledger rows track individual bugs.
   `/loot` refuses mine and fish contexts; unsupported attribute kinds are
   refused; player `scale` and `step_height` reach clients but not server
   collision. Command blocks lack comparator output, command minecarts and the
-  editor (configure them through `/data`). Styled `CustomName` compounds are
-  refused (`ENTITY-STYLED-CUSTOM-NAME-REFUSED`, owner decision pending).
+  editor (configure them through `/data`).
   Bossbars are not exported to Anvil.
 - **Movement and combat.** Mounted portal travel is unsupported. An eye of
   ender rises and hovers smoothly instead of oscillating.

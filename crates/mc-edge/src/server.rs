@@ -472,7 +472,9 @@ impl EdgeServer {
             crate::conn_limit::AddressLimiter::new(0, cfg.network.max_pre_play_connections_per_ip);
         Ok(Self {
             admin,
-            console_state: crate::console::ConsoleState::load(data.root())?,
+            console_state: crate::console::ConsoleState::new(Arc::clone(
+                hub.registry().text_language(),
+            )),
             stop,
             suggestion_items,
             suggestion_blocks,

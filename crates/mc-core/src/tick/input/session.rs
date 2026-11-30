@@ -228,7 +228,7 @@ pub(in crate::tick) fn join(
     let fall_flying = offline.as_ref().is_some_and(|record| record.fall_flying);
     let appearance = Arc::new(EntityAppearance {
         health: offline.as_ref().map(|record| record.health).unwrap_or(20.0),
-        custom_name: Some(name.clone()),
+        custom_name: Some(mc_data::Name::plain(name.clone())),
         pose: if fall_flying { 1 } else { 0 },
         shared_flags: if fall_flying { 0x80 } else { 0 },
         ..Default::default()

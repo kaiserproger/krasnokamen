@@ -134,7 +134,7 @@ pub(crate) fn use_on(
     // ArmorStandItem.useOn: floor((wrapDegrees(playerYaw - 180) + 22.5) / 45) * 45.
     let yaw = ((state.entities.rot(actor_slot)[0].rem_euclid(360.0) - 180.0 + 22.5) / 45.0).floor()
         * 45.0;
-    let name = stack.custom_name.as_deref().map(str::to_owned);
+    let name = stack.custom_name_value();
     let mut image = None;
     if let Some(component) = stack
         .extended()
@@ -415,11 +415,6 @@ fn drop_items(
     ];
     appearance.body_armor = None;
     appearance.saddle = None;
-    let name = if stand_item {
-        appearance.custom_name.as_deref().map(Box::from)
-    } else {
-        None
-    };
     if stand_item {
         let stand = state
             .registry
@@ -427,7 +422,7 @@ fn drop_items(
             .id_of(&Identifier::parse("minecraft:armor_stand").unwrap())
             .expect("stand item");
         let mut stack = ItemStack::new(stand, 1);
-        stack.custom_name = name;
+        stack.set_custom_name(appearance.custom_name.as_ref());
         spawned.push(crate::tick::spawn_item_entity(state, pos, stack));
     }
     for stack in equipment

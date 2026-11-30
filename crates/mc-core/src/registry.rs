@@ -157,6 +157,7 @@ pub struct RegistryTables {
     pub blocks: Arc<BlockRegistry>,
     /// Item name <-> protocol id table.
     pub items: std::sync::Arc<mc_data::items::ItemRegistry>,
+    text_language: Arc<std::collections::HashMap<String, String>>,
     pub(crate) preferred_furnace_fuel: [Option<u32>; 2],
     /// Entity name <-> protocol id table.
     pub entity_types: mc_data::entity_types::EntityTypeRegistry,
@@ -398,6 +399,12 @@ pub struct ResolvedStates {
 }
 
 impl CoreRegistry {
+    /// Shared server language for vanilla plain-text component projection.
+    #[must_use]
+    pub fn text_language(&self) -> &Arc<std::collections::HashMap<String, String>> {
+        &self.text_language
+    }
+
     pub fn load(vanilla_data_dir: Option<&std::path::Path>) -> Result<Self, CoreError> {
         #[cfg(test)]
         if vanilla_data_dir.is_none() {
@@ -418,6 +425,13 @@ impl CoreRegistry {
         let root = vanilla_data_dir.ok_or_else(|| {
             CoreError::Registry("vanilla content directory must be selected before startup".into())
         })?;
+        let language_path = root.join("assets/minecraft/lang/en_us.json");
+        let language = std::fs::read(&language_path).map_err(|error| {
+            CoreError::Registry(format!("read {}: {error}", language_path.display()))
+        })?;
+        let text_language = Arc::new(serde_json::from_slice(&language).map_err(|error| {
+            CoreError::Registry(format!("parse {}: {error}", language_path.display()))
+        })?);
         tracing::info!(stage = "registries", "Loading game registries and loot");
         let report = krasnokamen_required_blocks_report();
         let blocks = Arc::new(
@@ -721,6 +735,7 @@ impl CoreRegistry {
                 shears_item,
                 battle_ids,
                 items: Arc::new(items),
+                text_language,
                 preferred_furnace_fuel,
                 entity_loot,
                 entity_loot_lookups,

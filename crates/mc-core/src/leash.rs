@@ -27,7 +27,8 @@ pub(crate) fn action(
     stack: &ItemStack,
 ) -> Option<Action> {
     if held == "minecraft:name_tag" {
-        return stack.custom_name.as_ref().map(|_| Action::Name);
+        return (stack.custom_name.is_some() || stack.custom_name_value().is_some())
+            .then_some(Action::Name);
     }
     if row.entity_life.leash == Some(Holder::Entity(actor)) {
         return Some(Action::Detach);
@@ -49,12 +50,8 @@ pub(crate) fn apply(
         Action::Detach => detach(state, slot),
         Action::Name => {
             let row = state.entities.row_mut(slot);
-            std::sync::Arc::make_mut(&mut row.appearance).custom_name = Some(
-                held.custom_name
-                    .as_deref()
-                    .expect("validated name tag")
-                    .to_owned(),
-            );
+            std::sync::Arc::make_mut(&mut row.appearance).custom_name =
+                Some(held.custom_name_value().expect("validated name tag"));
             row.persistent = true;
         }
     }

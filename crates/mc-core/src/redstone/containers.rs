@@ -1483,7 +1483,7 @@ fn nonprojectile(
             );
             if let Some(slot) = state.entities.slot_of(id) {
                 Arc::make_mut(&mut state.entities.row_mut(slot).appearance).custom_name =
-                    held.custom_name.as_deref().map(str::to_owned);
+                    held.custom_name_value();
             }
             spawned.push(id);
         }

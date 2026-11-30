@@ -59,7 +59,7 @@ impl Nameplate {
                     sleeping,
                 } = key
                 {
-                    appearance.custom_name = Some(format!(
+                    appearance.custom_name = Some(mc_data::Name::plain(format!(
                         "{} · {} · {}",
                         crate::settlements::presentation::villager_name(uuid),
                         if baby {
@@ -68,7 +68,7 @@ impl Nameplate {
                             crate::settlements::presentation::profession_name(profession)
                         },
                         activity_name(activity, sleeping),
-                    ));
+                    )));
                 }
                 appearance.custom_name_visible = true;
                 Arc::new(appearance)

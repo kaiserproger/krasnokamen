@@ -297,7 +297,7 @@ fn crash_recovers_enchanted_item_and_player_exactly() {
         pose: 2,
         shared_flags: 0x01,
         health: 10.0,
-        custom_name: Some("Boss".to_owned()),
+        custom_name: Some(mc_data::Name::plain("Boss")),
         custom_name_visible: true,
         extra: vec![(16, crate::journal::EntityDataValueImage::VarInt(3))],
     };

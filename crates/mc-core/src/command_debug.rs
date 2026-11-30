@@ -153,36 +153,6 @@ impl Tracer {
     }
 }
 
-/// `Component.getString()` without a language table: literal text, the keys
-/// of translatable components with their arguments, and every `extra`.
-pub(crate) fn plain(component: &mc_nbt::Tag) -> String {
-    use mc_nbt::Tag;
-    match component {
-        Tag::String(value) => value.clone(),
-        Tag::List(list) => list.elements.iter().map(plain).collect(),
-        Tag::Compound(fields) => {
-            let field = |name: &str| fields.iter().find(|(key, _)| key == name).map(|(_, v)| v);
-            let mut out = String::new();
-            if let Some(Tag::String(value)) = field("text") {
-                out.push_str(value);
-            } else if let Some(Tag::String(key)) = field("translate") {
-                out.push_str(key);
-                if let Some(Tag::List(arguments)) = field("with") {
-                    let arguments: Vec<_> = arguments.elements.iter().map(plain).collect();
-                    out.push('[');
-                    out.push_str(&arguments.join(", "));
-                    out.push(']');
-                }
-            }
-            if let Some(extra) = field("extra") {
-                out.push_str(&plain(extra));
-            }
-            out
-        }
-        _ => String::new(),
-    }
-}
-
 /// `commands.debug.*` need permission level 3 (`Commands.LEVEL_ADMINS`).
 fn admitted(state: &mut TickState, connection: ConnectionId) -> bool {
     if state
