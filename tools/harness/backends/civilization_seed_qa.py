@@ -10,8 +10,10 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import civ_row_signals, item_merge, native_client, village_autonomy_qa as village
+from .civ_local_scan_fixture import local_scan
 from .civ_read_fixtures import StorageReplyLog, storage_reply
 from .probe_steps import ProbeSteps
+from .unloaded_eye import UnloadedEyeProxy
 
 
 SPRINT_TICKS = 3000
@@ -1204,7 +1206,7 @@ def walk_to_village(probe: ProbeSteps, detail: dict[str, Any]) -> dict[str, Any]
 
 def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: Any,
              server_log: Path, read_container: Callable[[tuple[int, int, int]], dict[str, int]],
-             *, reply_log: StorageReplyLog | None = None) -> None:
+             *, reply_log: StorageReplyLog | None = None, local_proxy: UnloadedEyeProxy | None = None) -> None:
     spawn = probe.wait(lambda s: isinstance((s.get("player") or {}).get("x"), float), "player_present")
     detail["player_spawn"] = {key: spawn["player"].get(key) for key in ("x", "y", "z")}
     detail["spawn_entities"] = gated_census(probe)
@@ -1244,6 +1246,9 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
     claim = village._recent_chat(village._send(probe, "settlement claim"), 20)
     detail["claim_chat"] = claim
     probe.check("ordinary_player_claimed", any(line.startswith("Claimed ") for line in claim))
+    if local_proxy is not None:
+        local_scan(probe, detail, artifact, server, local_proxy)
+        return
     detail["baseline_info"] = village._recent_chat(village._send(probe, f"settlement info {name}"), 20)
     detail["baseline_population"] = population(detail["baseline_info"], name)
     detail["baseline_server_tick"] = baseline_server_tick(server, server_log, min(30.0, probe.remaining()))
