@@ -32,6 +32,15 @@ pub(crate) struct WorkTarget {
     pub(crate) exact: bool,
 }
 
+/// The brain's selected builder destination and its authoritative project.
+/// Transient like navigation itself: only an already-committed route may use
+/// this record to defer construction-stall recovery.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct WorkNavigation {
+    project: String,
+    target: BlockPos,
+}
+
 #[cfg(test)]
 thread_local! {
     /// Construction admissions this thread ran. The four-tick clock is a
@@ -413,8 +422,7 @@ fn site_target(
 }
 
 /// The target and, only for a perimeter/terrain stand, the point on which the
-/// arrived builder must settle. Kept read-only so the stall watch can ask
-/// whether an existing route belongs to this project's current work or supply.
+/// arrived builder must settle. Only the brain's `work` hook runs this planner.
 fn selected_target(
     state: &TickState,
     slot: EntitySlot,
@@ -465,9 +473,9 @@ fn selected_target(
     ))
 }
 
-/// Whether the committed destination is what `work` would select now for this
-/// project. In particular, panic, rest, economy and other unrelated routes do
-/// not count as construction progress merely because the builder keeps moving.
+/// Whether the brain committed this project's recorded work or supply target.
+/// This is deliberately only a state comparison: stall recovery must never run
+/// target selection, allocate a router cache, or spend an independent A* budget.
 pub(crate) fn project_route(
     state: &TickState,
     slot: EntitySlot,
@@ -484,17 +492,9 @@ pub(crate) fn project_route(
     {
         return false;
     }
-    let Some(next) = executor::next_cell(state, project.settlement, &project.structure)
-        .ok()
-        .flatten()
-    else {
-        return false;
-    };
-    let Some(navigation_target) = v.navigation_target else {
-        return false;
-    };
-    selected_target(state, slot, project, next, v)
-        .is_some_and(|(target, _)| target.pos == navigation_target)
+    v.work_navigation.as_ref().is_some_and(|work| {
+        work.project == project.structure && Some(work.target) == v.navigation_target
+    })
 }
 
 /// Brain hook only selects a navigation target while villager state is detached.
@@ -522,6 +522,20 @@ pub(crate) fn work(
         .and_then(|record| crate::settlements::construction::project_of_builder(record, uuid))?;
     let next = executor::next_cell(state, id, &project.structure).ok()??;
     let (target, settle) = selected_target(state, slot, project, next, v)?;
+    match &mut v.work_navigation {
+        Some(work) => {
+            if work.project != project.structure {
+                work.project.clone_from(&project.structure);
+            }
+            work.target = target.pos;
+        }
+        None => {
+            v.work_navigation = Some(WorkNavigation {
+                project: project.structure.clone(),
+                target: target.pos,
+            });
+        }
+    }
     if let Some(stand) = settle {
         settle_on_stand(state, slot, stand);
     }

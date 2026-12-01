@@ -156,24 +156,20 @@ fn route_progress_defers_builder_stall_recovery_until_movement_stops() {
         Profession::Builder,
         "setup: 2980 idle ticks precede the recovery window"
     );
-    let waypoint = crate::boundary::BlockPos { x: 8, y: 201, z: 8 };
-    let position = state.entities.pos(builder);
-    let mut v = state.entities.row_mut(builder).villager.take().unwrap();
-    let target = crate::villager::building::work(
-        &mut state,
-        builder,
-        &mut v,
-        &mut crate::boundary::ChangeSet::default(),
-    )
-    .unwrap()
-    .pos;
-    v.navigation_target = Some(target);
-    v.navigation_path = vec![target, waypoint];
-    super::super::allocator::capture_route(&state, &mut v, position, true);
+    crate::villager::brain::tick(&mut state, &mut crate::boundary::ChangeSet::default());
+    let v = state.entities.row_mut(builder).villager.as_mut().unwrap();
+    let waypoint = v
+        .navigation_path
+        .last()
+        .copied()
+        .expect("the real brain committed a builder work route");
+    assert!(
+        v.work_navigation.is_some(),
+        "the brain retains the selected WorkTarget only for its committed route"
+    );
     // The live seed-24 builder had already shortened its committed path but
     // had not reached a 130-block-distant worksite when this window expired.
-    v.navigation_progress_len = 3;
-    state.entities.row_mut(builder).villager = Some(v);
+    v.navigation_progress_len = v.navigation_path.len() + 1;
     state.tick += 20;
     release_stalled_builder(&mut state, id);
     assert_eq!(
@@ -271,6 +267,20 @@ fn alternating_panic_and_partial_return_preserves_stall_idle_timing() {
         let position = state.entities.pos(builder);
         let mut v = state.entities.row_mut(builder).villager.take().unwrap();
         v.activity = activity;
+        if activity == Activity::Work {
+            let selected = crate::villager::building::work(
+                state,
+                builder,
+                &mut v,
+                &mut crate::boundary::ChangeSet::default(),
+            )
+            .unwrap()
+            .pos;
+            assert_eq!(selected, target);
+        } else {
+            // The brain clears builder intent when a flee target owns move_to.
+            v.work_navigation = None;
+        }
         v.navigation_target = Some(target);
         v.navigation_path = vec![target, waypoint];
         super::super::allocator::capture_route(state, &mut v, position, true);

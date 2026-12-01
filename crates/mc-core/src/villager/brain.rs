@@ -1257,6 +1257,7 @@ pub(crate) fn tick(state: &mut TickState, changes: &mut ChangeSet) {
                 share_food(state, &cache.food, slot, &mut v, changes)
             });
             let mut worker_exact = false;
+            let mut builder_work_target = false;
             let worker_target =
                 if merchant_busy || awaiting_profession || v.activity == Activity::Rest {
                     None
@@ -1417,6 +1418,8 @@ pub(crate) fn tick(state: &mut TickState, changes: &mut ChangeSet) {
             {
                 // A one-cell arrival tolerance can leave a builder inside the
                 // future footprint despite its selected perimeter goal.
+                builder_work_target =
+                    v.data.profession == Profession::Builder && worker_target.is_some();
                 exact_target = worker_exact;
                 // Nothing to work on yet (e.g. just woken, or between tree
                 // sweeps): walk to the job site like any vanilla worker in its
@@ -1504,6 +1507,9 @@ pub(crate) fn tick(state: &mut TickState, changes: &mut ChangeSet) {
                     )
                 }
             );
+            if !builder_work_target || v.navigation_target != worker_target {
+                v.work_navigation = None;
+            }
         }
         super::doors::interact(state, slot, &mut v, changes);
         let appearance_changed =
