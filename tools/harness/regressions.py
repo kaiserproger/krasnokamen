@@ -268,6 +268,7 @@ _BOOLEAN_PROFILE_VERDICTS = {
     }),
     'civilization-seed-qa': frozenset({
         'new_house', 'births', 'second_building', 'iron_smelted', 'all',
+        'embedded_storage_reply_read',
         # Adoption certifies the generated Houses before any construction; not a
         # milestone of the four, but the only direct measurement of that fact.
         'adopted_houses_certified',
@@ -296,6 +297,8 @@ _BOOLEAN_PROFILE_VERDICTS = {
 # than native, and extra harness options per profile. The native client has no language option
 # (it sends ClientInformation `en_us` fixed), so the Russian text check runs on vanilla Java.
 _PROFILE_VERDICT_RUN = {
+    ('civilization-seed-qa', 'embedded_storage_reply_read'): (
+        'native', ['--', '--scenario', 'embedded_storage_reply_read']),
     ('settlement-map-qa', 'localized_text'): ('java', ['--', '--language', 'ru_ru']),
     # The starter chest founded under block churn in its chunk (row JAVA-CLIENT-MISSES-FOUNDING-STARTER-CHEST-BLOCK
     # was seen on vanilla Java 26.3); the scenario's default race: 4 observer clocks, founded 100 ticks after the pad.
