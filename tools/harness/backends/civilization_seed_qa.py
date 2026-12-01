@@ -5,6 +5,7 @@ import re
 import math
 import os
 import time
+import json
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable
@@ -18,6 +19,7 @@ from .unloaded_eye import UnloadedEyeProxy
 
 
 SPRINT_TICKS = 3000
+STORAGE_WORKSITE_REPLAY = "storage_worksite_replay"
 STALL_TICKS = 24000  # One complete day/night cycle, not merely a work shift.
 def _bound_ticks(default: int = 96000) -> int:
     """Diagnostic runs may extend the bound; only the owner decides whether it counts."""
@@ -31,7 +33,8 @@ def _bound_ticks(default: int = 96000) -> int:
     return max(default, value)
 
 
-MAX_TICKS = _bound_ticks()
+MAX_TICKS = (84_000 if os.environ.get("KRASNOKAMEN_STORAGE_WORKSITE_ACCEPT") == "1"
+             else _bound_ticks())
 # A console teleport of the observer is scaffolding for the block scan, never
 # evidence: it may cost this long, not the rest of the scenario deadline.
 OBSERVER_MOVE_TIMEOUT = 30.0
@@ -1208,6 +1211,86 @@ def walk_to_village(probe: ProbeSteps, detail: dict[str, Any]) -> dict[str, Any]
     raise TimeoutError("on-foot approach exceeded 600 seconds")
 
 
+def storage_replay_scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path,
+                            server: Any, server_log: Path) -> None:
+    """Drive the retained original Storage project, without creating a replacement fixture."""
+    target = [96, 66, -158]
+    evidence: dict[str, Any] = {
+        "source": "retained seed-24 world at the first historical Storage recovery",
+        "target_origin": target,
+        "bound_ticks": 6000,
+        "observations": [],
+    }
+    detail["storage_replay"] = evidence
+    output = artifact / "storage-worksite-replay.json"
+
+    def save() -> None:
+        output.write_text(json.dumps(evidence, indent=2) + "\n")
+
+    # This is the recorded valid route's observed position, not a replacement
+    # worksite or a route fixture. The observer only keeps the real area loaded.
+    probe.fixture("tp @s 101.5 76 -193.0")
+    probe.call("minecraft_wait_ticks", {"ticks": 40})
+    initial: dict[str, Any] | None = None
+    for advanced in range(0, 6001, 300):
+        log_text = server_log.read_text(errors="replace")
+        recoveries = [line for line in log_text.splitlines()
+                      if "settlement_construction_stalled" in line
+                      and "blueprint=storage" in line
+                      and "origin=[96, 66, -158]" in line
+                      and 'cause="worksite_unreached"' in line]
+        projects = village._project_progress(village._project_status(probe))
+        original = next((p for p in projects
+                         if p.get("blueprint") == "storage"
+                         and list(p.get("origin") or []) == target), None)
+        observation: dict[str, Any] = {
+            "replay_ticks": advanced,
+            "project": original,
+            "visible_projects": projects,
+            "worksite_recoveries": recoveries,
+        }
+        if advanced % 600 == 0:
+            census = entity_census(probe, "minecraft:villager")
+            observation["villagers"] = census.get("entities") or []
+        evidence["observations"].append(observation)
+        save()
+        if initial is None:
+            initial = original
+            evidence["initial"] = original
+            native_client.capture(probe.client, artifact, "storage-replay-initial")
+            if original is None:
+                probe.check("storage_replay_original_present", False)
+                raise RuntimeError(
+                    "retained replay has no visible original Storage [96,66,-158] project")
+            probe.check("storage_replay_original_present", True)
+        if recoveries:
+            evidence["stop"] = {"reason": "original Storage worksite recovery", "at": advanced}
+            save()
+            probe.check("storage_replay_no_false_worksite_recovery", False)
+            raise RuntimeError(
+                "integrated replay released the original Storage builder at worksite_unreached")
+        if original is None:
+            evidence["stop"] = {"reason": "original Storage disappeared without observed work", "at": advanced}
+            save()
+            probe.check("storage_replay_original_retained_until_work", False)
+            raise RuntimeError(
+                "original Storage disappeared before the replay observed real work")
+        if original.get("done", 0) > 0:
+            evidence["stop"] = {"reason": "original Storage advanced beyond zero work", "at": advanced}
+            evidence["final"] = original
+            save()
+            native_client.capture(probe.client, artifact, "storage-replay-progress")
+            probe.check("storage_replay_no_false_worksite_recovery", True)
+            probe.check("storage_replay_original_advanced", True)
+            return
+        if advanced < 6000:
+            item_merge._sprint(server, server_log, 300, probe.remaining(limit=None))
+    evidence["stop"] = {"reason": "original Storage remained at zero work", "at": 6000}
+    save()
+    probe.check("storage_replay_original_advanced", False)
+    raise RuntimeError("original Storage remained at zero work through the 6000-tick replay bound")
+
+
 def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: Any,
              server_log: Path, read_container: Callable[[tuple[int, int, int]], dict[str, int]],
              *, reply_log: StorageReplyLog | None = None, local_proxy: UnloadedEyeProxy | None = None,
@@ -1309,6 +1392,13 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
     seen_furnaces: set[tuple[int, int, int]] = set()
     iron_captured: set[tuple[int, int, int]] = set()
     advanced = 0
+    storage_accept = os.environ.get("KRASNOKAMEN_STORAGE_WORKSITE_ACCEPT") == "1"
+    storage_acceptance = {"target_origin": [96, 66, -158], "observations": []}
+    storage_diag_log_offset = server_log.stat().st_size
+
+    def save_storage_acceptance() -> None:
+        (artifact / "storage-worksite-acceptance.json").write_text(
+            json.dumps(storage_acceptance, indent=2) + "\n")
 
     def cover_storage(lo: list[int], hi: list[int]):
         return _observe_building(probe, lo, hi, server)
@@ -1333,6 +1423,26 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
             if project["blueprint"] in blueprints and project not in projects:
                 projects.append(project)
         detail["projects_observed"] = list(projects)
+        if storage_accept:
+            storage_projects = [p for p in status.get("projects") or []
+                                if p.get("blueprint") == "storage"]
+            original = next((p for p in storage_projects
+                             if list(p.get("origin") or []) == [96, 66, -158]), None)
+            storage_acceptance["observations"].append({
+                "sprint_ticks": advanced,
+                "storage_projects": storage_projects,
+                "original": original,
+            })
+            save_storage_acceptance()
+            if original is not None and original.get("done", 0) > 0:
+                storage_acceptance["stop"] = {
+                    "reason": "original Storage advanced past zero work",
+                    "at_sprint_tick": advanced,
+                    "project": original,
+                }
+                save_storage_acceptance()
+                raise RuntimeError(
+                    "storage worksite acceptance observed original Storage work progress")
         entities = gated_census(probe)
         # This client census is location-bounded even when its pages are complete.
         # An unseen starting adult cannot veto real post-baseline birth UUIDs.
@@ -1472,6 +1582,12 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
             verdicts["all"] = False
             missing = [name for name in STAGES if not candidate[name]]
             detail["stop"] = {"reason": "bounded observation limit", "at_sprint_tick": advanced, "missing": missing}
+            if storage_accept:
+                storage_acceptance["stop"] = {
+                    "reason": "original Storage did not advance before the focused bound",
+                    "at_sprint_tick": advanced,
+                }
+                save_storage_acceptance()
             raise RuntimeError(f"bounded observation limit reached; missing milestones: {', '.join(missing) or 'none (reached too late)'}")
         row["sprint_completions"] = []
         interval = 300 if advanced < 3000 else SPRINT_TICKS
@@ -1481,3 +1597,22 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
             row["sprint_completions"].append(item_merge._sprint(
                 server, server_log, 300, probe.remaining(limit=None)))
             advanced += 300
+            if storage_accept:
+                with server_log.open() as log:
+                    log.seek(storage_diag_log_offset)
+                    new_lines = log.readlines()
+                    storage_diag_log_offset = log.tell()
+                marker = next((line for line in new_lines
+                               if "settlement_construction_stalled" in line
+                               and "blueprint=storage" in line
+                               and "origin=[96, 66, -158]" in line
+                               and 'cause="worksite_unreached"' in line), None)
+                if marker is not None:
+                    storage_acceptance["stop"] = {
+                        "reason": "original Storage reached worksite_unreached recovery",
+                        "at_sprint_tick": advanced,
+                        "log": marker,
+                    }
+                    save_storage_acceptance()
+                    raise RuntimeError(
+                        "storage worksite acceptance observed original Storage recovery")

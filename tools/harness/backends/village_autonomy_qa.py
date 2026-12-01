@@ -798,7 +798,9 @@ def run(ctx: ProfileContext, *, owner_order: bool = False, civilization: bool = 
             SEED, VILLAGE_CENTER = CIVILIZATION_SEED, CIVILIZATION_CENTER
         from . import civilization_seed_qa
         if (ctx.parts == 1 and ctx.extra_args[:2] == ["--", "--scenario"]
-                and len(ctx.extra_args) == 3 and ctx.extra_args[2] in (STORAGE_REPLY, LOCAL_SCAN, REMOTE_SCAN)):
+                and len(ctx.extra_args) == 3
+                and ctx.extra_args[2] in (STORAGE_REPLY, LOCAL_SCAN, REMOTE_SCAN,
+                                          civilization_seed_qa.STORAGE_WORKSITE_REPLAY)):
             focused = ctx.extra_args[2]
         if ctx.parts > 1 and split_part_label() is None:
             # One observation world per part: the stages are time-ordered on a
@@ -821,6 +823,8 @@ def run(ctx: ProfileContext, *, owner_order: bool = False, civilization: bool = 
             ctx.client_evidence["verdicts"] = {**dict.fromkeys(civilization_seed_qa.STAGES, False), "all": False}
             ctx.client_evidence["verdict_limitations"] = {"births": civilization_seed_qa.BIRTHS_LIMITATION}
             ctx.client_evidence["birth_verdict"] = {"status": "unverified", "reason": civilization_seed_qa.BIRTHS_LIMITATION}
+        elif focused == civilization_seed_qa.STORAGE_WORKSITE_REPLAY:
+            ctx.client_evidence["verdicts"] = {civilization_seed_qa.STORAGE_WORKSITE_REPLAY: False}
     if ctx.client != "native":
         raise ValueError("village-autonomy-qa requires --client native")
     if (ctx.extra_args and focused is None) or ctx.platform is not None:
@@ -834,8 +838,16 @@ def run(ctx: ProfileContext, *, owner_order: bool = False, civilization: bool = 
     artifact = ctx.artifact_dir
     if owner_order and (SEED != 100 or QA_VILLAGE or os.environ.get("VILLAGE_AUTONOMY_RESUME_WORLD")):
         raise ValueError("village-owner-order-qa requires a fresh seed-100 world and default center")
-    resume_world = os.environ.get("VILLAGE_AUTONOMY_RESUME_WORLD", "")
-    if civilization and resume_world:
+    replay_path = os.environ.get("KRASNOKAMEN_STORAGE_WORKSITE_REPLAY", "")
+    storage_replay = replay_path if focused == civilization_seed_qa.STORAGE_WORKSITE_REPLAY else ""
+    if focused == civilization_seed_qa.STORAGE_WORKSITE_REPLAY and not storage_replay:
+        raise ValueError("storage_worksite_replay requires KRASNOKAMEN_STORAGE_WORKSITE_REPLAY")
+    if replay_path and not storage_replay:
+        raise ValueError("KRASNOKAMEN_STORAGE_WORKSITE_REPLAY requires --scenario storage_worksite_replay")
+    if storage_replay and os.environ.get("KRASNOKAMEN_STORAGE_WORKSITE_ACCEPT") != "1":
+        raise ValueError("the retained Storage replay requires KRASNOKAMEN_STORAGE_WORKSITE_ACCEPT=1")
+    resume_world = storage_replay or os.environ.get("VILLAGE_AUTONOMY_RESUME_WORLD", "")
+    if civilization and resume_world and not storage_replay:
         raise ValueError("civilization-seed-qa requires a fresh world for the server game-time baseline")
     override = os.environ.get("KRASNOKAMEN_SERVER_BINARY")
     if not override:
@@ -942,8 +954,13 @@ def run(ctx: ProfileContext, *, owner_order: bool = False, civilization: bool = 
             def read_container(pos: tuple[int, int, int]) -> dict[str, int]:
                 return _read_storage_container(server, server_log_path, pos, min(15.0, probe.remaining()))
 
-            if civilization:
+            if civilization and storage_replay:
                 detail["verdicts"] = ctx.client_evidence["verdicts"]
+                civilization_seed_qa.storage_replay_scenario(
+                    probe, detail, artifact, server, server_log_path)
+                ctx.client_evidence["verdicts"][civilization_seed_qa.STORAGE_WORKSITE_REPLAY] = True
+                return {"scenario": probe.report}
+            if civilization:
                 civilization_seed_qa.scenario(
                     probe, detail, artifact, server, server_log_path, read_container,
                     reply_log=reply_log, local_proxy=local_proxy, remote=focused == REMOTE_SCAN)

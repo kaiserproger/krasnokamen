@@ -1,0 +1,68 @@
+diff --git a/crates/mc-core/src/settlements/construction.rs b/crates/mc-core/src/settlements/construction.rs
+index 3af092900..cec11a81d 100644
+--- a/crates/mc-core/src/settlements/construction.rs
++++ b/crates/mc-core/src/settlements/construction.rs
+@@ -2337,6 +2341,9 @@ fn watch_project(state: &mut TickState, id: SettlementId, project: &Project) ->
+     // `/time set|add`, so it decides only the shift phase.
+     let game = state.tick_control.game_ticks(state.tick);
+     let on_shift = (2_000..9_000).contains(&state.day_time.rem_euclid(24_000));
++    let navigating = on_shift
++        && incumbent_slot(state, id, project)
++            .is_some_and(|slot| builders::route_progress(state, slot, project));
+     let watch = state
+         .settlements
+         .builder_watch
+@@ -2390,10 +2399,23 @@ fn watch_project(state: &mut TickState, id: SettlementId, project: &Project) ->
+     if !on_shift {
+         return false;
+     }
++    if navigating {
++        // Pause, not erase: interrupted flee/return legs must retain earlier
++        // non-work time; only completed construction progress resets idle.
++        return false;
++    }
+     watch.idle += elapsed;
+     if watch.idle < BUILDER_STALL_SHIFT_TICKS {
+         return false;
+     }
++    if builders::defer_for_admission(state, id, project) {
++        return false;
++    }
++    let watch = state
++        .settlements
++        .builder_watch
++        .get_mut(&(id, project.structure.clone()))
++        .expect("watch entered above");
+     watch.idle = 0;
+     let report = !watch.reported;
+     watch.reported = true;
+diff --git a/crates/mc-core/src/villager/building.rs b/crates/mc-core/src/villager/building.rs
+index 1f88f6f48..c72b706e8 100644
+--- a/crates/mc-core/src/villager/building.rs
++++ b/crates/mc-core/src/villager/building.rs
+@@ -840,9 +951,14 @@ pub(crate) fn tick(state: &mut TickState, id: SettlementId) {
+                 && executor::pickup_reached(state, id, slot, &pickup, item)
+             {
+                 let uuid = state.entities.row(slot).uuid;
+-                if let Err(reason) = executor::fetch(state, uuid, &project.structure, pickup, item)
+-                {
+-                    construction::note_build_refusal(state, id, &project.structure, reason);
++                construction::builders::note_admission(state, id, &project.structure);
++                match executor::fetch(state, uuid, &project.structure, pickup, item) {
++                    Ok(()) => {
++                        construction::builders::note_fetch_progress(state, id, &project.structure);
++                    }
++                    Err(reason) => {
++                        construction::note_build_refusal(state, id, &project.structure, reason);
++                    }
+                 }
+             }
+             return;
+@@ -851,6 +967,7 @@ pub(crate) fn tick(state: &mut TickState, id: SettlementId) {
+             return;
+         }
+         let uuid = state.entities.row(slot).uuid;
++        construction::builders::note_admission(state, id, &project.structure);
+         match executor::advance(state, id, &project.structure, uuid) {
+             Ok(true) => {
+                 construction::finish_project(state, id, &project.structure);
