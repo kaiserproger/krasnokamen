@@ -1,0 +1,102 @@
+{
+  "id": "HARNESS-CIV-GATE-REMOTE-SCAN-UNLOADED",
+  "verdict": "promoted",
+  "fix_commit": "patch:b04db75f136a079f3dd4f29e88c490fb507a368502ebcb63917511468ef31d56",
+  "fix_commit_full": "patch:b04db75f136a079f3dd4f29e88c490fb507a368502ebcb63917511468ef31d56",
+  "promoted_at": "2026-12-01T08:36:53+00:00",
+  "tree_head": "dbd862dbef3b826782173579f6740cdd9d065f21",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "87a168cbe4b12278ce831b30ee153680a58e8b0619245fcdc6e934bb86de9c90",
+  "control_tree_head": "dbd862dbef3b826782173579f6740cdd9d065f21",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "b04db75f136a079f3dd4f29e88c490fb507a368502ebcb63917511468ef31d56",
+  "reversed_files": [
+    "tools/harness/backends/civilization_seed_qa.py"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "harness:civilization-seed-qa:all": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run civilization-seed-qa --client native --windowed --timeout-seconds 7200 exited 1; see /run/media/kaiserroman/games/solaris-work/wt/RemoteScanFix/.analysis/validation/20261201T073804-ledger-promote-4rsep52j/regressions-client-4.log",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/RemoteScanFix/.analysis/validation/20261201T073804-ledger-promote-4rsep52j/client-artifacts/20261201T075236-civilization-seed-qa-toy3dizl/result.json"
+    },
+    "python:tools.harness.test_civilization_seed_qa:ObserverMoveTests.test_a_building_scan_is_refused_when_the_observer_never_arrives": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/tools/harness/test_civilization_seed_qa.py",
+        "line": 1031,
+        "error": "AssertionError"
+      }
+    },
+    "python:tools.harness.test_civilization_seed_qa:ObserverMoveTests.test_a_remote_building_is_observed_after_the_observer_moves_there": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/tools/harness/test_civilization_seed_qa.py",
+        "line": 1110,
+        "error": "AssertionError"
+      }
+    },
+    "python:tools.harness.test_civilization_seed_qa:ObserverMoveTests.test_a_remote_scan_is_refused_when_the_observer_never_arrives": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/tools/harness/test_civilization_seed_qa.py",
+        "line": 1140,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "harness:civilization-seed-qa:all": {
+      "state": "green",
+      "detail": "",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/RemoteScanFix/.analysis/validation/20261201T073804-ledger-promote-4rsep52j/client-artifacts/20261201T081837-civilization-seed-qa-4we36hna/result.json"
+    },
+    "python:tools.harness.test_civilization_seed_qa:ObserverMoveTests.test_a_building_scan_is_refused_when_the_observer_never_arrives": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_civilization_seed_qa:ObserverMoveTests.test_a_remote_building_is_observed_after_the_observer_moves_there": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_civilization_seed_qa:ObserverMoveTests.test_a_remote_scan_is_refused_when_the_observer_never_arrives": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/RemoteScanFix/.analysis/validation/20261201T071924-civilization-seed-qa-yjmjo4oj/result.json",
+    "tree_head": "dbd862dbef3b826782173579f6740cdd9d065f21",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "02fdff5a95077be5f16e843b1496f9dccc70f00f34b40d1fd772b95be77e81af",
+    "covers": [
+      "harness:civilization-seed-qa:all"
+    ],
+    "profile": "civilization-seed-qa"
+  },
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19754,
+      "after": 19754,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/RemoteScanFix/.analysis/validation/20261201T073804-ledger-promote-4rsep52j"
+}

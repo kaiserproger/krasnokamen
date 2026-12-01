@@ -1020,6 +1020,9 @@ def _observe_building(probe: ProbeSteps, lo: list[int], hi: list[int], server: A
                            "y": hi[1] + 3, "z": (lo[2] + hi[2]) / 2}
             item_merge._console(server, f"tp {village.USERNAME} {destination['x']} {destination['y']} {destination['z']}")
             moved = move_observer(probe, destination)
+            if not moved:
+                raise RuntimeError(
+                    f"remote building observer did not arrive at {destination}; refusing to scan unloaded building")
         # Even a local scan can reach chunks the client is still streaming.
         _wait_scan_loaded(probe, lo, hi)
         yield coverage

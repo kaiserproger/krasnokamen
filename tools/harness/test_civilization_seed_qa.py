@@ -1021,21 +1021,28 @@ class ObserverMoveTests(unittest.TestCase):
         probe.call.side_effect = call
         return probe
 
-    def test_an_observer_that_never_lands_cannot_consume_the_scenario(self):
+    def test_a_building_scan_is_refused_when_the_observer_never_arrives(self):
         clock = {"t": 0.0}
-        # Requested point of the farm at [78,68,-320]..[84,72,-311] is (81, 75, -315.5);
-        # the server leaves the observer on the field at (82.5, 69, -317).
+        # The outbound move never lands at the remote farm's exterior stand.
         probe = self._probe([{"x": 0.0, "y": 64.0, "z": 0.0},
                              {"x": 82.5, "y": 69.0, "z": -317.0}], clock=clock)
         lines = ["Buildings: #7 farm level 1 [78, 68, -320]-[84, 72, -311]"]
-        with patch.object(qa, "time", SimpleNamespace(monotonic=lambda: clock["t"])):
-            evidence = qa.building_blocks(probe, lines, Mock())
+        with patch.object(qa, "time", SimpleNamespace(monotonic=lambda: clock["t"])), \
+                self.assertRaisesRegex(RuntimeError, "remote building observer did not arrive"):
+            qa.building_blocks(probe, lines, Mock())
         self.assertTrue(probe.waits, "the observer move must await its landing")
         self.assertTrue(all(timeout is not None and timeout <= qa.OBSERVER_MOVE_TIMEOUT
                             for _label, timeout in probe.waits),
                         f"every observer MCP wait must carry its bounded budget: {probe.waits}")
-        self.assertEqual(evidence[0].get("observer_moved"), False,
-                         "a landing the server clamps is a recorded miss, not a hang")
+        calls = [call.args[0] for call in probe.call.call_args_list]
+        load_calls = [call.args[1] for call in probe.call.call_args_list
+                      if call.args[0] == "minecraft_wait_for_loaded_block"]
+        self.assertTrue(load_calls, "the observer must be returned to its original loaded chunk")
+        self.assertTrue(all(args["x"] == 0 and args["y"] == 64 and args["z"] == 0
+                            for args in load_calls),
+                        f"only the observer-return cell may be fenced after refusal: {load_calls}")
+        self.assertNotIn("minecraft_scan_blocks", calls,
+                         "a refused observer must not return a captured building scan")
         self.assertLessEqual(probe.call.call_count, 2 * int(qa.OBSERVER_MOVE_TIMEOUT) + 8,
                              "both observer moves are bounded by their own timeout")
 
