@@ -42,8 +42,11 @@ from tools import blueprints
 from .. import runtime
 from ..profiles import ProfileContext, SplitPart, run_split, split_part_label
 from . import native_client
+from .civ_local_scan_fixture import LOCAL_SCAN, RETURN as LOCAL_SCAN_RETURN
+from .civ_read_fixtures import STORAGE_REPLY, StorageReplyLog
 from .gameplay import peak_rss_kib, prepare_operator_fixture
 from .probe_steps import ProbeSteps
+from .unloaded_eye import UnloadedEyeProxy
 
 QA_SEED = int(os.environ.get("VILLAGE_AUTONOMY_SEED", "100") or 100)
 QA_VILLAGE = os.environ.get("VILLAGE_AUTONOMY_CENTER", "")
@@ -786,10 +789,16 @@ def server_config_text(source: str, *, port: int, world_dir: str, plugins_dir: s
 
 def run(ctx: ProfileContext, *, owner_order: bool = False, civilization: bool = False) -> dict[str, Any]:
     global SEED, VILLAGE_CENTER
+    focused = None
+    reply_log = None
+    local_proxy = None
     if civilization:
         if not os.environ.get("VILLAGE_AUTONOMY_SEED") and not QA_VILLAGE:
             SEED, VILLAGE_CENTER = CIVILIZATION_SEED, CIVILIZATION_CENTER
         from . import civilization_seed_qa
+        if (ctx.parts == 1 and ctx.extra_args[:2] == ["--", "--scenario"]
+                and len(ctx.extra_args) == 3 and ctx.extra_args[2] in (STORAGE_REPLY, LOCAL_SCAN)):
+            focused = ctx.extra_args[2]
         if ctx.parts > 1 and split_part_label() is None:
             # One observation world per part: the stages are time-ordered on a
             # single village, so seeds (each with a verified center) are the only
@@ -806,13 +815,15 @@ def run(ctx: ProfileContext, *, owner_order: bool = False, civilization: bool = 
                            "VILLAGE_AUTONOMY_CENTER": center})
                 for seed, center in seeds])
             return {"scenario": civilization_seed_qa.merge_seed_parts(blocks, seeds)}
-        ctx.client_evidence["verdicts"] = {**dict.fromkeys(civilization_seed_qa.STAGES, False), "all": False}
-        ctx.client_evidence["verdict_limitations"] = {"births": civilization_seed_qa.BIRTHS_LIMITATION}
-        ctx.client_evidence["birth_verdict"] = {"status": "unverified", "reason": civilization_seed_qa.BIRTHS_LIMITATION}
+        ctx.client_evidence["verdicts"] = {}
+        if focused is None:
+            ctx.client_evidence["verdicts"] = {**dict.fromkeys(civilization_seed_qa.STAGES, False), "all": False}
+            ctx.client_evidence["verdict_limitations"] = {"births": civilization_seed_qa.BIRTHS_LIMITATION}
+            ctx.client_evidence["birth_verdict"] = {"status": "unverified", "reason": civilization_seed_qa.BIRTHS_LIMITATION}
     if ctx.client != "native":
         raise ValueError("village-autonomy-qa requires --client native")
-    if ctx.extra_args or ctx.platform is not None:
-        raise ValueError("village-autonomy-qa accepts only --client, --windowed and --timeout-seconds")
+    if (ctx.extra_args and focused is None) or ctx.platform is not None:
+        raise ValueError("autonomy QA accepts no extra arguments except civilization-seed-qa -- --scenario")
     if not ctx.windowed:
         raise ValueError("village-autonomy-qa requires --windowed (dialog Claim needs a presented window)")
     timeout = ctx.timeout_seconds if ctx.timeout_seconds is not None else 3600.0
@@ -831,7 +842,7 @@ def run(ctx: ProfileContext, *, owner_order: bool = False, civilization: bool = 
     binary = Path(override).expanduser().resolve()
     if not binary.is_file():
         raise RuntimeError(f"missing executable server binary: {binary}")
-    if civilization:
+    if civilization and focused is None:
         snapshot_binary, snapshot_hash = _snapshot_binary()
         ctx.client_evidence.update(snapshot_binary_path=str(snapshot_binary), snapshot_binary_sha256=snapshot_hash)
     server_port = runtime.reserve_port()
@@ -888,7 +899,7 @@ def run(ctx: ProfileContext, *, owner_order: bool = False, civilization: bool = 
         peer_command_index = command_index
 
     try:
-        server_log = server_log_path.open("wb")
+        server_log = server_log_path.open("wb", buffering=0 if focused == STORAGE_REPLY else -1)
         env = os.environ.copy()
         env["KRASNOKAMEN_HARNESS_LOG_STDOUT"] = "1"
         if civilization:
@@ -897,13 +908,20 @@ def run(ctx: ProfileContext, *, owner_order: bool = False, civilization: bool = 
             [str(binary), "--config", str(config)],
             cwd=runtime.REPO_ROOT,
             stdin=subprocess.PIPE,
-            stdout=server_log,
+            stdout=subprocess.PIPE if focused == STORAGE_REPLY else server_log,
             stderr=subprocess.STDOUT,
             start_new_session=True,
             env=env,
         )
+        if focused == STORAGE_REPLY:
+            assert server.stdout is not None  # PIPE for this fixture
+            reply_log = StorageReplyLog(server.stdout, server_log)
         ctx.logs.append(str(server_log_path))
         runtime.wait_port(server_port, timeout, server, log_path=server_log_path)
+        if focused == LOCAL_SCAN:
+            local_proxy = UnloadedEyeProxy(server_port, artifact, destination=LOCAL_SCAN_RETURN)
+            address = local_proxy.address
+            ctx.logs.append(str(local_proxy.path))
         display = None
         if ctx.windowed:
             xvfb, display, _ = runtime.start_xvfb(artifact)
@@ -925,7 +943,11 @@ def run(ctx: ProfileContext, *, owner_order: bool = False, civilization: bool = 
 
             if civilization:
                 detail["verdicts"] = ctx.client_evidence["verdicts"]
-                civilization_seed_qa.scenario(probe, detail, artifact, server, server_log_path, read_container)
+                civilization_seed_qa.scenario(
+                    probe, detail, artifact, server, server_log_path, read_container,
+                    reply_log=reply_log, local_proxy=local_proxy)
+                if focused is not None:
+                    return {"scenario": probe.report}
                 mcp.close()
                 mcp = None
                 runtime.stop_process(client_process)
@@ -1039,6 +1061,8 @@ def run(ctx: ProfileContext, *, owner_order: bool = False, civilization: bool = 
         if client_process is not None:
             ctx.exits[active_client_evidence["command_index"]] = client_process.returncode
             _client_log.close()
+        if local_proxy is not None:
+            local_proxy.close()
         runtime.stop_process(server, interrupt=True)
         if server is not None and server.stdin is not None:
             server.stdin.close()
@@ -1048,6 +1072,8 @@ def run(ctx: ProfileContext, *, owner_order: bool = False, civilization: bool = 
                 peer_log.close()
             except Exception:
                 pass
+        if reply_log is not None:
+            reply_log.thread.join(timeout=5.0)
         if server_log is not None:
             server_log.close()
 

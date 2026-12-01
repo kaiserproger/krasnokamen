@@ -17,9 +17,10 @@ DESTINATION = [1000.5, 176.0, 1000.5]
 
 
 class UnloadedEyeProxy(LightWireProxy):
-    def __init__(self, port, artifact):
+    def __init__(self, port, artifact, *, destination=DESTINATION):
         self.held = threading.Event()
         self.release = threading.Event()
+        self.destination = list(destination)
         packets = json.loads((runtime.REPO_ROOT / "data/vanilla/26.3/reports/packets.json").read_text())
         self.position_id = packets["play"]["clientbound"]["minecraft:player_position"]["protocol_id"]
         super().__init__(port, artifact, self.observe_packet)
@@ -72,7 +73,7 @@ class UnloadedEyeProxy(LightWireProxy):
                         client.sendall(frame)
                         if (not self.held.is_set() and wire.events
                                 and wire.events[-1].get('kind') == 'player_position'
-                                and wire.events[-1].get('position') == DESTINATION):
+                                and wire.events[-1].get('position') == self.destination):
                             self.held.set()
                             if not self.release.wait(timeout=30):
                                 raise TimeoutError('client never released unloaded teleport gate')
