@@ -1,0 +1,11 @@
+# HARNESS-CIV-GATE-REMOTE-SCAN-UNLOADED patch map
+
+`promotions/HARNESS-CIV-GATE-REMOTE-SCAN-UNLOADED.patch` is byte-identical to `fix-patches/HARNESS-CIV-GATE-REMOTE-SCAN-UNLOADED.patch`, SHA-256 `b04db75f136a079f3dd4f29e88c490fb507a368502ebcb63917511468ef31d56`. It is the real pre-image reversal on the candidate; there are no synthetic a/-side lines or kept-API adaptations.
+
+- Original fix `354e288e6a365618c8962a50db57d6db0f15584c`: move `capture_target` beside a remote building before perimeter scans and retry an unloaded face after a chunk fence.
+- Review hardening in `763b5332b`: use an exterior stand, require horizontal arrival, fence each actual face before the first read, and re-fence the exact face before retry. The first two patch hunks are the current-HEAD equivalents of these changes.
+- New `dbd862dbef3b826782173579f6740cdd9d065f21`: the third hunk makes `_observe_building` reject a failed outbound move before its target chunk fence or `minecraft_scan_blocks`. Cached chunks are not arrival evidence.
+
+Test and ledger hunks stay in the control. The three registered Python refs failed on the reversed control at `ObserverMoveTests.test_a_remote_building_is_observed_after_the_observer_moves_there` (`remote observer coverage did not reach the face scan`), `test_a_remote_scan_is_refused_when_the_observer_never_arrives` (`RuntimeError not raised`), and `test_a_building_scan_is_refused_when_the_observer_never_arrives` (`RuntimeError not raised`); see `receipts/RemoteScanFix/unit-control-red.log`. The original real-client repro failed `remote_scan_requires_arrival` with `observer_moved=false` and 189 solid samples at `20261201T064729-civilization-seed-qa-49oprl6d`; the fixed assertion passed with `scan=null` and the named refusal at `20261201T065250-civilization-seed-qa-a02mri77`.
+
+The graphical negative control `20261201T075236-civilization-seed-qa-toy3dizl/result.json` recorded `all=false` on the reversed tree; the restored candidate `20261201T081837-civilization-seed-qa-4we36hna/result.json` recorded `all=true` with all four accepted milestones true. Both paths and the three Python red/green states are retained in `promotions/HARNESS-CIV-GATE-REMOTE-SCAN-UNLOADED.json` (promotion artifact `20261201T073804-ledger-promote-4rsep52j`).
