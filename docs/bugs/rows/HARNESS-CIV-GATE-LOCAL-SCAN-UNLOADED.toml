@@ -14,4 +14,4 @@ repro_check = [
   "2026-11-30 review control keeps _wait_scan_loaded available for workstation_blocks and reverses only building_blocks' local coverage; the local scan fails its first-call assertion without a NameError or other unittest ERROR.",
   "Focused seed-24 scene unloads the original Mason's chunk, returns the native client, and holds the return stream for the same 80 client ticks in both arms. Reversal scans before waiting and fails at local_building_scan_waits_for_chunks with client chunk is not loaded; restore awaits and scans the same local footprint. Red/green paths: docs/bugs/promotions/HARNESS-CIV-GATE-LOCAL-SCAN-UNLOADED.audit.json. Independent breaker pending.",
 ]
-fix_commit = "patch:de79de5fb9048f0bd437c89ddc2aa3eb9a33f158b68e9f39323e9d1fd0f8eec6"
+fix_commit = "patch:9d53a5cc752bc5e5a0a6fd26875f528ea8d56f60fe605116bd9238aa41214873"

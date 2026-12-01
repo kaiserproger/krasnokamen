@@ -29,3 +29,16 @@ fence releases the identical wire stream in both arms.
 
 The audit links the unmodified red and green artifacts. `ledger promote
 --dry-run` runs both arms and leaves the row open for independent breaker review.
+
+## Integrated HEAD dry-run, 2026-12-01
+
+At `77c63fee745c`, the patch was forward-ported around `dbd862dbe`'s remote
+arrival guard. Only the local `_wait_scan_loaded` behavior is reversed; the
+fixture, selector registration, helper and remote refusal stay on both trees.
+The HEAD-equivalent patch digest is
+`patch:9d53a5cc752bc5e5a0a6fd26875f528ea8d56f60fe605116bd9238aa41214873`.
+Dry-run artifact `20261201T090335-ledger-promote-49bo6jdm` observed the focused
+Python and native-client selector red on reversal and green on restore; the
+workspace test guard lost zero tests. The row remains open pending the focused
+independent follow-up. Evidence:
+`docs/bugs/promotions/HARNESS-CIV-GATE-LOCAL-SCAN-UNLOADED.integrated-dry-run.json`.

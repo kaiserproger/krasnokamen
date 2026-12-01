@@ -1,9 +1,11 @@
 diff --git a/tools/harness/backends/civilization_seed_qa.py b/tools/harness/backends/civilization_seed_qa.py
+index 648fa5bbe..c3fcae879 100644
 --- a/tools/harness/backends/civilization_seed_qa.py
 +++ b/tools/harness/backends/civilization_seed_qa.py
-@@ -1014,9 +1014,5 @@ def _observe_building(probe: ProbeSteps, lo: list[int], hi: list[int], server: A
-             item_merge._console(server, f"tp {village.USERNAME} {destination['x']} {destination['y']} {destination['z']}")
-             moved = move_observer(probe, destination)
+@@ -1023,12 +1023,8 @@ def _observe_building(probe: ProbeSteps, lo: list[int], hi: list[int], server: A
+             if not moved:
+                 raise RuntimeError(
+                     f"remote building observer did not arrive at {destination}; refusing to scan unloaded building")
 -            for x in range(lo[0] // 16, hi[0] // 16 + 1):
 -                for z in range(lo[2] // 16, hi[2] // 16 + 1):
 -                    probe.call("minecraft_wait_for_loaded_block", {
@@ -13,3 +15,5 @@ diff --git a/tools/harness/backends/civilization_seed_qa.py b/tools/harness/back
 +        # Even a local scan can reach chunks the client is still streaming.
 +        _wait_scan_loaded(probe, lo, hi)
          yield coverage
+     finally:
+         if remote:

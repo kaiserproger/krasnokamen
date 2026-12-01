@@ -1,0 +1,36 @@
+{
+  "id": "HARNESS-CIV-GATE-LOCAL-SCAN-UNLOADED",
+  "verdict": "dry-run ok; row deliberately left open",
+  "fix_commit": "patch:9d53a5cc752bc5e5a0a6fd26875f528ea8d56f60fe605116bd9238aa41214873",
+  "dry_run_artifact": "/run/media/kaiserroman/games/solaris-work/wt/CivPromote/.analysis/validation/20261201T090335-ledger-promote-49bo6jdm",
+  "tree_head": "77c63fee745cca264d727c423752c7d58097a782",
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree_sha256": "f9ae692c6d0aeaba6a728f6a3ef875d3b48db3532b0dfccbf9dcdcbaaaaceed2",
+  "control": "reversed local _wait_scan_loaded hunk only; fixture, selector and remote arrival guard retained",
+  "negative_control": {
+    "harness:civilization-seed-qa:local_building_scan_waits_for_chunks": {
+      "state": "red",
+      "receipt": "20261201T093225-civilization-seed-qa-niime3b4/result.json"
+    },
+    "python:tools.harness.test_civilization_seed_qa:CivilizationEvidenceTests.test_local_building_waits_for_its_chunks_before_the_scan": {
+      "state": "red",
+      "detail": "test assertion failed at test_civilization_seed_qa.py:688"
+    }
+  },
+  "restored": {
+    "harness:civilization-seed-qa:local_building_scan_waits_for_chunks": {
+      "state": "green",
+      "receipt": "20261201T093432-civilization-seed-qa-9z1c3hvd/result.json"
+    },
+    "python:tools.harness.test_civilization_seed_qa:CivilizationEvidenceTests.test_local_building_waits_for_its_chunks_before_the_scan": {
+      "state": "green"
+    }
+  },
+  "test_guard": {
+    "baseline": 19754,
+    "after": 19754,
+    "lost": [],
+    "verdict": "pass"
+  },
+  "independent_followup": "CivGateFollowupQA pending; no fixed stamp applied"
+}
