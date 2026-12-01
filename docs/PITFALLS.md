@@ -155,6 +155,14 @@ rerun for results the code had already produced. Write receipts only after the
 probe or promote returns; `docs/bugs/` edits are safe because they are excluded.
 Check: `tree_stable: true` in the probe's `probe.json` before quoting its rows.
 
+**A reopened row carried metadata the promoter could not update.** The storage
+closeout (2026-12-01) completed every red/green check, then refused to flip
+`status = "open" # ...` because the explanation was inline; its stale
+`promotion =` key would also have conflicted with the newly appended key. A
+reopened row needs a bare `status = "open"` and no live `promotion` key; retain
+the old JSON separately as historical evidence. Check both before `ledger
+promote`, not after a full control run.
+
 **A "already on main" claim was read from a dirty worktree.** (2026-11-28)
 A stopped lane reported that F4's builder-shun hunks already sat on `af9094c23`,
 citing line numbers; it had read the owner lane's worktree with uncommitted

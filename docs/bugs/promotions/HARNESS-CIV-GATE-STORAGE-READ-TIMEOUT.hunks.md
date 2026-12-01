@@ -24,15 +24,18 @@ otherwise modified by this fixture correction.
 
 Independent production-path evidence before the fixture correction: a genuine
 first 15 s timeout followed by a successful `_planner_status` retry passed 1/1;
-disconnect and restart interruption checks passed 1/1 each. Post-freeze variance
-and the production retry reversed-control witness are being checked separately.
+disconnect and restart interruption checks passed 1/1 each. Post-freeze
+`CivGateFollowupQA` passed the storage selector 3/3 under two-CPU affinity and
+production retry 3/3. Its separately pinned production retry reversal failed 1/1
+at `real_planner_retries_failed_storage_read`; nonempty seven-emerald stock and
+freeze-exception cleanup also passed.
 
 ## Integrated candidate
 
 At `270d70b1ef4a`, candidate probe
-`20261201T101814-ledger-probe-xhg8y58j` is green: the embedded-reply Python
-regression, retry-fixture regression and focused windowed-native selector all
-passed. The matcher-reversal control pin is `270d70b1ef4a-7227c235`. Final
-promotion evidence will be recorded in
-`HARNESS-CIV-GATE-STORAGE-READ-TIMEOUT.json` only after the independent
-post-freeze QA and the tool's own reversed/restored runs pass.
+`20261201T101814-ledger-probe-xhg8y58j` was green. Final promotion artifact
+`20261201T105100-ledger-promote-4pbdzji1` reversed only the embedded-prefix
+matcher: the focused selector and matcher regression went red while the
+fixture-only regression stayed green; restore turned all three green. The
+workspace test guard remained 19754/19754. Receipt:
+`HARNESS-CIV-GATE-STORAGE-READ-TIMEOUT.json`.
