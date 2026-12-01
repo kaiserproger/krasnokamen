@@ -262,7 +262,15 @@ def birth_capture(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, ser
             stands.append((abs(x - bed["x"]) + abs(z - bed["z"]), x, y, z))
     if not stands:
         raise RuntimeError("the real house has no standable newborn cell")
-    _, x, y, z = min(stands)
+    facing = door.get("properties", {}).get("facing", "north")
+    inward_x, inward_z = civ._DOOR_SIDES.get(facing, (0.0, -1.0))
+    dx, dz = -inward_x, -inward_z
+    aligned = [entry for entry in stands
+               if (int(dz) == 0 and entry[3] == door["z"] and (door["x"] - entry[1]) * dx > 0)
+               or (int(dx) == 0 and entry[1] == door["x"] and (door["z"] - entry[3]) * dz > 0)]
+    if not aligned:
+        raise RuntimeError("the real house has no standable newborn cell aligned behind its closed door")
+    _distance, x, y, z = min(aligned, key=lambda entry: abs(entry[1] - door["x"]) + abs(entry[3] - door["z"]))
     item_merge._console(server, f"gamemode creative {civ.village.USERNAME}")
     probe.fixture(f"summon minecraft:villager {x + 0.5} {y} {z + 0.5} {{Age:-24000,NoAI:1b}}")
     probe.call("minecraft_wait_ticks", {"ticks": 20})
@@ -272,10 +280,9 @@ def birth_capture(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, ser
                  and abs(row.get("x", 1e9) - (x + 0.5)) < 1.0
                  and abs(row.get("z", 1e9) - (z + 0.5)) < 1.0), None)
     probe.check("birth_fixture_real_baby_received", baby is not None)
-    facing = door.get("properties", {}).get("facing", "north")
-    dx, dz = civ._DOOR_SIDES.get(facing, (0.0, -1.0))
-    stand = (door["x"] + 0.5 + dx * 3.0, float(building["max"][1] + 3),
-             door["z"] + 0.5 + dz * 3.0)
+    # Stay within interaction range but outside the closed door: the old code
+    # repeatedly aims through that door; the fix moves beside the same baby.
+    stand = (door["x"] + 0.5 + dx * 2.0, float(y), door["z"] + 0.5 + dz * 2.0)
     _move(probe, server, stand)
     # Four sides are sufficient on the fixed tree and bound the old same-cell
     # loop without changing which UUID or raycast the assertion accepts.
@@ -285,7 +292,7 @@ def birth_capture(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, ser
     passed = (observation is not None
               and observation.get("entity", {}).get("entity_uuid") == baby["entity_uuid"]
               and bool(observation.get("screenshot")))
-    detail[BIRTH_CAPTURE] = {"building": building, "baby": baby, "observer_stand": stand,
+    detail[BIRTH_CAPTURE] = {"building": building, "door": door, "baby": baby, "observer_stand": stand,
                              "observation": observation, "miss": miss}
     detail["verdicts"][BIRTH_CAPTURE] = passed
     probe.check(BIRTH_CAPTURE, passed)
