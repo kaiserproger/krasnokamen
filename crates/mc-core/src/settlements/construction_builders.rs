@@ -10,6 +10,132 @@ const BUILDER_CANDIDATES: usize = 8;
 /// searches no route itself: one minute of game time.
 const STORAGE_ROUTE_MEMORY: u64 = 1_200;
 
+/// The same route-progress predicate as the motion replan, restricted to the
+/// current project's work or supply destination: a shorter committed path or a
+/// closer current waypoint is forward progress even before the body can advance
+/// the structure's work counter.
+pub(super) fn route_progress(state: &TickState, slot: EntitySlot, project: &Project) -> bool {
+    let Some(v) = state.entities.row(slot).villager.as_ref() else {
+        return false;
+    };
+    if !crate::villager::building::project_route(state, slot, project, v) {
+        return false;
+    }
+    let Some(next) = v.navigation_path.last().copied() else {
+        return false;
+    };
+    !crate::settlements::allocator::route_changed(state, v)
+        && (v.navigation_path.len() < v.navigation_progress_len
+            || (v.navigation_progress_next == Some(next)
+                && crate::settlements::allocator::distance(
+                    state.entities.pos(slot),
+                    crate::settlements::allocator::centre(next),
+                ) < v.navigation_progress_dist_sq))
+}
+
+/// A threshold deferral consumed only by the deferred project's own ordinary
+/// building admission, then observed by a later watchdog sample.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum RecoveryAdmission {
+    Pending(uuid::Uuid),
+    Complete,
+}
+
+/// A ready builder gets its own ordinary placement or fetch admission before
+/// recovery. Other projects' turns and intermediate watchdog samples do not
+/// consume the barrier; a completed admission without progress releases next.
+pub(super) fn defer_for_admission(
+    state: &mut TickState,
+    id: SettlementId,
+    project: &Project,
+) -> bool {
+    let key = (id, project.structure.clone());
+    let admission = state
+        .settlements
+        .builder_watch
+        .get(&key)
+        .expect("watch entered above")
+        .recovery_admission;
+    let incumbent = incumbent_slot(state, id, project);
+    let next = executor::next_cell(state, id, &project.structure)
+        .ok()
+        .flatten();
+    let ready = incumbent.zip(next).and_then(|(slot, next)| {
+        crate::villager::building::ready_for_admission(state, slot, project, next)
+            .then(|| state.entities.row(slot).uuid)
+    });
+    match admission {
+        Some(RecoveryAdmission::Pending(uuid)) if ready == Some(uuid) => return true,
+        Some(RecoveryAdmission::Pending(_)) => {
+            // A lost, rebound or newly ineligible builder cannot inherit the
+            // old incumbent's admission barrier and suppress recovery forever.
+            state
+                .settlements
+                .builder_watch
+                .get_mut(&key)
+                .expect("watch entered above")
+                .recovery_admission = None;
+        }
+        Some(RecoveryAdmission::Complete) => {
+            state
+                .settlements
+                .builder_watch
+                .get_mut(&key)
+                .expect("watch entered above")
+                .recovery_admission = None;
+            return false;
+        }
+        None => {}
+    }
+    let Some(uuid) = ready else {
+        return false;
+    };
+    state
+        .settlements
+        .builder_watch
+        .get_mut(&key)
+        .expect("watch entered above")
+        .recovery_admission = Some(RecoveryAdmission::Pending(uuid));
+    true
+}
+
+impl BuilderWatch {
+    /// Called immediately before the selected project's real fetch or
+    /// placement transaction. Recovery and other non-work returns never call it.
+    pub(crate) fn note_admission(&mut self) {
+        if matches!(self.recovery_admission, Some(RecoveryAdmission::Pending(_))) {
+            self.recovery_admission = Some(RecoveryAdmission::Complete);
+        }
+    }
+
+    /// A successful fetch is real construction progress even before a cell is
+    /// placed: the next route starts with a fresh stall window.
+    pub(crate) fn note_fetch_progress(&mut self) {
+        self.idle = 0;
+        self.recovery_admission = None;
+    }
+}
+
+pub(crate) fn note_admission(state: &mut TickState, id: SettlementId, handle: &str) {
+    if let Some(watch) = state
+        .settlements
+        .builder_watch
+        .get_mut(&(id, handle.to_owned()))
+    {
+        watch.note_admission();
+    }
+}
+
+pub(crate) fn note_fetch_progress(state: &mut TickState, id: SettlementId, handle: &str) {
+    if let Some(watch) = state
+        .settlements
+        .builder_watch
+        .get_mut(&(id, handle.to_owned()))
+    {
+        watch.note_fetch_progress();
+    }
+}
+
 /// `reaches_storage`, remembered per resident: a failure stands for
 /// `STORAGE_ROUTE_MEMORY` ticks, a success clears it.
 pub(super) fn probe_storage(

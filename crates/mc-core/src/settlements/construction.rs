@@ -58,7 +58,7 @@ pub(super) use replant::{
 mod upgrade;
 
 #[path = "construction_builders.rs"]
-mod builders;
+pub(crate) mod builders;
 use builders::{assign_builder, builder_free, probe_storage};
 
 #[path = "construction_storage.rs"]
@@ -2164,10 +2164,11 @@ fn release_incumbent(
 }
 
 /// Builders work only 2000..9000 of the day. A project whose work counter
-/// stands still for this many simulated shift ticks (150 s of game time) has a
-/// builder that cannot make progress (seed 24: a stationary zombie within eight
-/// blocks of the only road to the lot kept the builder fleeing and returning
-/// for 15,000 ticks, 35 of 239 cells, and held the single project slot).
+/// stands still for this many simulated shift ticks (150 s of game time) while
+/// its builder is not advancing a committed route has a builder that cannot
+/// make progress (seed 24: a stationary zombie within eight blocks of the only
+/// road to the lot kept the builder fleeing and returning for 15,000 ticks, 35
+/// of 239 cells, and held the single project slot).
 /// Frozen ticks are not shift time: only simulated ticks move villagers
 /// (tick.rs runs settlements and brains inside `if sim`), so a held world, and
 /// the retention gate's between-sprint observation, add no window.
@@ -2189,6 +2190,9 @@ pub(crate) struct BuilderWatch {
     seen: u64,
     /// Simulated shift ticks without progress.
     idle: u64,
+    /// This ready builder's threshold recovery waits for its own placement or
+    /// fetch admission, not for the next watchdog or another project's turn.
+    recovery_admission: Option<builders::RecoveryAdmission>,
     /// Active planner ticks without a builder in this progress episode.
     unbound: u64,
     reported: bool,
@@ -2337,6 +2341,9 @@ fn watch_project(state: &mut TickState, id: SettlementId, project: &Project) -> 
     // `/time set|add`, so it decides only the shift phase.
     let game = state.tick_control.game_ticks(state.tick);
     let on_shift = (2_000..9_000).contains(&state.day_time.rem_euclid(24_000));
+    let navigating = on_shift
+        && incumbent_slot(state, id, project)
+            .is_some_and(|slot| builders::route_progress(state, slot, project));
     let watch = state
         .settlements
         .builder_watch
@@ -2345,6 +2352,7 @@ fn watch_project(state: &mut TickState, id: SettlementId, project: &Project) -> 
             progress: progress.clone(),
             seen: game,
             idle: 0,
+            recovery_admission: None,
             unbound: 0,
             reported: false,
             refusal: None,
@@ -2358,6 +2366,7 @@ fn watch_project(state: &mut TickState, id: SettlementId, project: &Project) -> 
     if watch.progress != progress {
         watch.progress = progress;
         watch.idle = 0;
+        watch.recovery_admission = None;
         watch.unbound = 0;
         watch.reported = false;
         watch.refusal = None;
@@ -2390,10 +2399,23 @@ fn watch_project(state: &mut TickState, id: SettlementId, project: &Project) -> 
     if !on_shift {
         return false;
     }
+    if navigating {
+        // Pause, not erase: interrupted flee/return legs must retain earlier
+        // non-work time; only completed construction progress resets idle.
+        return false;
+    }
     watch.idle += elapsed;
     if watch.idle < BUILDER_STALL_SHIFT_TICKS {
         return false;
     }
+    if builders::defer_for_admission(state, id, project) {
+        return false;
+    }
+    let watch = state
+        .settlements
+        .builder_watch
+        .get_mut(&(id, project.structure.clone()))
+        .expect("watch entered above");
     watch.idle = 0;
     let report = !watch.reported;
     watch.reported = true;

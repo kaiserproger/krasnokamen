@@ -47,12 +47,18 @@ fn bed_project() -> (TickState, SettlementId, crate::entities::EntitySlot) {
 }
 
 fn log_stall(state: &mut TickState, id: SettlementId) -> String {
+    let handle = state.settlements.get(id).unwrap().projects[0]
+        .structure
+        .clone();
     let warnings = Warnings::default();
     tracing::subscriber::with_default(warnings.clone(), || {
         // Three windows distinguish the first stall, failed recovery and silence.
         for _ in 0..=450 {
             state.tick += 20;
             release_stalled_builder(state, id);
+            // This helper isolates watch timing/reporting. Model the ordinary
+            // no-progress admission without rerunning its inventory transaction.
+            super::builders::note_admission(state, id, &handle);
         }
     });
     warnings.0.lock().unwrap().join("\n")
@@ -118,6 +124,796 @@ fn a_material_stall_reports_the_item_source_route_and_actual_builder_release() {
             .consumed
             .is_empty()
     );
+}
+
+#[test]
+fn route_progress_defers_builder_stall_recovery_until_movement_stops() {
+    let (mut state, id, builder) = bed_project();
+    let handle = state.settlements.get(id).unwrap().projects[0]
+        .structure
+        .clone();
+    let (item, count) = executor::next_material(&state, id, &handle)
+        .unwrap()
+        .unwrap();
+    state
+        .entities
+        .row_mut(builder)
+        .villager
+        .as_mut()
+        .unwrap()
+        .inventory[0] = Some(ItemStack::new(item, count as i32));
+    state.tick += 20;
+    release_stalled_builder(&mut state, id);
+    state
+        .settlements
+        .builder_watch
+        .get_mut(&(id, handle.clone()))
+        .unwrap()
+        .idle = BUILDER_STALL_SHIFT_TICKS - 20;
+    assert_eq!(
+        state
+            .entities
+            .row(builder)
+            .villager
+            .as_ref()
+            .unwrap()
+            .data
+            .profession,
+        Profession::Builder,
+        "setup: 2980 idle ticks precede the recovery window"
+    );
+    crate::villager::brain::tick(&mut state, &mut crate::boundary::ChangeSet::default());
+    let v = state.entities.row_mut(builder).villager.as_mut().unwrap();
+    let waypoint = v
+        .navigation_path
+        .last()
+        .copied()
+        .expect("the real brain committed a builder work route");
+    assert!(
+        v.work_navigation.is_some(),
+        "the brain retains the selected WorkTarget only for its committed route"
+    );
+    // The live seed-24 builder had already shortened its committed path but
+    // had not reached a 130-block-distant worksite when this window expired.
+    v.navigation_progress_len = v.navigation_path.len() + 1;
+    state.tick += 20;
+    release_stalled_builder(&mut state, id);
+    assert_eq!(
+        state
+            .entities
+            .row(builder)
+            .villager
+            .as_ref()
+            .unwrap()
+            .data
+            .profession,
+        Profession::Builder,
+        "forward route progress must defer worksite_unreached recovery"
+    );
+    assert_eq!(
+        state.settlements.get(id).unwrap().projects[0].builder,
+        Some((state.entities.row(builder).uuid, None))
+    );
+    let distance = super::super::allocator::distance(
+        state.entities.pos(builder),
+        super::super::allocator::centre(waypoint),
+    );
+    let v = state.entities.row_mut(builder).villager.as_mut().unwrap();
+    v.navigation_progress_len = v.navigation_path.len();
+    v.navigation_progress_next = Some(waypoint);
+    v.navigation_progress_dist_sq = distance;
+    for _ in 0..150 {
+        state.tick += 20;
+        release_stalled_builder(&mut state, id);
+        crate::villager::building::tick(&mut state, id);
+    }
+    assert_eq!(
+        state
+            .entities
+            .row(builder)
+            .villager
+            .as_ref()
+            .unwrap()
+            .data
+            .profession,
+        Profession::None,
+        "once navigation stops progressing the ordinary recovery still fires"
+    );
+}
+
+#[test]
+fn arrived_builder_gets_its_placement_attempt_before_stall_release() {
+    let (mut state, id, builder) = bed_project();
+    let handle = state.settlements.get(id).unwrap().projects[0]
+        .structure
+        .clone();
+    let (item, count) = executor::next_material(&state, id, &handle)
+        .unwrap()
+        .unwrap();
+    state
+        .entities
+        .row_mut(builder)
+        .villager
+        .as_mut()
+        .unwrap()
+        .inventory[0] = Some(ItemStack::new(item, count as i32));
+    state.tick += 20;
+    release_stalled_builder(&mut state, id);
+    state
+        .settlements
+        .builder_watch
+        .get_mut(&(id, handle.clone()))
+        .unwrap()
+        .idle = BUILDER_STALL_SHIFT_TICKS - 20;
+    let project = state.settlements.get(id).unwrap().projects[0].clone();
+    let next = executor::next_cell(&state, id, &handle).unwrap().unwrap();
+    let stand = {
+        let mut v = state.entities.row_mut(builder).villager.take().unwrap();
+        let target = crate::villager::building::work(
+            &mut state,
+            builder,
+            &mut v,
+            &mut crate::boundary::ChangeSet::default(),
+        )
+        .unwrap()
+        .pos;
+        state.entities.row_mut(builder).villager = Some(v);
+        target
+    };
+    state.entities.set_pos(
+        builder,
+        [
+            f64::from(stand.x) + 0.5,
+            f64::from(stand.y),
+            f64::from(stand.z) + 0.5,
+        ],
+    );
+    let mut v = state.entities.row_mut(builder).villager.take().unwrap();
+    crate::villager::building::work(
+        &mut state,
+        builder,
+        &mut v,
+        &mut crate::boundary::ChangeSet::default(),
+    )
+    .expect("arrived builder still selects work");
+    // The brain has consumed the arrival by the recovery boundary: no path or
+    // separate work intent remains, but the ordinary building tick can place.
+    v.navigation_path.clear();
+    v.navigation_target = None;
+    v.work_navigation = None;
+    state.entities.row_mut(builder).villager = Some(v);
+    assert!(crate::villager::building::ready_for_admission(
+        &state, builder, &project, next
+    ));
+    state.tick += 20;
+    release_stalled_builder(&mut state, id);
+    assert_eq!(
+        state
+            .entities
+            .row(builder)
+            .villager
+            .as_ref()
+            .unwrap()
+            .data
+            .profession,
+        Profession::Builder,
+        "arrival at 3,000 idle ticks gets the placement attempt later this tick"
+    );
+    assert_eq!(
+        state.settlements.builder_watch[&(id, handle.clone())].idle,
+        BUILDER_STALL_SHIFT_TICKS,
+        "the one-shot grace does not erase accumulated non-work time"
+    );
+    crate::villager::building::tick(&mut state, id);
+    let status = executor::status(&state, id, &handle).unwrap();
+    assert_eq!(
+        status.current_stage_index, 1,
+        "the ordinary construction admission advanced the sole build cell after the watch deferred"
+    );
+    assert_eq!(
+        state
+            .entities
+            .row(builder)
+            .villager
+            .as_ref()
+            .unwrap()
+            .data
+            .profession,
+        Profession::Builder
+    );
+}
+
+#[test]
+fn recovery_only_admission_does_not_consume_pending_work_attempt() {
+    let (mut state, id, builder) = bed_project();
+    let project = state.settlements.get(id).unwrap().projects[0].clone();
+    let handle = project.structure.clone();
+    let (item, count) = executor::next_material(&state, id, &handle)
+        .unwrap()
+        .unwrap();
+    state
+        .entities
+        .row_mut(builder)
+        .villager
+        .as_mut()
+        .unwrap()
+        .inventory[0] = Some(ItemStack::new(item, count as i32));
+    let stand = {
+        let mut v = state.entities.row_mut(builder).villager.take().unwrap();
+        let target = crate::villager::building::work(
+            &mut state,
+            builder,
+            &mut v,
+            &mut crate::boundary::ChangeSet::default(),
+        )
+        .unwrap()
+        .pos;
+        state.entities.row_mut(builder).villager = Some(v);
+        target
+    };
+    state.entities.set_pos(
+        builder,
+        [
+            f64::from(stand.x) + 0.5,
+            f64::from(stand.y),
+            f64::from(stand.z) + 0.5,
+        ],
+    );
+    let mut v = state.entities.row_mut(builder).villager.take().unwrap();
+    crate::villager::building::work(
+        &mut state,
+        builder,
+        &mut v,
+        &mut crate::boundary::ChangeSet::default(),
+    )
+    .unwrap();
+    v.navigation_path.clear();
+    v.navigation_target = None;
+    v.work_navigation = None;
+    state.entities.row_mut(builder).villager = Some(v);
+    state.tick += 20;
+    release_stalled_builder(&mut state, id);
+    state
+        .settlements
+        .builder_watch
+        .get_mut(&(id, handle.clone()))
+        .unwrap()
+        .idle = BUILDER_STALL_SHIFT_TICKS - 20;
+    let key = format!("structure/{handle}");
+    let mut ledger = state
+        .plugins
+        .get_domain("@native-structures", &key)
+        .unwrap()
+        .clone();
+    ledger["snapshot"]["state"] = serde_json::json!("paused");
+    ledger["snapshot"]["pause_reason"] = serde_json::json!("footprint_changed");
+    state.plugins.set_domain("@native-structures", &key, ledger);
+    state.tick += 20;
+    release_stalled_builder(&mut state, id);
+    let uuid = state.entities.row(builder).uuid;
+    assert_eq!(
+        state.settlements.builder_watch[&(id, handle.clone())].recovery_admission,
+        Some(super::builders::RecoveryAdmission::Pending(uuid))
+    );
+    crate::villager::building::tick(&mut state, id);
+    assert_eq!(
+        state.settlements.builder_watch[&(id, handle.clone())].recovery_admission,
+        Some(super::builders::RecoveryAdmission::Pending(uuid)),
+        "footprint recovery/resume is not a fetch or placement attempt"
+    );
+    assert_eq!(
+        executor::status(&state, id, &handle)
+            .unwrap()
+            .current_stage_index,
+        0
+    );
+    state.tick += 4;
+    crate::villager::building::tick(&mut state, id);
+    assert_eq!(
+        state.settlements.builder_watch[&(id, handle.clone())].recovery_admission,
+        Some(super::builders::RecoveryAdmission::Complete),
+        "the following real placement attempt consumes the barrier"
+    );
+    assert_eq!(
+        executor::status(&state, id, &handle)
+            .unwrap()
+            .current_stage_index,
+        1
+    );
+    state.tick += 16;
+    release_stalled_builder(&mut state, id);
+    assert_eq!(
+        state.settlements.builder_watch[&(id, handle.clone())].recovery_admission,
+        None,
+        "canonical construction progress clears the completed barrier"
+    );
+}
+
+#[test]
+fn eighth_project_waits_twenty_eight_ticks_for_its_own_admission() {
+    let (mut state, id, builder) = fixture();
+    let bed = state
+        .registry
+        .items
+        .id_of(&mc_data::Identifier::parse("minecraft:white_bed").unwrap())
+        .unwrap();
+    state.block_entities.get_mut(&(1, 201, 1)).unwrap().slots[0] = ItemStack::new(bed, 1);
+    let block =
+        super::super::allocator::tests::block(&state, "minecraft:white_bed", &[("part", "foot")]);
+    let floor = super::super::allocator::tests::block(&state, "minecraft:stone", &[]);
+    let air = state.registry.states.air;
+    let uuid = state.entities.row(builder).uuid;
+    let mut projects = Vec::new();
+    for index in 0..8_i32 {
+        let min = [4 + 20 * index, 201, 4];
+        for x in min[0]..min[0] + 16 {
+            for z in 4..20 {
+                state.world.set_block(x, 200, z, floor);
+                for y in 201..210 {
+                    state.world.set_block(x, y, z, air);
+                }
+            }
+        }
+        let bounds = ScriptWorldBounds::new(min, [min[0] + 10, 209, 14]).unwrap();
+        let structure = executor::prepare(
+            &mut state,
+            id,
+            "spanish_fortress".into(),
+            bounds,
+            bounds,
+            vec![executor::PlannedCell {
+                portion: executor::PortionKind::Build,
+                at: [min[0] + 6, 202, 10],
+                state: block,
+                resource: Some("minecraft:white_bed".into()),
+                quantity: 1,
+            }],
+        )
+        .unwrap();
+        projects.push(Project {
+            settlement: id,
+            blueprint: "spanish_fortress".into(),
+            level: 1,
+            origin: min,
+            rotation: 0,
+            building: None,
+            structure,
+            ordered: true,
+            builder: (index == 7).then_some((uuid, None)),
+            order_seq: None,
+        });
+    }
+    state.world.fold_overlay();
+    state.settlements.get_mut(id).unwrap().projects = projects;
+    let project = state.settlements.get(id).unwrap().projects[7].clone();
+    let handle = project.structure.clone();
+    let (item, count) = executor::next_material(&state, id, &handle)
+        .unwrap()
+        .unwrap();
+    state
+        .entities
+        .row_mut(builder)
+        .villager
+        .as_mut()
+        .unwrap()
+        .inventory[0] = Some(ItemStack::new(item, count as i32));
+    let next = executor::next_cell(&state, id, &handle).unwrap().unwrap();
+    let stand = {
+        let mut v = state.entities.row_mut(builder).villager.take().unwrap();
+        let target = crate::villager::building::work(
+            &mut state,
+            builder,
+            &mut v,
+            &mut crate::boundary::ChangeSet::default(),
+        )
+        .unwrap()
+        .pos;
+        state.entities.row_mut(builder).villager = Some(v);
+        target
+    };
+    state.entities.set_pos(
+        builder,
+        [
+            f64::from(stand.x) + 0.5,
+            f64::from(stand.y),
+            f64::from(stand.z) + 0.5,
+        ],
+    );
+    let mut v = state.entities.row_mut(builder).villager.take().unwrap();
+    crate::villager::building::work(
+        &mut state,
+        builder,
+        &mut v,
+        &mut crate::boundary::ChangeSet::default(),
+    )
+    .unwrap();
+    v.navigation_path.clear();
+    v.navigation_target = None;
+    v.work_navigation = None;
+    state.entities.row_mut(builder).villager = Some(v);
+    assert!(crate::villager::building::ready_for_admission(
+        &state, builder, &project, next
+    ));
+    state.tick = 3_980;
+    watch_project(&mut state, id, &project);
+    state
+        .settlements
+        .builder_watch
+        .get_mut(&(id, handle.clone()))
+        .unwrap()
+        .idle = BUILDER_STALL_SHIFT_TICKS - 20;
+    state.tick = 4_000;
+    watch_project(&mut state, id, &project);
+    assert_eq!(
+        state.settlements.builder_watch[&(id, handle.clone())].idle,
+        BUILDER_STALL_SHIFT_TICKS
+    );
+    // 4000/4 mod 8 = 0: project zero is admitted, not deferred project seven.
+    for tick in [4_000, 4_004, 4_008, 4_012, 4_016] {
+        state.tick = tick;
+        crate::villager::building::tick(&mut state, id);
+    }
+    assert_eq!(
+        executor::status(&state, id, &handle)
+            .unwrap()
+            .current_stage_index,
+        0
+    );
+    state.tick = 4_020;
+    watch_project(&mut state, id, &project);
+    assert_eq!(
+        state
+            .entities
+            .row(builder)
+            .villager
+            .as_ref()
+            .unwrap()
+            .data
+            .profession,
+        Profession::Builder,
+        "the +20 watchdog must not consume project seven's pending admission"
+    );
+    assert_eq!(
+        state.settlements.builder_watch[&(id, handle.clone())].idle,
+        BUILDER_STALL_SHIFT_TICKS + 20
+    );
+    // 4020 serves index five, 4024 index six, and only 4028 serves index seven.
+    for tick in [4_020, 4_024] {
+        state.tick = tick;
+        crate::villager::building::tick(&mut state, id);
+    }
+    assert_eq!(
+        executor::status(&state, id, &handle)
+            .unwrap()
+            .current_stage_index,
+        0
+    );
+    state.tick = 4_028;
+    crate::villager::building::tick(&mut state, id);
+    assert_eq!(
+        executor::status(&state, id, &handle)
+            .unwrap()
+            .current_stage_index,
+        1,
+        "project seven places at its own +28 admission before recovery"
+    );
+    assert_eq!(
+        state
+            .entities
+            .row(builder)
+            .villager
+            .as_ref()
+            .unwrap()
+            .data
+            .profession,
+        Profession::Builder
+    );
+}
+
+#[test]
+fn supply_arrival_gets_its_fetch_before_stall_recovery() {
+    let (mut state, id, builder) = bed_project();
+    let handle = state.settlements.get(id).unwrap().projects[0]
+        .structure
+        .clone();
+    let (item, count) = executor::next_material(&state, id, &handle)
+        .unwrap()
+        .unwrap();
+    state.tick += 20;
+    release_stalled_builder(&mut state, id);
+    state
+        .settlements
+        .builder_watch
+        .get_mut(&(id, handle.clone()))
+        .unwrap()
+        .idle = BUILDER_STALL_SHIFT_TICKS - 20;
+    let project = state.settlements.get(id).unwrap().projects[0].clone();
+    let next = executor::next_cell(&state, id, &handle).unwrap().unwrap();
+    let pickup = {
+        let mut v = state.entities.row_mut(builder).villager.take().unwrap();
+        let target = crate::villager::building::work(
+            &mut state,
+            builder,
+            &mut v,
+            &mut crate::boundary::ChangeSet::default(),
+        )
+        .unwrap()
+        .pos;
+        state.entities.row_mut(builder).villager = Some(v);
+        target
+    };
+    state.entities.set_pos(
+        builder,
+        [
+            f64::from(pickup.x) + 0.5,
+            f64::from(pickup.y),
+            f64::from(pickup.z) + 0.5,
+        ],
+    );
+    let v = state.entities.row_mut(builder).villager.as_mut().unwrap();
+    v.navigation_path.clear();
+    v.navigation_target = None;
+    v.work_navigation = None;
+    assert_eq!(
+        crate::villager::building::wait_reason(&state, builder, &project, next),
+        "collecting_material"
+    );
+    assert!(crate::villager::building::ready_for_admission(
+        &state, builder, &project, next
+    ));
+    state.tick += 20;
+    release_stalled_builder(&mut state, id);
+    assert_eq!(
+        state
+            .entities
+            .row(builder)
+            .villager
+            .as_ref()
+            .unwrap()
+            .data
+            .profession,
+        Profession::Builder,
+        "an empty-path supply arrival waits for its real fetch admission"
+    );
+    crate::villager::building::tick(&mut state, id);
+    let carried: i32 = state
+        .entities
+        .row(builder)
+        .villager
+        .as_ref()
+        .unwrap()
+        .inventory
+        .iter()
+        .flatten()
+        .filter(|stack| stack.item_id == item)
+        .map(|stack| stack.count)
+        .sum();
+    assert!(carried >= count as i32, "the ordinary admission fetched");
+    assert_eq!(
+        state.settlements.builder_watch[&(id, handle.clone())].idle,
+        0,
+        "a successful fetch is progress and starts a fresh stall window"
+    );
+    state.tick += 20;
+    release_stalled_builder(&mut state, id);
+    assert_eq!(
+        state
+            .entities
+            .row(builder)
+            .villager
+            .as_ref()
+            .unwrap()
+            .data
+            .profession,
+        Profession::Builder
+    );
+}
+
+#[test]
+fn lost_ready_incumbent_invalidates_pending_admission() {
+    let (mut state, id, builder) = bed_project();
+    let project = state.settlements.get(id).unwrap().projects[0].clone();
+    let handle = project.structure.clone();
+    let uuid = state.entities.row(builder).uuid;
+    state.tick += 20;
+    release_stalled_builder(&mut state, id);
+    {
+        let watch = state
+            .settlements
+            .builder_watch
+            .get_mut(&(id, handle.clone()))
+            .unwrap();
+        watch.idle = BUILDER_STALL_SHIFT_TICKS;
+        watch.recovery_admission = Some(super::builders::RecoveryAdmission::Pending(uuid));
+    }
+    state
+        .entities
+        .row_mut(builder)
+        .villager
+        .as_mut()
+        .unwrap()
+        .data
+        .profession = Profession::Nitwit;
+    state.tick += 20;
+    assign_builder(&mut state, id);
+    assert_eq!(
+        state.settlements.get(id).unwrap().projects[0].builder,
+        None,
+        "the ordinary lost-builder pass unbinds the ineligible incumbent"
+    );
+    assert_eq!(
+        state.settlements.builder_watch[&(id, handle.clone())].recovery_admission,
+        None,
+        "the old incumbent's Pending barrier must not survive its unbinding"
+    );
+    assert_eq!(state.settlements.get(id).unwrap().projects.len(), 1);
+    state.tick += 20;
+    assign_builder(&mut state, id);
+    assert_eq!(
+        state.settlements.builder_watch[&(id, handle.clone())].recovery_admission,
+        None,
+        "later planner passes cannot be suppressed by the abandoned barrier"
+    );
+}
+
+#[test]
+fn panic_route_progress_does_not_defer_builder_stall_recovery() {
+    let (mut state, id, builder) = bed_project();
+    let handle = state.settlements.get(id).unwrap().projects[0]
+        .structure
+        .clone();
+    state.tick += 20;
+    release_stalled_builder(&mut state, id);
+    state
+        .settlements
+        .builder_watch
+        .get_mut(&(id, handle.clone()))
+        .unwrap()
+        .idle = BUILDER_STALL_SHIFT_TICKS - 20;
+    let waypoint = crate::boundary::BlockPos { x: 8, y: 201, z: 8 };
+    let flee = crate::boundary::BlockPos { x: 4, y: 201, z: 8 };
+    let position = state.entities.pos(builder);
+    let mut v = state.entities.row_mut(builder).villager.take().unwrap();
+    v.activity = Activity::Panic;
+    v.navigation_target = Some(flee);
+    v.navigation_path = vec![flee, waypoint];
+    super::super::allocator::capture_route(&state, &mut v, position, true);
+    v.navigation_progress_len = 3;
+    state.entities.row_mut(builder).villager = Some(v);
+    state.tick += 20;
+    release_stalled_builder(&mut state, id);
+    assert_eq!(
+        state
+            .entities
+            .row(builder)
+            .villager
+            .as_ref()
+            .unwrap()
+            .data
+            .profession,
+        Profession::None,
+        "flee/return progress is not work or supply progress and must still release"
+    );
+    assert_eq!(state.settlements.get(id).unwrap().projects[0].builder, None);
+}
+
+#[test]
+fn alternating_panic_and_partial_return_preserves_stall_idle_timing() {
+    fn commit_route(
+        state: &mut TickState,
+        builder: crate::entities::EntitySlot,
+        activity: Activity,
+        target: crate::boundary::BlockPos,
+    ) {
+        let waypoint = crate::boundary::BlockPos { x: 8, y: 201, z: 8 };
+        let position = state.entities.pos(builder);
+        let mut v = state.entities.row_mut(builder).villager.take().unwrap();
+        v.activity = activity;
+        if activity == Activity::Work {
+            let selected = crate::villager::building::work(
+                state,
+                builder,
+                &mut v,
+                &mut crate::boundary::ChangeSet::default(),
+            )
+            .unwrap()
+            .pos;
+            assert_eq!(selected, target);
+        } else {
+            // The brain clears builder intent when a flee target owns move_to.
+            v.work_navigation = None;
+        }
+        v.navigation_target = Some(target);
+        v.navigation_path = vec![target, waypoint];
+        super::super::allocator::capture_route(state, &mut v, position, true);
+        // Both legs have advanced one waypoint since the previous sample; only
+        // the return leg's destination belongs to the current project.
+        v.navigation_progress_len = 3;
+        state.entities.row_mut(builder).villager = Some(v);
+    }
+
+    let (mut state, id, builder) = bed_project();
+    let handle = state.settlements.get(id).unwrap().projects[0]
+        .structure
+        .clone();
+    let (item, count) = executor::next_material(&state, id, &handle)
+        .unwrap()
+        .unwrap();
+    state
+        .entities
+        .row_mut(builder)
+        .villager
+        .as_mut()
+        .unwrap()
+        .inventory[0] = Some(ItemStack::new(item, count as i32));
+    state.tick += 20;
+    release_stalled_builder(&mut state, id);
+    state
+        .settlements
+        .builder_watch
+        .get_mut(&(id, handle.clone()))
+        .unwrap()
+        .idle = 2_940;
+    let work_target = {
+        let mut v = state.entities.row_mut(builder).villager.take().unwrap();
+        let target = crate::villager::building::work(
+            &mut state,
+            builder,
+            &mut v,
+            &mut crate::boundary::ChangeSet::default(),
+        )
+        .unwrap()
+        .pos;
+        state.entities.row_mut(builder).villager = Some(v);
+        target
+    };
+    let flee = crate::boundary::BlockPos { x: 4, y: 201, z: 8 };
+    for expected in [2_960_u64, 2_980] {
+        commit_route(&mut state, builder, Activity::Panic, flee);
+        state.tick += 20;
+        release_stalled_builder(&mut state, id);
+        assert_eq!(
+            state
+                .entities
+                .row(builder)
+                .villager
+                .as_ref()
+                .unwrap()
+                .data
+                .profession,
+            Profession::Builder
+        );
+        assert_eq!(
+            state.settlements.builder_watch[&(id, handle.clone())].idle,
+            expected,
+            "a 20-tick flee leg adds exactly 20 idle ticks"
+        );
+        commit_route(&mut state, builder, Activity::Work, work_target);
+        state.tick += 20;
+        release_stalled_builder(&mut state, id);
+        assert_eq!(
+            state.settlements.builder_watch[&(id, handle.clone())].idle,
+            expected,
+            "a partial return pauses idle without erasing earlier flee time"
+        );
+    }
+    commit_route(&mut state, builder, Activity::Panic, flee);
+    state.tick += 20;
+    release_stalled_builder(&mut state, id);
+    assert_eq!(state.tick, 120);
+    assert_eq!(
+        state
+            .entities
+            .row(builder)
+            .villager
+            .as_ref()
+            .unwrap()
+            .data
+            .profession,
+        Profession::None,
+        "the third flee leg reaches 3,000 accumulated non-work ticks at tick 120"
+    );
+    assert_eq!(state.settlements.get(id).unwrap().projects[0].builder, None);
 }
 
 #[test]
@@ -550,7 +1346,7 @@ fn stall_with_rotation(state: &mut TickState, id: SettlementId) -> Warnings {
     state.day_time = 2_000;
     let warnings = Warnings::default();
     tracing::subscriber::with_default(warnings.clone(), || {
-        for _ in 0..=300 {
+        for _ in 0..=302 {
             crate::villager::building::tick(state, id);
             state.tick += 20;
             state.day_time += 20;
@@ -975,6 +1771,9 @@ fn a_frozen_simulation_adds_no_builder_stall_window() {
 fn a_held_day_clock_does_not_stop_the_builder_stall_window() {
     let (mut state, id, _builder) = bed_project();
     let day = state.day_time;
+    let handle = state.settlements.get(id).unwrap().projects[0]
+        .structure
+        .clone();
     assert!(
         (2_000..9_000).contains(&day.rem_euclid(24_000)),
         "the fixture must stand inside the work shift"
@@ -982,12 +1781,13 @@ fn a_held_day_clock_does_not_stop_the_builder_stall_window() {
     let warnings = Warnings::default();
     tracing::subscriber::with_default(warnings.clone(), || {
         state.tick_control.set_frozen(false);
-        for _ in 0..=150 {
+        for _ in 0..=151 {
             for _ in 0..20 {
                 state.tick += 1;
                 state.tick_control.begin_tick(state.tick);
             }
             release_stalled_builder(&mut state, id);
+            super::builders::note_admission(&mut state, id, &handle);
         }
     });
     assert_eq!(

@@ -32,6 +32,15 @@ pub(crate) struct WorkTarget {
     pub(crate) exact: bool,
 }
 
+/// The brain's selected builder destination and its authoritative project.
+/// Transient like navigation itself: only an already-committed route may use
+/// this record to defer construction-stall recovery.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct WorkNavigation {
+    project: String,
+    target: BlockPos,
+}
+
 #[cfg(test)]
 thread_local! {
     /// Construction admissions this thread ran. The four-tick clock is a
@@ -412,6 +421,82 @@ fn site_target(
     candidates.first().map(|(_, at)| *at)
 }
 
+/// The target and, only for a perimeter/terrain stand, the point on which the
+/// arrived builder must settle. Only the brain's `work` hook runs this planner.
+fn selected_target(
+    state: &TickState,
+    slot: EntitySlot,
+    project: &construction::Project,
+    next: [i32; 3],
+    v: &VillagerState,
+) -> Option<(WorkTarget, Option<BlockPos>)> {
+    let id = project.settlement;
+    if let Some((item, count)) = executor::next_material(state, id, &project.structure).ok()?
+        && !carried(v, item, count)
+    {
+        // This hook runs with `v` detached from the entity row, so its route is
+        // planned against the load it was handed.
+        let pickup = storage_target(state, slot, id, &project.structure, item, &v.carry_slots())?;
+        return Some((
+            WorkTarget {
+                pos: block_pos(pickup.at),
+                exact: executor::needs_approach(state, id, slot, &pickup, item),
+            },
+            None,
+        ));
+    }
+    // Already outside the footprint and in reach of the next cell: keep
+    // standing here rather than walking around the site for every cell.
+    if in_reach(state, slot, project, next) {
+        let here = crate::settlements::allocator::at(state.entities.pos(slot));
+        return Some((
+            WorkTarget {
+                pos: here,
+                exact: false,
+            },
+            None,
+        ));
+    }
+    let stand = site_target(
+        state,
+        project,
+        next,
+        slot,
+        v.navigation_target.filter(|_| !v.navigation_search_failed),
+    )?;
+    Some((
+        WorkTarget {
+            pos: stand,
+            exact: true,
+        },
+        Some(stand),
+    ))
+}
+
+/// Whether the brain committed this project's recorded work or supply target.
+/// This is deliberately only a state comparison: stall recovery must never run
+/// target selection, allocate a router cache, or spend an independent A* budget.
+pub(crate) fn project_route(
+    state: &TickState,
+    slot: EntitySlot,
+    project: &construction::Project,
+    v: &VillagerState,
+) -> bool {
+    if v.settlement != Some(project.settlement)
+        || !working(state, v)
+        || crate::settlements::economy::worker_reserved(
+            state,
+            v.settlement,
+            state.entities.row(slot).uuid,
+        )
+    {
+        return false;
+    }
+    v.work_navigation.as_ref().is_some_and(|work| {
+        work.project == project.structure && Some(work.target) == v.navigation_target
+    })
+}
+
 /// Brain hook only selects a navigation target while villager state is detached.
 /// Inventory/world transactions run below with the real entity row attached.
 pub(crate) fn work(
@@ -436,38 +521,25 @@ pub(crate) fn work(
         .get(id)
         .and_then(|record| crate::settlements::construction::project_of_builder(record, uuid))?;
     let next = executor::next_cell(state, id, &project.structure).ok()??;
-    if let Some((item, count)) = executor::next_material(state, id, &project.structure).ok()?
-        && !carried(v, item, count)
-    {
-        // This hook runs with `v` detached from the entity row, so its route is
-        // planned against the load it was handed.
-        let pickup = storage_target(state, slot, id, &project.structure, item, &v.carry_slots())?;
-        return Some(WorkTarget {
-            pos: block_pos(pickup.at),
-            exact: executor::needs_approach(state, id, slot, &pickup, item),
-        });
+    let (target, settle) = selected_target(state, slot, project, next, v)?;
+    match &mut v.work_navigation {
+        Some(work) => {
+            if work.project != project.structure {
+                work.project.clone_from(&project.structure);
+            }
+            work.target = target.pos;
+        }
+        None => {
+            v.work_navigation = Some(WorkNavigation {
+                project: project.structure.clone(),
+                target: target.pos,
+            });
+        }
     }
-    // Already outside the footprint and in reach of the next cell: keep
-    // standing here rather than walking around the site for every cell.
-    if in_reach(state, slot, project, next) {
-        let here = crate::settlements::allocator::at(state.entities.pos(slot));
-        return Some(WorkTarget {
-            pos: here,
-            exact: false,
-        });
+    if let Some(stand) = settle {
+        settle_on_stand(state, slot, stand);
     }
-    let stand = site_target(
-        state,
-        project,
-        next,
-        slot,
-        v.navigation_target.filter(|_| !v.navigation_search_failed),
-    )?;
-    settle_on_stand(state, slot, stand);
-    Some(WorkTarget {
-        pos: stand,
-        exact: true,
-    })
+    Some(target)
 }
 
 /// The brain ends a route anywhere within WAYPOINT_REACH of the stand's
@@ -707,6 +779,45 @@ pub(crate) fn wait_reason(
     "placement_not_advancing"
 }
 
+/// Whether an empty-path bound builder is at the destination of the ordinary
+/// admission's next placement or fetch. Pure inventory/geometry state: no
+/// target-site search or A* belongs to stall recovery.
+pub(crate) fn ready_for_admission(
+    state: &TickState,
+    slot: EntitySlot,
+    project: &construction::Project,
+    next: [i32; 3],
+) -> bool {
+    let Some(v) = state.entities.row(slot).villager.as_ref() else {
+        return false;
+    };
+    if !v.navigation_path.is_empty() {
+        return false;
+    }
+    match wait_reason(state, slot, project, next) {
+        "placement_not_advancing" => true,
+        "collecting_material" => {
+            executor::next_material(state, project.settlement, &project.structure)
+                .ok()
+                .flatten()
+                .is_some_and(|(item, _)| {
+                    storage_target(
+                        state,
+                        slot,
+                        project.settlement,
+                        &project.structure,
+                        item,
+                        &v.carry_slots(),
+                    )
+                    .is_some_and(|pickup| {
+                        executor::pickup_reached(state, project.settlement, slot, &pickup, item)
+                    })
+                })
+        }
+        _ => false,
+    }
+}
+
 /// A member this admission may advance a project with: alive, not reserved by
 /// another job, working, and of this settlement.
 fn builder_ready(state: &TickState, id: SettlementId, slot: EntitySlot) -> bool {
@@ -840,9 +951,14 @@ pub(crate) fn tick(state: &mut TickState, id: SettlementId) {
                 && executor::pickup_reached(state, id, slot, &pickup, item)
             {
                 let uuid = state.entities.row(slot).uuid;
-                if let Err(reason) = executor::fetch(state, uuid, &project.structure, pickup, item)
-                {
-                    construction::note_build_refusal(state, id, &project.structure, reason);
+                construction::builders::note_admission(state, id, &project.structure);
+                match executor::fetch(state, uuid, &project.structure, pickup, item) {
+                    Ok(()) => {
+                        construction::builders::note_fetch_progress(state, id, &project.structure);
+                    }
+                    Err(reason) => {
+                        construction::note_build_refusal(state, id, &project.structure, reason);
+                    }
                 }
             }
             return;
@@ -851,6 +967,7 @@ pub(crate) fn tick(state: &mut TickState, id: SettlementId) {
             return;
         }
         let uuid = state.entities.row(slot).uuid;
+        construction::builders::note_admission(state, id, &project.structure);
         match executor::advance(state, id, &project.structure, uuid) {
             Ok(true) => {
                 construction::finish_project(state, id, &project.structure);

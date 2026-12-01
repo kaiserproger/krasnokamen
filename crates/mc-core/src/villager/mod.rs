@@ -231,6 +231,10 @@ pub struct VillagerState {
     pub(crate) navigation_path: Vec<BlockPos>,
     #[serde(skip)]
     pub(crate) navigation_target: Option<BlockPos>,
+    /// Builder work/supply destination selected by `building::work`; the brain
+    /// clears it unless that target owns the route committed this tick.
+    #[serde(skip)]
+    pub(crate) work_navigation: Option<building::WorkNavigation>,
     #[serde(skip)]
     pub(crate) navigation_chunks: Vec<(crate::boundary::ChunkPos, u64)>,
     /// The last completed bounded search failed; budget deferral is not failure.
@@ -333,6 +337,7 @@ impl Default for VillagerState {
             partner: None,
             navigation_path: Vec::new(),
             navigation_target: None,
+            work_navigation: None,
             navigation_chunks: Vec::new(),
             navigation_search_failed: false,
             motion_geometry: brain::MotionGeometryCache::default(),
