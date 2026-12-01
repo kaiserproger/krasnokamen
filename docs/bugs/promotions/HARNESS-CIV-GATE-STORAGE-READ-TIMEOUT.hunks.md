@@ -24,3 +24,22 @@ stock equal to the client menu. The mid-line parser and its existing Python
 regression are unchanged by this patch; that parser check is retained in
 `regression` but excluded from `proving_refs` because it must remain green on
 this fixture-only control.
+
+## Observed pair
+
+The promotion receipt is `HARNESS-CIV-GATE-STORAGE-READ-TIMEOUT.json`.
+
+- Control `20261201T072552-civilization-seed-qa-ph94bv4c`: the open, closed and
+  covered assertions were true, the covered first read returned `{}` without a
+  timeout, and `storage_retry_after_close` was false. The new Python regression
+  failed at `tools/harness/test_civilization_seed_qa.py:1407` because its
+  withheld-reply list was empty; the unchanged mid-line parser regression stayed
+  green.
+- Restore `20261201T072720-civilization-seed-qa-ehokokn8`: the same baselines
+  were true, the first covered read timed out after 15.0 s with the real chest
+  reply retained in `withheld_raw_reply`, Status was closed, the retry returned
+  the menu-equivalent `{}`, and `storage_retry_after_close` was true. Both Python
+  regressions passed.
+- Variance: the pre-promotion candidate `20261201T070328-civilization-seed-qa-vdw690am`,
+  the promotion restore, and `20261201T072954-civilization-seed-qa-pmb1i2s0`
+  passed the retry assertion and all three baselines (3/3).
