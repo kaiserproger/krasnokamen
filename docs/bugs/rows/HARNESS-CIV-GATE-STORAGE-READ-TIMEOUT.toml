@@ -4,7 +4,8 @@ title = "civilization-seed-qa's live storage read can time out after 15 s with n
 area = "harness"
 repro = "client"
 severity = "major"
-status = "open" # Reopened 2026-12-01: the merged retry fixture is retained, but its withholding control did not reverse the embedded-reply reader fix and the reader regression stayed green on control. Focused integrated QA is pending.
+# Reopened 2026-12-01: the fixture-only control did not reverse the embedded-reply reader fix.
+status = "open"
 source = "civilization-seed-qa artifact wt/D123Gate47/.analysis/validation/20261125T205606-civilization-seed-qa-zufri62p (pin de356989816d): at 2512 s `storage_error: filesystem event timeout for <artifact>/server.log` from village_autonomy_qa._read_storage_container (15 s wait on the `data get block x y z` reply). The artifact holds 86 successful `has the following block data` replies, no `That position is not loaded` / `not a block entity` line, and the server log ends with a clean SIGINT shutdown after the harness tore the run down - so neither which container nor why the reply was unseen can be read back from it. The console command is not echoed to the log and runtime's inotify parent-dir watch does see child writes on this ext4 mount (measured), so the trigger is still unknown."
 failing_first = "reported"
 regression = [
