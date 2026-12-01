@@ -1,0 +1,95 @@
+{
+  "id": "VILLAGER-BABY-WADES-INTO-HEAD-DEEP-WATER",
+  "verdict": "promoted",
+  "fix_commit": "patch:2cfa1d18cfbf0e7604a5356c71dc2b59613d87cb197bcb721d9098ca2ad1cb1f",
+  "fix_commit_full": "patch:2cfa1d18cfbf0e7604a5356c71dc2b59613d87cb197bcb721d9098ca2ad1cb1f",
+  "promoted_at": "2026-12-01T00:00:59+00:00",
+  "tree_head": "2acab02a31cedbcfad0e9538525d42eb09912c7f",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "2653ddfa6f7fb777067f6aa6f4f3287756d8cf62c4f260a85863cae2098e338a",
+  "control_tree_head": "2acab02a31cedbcfad0e9538525d42eb09912c7f",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "2cfa1d18cfbf0e7604a5356c71dc2b59613d87cb197bcb721d9098ca2ad1cb1f",
+  "reversed_files": [
+    "crates/mc-core/src/settlements/allocator.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:settlements::allocator::tests::routes_wade_through_foot_deep_water_but_never_deeper_or_lava": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/allocator_tests.rs",
+        "line": 586,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "harness:scene-shot:native-village-baby-water": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-village-baby-water --client native --windowed exited 1; see /run/media/kaiserroman/games/solaris-work/wt/BabyWaterPromote2/.analysis/validation/20261130T235124-ledger-promote-jk_7tykh/regressions-client-6.log",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/BabyWaterPromote2/.analysis/validation/20261130T235124-ledger-promote-jk_7tykh/client-artifacts/20261130T235638-native-village-baby-water-ds5my5vs/result.json",
+      "assertion": {
+        "name": "baby_avoids_pond_floor_max"
+      }
+    },
+    "harness:scene-shot:native-village-baby-water-reload": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-village-baby-water-reload --client native --windowed exited 1; see /run/media/kaiserroman/games/solaris-work/wt/BabyWaterPromote2/.analysis/validation/20261130T235124-ledger-promote-jk_7tykh/regressions-client-7.log",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/BabyWaterPromote2/.analysis/validation/20261130T235124-ledger-promote-jk_7tykh/client-artifacts/20261130T235729-native-village-baby-water-reload-bz6375_v/result.json",
+      "assertion": {
+        "name": "baby_avoids_pond_floor_max"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:settlements::allocator::tests::routes_wade_through_foot_deep_water_but_never_deeper_or_lava": {
+      "state": "green",
+      "detail": ""
+    },
+    "harness:scene-shot:native-village-baby-water": {
+      "state": "green",
+      "detail": "",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/BabyWaterPromote2/.analysis/validation/20261130T235124-ledger-promote-jk_7tykh/client-artifacts/20261130T235840-native-village-baby-water-es3caqjd/result.json"
+    },
+    "harness:scene-shot:native-village-baby-water-reload": {
+      "state": "green",
+      "detail": "",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/BabyWaterPromote2/.analysis/validation/20261130T235124-ledger-promote-jk_7tykh/client-artifacts/20261130T235932-native-village-baby-water-reload-qh9fwaoz/result.json"
+    }
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/solaris/.analysis/validation/20261130T234809-native-village-baby-water-f9oo_9e_/result.json",
+    "tree_head": "2acab02a31cedbcfad0e9538525d42eb09912c7f",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "2f17b4bcae5f70a3254345ca4f29dfff9eb84bfc828c680dde0e7c6bde68d4b3",
+    "covers": [
+      "harness:scene-shot:native-village-baby-water"
+    ],
+    "profile": "scene-shot"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11138,
+      "after": 11138,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/BabyWaterPromote2/.analysis/validation/20261130T235124-ledger-promote-jk_7tykh"
+}
