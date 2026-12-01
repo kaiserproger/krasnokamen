@@ -270,6 +270,7 @@ _BOOLEAN_PROFILE_VERDICTS = {
         'new_house', 'births', 'second_building', 'iron_smelted', 'all',
         'embedded_storage_reply_read',
         'local_building_scan_waits_for_chunks',
+        'remote_scan_requires_arrival',
         # Adoption certifies the generated Houses before any construction; not a
         # milestone of the four, but the only direct measurement of that fact.
         'adopted_houses_certified',
@@ -302,6 +303,8 @@ _PROFILE_VERDICT_RUN = {
         'native', ['--', '--scenario', 'embedded_storage_reply_read']),
     ('civilization-seed-qa', 'local_building_scan_waits_for_chunks'): (
         'native', ['--', '--scenario', 'local_building_scan_waits_for_chunks']),
+    ('civilization-seed-qa', 'remote_scan_requires_arrival'): (
+        'native', ['--', '--scenario', 'remote_scan_requires_arrival']),
     ('settlement-map-qa', 'localized_text'): ('java', ['--', '--language', 'ru_ru']),
     # The starter chest founded under block churn in its chunk (row JAVA-CLIENT-MISSES-FOUNDING-STARTER-CHEST-BLOCK
     # was seen on vanilla Java 26.3); the scenario's default race: 4 observer clocks, founded 100 ticks after the pad.

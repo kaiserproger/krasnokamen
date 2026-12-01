@@ -44,6 +44,7 @@ from ..profiles import ProfileContext, SplitPart, run_split, split_part_label
 from . import native_client
 from .civ_local_scan_fixture import LOCAL_SCAN, RETURN as LOCAL_SCAN_RETURN
 from .civ_read_fixtures import STORAGE_REPLY, StorageReplyLog
+from .civ_remote_scan_fixture import REMOTE_SCAN
 from .gameplay import peak_rss_kib, prepare_operator_fixture
 from .probe_steps import ProbeSteps
 from .unloaded_eye import UnloadedEyeProxy
@@ -797,7 +798,7 @@ def run(ctx: ProfileContext, *, owner_order: bool = False, civilization: bool = 
             SEED, VILLAGE_CENTER = CIVILIZATION_SEED, CIVILIZATION_CENTER
         from . import civilization_seed_qa
         if (ctx.parts == 1 and ctx.extra_args[:2] == ["--", "--scenario"]
-                and len(ctx.extra_args) == 3 and ctx.extra_args[2] in (STORAGE_REPLY, LOCAL_SCAN)):
+                and len(ctx.extra_args) == 3 and ctx.extra_args[2] in (STORAGE_REPLY, LOCAL_SCAN, REMOTE_SCAN)):
             focused = ctx.extra_args[2]
         if ctx.parts > 1 and split_part_label() is None:
             # One observation world per part: the stages are time-ordered on a
@@ -945,7 +946,7 @@ def run(ctx: ProfileContext, *, owner_order: bool = False, civilization: bool = 
                 detail["verdicts"] = ctx.client_evidence["verdicts"]
                 civilization_seed_qa.scenario(
                     probe, detail, artifact, server, server_log_path, read_container,
-                    reply_log=reply_log, local_proxy=local_proxy)
+                    reply_log=reply_log, local_proxy=local_proxy, remote=focused == REMOTE_SCAN)
                 if focused is not None:
                     return {"scenario": probe.report}
                 mcp.close()
