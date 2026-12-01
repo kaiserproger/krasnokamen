@@ -1,0 +1,11 @@
+[[bug]]
+id = "CIV-SEED24-STORAGE-WORKSITE-UNREACHED"
+title = "Seed-24 Storage L1 stays Prepared at zero work, loses its builder to worksite_unreached recovery, and leaves second_building unobserved."
+area = "gameplay"
+repro = "client"
+severity = "major"
+status = "open"
+source = "Integrated seed-24 native-windowed civilization-seed-qa artifact .analysis/validation/20261201T111347-civilization-seed-qa-1hz5y5ls (pin 270d70b1ef4a): Storage L1 [96,66,-158] remained Prepared 0/139 from sprint 66,000 through 81,000, then was cancelled. At server.log:1338 the builder carried 50 cobblestone at [108.65,71,-200.5], had navigation target [102,69,-159], navigation_failed=false, and planned next cell [96,66,-150]; recovery released the builder, then server.log:1378 reported no_builder and preparation_cancelled. The only new certified building was the unrelated house 4294967311, which the second_building milestone excludes."
+failing_first = "reported"
+regression = ["harness:civilization-seed-qa:second_building"]
+repro_check = "Classification: receipts/SecondBuildingStall/CLASSIFICATION.md. Existing forestry-staffing, basin, road-recovery, wall-stand, unbound-project and stocked-container rows do not establish this mechanism. Root cause not yet proven: inspect the retained world's planned cell and route, stand selection, path progress and replacement-builder assignment over one bounded work shift before reducing to a fixture. The second house's separate navigation=None stall is not evidence for this Storage, which had a navigation target."
