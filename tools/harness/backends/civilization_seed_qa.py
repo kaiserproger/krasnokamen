@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable
 
-from . import civ_row_signals, item_merge, native_client, village_autonomy_qa as village
+from . import civ_remaining_fixtures, civ_row_signals, item_merge, native_client, village_autonomy_qa as village
 from .civ_local_scan_fixture import local_scan
 from .civ_read_fixtures import StorageReplyLog, storage_reply
 from .civ_remote_scan_fixture import remote_scan as remote_scan_fixture
@@ -1211,7 +1211,7 @@ def walk_to_village(probe: ProbeSteps, detail: dict[str, Any]) -> dict[str, Any]
 def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: Any,
              server_log: Path, read_container: Callable[[tuple[int, int, int]], dict[str, int]],
              *, reply_log: StorageReplyLog | None = None, local_proxy: UnloadedEyeProxy | None = None,
-             remote: bool = False) -> None:
+             remote: bool = False, focused: str | None = None) -> None:
     spawn = probe.wait(lambda s: isinstance((s.get("player") or {}).get("x"), float), "player_present")
     detail["player_spawn"] = {key: spawn["player"].get(key) for key in ("x", "y", "z")}
     detail["spawn_entities"] = gated_census(probe)
@@ -1259,6 +1259,9 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
     claim = village._recent_chat(village._send(probe, "settlement claim"), 20)
     detail["claim_chat"] = claim
     probe.check("ordinary_player_claimed", any(line.startswith("Claimed ") for line in claim))
+    if focused in civ_remaining_fixtures.FOCUSED:
+        civ_remaining_fixtures.run(focused, probe, detail, artifact, server, server_log, read_container)
+        return
     if local_proxy is not None:
         local_scan(probe, detail, artifact, server, local_proxy)
         return
