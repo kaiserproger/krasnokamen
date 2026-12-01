@@ -779,6 +779,24 @@ pub(crate) fn wait_reason(
     "placement_not_advancing"
 }
 
+/// A bound builder whose route has arrived and whose ordinary construction
+/// admission can attempt the next cell now. Pure geometry/inventory state: no
+/// target selection or route search belongs to stall recovery.
+pub(crate) fn arrived_for_placement(
+    state: &TickState,
+    slot: EntitySlot,
+    project: &construction::Project,
+    next: [i32; 3],
+) -> bool {
+    state
+        .entities
+        .row(slot)
+        .villager
+        .as_ref()
+        .is_some_and(|v| v.navigation_path.is_empty())
+        && wait_reason(state, slot, project, next) == "placement_not_advancing"
+}
+
 /// A member this admission may advance a project with: alive, not reserved by
 /// another job, working, and of this settlement.
 fn builder_ready(state: &TickState, id: SettlementId, slot: EntitySlot) -> bool {

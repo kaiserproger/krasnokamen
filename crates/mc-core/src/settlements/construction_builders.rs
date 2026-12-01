@@ -33,6 +33,50 @@ pub(super) fn route_progress(state: &TickState, slot: EntitySlot, project: &Proj
                 ) < v.navigation_progress_dist_sq))
 }
 
+/// Defer one threshold only when the ordinary construction admission later in
+/// this same tick can attempt placement. Without progress the next watch still
+/// releases; this neither clears idle nor plans a replacement route.
+pub(super) fn defer_for_arrival(
+    state: &mut TickState,
+    id: SettlementId,
+    project: &Project,
+) -> bool {
+    let key = (id, project.structure.clone());
+    let allowed = !state
+        .settlements
+        .builder_watch
+        .get(&key)
+        .expect("watch entered above")
+        .arrival_grace;
+    if !allowed {
+        // Recovery proceeds below; a replacement builder gets its own arrival
+        // boundary without growing the hot construction module.
+        state
+            .settlements
+            .builder_watch
+            .get_mut(&key)
+            .expect("watch entered above")
+            .arrival_grace = false;
+        return false;
+    }
+    let incumbent = incumbent_slot(state, id, project);
+    let next = executor::next_cell(state, id, &project.structure)
+        .ok()
+        .flatten();
+    if !incumbent.zip(next).is_some_and(|(slot, next)| {
+        crate::villager::building::arrived_for_placement(state, slot, project, next)
+    }) {
+        return false;
+    }
+    state
+        .settlements
+        .builder_watch
+        .get_mut(&key)
+        .expect("watch entered above")
+        .arrival_grace = true;
+    true
+}
+
 /// `reaches_storage`, remembered per resident: a failure stands for
 /// `STORAGE_ROUTE_MEMORY` ticks, a success clears it.
 pub(super) fn probe_storage(

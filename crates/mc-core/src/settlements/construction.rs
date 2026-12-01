@@ -2190,6 +2190,9 @@ pub(crate) struct BuilderWatch {
     seen: u64,
     /// Simulated shift ticks without progress.
     idle: u64,
+    /// An arrived builder has already received its one threshold deferral for
+    /// the ordinary placement admission in this stall episode.
+    arrival_grace: bool,
     /// Active planner ticks without a builder in this progress episode.
     unbound: u64,
     reported: bool,
@@ -2349,6 +2352,7 @@ fn watch_project(state: &mut TickState, id: SettlementId, project: &Project) -> 
             progress: progress.clone(),
             seen: game,
             idle: 0,
+            arrival_grace: false,
             unbound: 0,
             reported: false,
             refusal: None,
@@ -2362,6 +2366,7 @@ fn watch_project(state: &mut TickState, id: SettlementId, project: &Project) -> 
     if watch.progress != progress {
         watch.progress = progress;
         watch.idle = 0;
+        watch.arrival_grace = false;
         watch.unbound = 0;
         watch.reported = false;
         watch.refusal = None;
@@ -2403,6 +2408,14 @@ fn watch_project(state: &mut TickState, id: SettlementId, project: &Project) -> 
     if watch.idle < BUILDER_STALL_SHIFT_TICKS {
         return false;
     }
+    if builders::defer_for_arrival(state, id, project) {
+        return false;
+    }
+    let watch = state
+        .settlements
+        .builder_watch
+        .get_mut(&(id, project.structure.clone()))
+        .expect("watch entered above");
     watch.idle = 0;
     let report = !watch.reported;
     watch.reported = true;
