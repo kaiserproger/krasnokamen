@@ -21,3 +21,11 @@ Evidence correction: tick 98940 had progress_len=40 (not 46; that was tick 98900
 Verdict: changes. No-A* committed-intent validation, panic exclusion, paused idle and transient persistence/WAL handling are accepted. Serde skip/default None requires no format version or appearance_changed change.
 
 Remaining boundary: at idle=2980 a builder can arrive with an empty path and be released before building::tick gets its first ordinary placement attempt in the same tick. Add an arrival-before-placement regression; a genuinely stopped route must still release after that attempt.
+
+## Re-review of e6f5c667e5
+
+Verdict: changes. The single-project placement test passes, but one-watch grace does not guarantee the target project's real admission. With eight projects, one admission per four ticks and a 20-tick watch cadence, index 7 can wait 28 ticks and lose grace at +20 before any attempt. Empty-path supply arrival is also excluded by collecting_material and can be released before ordinary fetch. Tie recovery to the target project's actual placement/fetch admission, or correct recovery/admission ordering; preserve paused idle and stopped-route release.
+
+## Re-review of 15615a3c72
+
+Verdict: changes. Pending survives unrelated admissions and successful fetch resets idle correctly. However `note_admission` currently fires before `executor::recover` can return early: a recovery-only admission that leaves the project active can mark Complete without reaching fetch or placement, so the next watch releases before a real work attempt. Recovery-only/non-work early returns must leave Pending intact; only the actual work/fetch path completes the barrier.
