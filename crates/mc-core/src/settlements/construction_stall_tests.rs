@@ -324,6 +324,112 @@ fn arrived_builder_gets_its_placement_attempt_before_stall_release() {
 }
 
 #[test]
+fn recovery_only_admission_does_not_consume_pending_work_attempt() {
+    let (mut state, id, builder) = bed_project();
+    let project = state.settlements.get(id).unwrap().projects[0].clone();
+    let handle = project.structure.clone();
+    let (item, count) = executor::next_material(&state, id, &handle)
+        .unwrap()
+        .unwrap();
+    state
+        .entities
+        .row_mut(builder)
+        .villager
+        .as_mut()
+        .unwrap()
+        .inventory[0] = Some(ItemStack::new(item, count as i32));
+    let stand = {
+        let mut v = state.entities.row_mut(builder).villager.take().unwrap();
+        let target = crate::villager::building::work(
+            &mut state,
+            builder,
+            &mut v,
+            &mut crate::boundary::ChangeSet::default(),
+        )
+        .unwrap()
+        .pos;
+        state.entities.row_mut(builder).villager = Some(v);
+        target
+    };
+    state.entities.set_pos(
+        builder,
+        [
+            f64::from(stand.x) + 0.5,
+            f64::from(stand.y),
+            f64::from(stand.z) + 0.5,
+        ],
+    );
+    let mut v = state.entities.row_mut(builder).villager.take().unwrap();
+    crate::villager::building::work(
+        &mut state,
+        builder,
+        &mut v,
+        &mut crate::boundary::ChangeSet::default(),
+    )
+    .unwrap();
+    v.navigation_path.clear();
+    v.navigation_target = None;
+    v.work_navigation = None;
+    state.entities.row_mut(builder).villager = Some(v);
+    state.tick += 20;
+    release_stalled_builder(&mut state, id);
+    state
+        .settlements
+        .builder_watch
+        .get_mut(&(id, handle.clone()))
+        .unwrap()
+        .idle = BUILDER_STALL_SHIFT_TICKS - 20;
+    let key = format!("structure/{handle}");
+    let mut ledger = state
+        .plugins
+        .get_domain("@native-structures", &key)
+        .unwrap()
+        .clone();
+    ledger["snapshot"]["state"] = serde_json::json!("paused");
+    ledger["snapshot"]["pause_reason"] = serde_json::json!("footprint_changed");
+    state.plugins.set_domain("@native-structures", &key, ledger);
+    state.tick += 20;
+    release_stalled_builder(&mut state, id);
+    let uuid = state.entities.row(builder).uuid;
+    assert_eq!(
+        state.settlements.builder_watch[&(id, handle.clone())].recovery_admission,
+        Some(super::builders::RecoveryAdmission::Pending(uuid))
+    );
+    crate::villager::building::tick(&mut state, id);
+    assert_eq!(
+        state.settlements.builder_watch[&(id, handle.clone())].recovery_admission,
+        Some(super::builders::RecoveryAdmission::Pending(uuid)),
+        "footprint recovery/resume is not a fetch or placement attempt"
+    );
+    assert_eq!(
+        executor::status(&state, id, &handle)
+            .unwrap()
+            .current_stage_index,
+        0
+    );
+    state.tick += 4;
+    crate::villager::building::tick(&mut state, id);
+    assert_eq!(
+        state.settlements.builder_watch[&(id, handle.clone())].recovery_admission,
+        Some(super::builders::RecoveryAdmission::Complete),
+        "the following real placement attempt consumes the barrier"
+    );
+    assert_eq!(
+        executor::status(&state, id, &handle)
+            .unwrap()
+            .current_stage_index,
+        1
+    );
+    state.tick += 16;
+    release_stalled_builder(&mut state, id);
+    assert_eq!(
+        state.settlements.builder_watch[&(id, handle.clone())].recovery_admission,
+        None,
+        "canonical construction progress clears the completed barrier"
+    );
+}
+
+#[test]
 fn eighth_project_waits_twenty_eight_ticks_for_its_own_admission() {
     let (mut state, id, builder) = fixture();
     let bed = state
@@ -600,6 +706,53 @@ fn supply_arrival_gets_its_fetch_before_stall_recovery() {
             .data
             .profession,
         Profession::Builder
+    );
+}
+
+#[test]
+fn lost_ready_incumbent_invalidates_pending_admission() {
+    let (mut state, id, builder) = bed_project();
+    let project = state.settlements.get(id).unwrap().projects[0].clone();
+    let handle = project.structure.clone();
+    let uuid = state.entities.row(builder).uuid;
+    state.tick += 20;
+    release_stalled_builder(&mut state, id);
+    {
+        let watch = state
+            .settlements
+            .builder_watch
+            .get_mut(&(id, handle.clone()))
+            .unwrap();
+        watch.idle = BUILDER_STALL_SHIFT_TICKS;
+        watch.recovery_admission = Some(super::builders::RecoveryAdmission::Pending(uuid));
+    }
+    state
+        .entities
+        .row_mut(builder)
+        .villager
+        .as_mut()
+        .unwrap()
+        .data
+        .profession = Profession::Nitwit;
+    state.tick += 20;
+    assign_builder(&mut state, id);
+    assert_eq!(
+        state.settlements.get(id).unwrap().projects[0].builder,
+        None,
+        "the ordinary lost-builder pass unbinds the ineligible incumbent"
+    );
+    assert_eq!(
+        state.settlements.builder_watch[&(id, handle.clone())].recovery_admission,
+        None,
+        "the old incumbent's Pending barrier must not survive its unbinding"
+    );
+    assert_eq!(state.settlements.get(id).unwrap().projects.len(), 1);
+    state.tick += 20;
+    assign_builder(&mut state, id);
+    assert_eq!(
+        state.settlements.builder_watch[&(id, handle.clone())].recovery_admission,
+        None,
+        "later planner passes cannot be suppressed by the abandoned barrier"
     );
 }
 

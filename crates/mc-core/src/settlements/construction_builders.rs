@@ -37,7 +37,7 @@ pub(super) fn route_progress(state: &TickState, slot: EntitySlot, project: &Proj
 /// building admission, then observed by a later watchdog sample.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum RecoveryAdmission {
-    Pending,
+    Pending(uuid::Uuid),
     Complete,
 }
 
@@ -50,14 +50,32 @@ pub(super) fn defer_for_admission(
     project: &Project,
 ) -> bool {
     let key = (id, project.structure.clone());
-    match state
+    let admission = state
         .settlements
         .builder_watch
         .get(&key)
         .expect("watch entered above")
-        .recovery_admission
-    {
-        Some(RecoveryAdmission::Pending) => return true,
+        .recovery_admission;
+    let incumbent = incumbent_slot(state, id, project);
+    let next = executor::next_cell(state, id, &project.structure)
+        .ok()
+        .flatten();
+    let ready = incumbent.zip(next).and_then(|(slot, next)| {
+        crate::villager::building::ready_for_admission(state, slot, project, next)
+            .then(|| state.entities.row(slot).uuid)
+    });
+    match admission {
+        Some(RecoveryAdmission::Pending(uuid)) if ready == Some(uuid) => return true,
+        Some(RecoveryAdmission::Pending(_)) => {
+            // A lost, rebound or newly ineligible builder cannot inherit the
+            // old incumbent's admission barrier and suppress recovery forever.
+            state
+                .settlements
+                .builder_watch
+                .get_mut(&key)
+                .expect("watch entered above")
+                .recovery_admission = None;
+        }
         Some(RecoveryAdmission::Complete) => {
             state
                 .settlements
@@ -69,29 +87,23 @@ pub(super) fn defer_for_admission(
         }
         None => {}
     }
-    let incumbent = incumbent_slot(state, id, project);
-    let next = executor::next_cell(state, id, &project.structure)
-        .ok()
-        .flatten();
-    if !incumbent.zip(next).is_some_and(|(slot, next)| {
-        crate::villager::building::ready_for_admission(state, slot, project, next)
-    }) {
+    let Some(uuid) = ready else {
         return false;
-    }
+    };
     state
         .settlements
         .builder_watch
         .get_mut(&key)
         .expect("watch entered above")
-        .recovery_admission = Some(RecoveryAdmission::Pending);
+        .recovery_admission = Some(RecoveryAdmission::Pending(uuid));
     true
 }
 
 impl BuilderWatch {
-    /// Called by the selected project's real building admission, before any of
-    /// its early returns. The watchdog observes the completed attempt later.
+    /// Called immediately before the selected project's real fetch or
+    /// placement transaction. Recovery and other non-work returns never call it.
     pub(crate) fn note_admission(&mut self) {
-        if self.recovery_admission == Some(RecoveryAdmission::Pending) {
+        if matches!(self.recovery_admission, Some(RecoveryAdmission::Pending(_))) {
             self.recovery_admission = Some(RecoveryAdmission::Complete);
         }
     }

@@ -859,7 +859,6 @@ pub(crate) fn tick(state: &mut TickState, id: SettlementId) {
     else {
         return;
     };
-    construction::builders::note_admission(state, id, &project.structure);
     // A founding handover admits a project before the planner binds anyone; the
     // first admission binds the resident it is about to advance, so arrival
     // order never leaves a paid project with no authority to advance it.
@@ -952,6 +951,7 @@ pub(crate) fn tick(state: &mut TickState, id: SettlementId) {
                 && executor::pickup_reached(state, id, slot, &pickup, item)
             {
                 let uuid = state.entities.row(slot).uuid;
+                construction::builders::note_admission(state, id, &project.structure);
                 match executor::fetch(state, uuid, &project.structure, pickup, item) {
                     Ok(()) => {
                         construction::builders::note_fetch_progress(state, id, &project.structure);
@@ -967,6 +967,7 @@ pub(crate) fn tick(state: &mut TickState, id: SettlementId) {
             return;
         }
         let uuid = state.entities.row(slot).uuid;
+        construction::builders::note_admission(state, id, &project.structure);
         match executor::advance(state, id, &project.structure, uuid) {
             Ok(true) => {
                 construction::finish_project(state, id, &project.structure);
