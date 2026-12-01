@@ -12,13 +12,14 @@ regression = [
   "python:tools.harness.test_civilization_seed_qa:RemoteHouseDoorTests.test_a_refused_straight_walk_takes_a_lateral_hop_then_the_door",
   "python:tools.harness.test_civilization_seed_qa:RemoteHouseDoorTests.test_a_door_no_hop_can_reach_is_observed_from_the_console_teleport",
   "python:tools.harness.test_civilization_seed_qa:RemoteHouseDoorTests.test_a_door_no_hop_can_reach_without_a_teleport_fails_with_a_named_error",
-  "harness:civilization-seed-qa:new_house",
+  "harness:civilization-seed-qa:remote_house_door_load_fenced",
 ]
 proving_refs = [
   "python:tools.harness.test_civilization_seed_qa:RemoteHouseDoorTests.test_a_remote_door_loads_its_chunk_then_walks_straight_to_the_capture",
   "python:tools.harness.test_civilization_seed_qa:RemoteHouseDoorTests.test_a_door_no_hop_can_reach_is_observed_from_the_console_teleport",
-  "harness:civilization-seed-qa:new_house",
+  "harness:civilization-seed-qa:remote_house_door_load_fenced",
 ]
+proving_assertions = { "harness:civilization-seed-qa:remote_house_door_load_fenced" = "remote_house_door_load_fenced" }
 repro_check = [
   "python3 -m unittest tools.harness.test_civilization_seed_qa.RemoteHouseDoorTests (aa2afc814: the door's chunk is loaded, then a straight walk; a refused straight walk takes a lateral hop; a door no hop reaches is observed from the console teleport; without a teleport a named error replaces the raw client refusal)",
   "Next gate run: a completed house farther than the client's loaded radius is reached by load and hops or observed from the console teleport, and without a teleport the gate reports the named error instead of aborting on the raw refusal.",
