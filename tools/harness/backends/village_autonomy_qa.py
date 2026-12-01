@@ -838,14 +838,10 @@ def run(ctx: ProfileContext, *, owner_order: bool = False, civilization: bool = 
     artifact = ctx.artifact_dir
     if owner_order and (SEED != 100 or QA_VILLAGE or os.environ.get("VILLAGE_AUTONOMY_RESUME_WORLD")):
         raise ValueError("village-owner-order-qa requires a fresh seed-100 world and default center")
-    replay_path = os.environ.get("KRASNOKAMEN_STORAGE_WORKSITE_REPLAY", "")
-    storage_replay = replay_path if focused == civilization_seed_qa.STORAGE_WORKSITE_REPLAY else ""
-    if focused == civilization_seed_qa.STORAGE_WORKSITE_REPLAY and not storage_replay:
+    storage_replay = (os.environ.get("KRASNOKAMEN_STORAGE_WORKSITE_REPLAY", "")
+                      if civilization and focused == civilization_seed_qa.STORAGE_WORKSITE_REPLAY else "")
+    if civilization and focused == civilization_seed_qa.STORAGE_WORKSITE_REPLAY and not storage_replay:
         raise ValueError("storage_worksite_replay requires KRASNOKAMEN_STORAGE_WORKSITE_REPLAY")
-    if replay_path and not storage_replay:
-        raise ValueError("KRASNOKAMEN_STORAGE_WORKSITE_REPLAY requires --scenario storage_worksite_replay")
-    if storage_replay and os.environ.get("KRASNOKAMEN_STORAGE_WORKSITE_ACCEPT") != "1":
-        raise ValueError("the retained Storage replay requires KRASNOKAMEN_STORAGE_WORKSITE_ACCEPT=1")
     resume_world = storage_replay or os.environ.get("VILLAGE_AUTONOMY_RESUME_WORLD", "")
     if civilization and resume_world and not storage_replay:
         raise ValueError("civilization-seed-qa requires a fresh world for the server game-time baseline")

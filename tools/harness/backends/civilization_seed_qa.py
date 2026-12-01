@@ -33,8 +33,7 @@ def _bound_ticks(default: int = 96000) -> int:
     return max(default, value)
 
 
-MAX_TICKS = (84_000 if os.environ.get("KRASNOKAMEN_STORAGE_WORKSITE_ACCEPT") == "1"
-             else _bound_ticks())
+MAX_TICKS = _bound_ticks()
 # A console teleport of the observer is scaffolding for the block scan, never
 # evidence: it may cost this long, not the rest of the scenario deadline.
 OBSERVER_MOVE_TIMEOUT = 30.0
@@ -1506,13 +1505,6 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
     seen_furnaces: set[tuple[int, int, int]] = set()
     iron_captured: set[tuple[int, int, int]] = set()
     advanced = 0
-    storage_accept = os.environ.get("KRASNOKAMEN_STORAGE_WORKSITE_ACCEPT") == "1"
-    storage_acceptance = {"target_origin": [96, 66, -158], "observations": []}
-    storage_diag_log_offset = server_log.stat().st_size
-
-    def save_storage_acceptance() -> None:
-        (artifact / "storage-worksite-acceptance.json").write_text(
-            json.dumps(storage_acceptance, indent=2) + "\n")
 
     def cover_storage(lo: list[int], hi: list[int]):
         return _observe_building(probe, lo, hi, server)
@@ -1537,26 +1529,6 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
             if project["blueprint"] in blueprints and project not in projects:
                 projects.append(project)
         detail["projects_observed"] = list(projects)
-        if storage_accept:
-            storage_projects = [p for p in status.get("projects") or []
-                                if p.get("blueprint") == "storage"]
-            original = next((p for p in storage_projects
-                             if list(p.get("origin") or []) == [96, 66, -158]), None)
-            storage_acceptance["observations"].append({
-                "sprint_ticks": advanced,
-                "storage_projects": storage_projects,
-                "original": original,
-            })
-            save_storage_acceptance()
-            if original is not None and original.get("done", 0) > 0:
-                storage_acceptance["stop"] = {
-                    "reason": "original Storage advanced past zero work",
-                    "at_sprint_tick": advanced,
-                    "project": original,
-                }
-                save_storage_acceptance()
-                raise RuntimeError(
-                    "storage worksite acceptance observed original Storage work progress")
         entities = gated_census(probe)
         # This client census is location-bounded even when its pages are complete.
         # An unseen starting adult cannot veto real post-baseline birth UUIDs.
@@ -1696,12 +1668,6 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
             verdicts["all"] = False
             missing = [name for name in STAGES if not candidate[name]]
             detail["stop"] = {"reason": "bounded observation limit", "at_sprint_tick": advanced, "missing": missing}
-            if storage_accept:
-                storage_acceptance["stop"] = {
-                    "reason": "original Storage did not advance before the focused bound",
-                    "at_sprint_tick": advanced,
-                }
-                save_storage_acceptance()
             raise RuntimeError(f"bounded observation limit reached; missing milestones: {', '.join(missing) or 'none (reached too late)'}")
         row["sprint_completions"] = []
         interval = 300 if advanced < 3000 else SPRINT_TICKS
@@ -1711,22 +1677,3 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
             row["sprint_completions"].append(item_merge._sprint(
                 server, server_log, 300, probe.remaining(limit=None)))
             advanced += 300
-            if storage_accept:
-                with server_log.open() as log:
-                    log.seek(storage_diag_log_offset)
-                    new_lines = log.readlines()
-                    storage_diag_log_offset = log.tell()
-                marker = next((line for line in new_lines
-                               if "settlement_construction_stalled" in line
-                               and "blueprint=storage" in line
-                               and "origin=[96, 66, -158]" in line
-                               and 'cause="worksite_unreached"' in line), None)
-                if marker is not None:
-                    storage_acceptance["stop"] = {
-                        "reason": "original Storage reached worksite_unreached recovery",
-                        "at_sprint_tick": advanced,
-                        "log": marker,
-                    }
-                    save_storage_acceptance()
-                    raise RuntimeError(
-                        "storage worksite acceptance observed original Storage recovery")
