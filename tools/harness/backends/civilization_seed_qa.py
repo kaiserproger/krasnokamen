@@ -1242,10 +1242,18 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
     probe.call("minecraft_wait_ticks", {"ticks": 100})
     chest = village._founding_storage(probe, anchor)
     detail["founding_chest"] = list(chest)
-    detail["founding_stock_observed"] = village._chest_totals(village._open_chest(probe, chest))
     if reply_log is not None:
-        storage_reply(probe, detail, artifact, chest, reply_log, read_container)
-        return
+        # Residents can deliver during the genuine 15 s withheld reply. Hold the
+        # simulation before the fresh menu sample so every console read compares
+        # with the same stock, without shortening the timeout or weakening equality.
+        item_merge._console(server, "tick freeze")
+        try:
+            detail["founding_stock_observed"] = village._chest_totals(village._open_chest(probe, chest))
+            storage_reply(probe, detail, artifact, chest, reply_log, read_container)
+            return
+        finally:
+            item_merge._console(server, "tick unfreeze")
+    detail["founding_stock_observed"] = village._chest_totals(village._open_chest(probe, chest))
     detail["stock_provenance"] = "Generated village container as first observed; no item grants or container writes. Workers may have delivered before observation."
     probe.call("minecraft_close_screen", {})
     claim = village._recent_chat(village._send(probe, "settlement claim"), 20)
