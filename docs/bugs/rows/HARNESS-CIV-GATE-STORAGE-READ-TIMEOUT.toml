@@ -24,4 +24,3 @@ repro_check = [
   "CivGateBreaker2 kept open, closed, covered and post-close reads green in 3/3 extended runs but never made the covered read fail. The extended fixture now withholds exactly one real server reply while Status covers the view, observes the timeout, closes Status through the existing project-status path, and requires the next real reply to match the menu at storage_retry_after_close.",
 ]
 fix_commit = "patch:01959e4c3e54d7b8b53f6ff487f7259e60571ae833bbaf6d51b55ecf6b3d0098"
-promotion = "docs/bugs/promotions/HARNESS-CIV-GATE-STORAGE-READ-TIMEOUT.json"
