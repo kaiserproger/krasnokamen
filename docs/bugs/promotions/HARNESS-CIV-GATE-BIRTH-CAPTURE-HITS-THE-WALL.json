@@ -1,0 +1,89 @@
+{
+  "id": "HARNESS-CIV-GATE-BIRTH-CAPTURE-HITS-THE-WALL",
+  "verdict": "promoted",
+  "fix_commit": "patch:8ba8258e3baf76c9b7e1fd43b3f2c6614fa0a059f14667832aad6c252a7a448d",
+  "fix_commit_full": "patch:8ba8258e3baf76c9b7e1fd43b3f2c6614fa0a059f14667832aad6c252a7a448d",
+  "promoted_at": "2026-12-01T18:14:45+00:00",
+  "tree_head": "cd494f402fdad68b46a9ce39ae6e288ff93c643a",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "6d9901a4dec72834fc5b27ce64adce0338d871ec4407153045d7ec80f27278d6",
+  "control_tree_head": "cd494f402fdad68b46a9ce39ae6e288ff93c643a",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "8ba8258e3baf76c9b7e1fd43b3f2c6614fa0a059f14667832aad6c252a7a448d",
+  "reversed_files": [
+    "tools/harness/backends/civilization_seed_qa.py"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "harness:civilization-seed-qa:birth_capture_beside_baby": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run civilization-seed-qa --client native --windowed --timeout-seconds 7200 -- --scenario birth_capture_beside_baby exited 1; see /run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/CivGateRemainingFixtures/.analysis/validation/20261201T180204-ledger-promote-tzscc1nt/regressions-client-4.log",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/CivGateRemainingFixtures/.analysis/validation/20261201T180204-ledger-promote-tzscc1nt/client-artifacts/20261201T181208-civilization-seed-qa-i0xxlp2o/result.json"
+    },
+    "python:tools.harness.test_civilization_seed_qa:ApproachRetryTests.test_a_baby_inside_a_house_is_observed_from_beside_it": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_civilization_seed_qa.py",
+        "line": 904,
+        "error": "AssertionError"
+      }
+    },
+    "python:tools.harness.test_civilization_seed_qa:ApproachRetryTests.test_an_occluded_baby_is_captured_from_the_next_side_with_the_same_uuid": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_civilization_seed_qa.py",
+        "line": 939,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "harness:civilization-seed-qa:birth_capture_beside_baby": {
+      "state": "green",
+      "detail": "",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/CivGateRemainingFixtures/.analysis/validation/20261201T180204-ledger-promote-tzscc1nt/client-artifacts/20261201T181326-civilization-seed-qa-u1s3ibfy/result.json"
+    },
+    "python:tools.harness.test_civilization_seed_qa:ApproachRetryTests.test_a_baby_inside_a_house_is_observed_from_beside_it": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_civilization_seed_qa:ApproachRetryTests.test_an_occluded_baby_is_captured_from_the_next_side_with_the_same_uuid": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/CivGateRemainingFixtures/.analysis/validation/20261201T164608-civilization-seed-qa-ds1kh4_h/result.json",
+    "tree_head": "cd494f402fdad68b46a9ce39ae6e288ff93c643a",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "6595bc03c87f223c950ab7afb8539a062ba5da25ec1444f52ff2e5b8cbb62b69",
+    "covers": [
+      "harness:civilization-seed-qa:birth_capture_beside_baby"
+    ],
+    "profile": "civilization-seed-qa"
+  },
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19754,
+      "after": 19754,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/CivGateRemainingFixtures/.analysis/validation/20261201T180204-ledger-promote-tzscc1nt"
+}
