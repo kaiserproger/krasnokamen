@@ -1,29 +1,26 @@
-# Storage reply timeout: dry-run promotion evidence
+# Storage reply timeout: close-and-retry promotion evidence
 
-The original matcher fix is in `a0c0f89026e9b1bd6b6d09fbfc54fedda2ee1d9c`.
-The stored patch's `@@ -528,6 +528,15 @@ def _read_storage_container(`
-reverses only the mid-line reply match in `tools/harness/backends/village_autonomy_qa.py`.
-The older line-start matcher remains as the pre-image. The commit's planner
-retry and dialog-close hunks and house-door navigation hunks are separate
-behavior and are not reversed; the original storage matcher also has a
-focused Python test with nonempty stock. No pre-image adaptation is used.
+The original mid-line matcher fix is `a0c0f89026e9b1bd6b6d09fbfc54fedda2ee1d9c`.
+Its earlier dry-run red/green evidence remains in the
+[audit](HARNESS-CIV-GATE-STORAGE-READ-TIMEOUT.audit.json). This promotion extends
+the focused real-client fixture to cover the branch CivGateBreaker2 could not
+exercise: a real first reply fails to reach the reader while Status covers the
+view, then the post-close retry succeeds.
 
-The prior full reversed scene had 28 successful storage snapshots; its sole
-mid-line block reply was for furnace RecipesUsed, not storage. The focused
-seed-24 scene supplies only the historical unterminated timing prefix. The
-server still answers the actual `data get block 132 78 -217` request and
-supplies every byte of the chest NBT. A native client opens the same chest.
+The stored patch reverses only the four-line first-reply withholding branch in
+`StorageReplyLog._relay`. The control therefore retains the old relay behaviour:
+every real server reply reaches the log. The `drop_next_reply` setup field and
+`withheld` evidence list stay in the control as kept API used by the retained
+regression and scenario (patch-omission reason b); they do not synthesize a
+failure. With the forwarding branch reversed, the covered first read succeeds,
+so `storage_retry_after_close` is false instead of proving a timeout followed by
+a retry. The new Python regression likewise goes red because no reply is
+withheld.
 
-- Reversal: in the retained control's `server.log:49779`, the real chest reply
-  is mid-line. The production read timed out after 15.0 s. `result.json`
-  records `embedded_storage_reply_read=false`; the scenario report retains
-  the coordinate, the timeout and the actual reply. The Python test fails
-  at `tools/harness/test_civilization_seed_qa.py:1519`.
-- Restore: `server.log:48203` again contains the real reply mid-line. The
-  reader returned `{}`, matching the empty chest menu (viewed in the candidate
-  frame), and `result.json` records `embedded_storage_reply_read=true`.
-  The same Python test passed.
-
-The [audit](HARNESS-CIV-GATE-STORAGE-READ-TIMEOUT.audit.json) links the unmodified
-red and green artifacts. `ledger promote --dry-run` ran both arms and left
-the row open for independent breaker review.
+Open-chest, closed-chest and successful Status-covered reads run before the
+failure injection and stay green in both trees. The retry assertion additionally
+requires exactly one withheld real server reply, a closed screen and retried
+stock equal to the client menu. The mid-line parser and its existing Python
+regression are unchanged by this patch; that parser check is retained in
+`regression` but excluded from `proving_refs` because it must remain green on
+this fixture-only control.

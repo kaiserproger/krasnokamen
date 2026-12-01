@@ -9,11 +9,17 @@ source = "civilization-seed-qa artifact wt/D123Gate47/.analysis/validation/20261
 failing_first = "reported"
 regression = [
   "python:tools.harness.test_civilization_seed_qa:PlannerReadRecoveryTests.test_a_console_reply_embedded_in_a_perf_line_is_accepted",
+  "python:tools.harness.test_civilization_seed_qa:StorageReplyFixtureTests.test_only_the_first_live_reply_is_withheld_for_the_retry",
   "harness:civilization-seed-qa:embedded_storage_reply_read",
 ]
-proving_assertions = { "harness:civilization-seed-qa:embedded_storage_reply_read" = "embedded_storage_reply_read" }
+proving_refs = [
+  "python:tools.harness.test_civilization_seed_qa:StorageReplyFixtureTests.test_only_the_first_live_reply_is_withheld_for_the_retry",
+  "harness:civilization-seed-qa:embedded_storage_reply_read",
+]
+proving_assertions = { "harness:civilization-seed-qa:embedded_storage_reply_read" = "storage_retry_after_close" }
 repro_check = [
   "Final-pin run 20261126T101004: the real barrel reply was embedded in a perf line (`server.log:5436644`, `... post=0.0398, 67, -155 has the following block data`), so the line-start matcher timed out after 15 s. The gate50 incident at 97,67,-155 has the same framing (`server.log:4283149`).",
   "The focused seed-24 scene coalesces the real server's container reply with an unterminated diagnostic prefix, using the existing console reader with the windowed client in the live chest menu. Reversal times out despite that reply; restore reports menu-equivalent stock. Red/green paths: docs/bugs/promotions/HARNESS-CIV-GATE-STORAGE-READ-TIMEOUT.audit.json. Independent breaker pending.",
+  "CivGateBreaker2 kept open, closed, covered and post-close reads green in 3/3 extended runs but never made the covered read fail. The extended fixture now withholds exactly one real server reply while Status covers the view, observes the timeout, closes Status through the existing project-status path, and requires the next real reply to match the menu at storage_retry_after_close.",
 ]
-fix_commit = "patch:777c96533d4d999e10485d257497232cd0a8ee5863ac692fbc681c84be7cdee5"
+fix_commit = "patch:c63f3edd5e5003f62d2de10b7a57fc2b16e24b92d3b234587312058f1d49952d"

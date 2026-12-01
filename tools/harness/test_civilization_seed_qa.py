@@ -1,5 +1,6 @@
 """Evidence scanning must not turn generated/natural geometry into stage proof."""
 import copy
+import io
 import math
 import tempfile
 import unittest
@@ -8,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
 from .backends import civilization_seed_qa as qa
+from .backends import civ_read_fixtures as fixture
 from .backends import village_autonomy_qa as village
 
 
@@ -1386,6 +1388,26 @@ class RemoteHouseDoorTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "hop 1 was refused on every candidate"):
                 qa.capture_house(probe, "artifact", "house", (96.5, 64.5, -297.5), self._blocks())
         capture.assert_not_called()
+
+
+class StorageReplyFixtureTests(unittest.TestCase):
+    def test_only_the_first_live_reply_is_withheld_for_the_retry(self):
+        first = b'98, 67, -155 has the following block data: {Items: []}\n'
+        second = b'98, 67, -155 has the following block data: {Items: [{count: 50, id: "minecraft:cobblestone"}]}\n'
+        relay = fixture.StorageReplyLog.__new__(fixture.StorageReplyLog)
+        relay.reply = b""
+        relay.withheld = []
+        relay.error = None
+        relay.drop_next_reply = True
+        relay.arm((98, 67, -155))
+        destination = io.BytesIO()
+
+        relay._relay(io.BytesIO(first + second), destination)
+
+        self.assertEqual(relay.withheld, [first], "the first real reply must fail to reach the reader")
+        self.assertEqual(destination.getvalue(), fixture.PERF_FRAGMENT + second,
+                         "the retry must relay a real embedded reply")
+        self.assertFalse(relay.drop_next_reply)
 
 
 class PlannerReadRecoveryTests(unittest.TestCase):
