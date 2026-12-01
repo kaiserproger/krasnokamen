@@ -917,8 +917,13 @@ def run(ctx: ProfileContext, *, owner_order: bool = False, civilization: bool = 
         env["KRASNOKAMEN_HARNESS_LOG_STDOUT"] = "1"
         if civilization:
             env["RUST_LOG"] = (env.get("RUST_LOG") or "info") + ",settlement_audit=info"
+        server_command = [str(binary), "--config", str(config)]
+        if storage_replay:
+            # Preserve the retained incumbent until the client can apply NoAI;
+            # startup reconciliation must not reassign the original project.
+            server_command.append("--start-frozen")
         server = subprocess.Popen(
-            [str(binary), "--config", str(config)],
+            server_command,
             cwd=runtime.REPO_ROOT,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE if focused == STORAGE_REPLY else server_log,
