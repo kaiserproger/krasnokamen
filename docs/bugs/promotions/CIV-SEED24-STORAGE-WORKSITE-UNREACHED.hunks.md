@@ -76,27 +76,37 @@ The retained world begins after the historical first release, so the original sh
 candidate evidence. The registered selector now creates a genuinely timed threshold crossing through
 real entity state, without writing any navigation or project field:
 
-1. Freeze setup, identify the bound original builder from the live project and entity metadata, then
-   set `NoAI:1b`. Hold 2960 real on-shift ticks; daytime advanced from 4065 to 7028 and the original
-   project remained bound at Prepared 0/139 with no recovery.
+1. Start the retained server with `--start-frozen`, before startup reconciliation can replace its
+   incumbent. With the world still frozen, read the live project, resolve that builder among the six
+   original residents by UUID, live `Pos` and presented name metadata, then set `NoAI:1b`. Identity
+   scans advance 25 on-shift ticks, so the hold advances 2935 more: 2960 total. The original project
+   remains bound to Ирина (`63c408b1-cd3f-7e58-72ae-41317235751d`) at Prepared 0/139 with no
+   recovery.
 2. Freeze again, teleport that builder to the historical tick-98014 route start
    `[120.5,72,-289.5]`, restore `NoAI:0b`, and unfreeze. The fixture writes no path, waypoint,
    navigation target, progress counter, project or route state.
 
-The old-behavior receipt `20261201T194217-civilization-seed-qa-vck6ypkg` is RED at
+The real-promote old-behavior receipt `20261201T225136-civilization-seed-qa-xupup0wg` is RED at
 `storage_replay_no_false_worksite_recovery`. Twenty ticks after the restore, the real builder had
-moved to `[123.35,71,-290.5]`, had navigation target `[101,68,-160]`, `navigation_failed=false`, 50
-cobblestone and work=0. The log's `shift_ticks=3000` records the real threshold, yet old behavior
-reported `worksite_unreached` and `builder_released`. This is valid movement on the original long
-route, not a launch failure or a fabricated verdict.
+moved from `[120.5,72,-289.5]` to `[120.30000001192093,72,-289.30000001192093]`, had navigation
+target `[101,68,-160]`, `navigation_failed=false`, 50 cobblestone and work=0. The log's
+`shift_ticks=3000` records the real threshold, yet old behavior reported `worksite_unreached` and
+`builder_released`. This is valid movement on the original long route, not a launch failure or a
+fabricated verdict.
 
-The candidate receipt `20261201T194422-civilization-seed-qa-flveij6g` is GREEN: the same timed
-fixture passed `storage_replay_original_present`, `storage_replay_original_advanced`,
+The real-promote candidate receipt `20261201T230003-civilization-seed-qa-g_q6osy0` is GREEN: the
+same timed fixture passed `storage_replay_original_present`, `storage_replay_original_advanced`,
 `storage_replay_no_false_worksite_recovery`, and `storage_replay_timed_fixture_valid`; no recovery
-occurred, and the original project reached Building 13/139 after 300 post-restore ticks. The prior
+occurred, and the original project reached Building 18/139 after 320 post-restore ticks. The prior
 candidate receipt `20261201T184713-civilization-seed-qa-jzkenkv0` remains the original 0/139→67/139
-no-recovery proof. The graphical ref is now in `proving_refs` and its proving assertion is
+no-recovery proof. The graphical ref is in `proving_refs` and its proving assertion is
 `storage_replay_no_false_worksite_recovery`.
+
+Real promotion `20261201T223447-ledger-promote-khfbqecc` at clean head `24acbaa2818c` records all
+seven cargo proving refs RED with their own assertion failures on the exact reversed fix and GREEN
+on restore, together with the graphical RED/GREEN pair. The panic-route guard is GREEN on both trees
+and is not a proving ref. The committed `CIV-SEED24-STORAGE-WORKSITE-UNREACHED.json` is byte-identical
+to that run's `promote.json`.
 
 Main's full `20261201T173210-civilization-seed-qa-8t5mtdto` result is non-equivalent:
 `second_building=true` came from a lumber camp, original `[96,66,-158]` never appeared, and a
