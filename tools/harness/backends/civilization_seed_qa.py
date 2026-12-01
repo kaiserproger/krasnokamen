@@ -1218,7 +1218,8 @@ def storage_replay_scenario(probe: ProbeSteps, detail: dict[str, Any], artifact:
     evidence: dict[str, Any] = {
         "source": "retained seed-24 world at the first historical Storage recovery",
         "target_origin": target,
-        "bound_ticks": 6000,
+        "bound_ticks": 3560,
+        "timed_control": "NoAI for 2960 real on-shift ticks, then the historical long-route start",
         "observations": [],
     }
     detail["storage_replay"] = evidence
@@ -1227,12 +1228,72 @@ def storage_replay_scenario(probe: ProbeSteps, detail: dict[str, Any], artifact:
     def save() -> None:
         output.write_text(json.dumps(evidence, indent=2) + "\n")
 
-    # This is the recorded valid route's observed position, not a replacement
-    # worksite or a route fixture. The observer only keeps the real area loaded.
+    # Freeze before setup so admission cannot outrun the timed fixture. NoAI and
+    # teleport mutate only the real retained builder; no route is synthesized.
+    probe.fixture("tick freeze")
     probe.fixture("tp @s 101.5 76 -193.0")
-    probe.call("minecraft_wait_ticks", {"ticks": 40})
+    before = next((p for p in village._project_progress(village._project_status(probe))
+                   if p.get("blueprint") == "storage"
+                   and list(p.get("origin") or []) == target), None)
+    evidence["before_hold"] = before
+    if before is None or not before.get("builder"):
+        probe.check("storage_replay_original_present", False)
+        save()
+        raise RuntimeError("retained replay has no bound original Storage builder before the timed hold")
+    builder_name = before["builder"]
+    census = entity_census(probe, "minecraft:villager")
+    builder_matches = []
+    for entity in census.get("entities") or []:
+        label = ((entity.get("received_metadata") or {}).get("2") or {}).get("value")
+        if isinstance(label, str) and label.startswith(builder_name + " ·"):
+            builder_matches.append(entity)
+    if len(builder_matches) != 1:
+        probe.check("storage_replay_original_present", False)
+        save()
+        raise RuntimeError(f"expected one retained builder named {builder_name}, got {len(builder_matches)}")
+    builder_uuid = builder_matches[0]["entity_uuid"]
+    evidence["builder_uuid"] = builder_uuid
+    evidence["builder_start"] = {key: builder_matches[0].get(key) for key in ("x", "y", "z")}
+    probe.fixture(f"data merge entity {builder_uuid} {{NoAI:1b}}")
+    evidence["no_ai_on"] = village._recent_chat(
+        village._send(probe, f"data get entity {builder_uuid} NoAI"), 20)
+    evidence["daytime_before_hold"] = village._recent_chat(
+        village._send(probe, "time query daytime"), 20)
+    save()
+
+    probe.fixture("tick unfreeze")
+    item_merge._sprint(server, server_log, 2960, probe.remaining(limit=None))
+    probe.fixture("tick freeze")
+    held_log = server_log.read_text(errors="replace")
+    held_recoveries = [line for line in held_log.splitlines()
+                       if "settlement_construction_stalled" in line
+                       and "origin=[96, 66, -158]" in line]
+    held = next((p for p in village._project_progress(village._project_status(probe))
+                 if p.get("blueprint") == "storage"
+                 and list(p.get("origin") or []) == target), None)
+    evidence["after_hold"] = held
+    evidence["held_recoveries"] = held_recoveries
+    evidence["daytime_after_hold"] = village._recent_chat(
+        village._send(probe, "time query daytime"), 20)
+    if held is None or held.get("done") != 0 or held.get("builder") != builder_name or held_recoveries:
+        probe.check("storage_replay_timed_fixture_valid", False)
+        save()
+        raise RuntimeError(f"invalid 2960-tick NoAI hold: project={held!r}, recoveries={held_recoveries!r}")
+    probe.check("storage_replay_timed_fixture_valid", True)
+
+    # Tick 98014's recorded route began here. At the 3000-tick watch threshold
+    # the real brain must commit a fresh route from this position; no path,
+    # waypoint, target, or progress field is written by the fixture.
+    probe.fixture(f"tp {builder_uuid} 120.5 72 -289.5")
+    probe.fixture(f"data merge entity {builder_uuid} {{NoAI:0b}}")
+    evidence["no_ai_off"] = village._recent_chat(
+        village._send(probe, f"data get entity {builder_uuid} NoAI"), 20)
+    evidence["restored_position"] = village._recent_chat(
+        village._send(probe, f"data get entity {builder_uuid} Pos"), 20)
+    save()
+    probe.fixture("tick unfreeze")
     initial: dict[str, Any] | None = None
-    for advanced in range(0, 6001, 300):
+    for advanced in range(0, 601, 20):
         log_text = server_log.read_text(errors="replace")
         recoveries = [line for line in log_text.splitlines()
                       if "settlement_construction_stalled" in line
@@ -1283,12 +1344,12 @@ def storage_replay_scenario(probe: ProbeSteps, detail: dict[str, Any], artifact:
             probe.check("storage_replay_no_false_worksite_recovery", True)
             probe.check("storage_replay_original_advanced", True)
             return
-        if advanced < 6000:
-            item_merge._sprint(server, server_log, 300, probe.remaining(limit=None))
-    evidence["stop"] = {"reason": "original Storage remained at zero work", "at": 6000}
+        if advanced < 600:
+            item_merge._sprint(server, server_log, 20, probe.remaining(limit=None))
+    evidence["stop"] = {"reason": "original Storage remained at zero work", "at": 600}
     save()
     probe.check("storage_replay_original_advanced", False)
-    raise RuntimeError("original Storage remained at zero work through the 6000-tick replay bound")
+    raise RuntimeError("original Storage remained at zero work through the 600-tick post-restore bound")
 
 
 def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: Any,

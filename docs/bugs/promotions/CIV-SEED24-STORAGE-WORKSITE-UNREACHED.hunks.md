@@ -61,28 +61,42 @@ The complete stall binary ran 27 tests: 20 passed and seven proving refs failed 
 `panic_route_progress_does_not_defer_builder_stall_recovery` stayed green on the behavior-only
 control: with the route-pause dispatch absent, a panic route releases just as it did before the
 fix. It is therefore a non-flipping guard, remains in `regression`, and is removed from
-`proving_refs`; it is not counted as red evidence. The seven refs above are the complete
-`proving_refs` set.
+`proving_refs`; it is not counted as red evidence. The seven refs above are the complete cargo
+proving set; the timed graphical ref below is the eighth proving ref.
 
 Integrated restore evidence on clean head `6172f49298` is
 `runtime/solaris/.analysis/validation/20261201T165714-test-v4wpn9nv`: all 27 stall tests passed.
 The real ledger restore must remain green on the final frozen selector tree.
 
-## Focused client evidence and non-proving boundary
+## Graphical proving ref: timed original-route control
 
 `harness:civilization-seed-qa:storage_worksite_replay` uses the exact preserved original world via
 `KRASNOKAMEN_STORAGE_WORKSITE_REPLAY=/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/evidence/StorageWorksiteDiag/validation/20261201T123911-civilization-seed-qa-bwoyksp_/world`.
-The candidate must pass all three assertions: `storage_replay_original_present`,
-`storage_replay_original_advanced`, and `storage_replay_no_false_worksite_recovery`. The candidate
-receipt `20261201T184713-civilization-seed-qa-jzkenkv0` observed the original Storage
-`[96,66,-158]` and the same builder advance from Prepared 0/139 to Building 67/139 in 300 ticks,
-with no new worksite recovery.
+The retained world begins after the historical first release, so the original short replay was only
+candidate evidence. The registered selector now creates a genuinely timed threshold crossing through
+real entity state, without writing any navigation or project field:
 
-The replay starts after the historical first release. It is candidate client evidence, not a
-control guaranteed to flip during the 300-tick window, so it is excluded from `proving_refs`.
-`proving_assertions` still maps it to `storage_replay_no_false_worksite_recovery` for coverage.
-If the ledger rejects this non-proving form, the exact refusal is evidence; the row must not be
-weakened to force promotion.
+1. Freeze setup, identify the bound original builder from the live project and entity metadata, then
+   set `NoAI:1b`. Hold 2960 real on-shift ticks; daytime advanced from 4065 to 7028 and the original
+   project remained bound at Prepared 0/139 with no recovery.
+2. Freeze again, teleport that builder to the historical tick-98014 route start
+   `[120.5,72,-289.5]`, restore `NoAI:0b`, and unfreeze. The fixture writes no path, waypoint,
+   navigation target, progress counter, project or route state.
+
+The old-behavior receipt `20261201T194217-civilization-seed-qa-vck6ypkg` is RED at
+`storage_replay_no_false_worksite_recovery`. Twenty ticks after the restore, the real builder had
+moved to `[123.35,71,-290.5]`, had navigation target `[101,68,-160]`, `navigation_failed=false`, 50
+cobblestone and work=0. The log's `shift_ticks=3000` records the real threshold, yet old behavior
+reported `worksite_unreached` and `builder_released`. This is valid movement on the original long
+route, not a launch failure or a fabricated verdict.
+
+The candidate receipt `20261201T194422-civilization-seed-qa-flveij6g` is GREEN: the same timed
+fixture passed `storage_replay_original_present`, `storage_replay_original_advanced`,
+`storage_replay_no_false_worksite_recovery`, and `storage_replay_timed_fixture_valid`; no recovery
+occurred, and the original project reached Building 13/139 after 300 post-restore ticks. The prior
+candidate receipt `20261201T184713-civilization-seed-qa-jzkenkv0` remains the original 0/139→67/139
+no-recovery proof. The graphical ref is now in `proving_refs` and its proving assertion is
+`storage_replay_no_false_worksite_recovery`.
 
 Main's full `20261201T173210-civilization-seed-qa-8t5mtdto` result is non-equivalent:
 `second_building=true` came from a lumber camp, original `[96,66,-158]` never appeared, and a
