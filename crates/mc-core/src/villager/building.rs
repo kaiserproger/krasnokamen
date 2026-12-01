@@ -779,22 +779,43 @@ pub(crate) fn wait_reason(
     "placement_not_advancing"
 }
 
-/// A bound builder whose route has arrived and whose ordinary construction
-/// admission can attempt the next cell now. Pure geometry/inventory state: no
-/// target selection or route search belongs to stall recovery.
-pub(crate) fn arrived_for_placement(
+/// Whether an empty-path bound builder is at the destination of the ordinary
+/// admission's next placement or fetch. Pure inventory/geometry state: no
+/// target-site search or A* belongs to stall recovery.
+pub(crate) fn ready_for_admission(
     state: &TickState,
     slot: EntitySlot,
     project: &construction::Project,
     next: [i32; 3],
 ) -> bool {
-    state
-        .entities
-        .row(slot)
-        .villager
-        .as_ref()
-        .is_some_and(|v| v.navigation_path.is_empty())
-        && wait_reason(state, slot, project, next) == "placement_not_advancing"
+    let Some(v) = state.entities.row(slot).villager.as_ref() else {
+        return false;
+    };
+    if !v.navigation_path.is_empty() {
+        return false;
+    }
+    match wait_reason(state, slot, project, next) {
+        "placement_not_advancing" => true,
+        "collecting_material" => {
+            executor::next_material(state, project.settlement, &project.structure)
+                .ok()
+                .flatten()
+                .is_some_and(|(item, _)| {
+                    storage_target(
+                        state,
+                        slot,
+                        project.settlement,
+                        &project.structure,
+                        item,
+                        &v.carry_slots(),
+                    )
+                    .is_some_and(|pickup| {
+                        executor::pickup_reached(state, project.settlement, slot, &pickup, item)
+                    })
+                })
+        }
+        _ => false,
+    }
 }
 
 /// A member this admission may advance a project with: alive, not reserved by
@@ -838,6 +859,7 @@ pub(crate) fn tick(state: &mut TickState, id: SettlementId) {
     else {
         return;
     };
+    construction::builders::note_admission(state, id, &project.structure);
     // A founding handover admits a project before the planner binds anyone; the
     // first admission binds the resident it is about to advance, so arrival
     // order never leaves a paid project with no authority to advance it.
@@ -930,9 +952,13 @@ pub(crate) fn tick(state: &mut TickState, id: SettlementId) {
                 && executor::pickup_reached(state, id, slot, &pickup, item)
             {
                 let uuid = state.entities.row(slot).uuid;
-                if let Err(reason) = executor::fetch(state, uuid, &project.structure, pickup, item)
-                {
-                    construction::note_build_refusal(state, id, &project.structure, reason);
+                match executor::fetch(state, uuid, &project.structure, pickup, item) {
+                    Ok(()) => {
+                        construction::builders::note_fetch_progress(state, id, &project.structure);
+                    }
+                    Err(reason) => {
+                        construction::note_build_refusal(state, id, &project.structure, reason);
+                    }
                 }
             }
             return;

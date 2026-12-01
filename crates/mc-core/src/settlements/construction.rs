@@ -58,7 +58,7 @@ pub(super) use replant::{
 mod upgrade;
 
 #[path = "construction_builders.rs"]
-mod builders;
+pub(crate) mod builders;
 use builders::{assign_builder, builder_free, probe_storage};
 
 #[path = "construction_storage.rs"]
@@ -2190,9 +2190,9 @@ pub(crate) struct BuilderWatch {
     seen: u64,
     /// Simulated shift ticks without progress.
     idle: u64,
-    /// An arrived builder has already received its one threshold deferral for
-    /// the ordinary placement admission in this stall episode.
-    arrival_grace: bool,
+    /// This ready builder's threshold recovery waits for its own placement or
+    /// fetch admission, not for the next watchdog or another project's turn.
+    recovery_admission: Option<builders::RecoveryAdmission>,
     /// Active planner ticks without a builder in this progress episode.
     unbound: u64,
     reported: bool,
@@ -2352,7 +2352,7 @@ fn watch_project(state: &mut TickState, id: SettlementId, project: &Project) -> 
             progress: progress.clone(),
             seen: game,
             idle: 0,
-            arrival_grace: false,
+            recovery_admission: None,
             unbound: 0,
             reported: false,
             refusal: None,
@@ -2366,7 +2366,7 @@ fn watch_project(state: &mut TickState, id: SettlementId, project: &Project) -> 
     if watch.progress != progress {
         watch.progress = progress;
         watch.idle = 0;
-        watch.arrival_grace = false;
+        watch.recovery_admission = None;
         watch.unbound = 0;
         watch.reported = false;
         watch.refusal = None;
@@ -2408,7 +2408,7 @@ fn watch_project(state: &mut TickState, id: SettlementId, project: &Project) -> 
     if watch.idle < BUILDER_STALL_SHIFT_TICKS {
         return false;
     }
-    if builders::defer_for_arrival(state, id, project) {
+    if builders::defer_for_admission(state, id, project) {
         return false;
     }
     let watch = state

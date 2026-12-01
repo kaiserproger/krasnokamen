@@ -33,38 +33,48 @@ pub(super) fn route_progress(state: &TickState, slot: EntitySlot, project: &Proj
                 ) < v.navigation_progress_dist_sq))
 }
 
-/// Defer one threshold only when the ordinary construction admission later in
-/// this same tick can attempt placement. Without progress the next watch still
-/// releases; this neither clears idle nor plans a replacement route.
-pub(super) fn defer_for_arrival(
+/// A threshold deferral consumed only by the deferred project's own ordinary
+/// building admission, then observed by a later watchdog sample.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum RecoveryAdmission {
+    Pending,
+    Complete,
+}
+
+/// A ready builder gets its own ordinary placement or fetch admission before
+/// recovery. Other projects' turns and intermediate watchdog samples do not
+/// consume the barrier; a completed admission without progress releases next.
+pub(super) fn defer_for_admission(
     state: &mut TickState,
     id: SettlementId,
     project: &Project,
 ) -> bool {
     let key = (id, project.structure.clone());
-    let allowed = !state
+    match state
         .settlements
         .builder_watch
         .get(&key)
         .expect("watch entered above")
-        .arrival_grace;
-    if !allowed {
-        // Recovery proceeds below; a replacement builder gets its own arrival
-        // boundary without growing the hot construction module.
-        state
-            .settlements
-            .builder_watch
-            .get_mut(&key)
-            .expect("watch entered above")
-            .arrival_grace = false;
-        return false;
+        .recovery_admission
+    {
+        Some(RecoveryAdmission::Pending) => return true,
+        Some(RecoveryAdmission::Complete) => {
+            state
+                .settlements
+                .builder_watch
+                .get_mut(&key)
+                .expect("watch entered above")
+                .recovery_admission = None;
+            return false;
+        }
+        None => {}
     }
     let incumbent = incumbent_slot(state, id, project);
     let next = executor::next_cell(state, id, &project.structure)
         .ok()
         .flatten();
     if !incumbent.zip(next).is_some_and(|(slot, next)| {
-        crate::villager::building::arrived_for_placement(state, slot, project, next)
+        crate::villager::building::ready_for_admission(state, slot, project, next)
     }) {
         return false;
     }
@@ -73,8 +83,45 @@ pub(super) fn defer_for_arrival(
         .builder_watch
         .get_mut(&key)
         .expect("watch entered above")
-        .arrival_grace = true;
+        .recovery_admission = Some(RecoveryAdmission::Pending);
     true
+}
+
+impl BuilderWatch {
+    /// Called by the selected project's real building admission, before any of
+    /// its early returns. The watchdog observes the completed attempt later.
+    pub(crate) fn note_admission(&mut self) {
+        if self.recovery_admission == Some(RecoveryAdmission::Pending) {
+            self.recovery_admission = Some(RecoveryAdmission::Complete);
+        }
+    }
+
+    /// A successful fetch is real construction progress even before a cell is
+    /// placed: the next route starts with a fresh stall window.
+    pub(crate) fn note_fetch_progress(&mut self) {
+        self.idle = 0;
+        self.recovery_admission = None;
+    }
+}
+
+pub(crate) fn note_admission(state: &mut TickState, id: SettlementId, handle: &str) {
+    if let Some(watch) = state
+        .settlements
+        .builder_watch
+        .get_mut(&(id, handle.to_owned()))
+    {
+        watch.note_admission();
+    }
+}
+
+pub(crate) fn note_fetch_progress(state: &mut TickState, id: SettlementId, handle: &str) {
+    if let Some(watch) = state
+        .settlements
+        .builder_watch
+        .get_mut(&(id, handle.to_owned()))
+    {
+        watch.note_fetch_progress();
+    }
 }
 
 /// `reaches_storage`, remembered per resident: a failure stands for
