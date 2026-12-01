@@ -2164,10 +2164,11 @@ fn release_incumbent(
 }
 
 /// Builders work only 2000..9000 of the day. A project whose work counter
-/// stands still for this many simulated shift ticks (150 s of game time) has a
-/// builder that cannot make progress (seed 24: a stationary zombie within eight
-/// blocks of the only road to the lot kept the builder fleeing and returning
-/// for 15,000 ticks, 35 of 239 cells, and held the single project slot).
+/// stands still for this many simulated shift ticks (150 s of game time) while
+/// its builder is not advancing a committed route has a builder that cannot
+/// make progress (seed 24: a stationary zombie within eight blocks of the only
+/// road to the lot kept the builder fleeing and returning for 15,000 ticks, 35
+/// of 239 cells, and held the single project slot).
 /// Frozen ticks are not shift time: only simulated ticks move villagers
 /// (tick.rs runs settlements and brains inside `if sim`), so a held world, and
 /// the retention gate's between-sprint observation, add no window.
@@ -2337,6 +2338,9 @@ fn watch_project(state: &mut TickState, id: SettlementId, project: &Project) -> 
     // `/time set|add`, so it decides only the shift phase.
     let game = state.tick_control.game_ticks(state.tick);
     let on_shift = (2_000..9_000).contains(&state.day_time.rem_euclid(24_000));
+    let navigating = on_shift
+        && incumbent_slot(state, id, project)
+            .is_some_and(|slot| builders::route_progress(state, slot));
     let watch = state
         .settlements
         .builder_watch
@@ -2388,6 +2392,10 @@ fn watch_project(state: &mut TickState, id: SettlementId, project: &Project) -> 
         return withdrawn;
     }
     if !on_shift {
+        return false;
+    }
+    if navigating {
+        watch.idle = 0;
         return false;
     }
     watch.idle += elapsed;

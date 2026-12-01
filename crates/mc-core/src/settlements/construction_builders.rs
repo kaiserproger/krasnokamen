@@ -10,6 +10,25 @@ const BUILDER_CANDIDATES: usize = 8;
 /// searches no route itself: one minute of game time.
 const STORAGE_ROUTE_MEMORY: u64 = 1_200;
 
+/// The same route-progress predicate as the motion replan: a shorter committed
+/// path or a closer current waypoint is forward progress even before the body
+/// can advance the structure's work counter.
+pub(super) fn route_progress(state: &TickState, slot: EntitySlot) -> bool {
+    let Some(v) = state.entities.row(slot).villager.as_ref() else {
+        return false;
+    };
+    let Some(next) = v.navigation_path.last().copied() else {
+        return false;
+    };
+    !crate::settlements::allocator::route_changed(state, v)
+        && (v.navigation_path.len() < v.navigation_progress_len
+            || (v.navigation_progress_next == Some(next)
+                && crate::settlements::allocator::distance(
+                    state.entities.pos(slot),
+                    crate::settlements::allocator::centre(next),
+                ) < v.navigation_progress_dist_sq))
+}
+
 /// `reaches_storage`, remembered per resident: a failure stands for
 /// `STORAGE_ROUTE_MEMORY` ticks, a success clears it.
 pub(super) fn probe_storage(

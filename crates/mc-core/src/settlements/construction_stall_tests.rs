@@ -121,6 +121,101 @@ fn a_material_stall_reports_the_item_source_route_and_actual_builder_release() {
 }
 
 #[test]
+fn route_progress_defers_builder_stall_recovery_until_movement_stops() {
+    let (mut state, id, builder) = bed_project();
+    let handle = state.settlements.get(id).unwrap().projects[0]
+        .structure
+        .clone();
+    let (item, count) = executor::next_material(&state, id, &handle)
+        .unwrap()
+        .unwrap();
+    state
+        .entities
+        .row_mut(builder)
+        .villager
+        .as_mut()
+        .unwrap()
+        .inventory[0] = Some(ItemStack::new(item, count as i32));
+    state.tick += 20;
+    release_stalled_builder(&mut state, id);
+    state
+        .settlements
+        .builder_watch
+        .get_mut(&(id, handle.clone()))
+        .unwrap()
+        .idle = BUILDER_STALL_SHIFT_TICKS - 20;
+    assert_eq!(
+        state
+            .entities
+            .row(builder)
+            .villager
+            .as_ref()
+            .unwrap()
+            .data
+            .profession,
+        Profession::Builder,
+        "setup: 2980 idle ticks precede the recovery window"
+    );
+    let waypoint = crate::boundary::BlockPos { x: 8, y: 201, z: 8 };
+    let target = crate::boundary::BlockPos {
+        x: 10,
+        y: 201,
+        z: 4,
+    };
+    let position = state.entities.pos(builder);
+    let mut v = state.entities.row_mut(builder).villager.take().unwrap();
+    v.navigation_target = Some(target);
+    v.navigation_path = vec![target, waypoint];
+    super::super::allocator::capture_route(&state, &mut v, position, true);
+    // The live seed-24 builder had already shortened its committed path but
+    // had not reached a 130-block-distant worksite when this window expired.
+    v.navigation_progress_len = 3;
+    state.entities.row_mut(builder).villager = Some(v);
+    state.tick += 20;
+    release_stalled_builder(&mut state, id);
+    assert_eq!(
+        state
+            .entities
+            .row(builder)
+            .villager
+            .as_ref()
+            .unwrap()
+            .data
+            .profession,
+        Profession::Builder,
+        "forward route progress must defer worksite_unreached recovery"
+    );
+    assert_eq!(
+        state.settlements.get(id).unwrap().projects[0].builder,
+        Some((state.entities.row(builder).uuid, None))
+    );
+    let distance = super::super::allocator::distance(
+        state.entities.pos(builder),
+        super::super::allocator::centre(waypoint),
+    );
+    let v = state.entities.row_mut(builder).villager.as_mut().unwrap();
+    v.navigation_progress_len = v.navigation_path.len();
+    v.navigation_progress_next = Some(waypoint);
+    v.navigation_progress_dist_sq = distance;
+    for _ in 0..150 {
+        state.tick += 20;
+        release_stalled_builder(&mut state, id);
+    }
+    assert_eq!(
+        state
+            .entities
+            .row(builder)
+            .villager
+            .as_ref()
+            .unwrap()
+            .data
+            .profession,
+        Profession::None,
+        "once navigation stops progressing the ordinary recovery still fires"
+    );
+}
+
+#[test]
 fn a_real_fetch_refusal_is_retained_for_the_stall_report_without_debiting_stock() {
     let (mut state, id, builder) = bed_project();
     let bread = state
