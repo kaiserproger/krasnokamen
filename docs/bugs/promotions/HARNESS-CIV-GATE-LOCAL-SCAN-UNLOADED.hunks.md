@@ -1,4 +1,4 @@
-# Local unloaded scan: dry-run promotion evidence
+# Local unloaded scan: promotion evidence
 
 The original local-scan fix is in `457d777785256049be238a0244249b16db27347c`.
 The stored patch reverses only the local-building `_wait_scan_loaded` call in
@@ -39,6 +39,8 @@ The HEAD-equivalent patch digest is
 `patch:9d53a5cc752bc5e5a0a6fd26875f528ea8d56f60fe605116bd9238aa41214873`.
 Dry-run artifact `20261201T090335-ledger-promote-49bo6jdm` observed the focused
 Python and native-client selector red on reversal and green on restore; the
-workspace test guard lost zero tests. The row remains open pending the focused
-independent follow-up. Evidence:
-`docs/bugs/promotions/HARNESS-CIV-GATE-LOCAL-SCAN-UNLOADED.integrated-dry-run.json`.
+workspace test guard lost zero tests. Independent `CivGateFollowupQA` then passed
+3/3 constrained two-CPU runs. Real promotion artifact
+`20261201T095055-ledger-promote-bb9wq5rn` repeated the red/green control and
+marked the row fixed. Evidence:
+`docs/bugs/promotions/HARNESS-CIV-GATE-LOCAL-SCAN-UNLOADED.json`.
