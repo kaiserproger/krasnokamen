@@ -10,13 +10,17 @@ const BUILDER_CANDIDATES: usize = 8;
 /// searches no route itself: one minute of game time.
 const STORAGE_ROUTE_MEMORY: u64 = 1_200;
 
-/// The same route-progress predicate as the motion replan: a shorter committed
-/// path or a closer current waypoint is forward progress even before the body
-/// can advance the structure's work counter.
-pub(super) fn route_progress(state: &TickState, slot: EntitySlot) -> bool {
+/// The same route-progress predicate as the motion replan, restricted to the
+/// current project's work or supply destination: a shorter committed path or a
+/// closer current waypoint is forward progress even before the body can advance
+/// the structure's work counter.
+pub(super) fn route_progress(state: &TickState, slot: EntitySlot, project: &Project) -> bool {
     let Some(v) = state.entities.row(slot).villager.as_ref() else {
         return false;
     };
+    if !crate::villager::building::project_route(state, slot, project, v) {
+        return false;
+    }
     let Some(next) = v.navigation_path.last().copied() else {
         return false;
     };

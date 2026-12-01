@@ -157,13 +157,16 @@ fn route_progress_defers_builder_stall_recovery_until_movement_stops() {
         "setup: 2980 idle ticks precede the recovery window"
     );
     let waypoint = crate::boundary::BlockPos { x: 8, y: 201, z: 8 };
-    let target = crate::boundary::BlockPos {
-        x: 10,
-        y: 201,
-        z: 4,
-    };
     let position = state.entities.pos(builder);
     let mut v = state.entities.row_mut(builder).villager.take().unwrap();
+    let target = crate::villager::building::work(
+        &mut state,
+        builder,
+        &mut v,
+        &mut crate::boundary::ChangeSet::default(),
+    )
+    .unwrap()
+    .pos;
     v.navigation_target = Some(target);
     v.navigation_path = vec![target, waypoint];
     super::super::allocator::capture_route(&state, &mut v, position, true);
@@ -213,6 +216,152 @@ fn route_progress_defers_builder_stall_recovery_until_movement_stops() {
         Profession::None,
         "once navigation stops progressing the ordinary recovery still fires"
     );
+}
+
+#[test]
+fn panic_route_progress_does_not_defer_builder_stall_recovery() {
+    let (mut state, id, builder) = bed_project();
+    let handle = state.settlements.get(id).unwrap().projects[0]
+        .structure
+        .clone();
+    state.tick += 20;
+    release_stalled_builder(&mut state, id);
+    state
+        .settlements
+        .builder_watch
+        .get_mut(&(id, handle.clone()))
+        .unwrap()
+        .idle = BUILDER_STALL_SHIFT_TICKS - 20;
+    let waypoint = crate::boundary::BlockPos { x: 8, y: 201, z: 8 };
+    let flee = crate::boundary::BlockPos { x: 4, y: 201, z: 8 };
+    let position = state.entities.pos(builder);
+    let mut v = state.entities.row_mut(builder).villager.take().unwrap();
+    v.activity = Activity::Panic;
+    v.navigation_target = Some(flee);
+    v.navigation_path = vec![flee, waypoint];
+    super::super::allocator::capture_route(&state, &mut v, position, true);
+    v.navigation_progress_len = 3;
+    state.entities.row_mut(builder).villager = Some(v);
+    state.tick += 20;
+    release_stalled_builder(&mut state, id);
+    assert_eq!(
+        state
+            .entities
+            .row(builder)
+            .villager
+            .as_ref()
+            .unwrap()
+            .data
+            .profession,
+        Profession::None,
+        "flee/return progress is not work or supply progress and must still release"
+    );
+    assert_eq!(state.settlements.get(id).unwrap().projects[0].builder, None);
+}
+
+#[test]
+fn alternating_panic_and_partial_return_preserves_stall_idle_timing() {
+    fn commit_route(
+        state: &mut TickState,
+        builder: crate::entities::EntitySlot,
+        activity: Activity,
+        target: crate::boundary::BlockPos,
+    ) {
+        let waypoint = crate::boundary::BlockPos { x: 8, y: 201, z: 8 };
+        let position = state.entities.pos(builder);
+        let mut v = state.entities.row_mut(builder).villager.take().unwrap();
+        v.activity = activity;
+        v.navigation_target = Some(target);
+        v.navigation_path = vec![target, waypoint];
+        super::super::allocator::capture_route(state, &mut v, position, true);
+        // Both legs have advanced one waypoint since the previous sample; only
+        // the return leg's destination belongs to the current project.
+        v.navigation_progress_len = 3;
+        state.entities.row_mut(builder).villager = Some(v);
+    }
+
+    let (mut state, id, builder) = bed_project();
+    let handle = state.settlements.get(id).unwrap().projects[0]
+        .structure
+        .clone();
+    let (item, count) = executor::next_material(&state, id, &handle)
+        .unwrap()
+        .unwrap();
+    state
+        .entities
+        .row_mut(builder)
+        .villager
+        .as_mut()
+        .unwrap()
+        .inventory[0] = Some(ItemStack::new(item, count as i32));
+    state.tick += 20;
+    release_stalled_builder(&mut state, id);
+    state
+        .settlements
+        .builder_watch
+        .get_mut(&(id, handle.clone()))
+        .unwrap()
+        .idle = 2_940;
+    let work_target = {
+        let mut v = state.entities.row_mut(builder).villager.take().unwrap();
+        let target = crate::villager::building::work(
+            &mut state,
+            builder,
+            &mut v,
+            &mut crate::boundary::ChangeSet::default(),
+        )
+        .unwrap()
+        .pos;
+        state.entities.row_mut(builder).villager = Some(v);
+        target
+    };
+    let flee = crate::boundary::BlockPos { x: 4, y: 201, z: 8 };
+    for expected in [2_960_u64, 2_980] {
+        commit_route(&mut state, builder, Activity::Panic, flee);
+        state.tick += 20;
+        release_stalled_builder(&mut state, id);
+        assert_eq!(
+            state
+                .entities
+                .row(builder)
+                .villager
+                .as_ref()
+                .unwrap()
+                .data
+                .profession,
+            Profession::Builder
+        );
+        assert_eq!(
+            state.settlements.builder_watch[&(id, handle.clone())].idle,
+            expected,
+            "a 20-tick flee leg adds exactly 20 idle ticks"
+        );
+        commit_route(&mut state, builder, Activity::Work, work_target);
+        state.tick += 20;
+        release_stalled_builder(&mut state, id);
+        assert_eq!(
+            state.settlements.builder_watch[&(id, handle.clone())].idle,
+            expected,
+            "a partial return pauses idle without erasing earlier flee time"
+        );
+    }
+    commit_route(&mut state, builder, Activity::Panic, flee);
+    state.tick += 20;
+    release_stalled_builder(&mut state, id);
+    assert_eq!(state.tick, 120);
+    assert_eq!(
+        state
+            .entities
+            .row(builder)
+            .villager
+            .as_ref()
+            .unwrap()
+            .data
+            .profession,
+        Profession::None,
+        "the third flee leg reaches 3,000 accumulated non-work ticks at tick 120"
+    );
+    assert_eq!(state.settlements.get(id).unwrap().projects[0].builder, None);
 }
 
 #[test]

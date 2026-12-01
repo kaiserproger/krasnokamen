@@ -412,6 +412,91 @@ fn site_target(
     candidates.first().map(|(_, at)| *at)
 }
 
+/// The target and, only for a perimeter/terrain stand, the point on which the
+/// arrived builder must settle. Kept read-only so the stall watch can ask
+/// whether an existing route belongs to this project's current work or supply.
+fn selected_target(
+    state: &TickState,
+    slot: EntitySlot,
+    project: &construction::Project,
+    next: [i32; 3],
+    v: &VillagerState,
+) -> Option<(WorkTarget, Option<BlockPos>)> {
+    let id = project.settlement;
+    if let Some((item, count)) = executor::next_material(state, id, &project.structure).ok()?
+        && !carried(v, item, count)
+    {
+        // This hook runs with `v` detached from the entity row, so its route is
+        // planned against the load it was handed.
+        let pickup = storage_target(state, slot, id, &project.structure, item, &v.carry_slots())?;
+        return Some((
+            WorkTarget {
+                pos: block_pos(pickup.at),
+                exact: executor::needs_approach(state, id, slot, &pickup, item),
+            },
+            None,
+        ));
+    }
+    // Already outside the footprint and in reach of the next cell: keep
+    // standing here rather than walking around the site for every cell.
+    if in_reach(state, slot, project, next) {
+        let here = crate::settlements::allocator::at(state.entities.pos(slot));
+        return Some((
+            WorkTarget {
+                pos: here,
+                exact: false,
+            },
+            None,
+        ));
+    }
+    let stand = site_target(
+        state,
+        project,
+        next,
+        slot,
+        v.navigation_target.filter(|_| !v.navigation_search_failed),
+    )?;
+    Some((
+        WorkTarget {
+            pos: stand,
+            exact: true,
+        },
+        Some(stand),
+    ))
+}
+
+/// Whether the committed destination is what `work` would select now for this
+/// project. In particular, panic, rest, economy and other unrelated routes do
+/// not count as construction progress merely because the builder keeps moving.
+pub(crate) fn project_route(
+    state: &TickState,
+    slot: EntitySlot,
+    project: &construction::Project,
+    v: &VillagerState,
+) -> bool {
+    if v.settlement != Some(project.settlement)
+        || !working(state, v)
+        || crate::settlements::economy::worker_reserved(
+            state,
+            v.settlement,
+            state.entities.row(slot).uuid,
+        )
+    {
+        return false;
+    }
+    let Some(next) = executor::next_cell(state, project.settlement, &project.structure)
+        .ok()
+        .flatten()
+    else {
+        return false;
+    };
+    let Some(navigation_target) = v.navigation_target else {
+        return false;
+    };
+    selected_target(state, slot, project, next, v)
+        .is_some_and(|(target, _)| target.pos == navigation_target)
+}
+
 /// Brain hook only selects a navigation target while villager state is detached.
 /// Inventory/world transactions run below with the real entity row attached.
 pub(crate) fn work(
@@ -436,38 +521,11 @@ pub(crate) fn work(
         .get(id)
         .and_then(|record| crate::settlements::construction::project_of_builder(record, uuid))?;
     let next = executor::next_cell(state, id, &project.structure).ok()??;
-    if let Some((item, count)) = executor::next_material(state, id, &project.structure).ok()?
-        && !carried(v, item, count)
-    {
-        // This hook runs with `v` detached from the entity row, so its route is
-        // planned against the load it was handed.
-        let pickup = storage_target(state, slot, id, &project.structure, item, &v.carry_slots())?;
-        return Some(WorkTarget {
-            pos: block_pos(pickup.at),
-            exact: executor::needs_approach(state, id, slot, &pickup, item),
-        });
+    let (target, settle) = selected_target(state, slot, project, next, v)?;
+    if let Some(stand) = settle {
+        settle_on_stand(state, slot, stand);
     }
-    // Already outside the footprint and in reach of the next cell: keep
-    // standing here rather than walking around the site for every cell.
-    if in_reach(state, slot, project, next) {
-        let here = crate::settlements::allocator::at(state.entities.pos(slot));
-        return Some(WorkTarget {
-            pos: here,
-            exact: false,
-        });
-    }
-    let stand = site_target(
-        state,
-        project,
-        next,
-        slot,
-        v.navigation_target.filter(|_| !v.navigation_search_failed),
-    )?;
-    settle_on_stand(state, slot, stand);
-    Some(WorkTarget {
-        pos: stand,
-        exact: true,
-    })
+    Some(target)
 }
 
 /// The brain ends a route anywhere within WAYPOINT_REACH of the stand's

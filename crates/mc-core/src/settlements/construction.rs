@@ -2340,7 +2340,7 @@ fn watch_project(state: &mut TickState, id: SettlementId, project: &Project) -> 
     let on_shift = (2_000..9_000).contains(&state.day_time.rem_euclid(24_000));
     let navigating = on_shift
         && incumbent_slot(state, id, project)
-            .is_some_and(|slot| builders::route_progress(state, slot));
+            .is_some_and(|slot| builders::route_progress(state, slot, project));
     let watch = state
         .settlements
         .builder_watch
@@ -2395,7 +2395,8 @@ fn watch_project(state: &mut TickState, id: SettlementId, project: &Project) -> 
         return false;
     }
     if navigating {
-        watch.idle = 0;
+        // Pause, not erase: interrupted flee/return legs must retain earlier
+        // non-work time; only completed construction progress resets idle.
         return false;
     }
     watch.idle += elapsed;
