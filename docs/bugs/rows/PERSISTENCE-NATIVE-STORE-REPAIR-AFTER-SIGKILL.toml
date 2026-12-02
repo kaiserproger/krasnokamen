@@ -19,3 +19,4 @@ proving_refs = [
     "harness:native-matrix:26.3.tr.dupe.kill9_between_click_and_checkpoint:containers.chest/native_linux/survival/overworld/normal/1/normal/crash_kill9_wal_replay/non_op_0",
 ]
 failing_first = "reported"
+fix_commit = "patch:c8c653821ce9eca097267f30503e4c71a79d2713bf2a941655bd3a13aac9fe99"
