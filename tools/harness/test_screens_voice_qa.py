@@ -175,6 +175,24 @@ class ScreensVoiceHelperTests(unittest.TestCase):
                 reconnected = {"voice": after, "ui_nodes": after_hud, "in_play": True}
                 self.assertIs(self.voice_reset_verdict(disconnected, reconnected), expected)
 
+    def test_monitor_selector_accepts_harness_separator(self):
+        ctx = mock.Mock(extra_args=["--", "--scenario", qa.MONITOR_SCENARIO])
+        self.assertEqual(qa.selected_scenario(ctx), qa.MONITOR_SCENARIO)
+        ctx.extra_args = ["--", "--scenario", "other"]
+        with self.assertRaises(ValueError):
+            qa.selected_scenario(ctx)
+
+    def test_monitor_admission_requires_registration_and_every_asset(self):
+        assets = sorted(qa.MONITOR_ASSETS)
+        state = {"loader": {"registered_blocks": ["computer:monitor"], "activated_assets": assets}}
+        self.assertTrue(qa.monitor_admitted(state))
+        for asset in assets:
+            state["loader"]["activated_assets"] = [a for a in assets if a != asset]
+            self.assertFalse(qa.monitor_admitted(state), asset)
+        state["loader"]["activated_assets"] = assets
+        state["loader"]["registered_blocks"] = []
+        self.assertFalse(qa.monitor_admitted(state))
+
     def test_screen_manifest_records_missing_monitor_after_loader_acknowledgement(self):
         for blocks in ([], ["computer:monitor"]):
             with self.subTest(blocks=blocks), tempfile.TemporaryDirectory() as directory, \
