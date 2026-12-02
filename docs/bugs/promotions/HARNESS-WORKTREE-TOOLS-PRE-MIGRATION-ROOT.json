@@ -1,0 +1,58 @@
+{
+  "id": "HARNESS-WORKTREE-TOOLS-PRE-MIGRATION-ROOT",
+  "verdict": "promoted",
+  "fix_commit": "patch:b3ecb1f05c72eea378084a52ab22cea69618e21193ca078a9d9056f0eb273003",
+  "fix_commit_full": "patch:b3ecb1f05c72eea378084a52ab22cea69618e21193ca078a9d9056f0eb273003",
+  "promoted_at": "2026-12-02T16:10:36+00:00",
+  "tree_head": "946aa6ce4fe10ed7b5cc31615e027c037dbd8e6b",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "4c73dbb02b4633b817211f39fa348afed47da3b28cb8551a488af2a25a64c5b1",
+  "control_tree_head": "946aa6ce4fe10ed7b5cc31615e027c037dbd8e6b",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "b3ecb1f05c72eea378084a52ab22cea69618e21193ca078a9d9056f0eb273003",
+  "reversed_files": [
+    "tools/dev/wtlib.py"
+  ],
+  "kept_test_files": [
+    "tools/dev/test_wtlib.py"
+  ],
+  "negative_control": {
+    "python:tools.dev.test_wtlib:WorkRootTests.test_relocated_checkout_anchors_shared_paths_to_its_runtime": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/dev/test_wtlib.py",
+        "line": 42,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.dev.test_wtlib:WorkRootTests.test_relocated_checkout_anchors_shared_paths_to_its_runtime": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19776,
+      "after": 19776,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainWtlibPromote/.analysis/validation/20261202T160449-ledger-promote-e4mfto_e"
+}

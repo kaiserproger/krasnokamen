@@ -4,9 +4,10 @@ title = "wt-new resolves the pre-migration checkout and refuses current runtime 
 area = "harness"
 repro = "script"
 severity = "minor"
-status = "open"
+status = "fixed"
 source = "On 2026-12-02, runtime Main tools/dev/wt-new MainAuthPromptPromote 89cc49e755be7f71e348de987cb84698c2513716 refused: base is not a commit in /run/media/kaiserroman/games/solaris-work/solaris. tools/dev/wtlib.py hardcodes WORK=/run/media/kaiserroman/games/solaris-work, while the active checkout and worktrees are under /run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime."
 failing_first = "reported"
 regression = ["python:tools.dev.test_wtlib:WorkRootTests.test_relocated_checkout_anchors_shared_paths_to_its_runtime"]
 fix_commit = "patch:b3ecb1f05c72eea378084a52ab22cea69618e21193ca078a9d9056f0eb273003"
+promotion = "docs/bugs/promotions/HARNESS-WORKTREE-TOOLS-PRE-MIGRATION-ROOT.json"
 repro_check = "wtlib resolves git --git-common-dir from its own checkout and anchors WORK at common_dir.parent.parent, so Main and every linked worktree share REPOS, WT, PINS and MEM_RUN. The regression creates a real temporary Git repository and linked worktree, imports wtlib from both, and calls check_host. Forty-nine focused wtlib/pin-release/ReleasePin tests passed with inherited KRASNOKAMEN_LEDGER_ROOT and KRASNOKAMEN_SERVER_BINARY unset. Ordinary wt-new provisioned MainWtlibPromote without an override; after the linked fix, actual runtime/wt/MainWtlibPromote reports WORK=<runtime>, PINS=<runtime>/pins and linked_check_host=PASS. The intermediate parents[3] implementation was stopped before promotion because it anchored linked worktrees at <runtime>/wt; the combined patch reverses to the original hardcode, not that intermediate state. Independent path review passed on actual gpt-6.1-sol:xhigh, and its linked-worktree finding is covered by the final test. Old manifests remain non-relocatable until rebuilt; this fix changes path selection, not recorded absolute artifact paths."
