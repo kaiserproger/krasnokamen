@@ -1,0 +1,11 @@
+[[bug]]
+id = "HARNESS-PREFLIGHT-PRE-MIGRATION-POOL"
+title = "Preflight and bytecheck still reject the migrated runtime target pool as foreign"
+area = "harness"
+severity = "major"
+status = "open"
+source = "TargetPoolMistralReview of the runtime pool fix found tools/harness/preflight.py:14,96 and tools/dev/bytecheck.py:65 plus tools/dev/bytecheck_real.py:33 retaining the pre-migration outer pool after mem-run, slot-select and pin-release moved to wtlib.TARGETS."
+repro = "source"
+regression = []
+failing_first = "reported"
+repro_check = "After HARNESS-MEM-RUN-PRE-MIGRATION-TARGETS, ordinary builds and pins use <runtime>/targets, but preflight.py's _POOL and pooled-target guard still name /run/media/kaiserroman/games/solaris-work/targets. A legitimate runtime pooled artifact can therefore be treated as outside the pool. bytecheck.py and bytecheck_real.py carry the same stale root for their artifact classification. Derive every guard from the same canonical wtlib target pool and add migrated-runtime plus explicit-override regression coverage; do not restore a second hardcoded path."
