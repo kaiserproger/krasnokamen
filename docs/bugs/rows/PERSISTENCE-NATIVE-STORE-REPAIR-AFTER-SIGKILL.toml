@@ -3,7 +3,7 @@ id = "PERSISTENCE-NATIVE-STORE-REPAIR-AFTER-SIGKILL"
 title = "Native redb store reports a repair on reopen after SIGKILL during a chest transfer"
 area = "gameplay"
 severity = "blocker"
-status = "open"
+status = "fixed"
 repro = "client"
 source = "Persistence: NativeHealthFullWave scene/20261129T185736-native-matrix-_oizzpn1/result.json, matrix row ac0095c8f169e8bb, server.log:41 and crashes/549044e07d26470d8259d6446754041d/proof.json; candidate 1ec8c55f9608. The repair report allows possible rollback; this run does not establish that a committed record was lost."
 repro_check = "The damaged-primary control proves the gap in dd8b72b7: redb selected tick Some(7) with newer_state=false, repairs=1 and callback_rollbacks=0. Native durable writes now persist redb allocator state with set_quick_repair(true), which also selects two-phase commit; staging Durability::None is unchanged. Routine SIGKILL reopen therefore needs no repair. A damaged two-phase primary refuses instead of selecting an older same-tick root, and any actual repair retains the original conservative possible-rollback ERROR; there is no verified-WARN path. The original live chest cell retains strict no-ERROR and all custody assertions. Product red/green and cost observations are in receipts/PersistenceSigkillRepair/EVIDENCE.md."
@@ -20,3 +20,4 @@ proving_refs = [
 ]
 failing_first = "reported"
 fix_commit = "patch:c8c653821ce9eca097267f30503e4c71a79d2713bf2a941655bd3a13aac9fe99"
+promotion = "docs/bugs/promotions/PERSISTENCE-NATIVE-STORE-REPAIR-AFTER-SIGKILL.json"
