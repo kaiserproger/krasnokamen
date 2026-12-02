@@ -1,0 +1,72 @@
+{
+  "id": "HARNESS-MEM-RUN-PRE-MIGRATION-TARGETS",
+  "verdict": "promoted",
+  "fix_commit": "84a03b273020fbe609b27a13375357617294b669",
+  "fix_commit_full": "84a03b273020fbe609b27a13375357617294b669",
+  "promoted_at": "2026-12-02T22:03:20+00:00",
+  "tree_head": "343248949af12e23db5c2d6820d43cea05abced0",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "1eac88dc313a4b6589dccee5301a2f20eca187fcd54fe8b2e8a50ccf963616fd",
+  "control_tree_head": "343248949af12e23db5c2d6820d43cea05abced0",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": null,
+  "reversed_files": [
+    "tools/dev/mem-run.sh",
+    "tools/dev/slot-select.sh"
+  ],
+  "kept_test_files": [
+    "tools/dev/test_pin_release.py"
+  ],
+  "negative_control": {
+    "python:tools.dev.test_pin_release:RuntimeTargetPoolTests.test_exhaustion_guard_checks_the_same_pool": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/dev/test_pin_release.py",
+        "line": 318,
+        "error": "AssertionError"
+      }
+    },
+    "python:tools.dev.test_pin_release:RuntimeTargetPoolTests.test_pin_release_accepts_runtime_pool_artifacts_from_main_and_worktrees": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/dev/test_pin_release.py",
+        "line": 286,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.dev.test_pin_release:RuntimeTargetPoolTests.test_exhaustion_guard_checks_the_same_pool": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.dev.test_pin_release:RuntimeTargetPoolTests.test_pin_release_accepts_runtime_pool_artifacts_from_main_and_worktrees": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19776,
+      "after": 19776,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainTargetsPromote/.analysis/validation/20261202T215151-ledger-promote-t295q36c"
+}
