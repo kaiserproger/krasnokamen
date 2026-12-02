@@ -222,6 +222,75 @@ class NativeMatrixTests(unittest.TestCase):
                 with self.assertRaisesRegex(TimeoutError,'frozen'):
                     native_matrix.check_health(lane,steps)
 
+    def test_first_mspt_breach_persists_raw_neighbours_before_raising(self):
+        baseline = {'latest_tick': 10, 'source_skipped_ticks_total': 3,
+                    'instance_started_unix_ns': 42}
+        samples = [{'tick': tick, 'wall_us': 50000 if tick == 17 else 1000,
+                    'wall_start_unix_ns': tick * 1000000,
+                    'phase_us': {'journal_queue': tick}, 'extra': [tick]}
+                   for tick in range(11, 25)]
+        response = {'latest_tick': 24, 'source_skipped_ticks_total': 3, 'after_tick': 10,
+                    'instance_started_unix_ns': 42, 'overrun': False, 'samples': samples}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            host = SimpleNamespace(running=True, _process=object())
+            with patch.object(native_matrix.HealthInterval, '_snapshot', side_effect=[baseline, response]) as snapshot:
+                health = native_matrix.HealthInterval(host, root, 'case-identity')
+                with self.assertRaises(RuntimeError) as error:
+                    health.finish()
+            self.assertEqual(str(error.exception), 'always_oracle:tick_mspt_at_least_50:17:50000')
+            self.assertEqual(snapshot.call_args_list[1].args, (10,))
+            evidence = json.loads((root / 'mspt-breach.json').read_text())
+            self.assertEqual(evidence['scenario_id'], 'case-identity')
+            self.assertEqual(evidence['baseline'], baseline)
+            self.assertEqual(evidence['offending_tick'], 17)
+            self.assertEqual(evidence['samples'], samples[1:12])
+            self.assertEqual(evidence['response'], {k: v for k, v in response.items() if k != 'samples'})
+            self.assertEqual(health.segments, [])
+            first_artifact = (root / 'mspt-breach.json').read_bytes()
+            health.segments.append({'samples': [{'tick': 16, 'wall_us': 1000}]})
+            capture = SimpleNamespace(path=root / 'tick-health-0.bin',
+                                      tail=lambda tick, wall: [{'tick': 17, 'wall_us': 60000}])
+            with self.assertRaisesRegex(RuntimeError, '^always_oracle:tick_mspt_at_least_50:17:60000$'):
+                health.observe_exit({'kind': 'clean'}, capture, 0, -1)
+            self.assertEqual((root / 'mspt-breach.json').read_bytes(), first_artifact)
+
+    def test_mspt_evidence_write_error_preserves_breach_exception(self):
+        baseline = {'latest_tick': 10, 'source_skipped_ticks_total': 0,
+                    'instance_started_unix_ns': 42}
+        response = baseline | {'latest_tick': 11, 'after_tick': 10, 'overrun': False,
+                               'samples': [{'tick': 11, 'wall_us': 50000}]}
+        with tempfile.TemporaryDirectory() as directory:
+            host = SimpleNamespace(running=True, _process=object())
+            with patch.object(native_matrix.HealthInterval, '_snapshot', side_effect=[baseline, response]), \
+                 patch.object(Path, 'write_text', side_effect=OSError('disk full')):
+                health = native_matrix.HealthInterval(host, Path(directory), 'case')
+                with self.assertRaises(RuntimeError) as error:
+                    health.finish()
+            self.assertEqual(str(error.exception), 'always_oracle:tick_mspt_at_least_50:11:50000')
+            self.assertIn('mspt-breach.json', error.exception.__notes__[0])
+            self.assertIn('disk full', error.exception.__notes__[0])
+
+    def test_mspt_breach_stops_before_sigkill_boundary(self):
+        baseline = {'latest_tick': 10, 'source_skipped_ticks_total': 0,
+                    'instance_started_unix_ns': 42}
+        response = baseline | {'latest_tick': 11, 'after_tick': 10, 'overrun': False,
+                               'samples': [{'tick': 11, 'wall_us': 50000}]}
+        with tempfile.TemporaryDirectory() as directory:
+            host = object.__new__(native_matrix._NativeServer)
+            host.lane = SimpleNamespace()
+            host._tick_health = None
+            process = SimpleNamespace(poll=lambda: None)
+            host._process = process
+            with patch.object(native_matrix.HealthInterval, '_snapshot', side_effect=[baseline, response]), \
+                 patch.object(native_matrix.ProtocolServer, 'kill9_restart') as kill:
+                host.lane.health = native_matrix.HealthInterval(host, Path(directory), 'case')
+                with self.assertRaisesRegex(RuntimeError, '^always_oracle:tick_mspt_at_least_50:11:50000$'):
+                    host.kill9_restart()
+                kill.assert_not_called()
+                self.assertEqual(host.lane.health.restart_boundaries, [])
+
+
     def test_health_interval_requires_live_complete_below_budget_samples_and_clean_log(self):
         baseline = {'latest_tick': 10, 'source_skipped_ticks_total': 0,
                     'instance_started_unix_ns': 42}
@@ -234,15 +303,16 @@ class NativeMatrixTests(unittest.TestCase):
             host = SimpleNamespace(running=True, _process=object(), log_path=log)
             with patch.object(native_matrix.HealthInterval, '_snapshot', return_value=baseline | {'latest_tick': None}):
                 with self.assertRaisesRegex(MissingCapability, 'missing_load_metrics_baseline'):
-                    native_matrix.HealthInterval(host)
+                    native_matrix.HealthInterval(host, Path(directory), 'case')
             with patch.object(native_matrix.HealthInterval, '_snapshot', side_effect=[baseline, good]):
-                health = native_matrix.HealthInterval(host)
+                health = native_matrix.HealthInterval(host, Path(directory), 'case')
                 health.finish()
                 health.verify_log()
             self.assertEqual(health.segments[0]['samples'], good['samples'])
             for bad in (
                 good | {'samples': []},
                 good | {'overrun': True},
+                good | {'after_tick': 9},
                 good | {'source_skipped_ticks_total': 1},
                 good | {'samples': [{'tick': 12, 'wall_us': 1}]},
                 good | {'samples': [{'tick': 11, 'wall_us': 1}, {'tick': 13, 'wall_us': 1}]},
@@ -251,16 +321,17 @@ class NativeMatrixTests(unittest.TestCase):
             ):
                 with self.subTest(bad=bad), patch.object(native_matrix.HealthInterval, '_snapshot',
                                                          side_effect=[baseline, bad]):
-                    health = native_matrix.HealthInterval(host)
+                    health = native_matrix.HealthInterval(host, Path(directory), 'case')
                     with self.assertRaises(MissingCapability):
                         health.finish()
+                    self.assertFalse((Path(directory) / 'mspt-breach.json').exists())
             slow = good | {'samples': [{'tick': 11, 'wall_us': 50000}]}
             with patch.object(native_matrix.HealthInterval, '_snapshot', side_effect=[baseline, slow]):
-                health = native_matrix.HealthInterval(host)
+                health = native_matrix.HealthInterval(host, Path(directory), 'case')
                 with self.assertRaisesRegex(RuntimeError, 'tick_mspt_at_least_50'):
                     health.finish()
             with patch.object(native_matrix.HealthInterval, '_snapshot', return_value=baseline):
-                health = native_matrix.HealthInterval(host)
+                health = native_matrix.HealthInterval(host, Path(directory), 'case')
             host.running = False
             with self.assertRaisesRegex(RuntimeError, 'server_not_alive'):
                 health.finish()
@@ -359,7 +430,7 @@ sys.stdin.readline()
                                   side_effect=[baseline(10, 42), sample(10, 42),
                                                baseline(11, 43), sample(11, 43)]), host:
                     host.start()
-                    lane.health = native_matrix.HealthInterval(host)
+                    lane.health = native_matrix.HealthInterval(host, root, 'case')
                     if fault in {'lost', 'gap'}:
                         with self.assertRaisesRegex(MissingCapability, 'missing_terminal_tick_sample:12'):
                             restart()
@@ -367,8 +438,17 @@ sys.stdin.readline()
                             lane.health.require_complete()
                         continue
                     if fault == 'slow':
-                        with self.assertRaisesRegex(RuntimeError, 'tick_mspt_at_least_50:12:50000'):
+                        with self.assertRaisesRegex(RuntimeError, '^always_oracle:tick_mspt_at_least_50:12:50000$'):
                             restart()
+                        evidence = json.loads((root / 'mspt-breach.json').read_text())
+                        self.assertEqual(evidence['scenario_id'], 'case')
+                        self.assertEqual(evidence['baseline'], baseline(10, 42))
+                        self.assertEqual(evidence['offending_tick'], 12)
+                        self.assertEqual(evidence['samples'], [{'tick': 12, 'wall_us': 50000}])
+                        self.assertEqual(evidence['final_http_sample'], {'tick': 11, 'wall_us': 1000})
+                        self.assertEqual(evidence['boundary_kind'], 'clean')
+                        self.assertEqual(evidence['exit_code'], 0)
+                        self.assertEqual(evidence['capture'], str(root / 'tick-health-0.bin'))
                         continue
                     restart()
                     lane.health.finish()

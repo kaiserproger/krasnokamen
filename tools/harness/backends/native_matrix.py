@@ -224,8 +224,11 @@ VIEW_DISTANCE = 3
 class HealthInterval:
     """Lossless per-tick health evidence between native action boundaries."""
 
-    def __init__(self, host: Any) -> None:
+    def __init__(self, host: Any, directory: Path, scenario_id: str) -> None:
         self.host = host
+        self.directory = directory
+        self.scenario_id = scenario_id
+        self.breach_recorded = False
         self.segments: list[dict[str, Any]] = []
         self.restart_boundaries: list[dict[str, Any]] = []
         self.begin()
@@ -259,6 +262,29 @@ class HealthInterval:
         self.process = self.host._process
         self.baseline = (tick, skipped, instance)
 
+    def _raise_breach(self, samples: list[dict[str, Any]], index: int,
+                      context: dict[str, Any]) -> None:
+        sample = samples[index]
+        error = RuntimeError(f"always_oracle:tick_mspt_at_least_50:{sample['tick']}:{sample['wall_us']}")
+        if not self.breach_recorded:
+            tick, skipped, instance = self.baseline
+            evidence = {
+                'scenario_id': self.scenario_id,
+                'baseline': {'latest_tick': tick, 'source_skipped_ticks_total': skipped,
+                             'instance_started_unix_ns': instance},
+                **context,
+                'offending_tick': sample['tick'],
+                'samples': samples[max(0, index - 5):index + 6],
+            }
+            path = self.directory / 'mspt-breach.json'
+            try:
+                path.write_text(json.dumps(evidence, indent=2) + '\n')
+            except OSError as write_error:
+                error.add_note(f'could not write MSPT evidence {path}: {write_error}')
+            else:
+                self.breach_recorded = True
+        raise error
+
     def finish(self) -> None:
         from ..matrix_api import MissingCapability
 
@@ -273,13 +299,18 @@ class HealthInterval:
                 or data.get('overrun') is not False or not isinstance(samples, list) or not samples):
             raise MissingCapability('always_oracle:incomplete_load_metrics')
         expected = tick + 1
-        for sample in samples:
+        for index, sample in enumerate(samples):
             if (not isinstance(sample, dict) or type(sample.get('tick')) is not int
                     or sample['tick'] != expected or type(sample.get('wall_us')) is not int
                     or sample['wall_us'] < 0):
                 raise MissingCapability('always_oracle:gapped_load_metrics')
             if sample['wall_us'] >= 50_000:
-                raise RuntimeError(f"always_oracle:tick_mspt_at_least_50:{sample['tick']}:{sample['wall_us']}")
+                self._raise_breach(samples, index, {
+                    'response': {key: data[key] for key in
+                                 ('schema_version', 'latest_tick', 'after_tick',
+                                  'source_skipped_ticks_total', 'instance_started_unix_ns', 'overrun')
+                                 if key in data},
+                })
             expected += 1
         if data.get('latest_tick') != expected - 1:
             raise MissingCapability('always_oracle:incomplete_load_metrics')
@@ -304,9 +335,12 @@ class HealthInterval:
         boundary.update(exit_code=exit_code, final_http_tick=anchor['tick'], capture=str(capture.path))
         samples = capture.tail(anchor['tick'], anchor['wall_us'])
         boundary['shutdown_samples'] = samples
-        for sample in samples:
+        for index, sample in enumerate(samples):
             if sample['wall_us'] >= 50_000:
-                raise RuntimeError(f"always_oracle:tick_mspt_at_least_50:{sample['tick']}:{sample['wall_us']}")
+                self._raise_breach(samples, index, {
+                    'capture': str(capture.path), 'final_http_sample': anchor,
+                    'exit_code': exit_code, 'boundary_kind': boundary['kind'],
+                })
         self.verify_log(log_end)
         boundary['terminal_tick'] = samples[-1]['tick'] if samples else anchor['tick']
         boundary['observed_through_exit'] = True
@@ -913,7 +947,7 @@ def run(ctx: Any) -> dict[str, Any]:
                     with ProbeSteps(lane.clients[0],directory/'probe',timeout,scenario['id']) as steps:
                         lane.steps=steps
                         oracle_started=True
-                        lane.health = HealthInterval(lane.host)
+                        lane.health = HealthInterval(lane.host, directory, scenario['id'])
                         row['always_oracle'] = {'segments': lane.health.segments,
                                                 'restart_boundaries': lane.health.restart_boundaries,
                                                 'server_log': str(lane.host.log_path)}
