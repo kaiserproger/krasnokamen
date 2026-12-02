@@ -1,0 +1,75 @@
+{
+  "id": "LOADER-GAIT-SIDECAR-EMPTY",
+  "verdict": "promoted",
+  "fix_commit": "loader:30a39f838fc9bebc6d6de8f4b2267aa99e070968",
+  "fix_commit_full": "30a39f838fc9bebc6d6de8f4b2267aa99e070968",
+  "promoted_at": "2026-12-02T18:55:17+00:00",
+  "tree_head": "1dcd1b306d0ce0888da8b041b393dad4db0b6a12",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "loader_fix": true,
+  "control": "loader_reversal",
+  "control_tree": "loader_head",
+  "fix_patch_sha256": "6515bbb1731fb80b320d038cf77003041b44b857a06ff5081d91767939750066",
+  "reversed_files": [
+    "java-agent/src/main/java/dev/krasnokamen/agent/javaagent/MinecraftClientFacade.java"
+  ],
+  "kept_test_files": [
+    "java-agent/src/test/java/dev/krasnokamen/agent/javaagent/VanillaFrameCaptureTest.java",
+    "java-agent/src/test/java/dev/krasnokamen/agent/javaagent/VanillaFrameTransformerTest.java",
+    "java-agent/src/test/java/dev/krasnokamen/agent/javaagent/VanillaTickTransformerTest.java"
+  ],
+  "loader_checkout": {
+    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/LoaderGaitBatchCandidate",
+    "head": "8588512fb1ceedd23849cddf96c4fc923a47923d",
+    "untracked": []
+  },
+  "negative_control": {
+    "loader:gradle:java-agent:dev.krasnokamen.agent.javaagent.VanillaFrameCaptureTest": {
+      "state": "red",
+      "detail": "screenshotKeepsExtractedGaitWhenRenderStateIsClearedBeforeIoCompletion() AssertionError",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-loader-control-p1/java-agent/src/test/java/dev/krasnokamen/agent/javaagent/VanillaFrameCaptureTest.java",
+        "line": 66,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "loader:gradle:java-agent:dev.krasnokamen.agent.javaagent.VanillaFrameCaptureTest": {
+      "state": "green",
+      "detail": ""
+    },
+    "harness:scene-shot:java-gait-sidecar": {
+      "state": "green",
+      "detail": "passed real-client receipt",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/LoaderGaitBatchCandidate/scene/20261202T185202-java-gait-sidecar-y_usom_k/result.json",
+      "assertion": [
+        "zombie-phase_render_phase"
+      ]
+    }
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/LoaderGaitBatchCandidate/scene/20261202T185202-java-gait-sidecar-y_usom_k/result.json",
+    "tree_head": "1dcd1b306d0ce0888da8b041b393dad4db0b6a12",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "f568604902e3286c30b587926c42d5496a2413a4da28fa28326fbde2ea2d72bc",
+    "covers": [
+      "harness:scene-shot:java-gait-sidecar"
+    ],
+    "profile": "scene-shot",
+    "loader_head": "8588512fb1ceedd23849cddf96c4fc923a47923d",
+    "graphical_assertions": {
+      "harness:scene-shot:java-gait-sidecar": [
+        "zombie-phase_render_phase"
+      ]
+    }
+  },
+  "graphical_assertions": {
+    "harness:scene-shot:java-gait-sidecar": [
+      "zombie-phase_render_phase"
+    ]
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/LoaderGaitBatchExact/.analysis/validation/20261202T185445-ledger-promote-0u7lly8c"
+}
