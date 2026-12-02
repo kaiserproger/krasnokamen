@@ -282,6 +282,18 @@ override `RUSTC_WRAPPER`: the runner starts the cache wrapper itself. Check:
 `systemctl --user list-units 'krasnokamen-mem-run-*'` shows no scope of yours
 after the command ends.
 
+**The running watchdog predated the source fix being diagnosed.** Freeze logs
+(2026-12-03) named memory pressure with 32 GiB available, and the runtime file
+already had the headroom guard from `6efe8db015bd`; the live unit was still the
+2026-12-01 process executing the outer checkout's older script without that
+guard. A FIFO reconcile thawed the scopes but did not identify the cause. Read
+`systemctl --user show solaris-heavy-watchdog -p MainPID -p ExecStart` and the
+running source before patching a daemon. Restart it stop → thaw every scope →
+start from runtime; verify zero frozen scopes, every registered command still
+alive, and the existing jobserver FIFO taking the no-reset branch with live
+commands. Check: the unit's ExecStart names the runtime script and the next
+natural command completion returns its jobserver tokens without a FIFO reset.
+
 **An OOM killed the agent with every child.** On 2026-10-02 the laptop ran out
 of memory and the kernel killed the 15 GiB agent process and all its children
 (the worktrees survived). Agent hosts and language servers live outside the
