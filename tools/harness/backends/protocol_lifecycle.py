@@ -184,6 +184,36 @@ def transfer_publication_proof(
     return None
 
 
+def run_fenced_command(proc: subprocess.Popen[Any] | None, log_path: Path, timeout: float,
+                       text: str) -> str:
+    """Wait for fresh private console feedback; a fence is not command success."""
+    from ..matrix_api import MissingCapability
+
+    if "\n" in text or "\r" in text:
+        raise ValueError("one console command per call")
+    if proc is None or proc.poll() is not None or proc.stdin is None:
+        raise RuntimeError("server console unavailable")
+    marker = "MatrixConsoleFence" + uuid.uuid4().hex
+    fence = f"Scores for {marker}: {{}}"
+    before = len(log_path.read_text(errors="replace"))
+    proc.stdin.write((text + "\nscoreboard players list " + marker + "\n").encode())
+    proc.stdin.flush()
+
+    def reached():
+        if proc.poll() is not None:
+            raise RuntimeError(f"server exited {proc.returncode} during command")
+        fresh = log_path.read_text(errors="replace")[before:]
+        return any(line.rstrip('\r\n') == fence for line in fresh.splitlines(keepends=True)), fresh
+
+    fresh = runtime.wait_for_path_condition(log_path, timeout, reached, process=proc)
+    lines = fresh.splitlines(keepends=True)
+    fence_index = next(i for i, line in enumerate(lines) if line.rstrip('\r\n') == fence)
+    fresh = ''.join(lines[:fence_index])
+    if any(token in fresh for token in ("not implemented", "Unknown command", "Unsupported execute")):
+        raise MissingCapability("server_command:" + text.split(" ", 1)[0] + ":" + fresh)
+    return fresh
+
+
 class ProtocolServer:
     """Isolated release server: config, start, console fence, stop/restart,
     hot backup + restore proof, pause-empty probe.
@@ -427,34 +457,11 @@ seed = {self.seed}
         The query proves input ordering, NOT command success. Domain oracles
         must inspect actual query feedback or received client state.
         """
-        from ..matrix_api import MissingCapability
-        if "\n" in text or "\r" in text:
-            raise ValueError("one console command per call")
         if self.dimension != "overworld" and text.split(" ", 1)[0] in {
             "fill", "setblock", "summon", "execute", "data", "forceload", "worldborder"
         }:
             text = f"execute in minecraft:{self.dimension} run {text}"
-        proc = self._process
-        if proc is None or proc.poll() is not None or proc.stdin is None:
-            raise RuntimeError("server console unavailable")
-        marker = "MatrixConsoleFence" + uuid.uuid4().hex
-        fence = f"Scores for {marker}: {{}}"
-        before = len(self.log_path.read_text(errors="replace"))
-        proc.stdin.write((text + "\nscoreboard players list " + marker + "\n").encode())
-        proc.stdin.flush()
-        def reached():
-            if proc.poll() is not None:
-                raise RuntimeError(f"server exited {proc.returncode} during command")
-            fresh = self.log_path.read_text(errors="replace")[before:]
-            return any(line.rstrip('\r\n') == fence for line in fresh.splitlines(keepends=True)), fresh
-        fresh = runtime.wait_for_path_condition(self.log_path, self.command_timeout_seconds, reached)
-        lines = fresh.splitlines(keepends=True)
-        fence_index = next(i for i, line in enumerate(lines) if line.rstrip('\r\n') == fence)
-        fresh = ''.join(lines[:fence_index])
-        if any(token in fresh for token in ("not implemented", "Unknown command", "Unsupported execute")):
-            raise MissingCapability("server_command:" + text.split(" ", 1)[0] + ":" + fresh)
-        fence = f"Scores for {marker}: {{}}"
-        return ''.join(line for line in fresh.splitlines(keepends=True) if line.strip() != fence)
+        return run_fenced_command(self._process, self.log_path, self.command_timeout_seconds, text)
 
     def query(self, text: str) -> str:
         return self.command(text)

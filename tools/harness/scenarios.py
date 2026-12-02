@@ -958,6 +958,17 @@ SCENARIOS: dict[str, Scenario] = {
         proves="the loader's received packet journal reaches matrix snapshot events",
         limits="one message; does not prove journal capacity or multi-message ordering",
     ),
+    "java-matrix-console-fence": _entry(
+        id="java-matrix-console-fence",
+        summary="Matrix console acknowledgments stay out of player chat",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="java-matrix-console-fence", requires=("xvfb",),
+        sources=("tools/harness/backends/java_console_fence.py",
+                 "tools/harness/java_matrix_console_fence_scene.json"),
+        fixture="one Java join, a real matrix console query and an ordered public chat sentinel",
+        proves="the client receives public console chat but no internal marker before it",
+        limits="one connected client; does not prove command success generally",
+    ),
     "native-unloaded-eye": _entry(
         id="native-unloaded-eye",
         summary="A far teleport with not-yet-loaded eye terrain keeps the native session alive",

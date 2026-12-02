@@ -46,7 +46,8 @@ class LifecycleGuardTests(unittest.TestCase):
             stdin.write = stdin.writes.append
             server._process = SimpleNamespace(poll=lambda: None, stdin=stdin)
 
-            def fake_wait(path: Path, timeout: float, condition: object) -> str:
+            def fake_wait(path: Path, timeout: float, condition: object, process: object) -> str:
+                self.assertIs(process, server._process)
                 # The fence marker is unique per call: read it back from the console write.
                 marker = stdin.writes[0].decode().splitlines()[1].split("list ", 1)[1]
                 path.write_text(f"fixture complete\nScores for {marker}: {{}}\n")
@@ -63,6 +64,25 @@ class LifecycleGuardTests(unittest.TestCase):
             self.assertEqual(sent, f"time query daytime\nscoreboard players list {marker}\n")
             # Only the output before the fence is the command's answer.
             self.assertEqual(result, "fixture complete\n")
+
+    def test_command_fence_wakes_on_server_exit_without_log_output(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            server = _harness(tmp)
+            server.run_dir.mkdir(parents=True)
+            server.log_path.write_text("")
+            polls = iter((None, -9))
+            process = SimpleNamespace(poll=lambda: next(polls, -9), returncode=-9,
+                                      stdin=SimpleNamespace(write=lambda _: None, flush=lambda: None))
+            server._process = process
+            def exit_without_filesystem_event(path: Path, timeout: float, condition: object,
+                                              process: object) -> str:
+                self.assertIs(process, server._process)
+                return condition()
+            with mock.patch.object(lifecycle.runtime, "wait_for_path_condition",
+                                   side_effect=exit_without_filesystem_event) as waited:
+                with self.assertRaisesRegex(RuntimeError, "server exited -9 during command"):
+                    server.command("time query daytime")
+            waited.assert_called_once()
 
     def test_kill9_restart_sends_sigkill_and_requires_minus9(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

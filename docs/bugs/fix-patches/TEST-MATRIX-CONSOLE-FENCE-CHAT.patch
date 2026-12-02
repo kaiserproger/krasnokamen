@@ -1,0 +1,27 @@
+diff --git a/tools/harness/backends/protocol_lifecycle.py b/tools/harness/backends/protocol_lifecycle.py
+--- a/tools/harness/backends/protocol_lifecycle.py
++++ b/tools/harness/backends/protocol_lifecycle.py
+@@ -194,17 +194,21 @@
+     if proc is None or proc.poll() is not None or proc.stdin is None:
+         raise RuntimeError("server console unavailable")
+     marker = "MatrixConsoleFence" + uuid.uuid4().hex
++    fence = f"Scores for {marker}: {{}}"
+     before = len(log_path.read_text(errors="replace"))
+-    proc.stdin.write((text + "\nsay " + marker + "\n").encode())
++    proc.stdin.write((text + "\nscoreboard players list " + marker + "\n").encode())
+     proc.stdin.flush()
+ 
+     def reached():
+         if proc.poll() is not None:
+             raise RuntimeError(f"server exited {proc.returncode} during command")
+         fresh = log_path.read_text(errors="replace")[before:]
+-        return marker in fresh, fresh
++        return any(line.rstrip('\r\n') == fence for line in fresh.splitlines(keepends=True)), fresh
+ 
+     fresh = runtime.wait_for_path_condition(log_path, timeout, reached)
++    lines = fresh.splitlines(keepends=True)
++    fence_index = next(i for i, line in enumerate(lines) if line.rstrip('\r\n') == fence)
++    fresh = ''.join(lines[:fence_index])
+     if any(token in fresh for token in ("not implemented", "Unknown command", "Unsupported execute")):
+         raise MissingCapability("server_command:" + text.split(" ", 1)[0] + ":" + fresh)
+     return fresh

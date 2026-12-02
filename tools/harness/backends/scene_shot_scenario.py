@@ -55,6 +55,7 @@ from .scene_shot_steps import validate_steps
 # A scene whose world/camera come from one JSON fixture (and may not be overridden).
 NAMED_FIXTURES = {
     "java-matrix-system-chat": "java_matrix_system_chat_scene.json",
+    "java-matrix-console-fence": "java_matrix_console_fence_scene.json",
     "native-263-entity-rigs": "entity_263_rigs_scene.json",
     "native-crowd-stream": "crowd_stream_scene.json",
     "native-shelf-clock": "shelf_clock_scene.json",
@@ -417,7 +418,8 @@ def run(
     if scenario.get("server_console", False):
         os.mkfifo(artifact / "console.fifo")
         console_fd = os.open(artifact / "console.fifo", os.O_RDWR)  # read+write: never blocks, never sees EOF
-    server_command = [str(binary), "--config", str(config)] + ([] if console_fd is not None else ["--no-console"])
+    server_stdin = subprocess.PIPE if ctx.scenario_id == "java-matrix-console-fence" else console_fd
+    server_command = [str(binary), "--config", str(config)] + ([] if server_stdin is not None else ["--no-console"])
     if start_frozen:
         server_command.append("--start-frozen")
     ctx.commands.append(server_command)
@@ -440,7 +442,7 @@ def run(
         if ctx.scenario_id == "native-village-baby-water":
             server_env = {**os.environ, "RUST_LOG": "info,chunk_residency=debug"}
         server = runtime.start_server(server_command, cwd=runtime.REPO_ROOT, env=server_env,
-                                      stdin=console_fd, stdout=log, stderr=subprocess.STDOUT,
+                                      stdin=server_stdin, stdout=log, stderr=subprocess.STDOUT,
                                       start_new_session=True)
         runtime.wait_port(port, timeout, server, log_path=artifact / "server.log")
         client_port = port
@@ -525,7 +527,8 @@ def run(
         mcp.scene_proxy = proxy
         (artifact / "lifecycle-progress.json").write_text(json.dumps({"phase": "scenario", "timeout_seconds": timeout, "started_unix": time.time()}) + "\n")
         probe_id = ctx.scenario_id if ctx.scenario_id in (
-            "native-unloaded-eye", "native-gait-spider", "java-gait-sidecar") else "scene-shot"
+            "native-unloaded-eye", "native-gait-spider", "java-gait-sidecar",
+            "java-matrix-console-fence") else "scene-shot"
         with ProbeSteps(mcp, artifact / "scene-shot", timeout, probe_id) as probe:
             wait_play(probe)
             if ctx.client == "java":
@@ -559,6 +562,9 @@ def run(
             if ctx.scenario_id == "java-matrix-system-chat":
                 from .java_system_chat import check
                 check(probe, artifact)
+            elif ctx.scenario_id == "java-matrix-console-fence":
+                from .java_console_fence import check
+                check(probe, server, artifact / "server.log")
             elif ctx.scenario_id == "native-crowd-stream":
                 check_crowd_stream(probe, artifact)
             elif ctx.scenario_id == "native-263-entity-rigs":
