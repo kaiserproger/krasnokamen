@@ -1,0 +1,11 @@
+[[bug]]
+id = "HARNESS-CIV-FARM-MATERIAL-CARD-NOT-SAMPLED"
+title = "Canonical Farm gate reads Status text although current UI puts seed shortage and needs-a-farm on the separate material card"
+area = "harness"
+repro = "script"
+severity = "major"
+status = "open"
+source = "CivResourceBatch 2026-12-03 frozen source audit: civ_row_signals.py:189-195 returns live red only for Status text matching 'wheat seeds 0/'; ui.rs:2161-2198 Status renders active project facts and explicit pending material ×N (1962-1966), while needs a farm is on the material card (2259-2277). village_autonomy_qa.py:2556 and civilization_seed_qa.py:1611 sample only Status ui_nodes. The focused leg observes actual Wheat Seeds ×12 plus needs a farm, zero real stock and a full-day pending Farm, but that receipt cannot be called canonical."
+failing_first = "reported"
+regression = []
+repro_check = "Make the canonical civilization observer consume the current material-card UI node that owns Wheat Seeds ×N and needs a farm, without changing CIV-SEED24-FARM-SEEDS-NEED-A-FARM's product assertion or relabeling a focused-only receipt. Add a UI/signal regression whose Status lacks the old 'wheat seeds 0/' string while the material card carries the real shortage and pending Farm; the canonical scenario must observe that card and return the original live red on the Farm reversal, then green only after the original 12-seed funding and production acceptance. A timeout, missing node, focused-card-only observation or changed product oracle is not a promotion control."
