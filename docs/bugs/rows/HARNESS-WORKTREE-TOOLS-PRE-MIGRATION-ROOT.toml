@@ -1,0 +1,11 @@
+[[bug]]
+id = "HARNESS-WORKTREE-TOOLS-PRE-MIGRATION-ROOT"
+title = "wt-new resolves the pre-migration checkout and refuses current runtime commits"
+area = "harness"
+repro = "script"
+severity = "minor"
+status = "open"
+source = "On 2026-12-02, runtime Main tools/dev/wt-new MainAuthPromptPromote 89cc49e755be7f71e348de987cb84698c2513716 refused: base is not a commit in /run/media/kaiserroman/games/solaris-work/solaris. tools/dev/wtlib.py hardcodes WORK=/run/media/kaiserroman/games/solaris-work, while the active checkout and worktrees are under /run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime."
+failing_first = "reported"
+regression = []
+repro_check = "A runtime checkout must provision a standard worktree from its own HEAD without editing shared Git configuration or using a process-local monkeypatch. Main used an in-memory wtlib runtime-root override only to provision MainAuthPromptPromote; this is not a durable fix. Resolve the migration-aware root in the tooling or its supported environment, then run the ordinary wt-new command against a current runtime commit."
