@@ -12,7 +12,7 @@ from typing import Any, Callable
 
 from . import civ_remaining_fixtures, civ_row_signals, item_merge, native_client, village_autonomy_qa as village
 from .civ_local_scan_fixture import local_scan
-from .civ_read_fixtures import StorageReplyLog, storage_reply
+from .civ_read_fixtures import PLANNER_BLOCKED, PlannerBlockedReadProbe, StorageReplyLog, storage_reply
 from .civ_remote_scan_fixture import remote_scan as remote_scan_fixture
 from .probe_steps import ProbeSteps
 from .unloaded_eye import UnloadedEyeProxy
@@ -1455,6 +1455,10 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
     claim = village._recent_chat(village._send(probe, "settlement claim"), 20)
     detail["claim_chat"] = claim
     probe.check("ordinary_player_claimed", any(line.startswith("Claimed ") for line in claim))
+    if focused == PLANNER_BLOCKED:
+        assert isinstance(probe, PlannerBlockedReadProbe)
+        probe.blocked_planner(detail, chest, read_container)
+        return
     if focused in civ_remaining_fixtures.FOCUSED:
         civ_remaining_fixtures.run(focused, probe, detail, artifact, server, server_log, read_container)
         return

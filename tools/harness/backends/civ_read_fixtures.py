@@ -10,6 +10,7 @@ from .probe_steps import ProbeSteps
 
 
 STORAGE_REPLY = "embedded_storage_reply_read"
+PLANNER_BLOCKED = "planner_read_blocked_by_status_dialog"
 # Reproduce the stdout framing in D123FinalPin server.log:5436644. Only the
 # diagnostic prefix is supplied by the fixture; NBT always comes from the server.
 PERF_FRAGMENT = b"tick outer ms: tick=141292 pre=0.02 run=1.91 journal=0.07 seal_send_generated=0.01 post=0.03"
@@ -111,3 +112,89 @@ def storage_reply(probe: ProbeSteps, detail: dict[str, Any], artifact: Path,
     detail["verdicts"][STORAGE_REPLY] = recovered
     probe.check("storage_retry_after_close", recovered)
     probe.check(STORAGE_REPLY, True)
+
+
+class PlannerBlockedReadProbe(ProbeSteps):
+    """Open the real Status dialog between the planner page and its read click."""
+
+    _witness: dict[str, Any] | None = None
+
+    def call(self, name: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
+        witness = self._witness
+        if witness is not None:
+            from . import village_autonomy_qa as village
+
+            if (name == "minecraft_click_container_slot"
+                    and (arguments or {}).get("slot") == village.CONSTRUCTION_STATUS_SLOT
+                    and "cover" not in witness):
+                # The first click is fixture input; the second is the unchanged
+                # planner read. Both go through the actual native MCP client.
+                witness["cover_click"] = super().call(name, arguments)
+                cover = self.wait(
+                    lambda state: _status_cover(state, village.DIALOG_CLASS),
+                    "planner_cover_status_open", timeout_seconds=30.0)
+                witness["cover"] = _screen_payload(cover)
+                witness["before_close_capture"] = self._capture("planner-blocked-status")
+                try:
+                    return super().call(name, arguments)
+                except RuntimeError as error:
+                    witness["blocked_error"] = str(error)
+                    witness["blocked_payload"] = _screen_payload(self.observe())
+                    raise
+            if (name == "minecraft_close_screen" and "blocked_payload" in witness
+                    and "after_close" not in witness):
+                result = super().call(name, arguments)
+                witness["after_close"] = _screen_payload(self.observe())
+                witness["after_close_capture"] = self._capture("planner-blocked-closed")
+                return result
+        return super().call(name, arguments)
+
+    def _capture(self, name: str) -> dict[str, Any]:
+        return native_client.capture(self.client, self.artifact_dir.parent, name)
+
+    def blocked_planner(self, detail: dict[str, Any], chest: tuple[int, int, int],
+                        read_container: Callable[[tuple[int, int, int]], dict[str, int]]) -> None:
+        from . import village_autonomy_qa as village
+
+        witness: dict[str, Any] = {}
+        detail[PLANNER_BLOCKED] = witness
+
+        def capture_retry() -> None:
+            witness["retry_capture"] = self._capture("planner-blocked-retry")
+
+        self._witness = witness
+        try:
+            status = village._planner_status(self, detail, chest, read_container, capture_retry)
+        except UnboundLocalError as error:
+            # The pre-fix error handler never initialized its observation
+            # when the covering screen stopped _project_status from returning.
+            if "blocked_payload" not in witness:
+                raise
+            witness["read_handler_error"] = str(error)
+            status = {}
+        finally:
+            self._witness = None
+        witness["planner"] = {key: status[key] for key in ("projects", "project_ui", "projects_error")
+                              if key in status}
+        blocked = witness.get("blocked_payload", {})
+        self.check("planner_status_was_blocked",
+                   "no visible container menu is open" in witness.get("blocked_error", "")
+                   and _status_cover(blocked, village.DIALOG_CLASS))
+        recovered = ("projects_error" not in status and bool(status.get("projects"))
+                     and bool(witness.get("retry_capture"))
+                     and witness.get("after_close", {}).get("screen", {}).get("open") is False
+                     and bool(witness.get("after_close_capture")))
+        detail["verdicts"][PLANNER_BLOCKED] = recovered
+        self.check(PLANNER_BLOCKED, recovered)
+
+
+def _screen_payload(state: dict[str, Any]) -> dict[str, Any]:
+    return {key: state[key] for key in ("screen", "ui_nodes", "state_version") if key in state}
+
+
+def _status_cover(state: dict[str, Any], dialog_class: str) -> bool:
+    screen = state.get("screen") or {}
+    nodes = state.get("ui_nodes", [])
+    return (screen.get("open") is True and screen.get("class") == dialog_class
+            and any(n["id"] == "dialog/title" and n["label"] == "Status" for n in nodes)
+            and any(n["id"].startswith("dialog/action/") and n["label"] == "Close" for n in nodes))
