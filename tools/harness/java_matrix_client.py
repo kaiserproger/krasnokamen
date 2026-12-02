@@ -96,7 +96,7 @@ class JavaMatrixClient:
             ("total", "total_experience"), ("level", "experience_level"),
             ("progress", "experience_progress"),
         ) if player.get(native) is not None}
-        return {"position": position, "inventory": JavaMatrixClient.inventory_slots(observed.get("inventory")),
+        result = {"position": position, "inventory": JavaMatrixClient.inventory_slots(observed.get("inventory")),
                 "cursor": cursor, "menu": menu, "health": player.get("health"),
                 # The applied-packet journal, not bounded GUI history, fences inputs.
                 "food": player.get("food"), "xp": xp, "events": events,
@@ -108,6 +108,12 @@ class JavaMatrixClient:
                 "connection": {"phase": "play" if observed.get("in_play") is True else
                                "disconnected" if observed.get("disconnect_reason") is not None else None,
                                "disconnect_reason": observed.get("disconnect_reason")}}
+        if "block_ack_sequence" in observed:
+            ack = observed["block_ack_sequence"]
+            if ack is not None and (type(ack) is not int or ack < 0):
+                raise MissingCapability("snapshot:block_ack_sequence:invalid_receipt")
+            result["block_ack_sequence"] = ack
+        return result
 
     def snapshot(self) -> dict[str, Any]:
         self._last_observed = self.call("minecraft_observe")

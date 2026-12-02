@@ -34,6 +34,18 @@ class JavaMatrixClientTest(unittest.TestCase):
                     JavaMatrixClient.normalize({"received_system_chat": messages,
                                                 "dropped_system_chat": dropped})
 
+    def test_block_ack_uses_exact_applied_sequence_and_never_the_event_version(self):
+        self.assertNotIn("block_ack_sequence", JavaMatrixClient.normalize({"state_version": 84}))
+        for ack in (None, 0, 37):
+            with self.subTest(ack=ack):
+                snapshot = JavaMatrixClient.normalize({"state_version": 84, "block_ack_sequence": ack})
+                self.assertIn("block_ack_sequence", snapshot)
+                self.assertEqual(snapshot["block_ack_sequence"], ack)
+        for invalid in (True, "37", -1):
+            with self.subTest(invalid=invalid):
+                with self.assertRaisesRegex(MissingCapability, "block_ack_sequence"):
+                    JavaMatrixClient.normalize({"block_ack_sequence": invalid})
+
     def test_respawn_dispatches_real_mcp_action(self):
         mcp = Mock()
         mcp.call_tool.return_value = {"status": "respawned"}
