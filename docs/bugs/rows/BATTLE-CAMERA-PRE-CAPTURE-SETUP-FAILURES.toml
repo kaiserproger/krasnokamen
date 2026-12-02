@@ -4,14 +4,15 @@ title = "Java battle end-camera intermittently fails before its capture assertio
 area = "harness"
 severity = "major"
 status = "open"
-source = "CameraRepassBreaker on integrated a089ca550 (pin 99da53359ca8): runs/20261130T184121-java-battle-end-camera-9zht321y/java-battle.json (five blue targets unreachable; confirmation passed) and runs/20261130T184834-java-battle-end-camera-jlarfuip/java-battle.json (minecraft_wait_ticks failed because the player died before the server-kill hook). CLASSIFY product pathing vs fixture before any product edit. Blocks re-acceptance of JAVA-BATTLE-TAKE-END-CAMERA."
-repro = "script"
-regression = [] # No runnable ledger check is registered yet.
+source = "CameraRepassBreaker on a089ca550 (server pin SHA-256 99da53359ca8): 20261130T184121-java-battle-end-camera-9zht321y reported five unreachable blue targets; 20261130T184834-java-battle-end-camera-jlarfuip reported PovRed's death before the server-kill hook."
+repro = "client"
+regression = ["harness:java-battle-functional:java-battle-end-camera"]
+proving_assertions = { "harness:java-battle-functional:java-battle-end-camera" = "pre_capture_setup" }
 failing_first = "reported"
 # CLASSIFICATION 2026-12-01 (from retained JSONs, no fresh run): the two preconditions are separate.
 # (1) Unreachable targets: `move_blocked` in the telemetry is the JAVA AGENT failing to move PovRed TOWARD the target (solaris-loader MinecraftScenarioClient.java:3788-3840); husk 1822 is the target ID, not the mover. = player-approach failure in this fixture's terrain (seed 46), NOT product mob-AI pathing. Fixture/agent navigation issue, same class as (2).
 # (2) Pre-capture player death: PovRed on DeathScreen `was shot by Husk` before the kill hook = FIXTURE survivability (iron spear vs multiple husks); the pre-capture fixture should protect/equip the player for the cut, not a product combat-balance claim.
 repro_check = [
-  "receipts/CameraRepassBreaker/run.sh base4 — the seed-46 scenario must reach and evaluate the end-camera assertion; currently five blue targets can be unreachable within the combat deadline (1/4 provisioned runs).",
-  "receipts/CameraRepassBreaker/run.sh before — the pre-capture kill hook must be reached; currently the player can die first (1/2 attempts).",
+  "Run python3 -m tools.harness run scenario java-battle-end-camera --client java --platform neoforge --timeout-seconds 1800 (battle seed 46, world seed 935). Original navigation failure: PovRed could not reach five blue targets before the combat deadline. Old and candidate Java navigation were green/green on the replacement Stage3 world; the exact f98c2b3 seed-935 world is missing, so this failure is not closed.",
+  "Original survivability failure: PovRed died before the pre-capture server-kill hook. The same ordinary arrow-damage challenge killed PovRed with fixture protection reversed; with protection restored, PovRed survived at 20 HP to the kill hook and the induced server loss failed closed without completion.done. The unperturbed candidate passed the unchanged end-camera assertion.",
 ]

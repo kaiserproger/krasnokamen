@@ -1201,8 +1201,10 @@ def run_java_battle(ctx: ProfileContext) -> dict[str, Any]:
                  "--recorder-data", os.environ["KRASNOKAMEN_BATTLE_RECORDER_DATA"],
                  "--world", os.environ["KRASNOKAMEN_BATTLE_WORLD"],
                  "--pack-root", os.environ["KRASNOKAMEN_BATTLE_PACK_ROOT"],
-                 "--hit-counter", os.environ["KRASNOKAMEN_BATTLE_HIT_COUNTER"],
                  "--seed", "46", "--duration", "150", "--late-capture"]
+        hit_counter = os.environ.get("KRASNOKAMEN_BATTLE_HIT_COUNTER")
+        if hit_counter:
+            extra.extend(["--hit-counter", hit_counter])
     report_path = ctx.artifact_dir / "java-battle.json"
     try:
         _run_command([sys.executable, str(driver), "--repo-root", str(REPO_ROOT),
@@ -1220,6 +1222,11 @@ def run_java_battle(ctx: ProfileContext) -> dict[str, Any]:
             if (isinstance(failed, dict) and failed.get("functional_passed") is False
                     and failed.get("error") == f"RuntimeError: {message}"):
                 raise AssertionError(message) from error
+            setup = "java-battle-end-camera assertion failed: pre_capture_setup"
+            if (isinstance(failed, dict) and failed.get("functional_passed") is False
+                    and failed.get("checks", {}).get("pre_capture_setup") is False
+                    and failed.get("error", "").startswith(f"RuntimeError: {setup} (")):
+                raise AssertionError(setup) from error
         raise
     result = json.loads(report_path.read_text())
     if not result.get("functional_passed"):
