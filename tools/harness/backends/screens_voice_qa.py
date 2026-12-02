@@ -41,6 +41,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import runtime
+from .. import plugin_evidence
 from ..audio import SoundCapture, tone_amplitudes
 from ..mcp import McpClient
 from ..profiles import ProfileContext, SplitPart, run_split, split_part_label
@@ -60,13 +61,30 @@ DRAIN_SECONDS = 0.8
 MONITOR = (1000, 161, 1004)          # computer:monitor carrier, screen on its north face
 SCREEN = (1000.5, 161.5, 1004.0)     # centre of that face
 SVC_GROUP_SCREEN = "de.maxhenkel.voicechat.gui.group.GroupScreen"
+MONITOR_SCENARIO = "native_loads_computer_monitor"
+MONITOR_ASSETS = frozenset({
+    "computer:monitor_item_definition", "computer:monitor_block_model", "computer:monitor_item_model",
+    "computer:monitor_front_texture", "computer:monitor_side_texture", "computer:monitor_top_texture",
+})
+
+
+def selected_scenario(ctx: ProfileContext) -> str | None:
+    args = ctx.extra_args
+    if args[:1] == ["--"]:
+        args = args[1:]
+    if not args:
+        return None
+    if args == ["--scenario", MONITOR_SCENARIO]:
+        return MONITOR_SCENARIO
+    raise ValueError(f"screens-voice-qa accepts only --scenario {MONITOR_SCENARIO}")
 
 
 def validate_args(ctx: ProfileContext) -> float:
     if ctx.client != "native" or not ctx.windowed:
         raise ValueError("screens-voice-qa requires --client native --windowed")
-    if ctx.extra_args or ctx.platform is not None:
-        raise ValueError("screens-voice-qa takes no extra arguments or platform")
+    selected_scenario(ctx)
+    if ctx.platform is not None:
+        raise ValueError("screens-voice-qa takes no platform")
     leg = os.environ.get(LEG_ENV)
     if leg is not None and leg not in LEGS:
         raise ValueError(f"{LEG_ENV} must be one of {LEGS}")
@@ -178,15 +196,18 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
                                 "loader_root": str(runtime.sibling_root("loader"))}
     ctx.client_evidence["screens_voice"] = evidence
     try:
-        for leg in legs:
-            with java_endpoint(leg):
-                {"screens": screens_leg, "voice": voice_leg}[leg](ctx, binary, timeout, verdicts, evidence)
+        if selected_scenario(ctx) == MONITOR_SCENARIO:
+            monitor_leg(ctx, binary, timeout, verdicts, evidence)
+        else:
+            for leg in legs:
+                with java_endpoint(leg):
+                    {"screens": screens_leg, "voice": voice_leg}[leg](ctx, binary, timeout, verdicts, evidence)
     finally:
         (ctx.artifact_dir / "verdicts.json").write_text(json.dumps(verdicts, indent=2) + "\n")
     failed = [name for name, value in verdicts.items() if value is not True]
     if failed:
         raise RuntimeError(f"screens-voice-qa verdicts failed: {failed}")
-    if legs == LEGS:
+    if legs == LEGS and not selected_scenario(ctx):
         verdicts["all"] = True
     return {"verdicts": verdicts}
 
@@ -201,6 +222,7 @@ def _run_in_private_graph(ctx: ProfileContext, timeout: float) -> dict[str, Any]
     command = ["sh", str(runtime.REPO_ROOT / "tools/harness/screen_audio_graph.sh"), sys.executable, "-m",
                "tools.harness.backends.screens_voice_qa", str(inner), str(timeout),
                str(plugins_source(ctx))]
+    command.extend(ctx.extra_args)
     log_path = ctx.artifact_dir / "private-graph.log"
     index = len(ctx.commands)
     ctx.commands.append(command)
@@ -237,7 +259,7 @@ def _main(argv: list[str]) -> int:
     """Child entry inside screen_audio_graph.sh: run the legs, write result.json."""
     artifact, timeout, plugins = Path(argv[0]), float(argv[1]), Path(argv[2])
     ctx = ProfileContext(artifact_dir=artifact, client="native", windowed=True, timeout_seconds=timeout,
-                         plugins_dir=plugins)
+                         plugins_dir=plugins, extra_args=argv[3:])
     result: dict[str, Any] = {"details": {}, "error": None}
     try:
         result["details"] = run(ctx)
@@ -410,6 +432,11 @@ class Run:
         config.write_text(source + extra)
         stage_plugins(plugins_source(self.ctx), self.root / f"{name}-plugins")
         prepare_operator_fixture(replace(self.ctx, artifact_dir=self.root, client_evidence={}), operators)
+        self.ctx.client_evidence["plugin_pack"] = {
+            "path": str(self.root / f"{name}-plugins"),
+            "files": plugin_evidence.snapshot(self.root / f"{name}-plugins"),
+        }
+        self.evidence["plugin_files"] = self.ctx.client_evidence["plugin_pack"]["files"]
         log_path = self.root / f"{name}.log"
         command = [str(self.binary), "--config", str(config), "--no-console"]
         index = self._track(command, log_path, runtime.REPO_ROOT)
@@ -581,6 +608,30 @@ def java_shot(probe: ProbeSteps, name: str) -> str:
 
 
 # ---------------------------------------------------------------- screens leg
+
+def monitor_admitted(state: dict[str, Any]) -> bool:
+    loader = state["loader"]
+    return ("computer:monitor" in loader.get("registered_blocks", [])
+            and MONITOR_ASSETS <= set(loader.get("activated_assets", [])))
+
+
+def monitor_leg(ctx: ProfileContext, binary: Path, timeout: float, verdicts: dict[str, bool],
+                evidence: dict[str, Any]) -> None:
+    names = ("ScreenOwner", "ScreenViewer")
+    with Run(ctx, binary, timeout, "screens") as run:
+        evidence["screens"] = run.evidence
+        address, _ = run.server("server", "", list(names))
+        admitted = []
+        for name in names:
+            probe = run.native(name, address, {"desktop_computer": True}, {})
+            register(probe)
+            state = probe.wait(lambda s: (s.get("loader") or {}).get("acknowledged") is True
+                               and (s.get("loader") or {}).get("transfer_pending") is False,
+                               "native_loader_acknowledged")
+            run.evidence.setdefault("loader", {})[name] = state["loader"]
+            admitted.append(monitor_admitted(state))
+        verdicts[MONITOR_SCENARIO] = all(admitted)
+
 
 def screens_leg(ctx: ProfileContext, binary: Path, timeout: float, verdicts: dict[str, bool],
                 evidence: dict[str, Any]) -> None:

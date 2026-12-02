@@ -31,7 +31,7 @@ OPTIONAL = {'repro_check', 'failing_first', 'fix_commit', 'promotion', 'ingress_
             # A loader:<sha> row names the production files whose hunks its control reverses.
             'control_files',
             # A client-test:<sha> row registers no graphical ref; this field says why no scene can flip.
-            'client_test_reason'}
+            'client_test_reason', 'fix_repo'}
 PROMOTION_DIR = 'docs/bugs/promotions'
 
 
@@ -143,6 +143,13 @@ def _promotion_errors(ident, bug):
             return [f'{ident}: client-build promotion must record the proving diagnostic, green pin and runtime proof']
     elif control == client_build.CONTROL:
         return [f'{ident}: client_build_reversal requires a client-build ref']
+    plugin_fix = bug.get('fix_repo') == 'plugins'
+    if bug.get('fix_repo') not in (None, 'plugins'):
+        return [f'{ident}: unknown fix_repo {bug.get("fix_repo")!r}']
+    if plugin_fix != (control == 'plugin_manifest_receipt_pair'):
+        return [f'{ident}: plugin manifest fixes require a plugin_manifest_receipt_pair promotion']
+    if plugin_fix and not receipt.get('reversed_files'):
+        return [f'{ident}: plugin manifest promotion records no manifest files']
     client_test = isinstance(fix_commit, str) and fix_commit.startswith('client-test:')
     if client_test:
         if control != 'client_test_reversal':
@@ -316,6 +323,8 @@ _BOOLEAN_PROFILE_VERDICTS = {
 # than native, and extra harness options per profile. The native client has no language option
 # (it sends ClientInformation `en_us` fixed), so the Russian text check runs on vanilla Java.
 _PROFILE_VERDICT_RUN = {
+    ('screens-voice-qa', 'native_loads_computer_monitor'): (
+        'native', ['--', '--scenario', 'native_loads_computer_monitor']),
     ('civilization-seed-qa', 'embedded_storage_reply_read'): (
         'native', ['--', '--scenario', 'embedded_storage_reply_read']),
     ('civilization-seed-qa', 'local_building_scan_waits_for_chunks'): (

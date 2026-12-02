@@ -203,6 +203,15 @@ receipt outside the tree. They do not edit `status` or
 passes without the fix proves nothing, which is why the script, not the
 worker, runs the negative control.
 
+For a plugin-repository manifest-only fix, set `fix_repo = "plugins"` and
+`fix_commit` to its Git commit. The selected plugins checkout is
+`KRASNOKAMEN_DEFAULT_PLUGINS_ROOT` or the sibling plugins repository. Pass
+the failed and passed real-client `result.json` files as
+`--client-control-receipt` and `--client-receipt`. Each must record the staged
+plugin-pack file hashes; the pack delta must be exactly the fix's production
+manifest files, with the control bytes equal to its Git parent. The receipts
+must use the same pinned server and client and the candidate core tree.
+
 **What `ledger promote` checks**, all of which must hold:
 
 1. `fix_commit` is recorded and is contained in the current tree, or, for a fix

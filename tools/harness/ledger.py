@@ -3103,6 +3103,13 @@ def promote(ident, *, root=REPO_ROOT, client_receipt=None, client_control_receip
             raise Refused(f'{ident}: the client-build control is carried in --client-receipt')
         return _promote_client_build(ident, row=row, fix=fix, root=root, tree_now=tree_now, dry_run=dry_run,
                                      ctx=ctx, client_receipt=client_receipt)
+    if row.get('fix_repo') == 'plugins':
+        if fix_patch or row.get('test_only_fix'):
+            raise Refused(f'{ident}: a plugin manifest fix must name its Git commit')
+        from . import plugin_promotion
+        return plugin_promotion.promote(ident, row=row, fix=fix, root=root, tree=tree_now,
+                                        dry_run=dry_run, ctx=ctx, control_path=client_control_receipt,
+                                        candidate_path=client_receipt, runner=runner)
     if fix.startswith(LOADER_FIX_PREFIX):
         if row.get('test_only_fix') is True:
             raise Refused(f'{ident}: test_only_fix is for a committed core test oracle, not a loader fix')
