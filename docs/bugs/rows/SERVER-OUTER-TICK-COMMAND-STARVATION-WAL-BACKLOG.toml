@@ -1,0 +1,11 @@
+[[bug]]
+id = "SERVER-OUTER-TICK-COMMAND-STARVATION-WAL-BACKLOG"
+title = "Civilization live gates finish inner run_tick but stop outer completion and console acknowledgement while retained WAL continues advancing"
+area = "gameplay"
+repro = "client"
+severity = "major"
+status = "open"
+source = "CivResourceBatch 2026-12-03 shared candidate 20261202T191226-civilization-seed-qa-iyd94ytr and Furnace reversal 20261202T215144-civilization-seed-qa-14se1xw4. Both finish inner run_tick (candidate 4065, reversal 4080) in 2.72/2.62 ms without outer completion; the move receives no console ACK. At shutdown retained WAL is behind (3919/3720), and final files continue to 3968/3807 plus .tmp. Candidate teardown reports core stopped before command execution and queue refusal."
+failing_first = "reported"
+regression = []
+repro_check = "Classify and reproduce the exact server primitive that prevents outer tick completion and command execution while WAL writing continues. This is distinct from fixed WAL-FSYNC-LATENCY-AND-BYTES-UNMEASURED (metrics only) and JOURNAL-BASELINE-BEHIND-CHECKPOINT-PARKS-TICK (a checkpoint-ordering control); no checkpoint precondition or fsync cause was observed here. Instrument the outer tick, publication and console/command queues plus the journal's blocked operation, then reproduce on the named candidate and reversal pins under the original native-client civilization workload. Acceptance requires acknowledged commands and outer tick/publication progress through the same 600-tick sample, with a negative control at the identified blocking primitive; a fixture timeout or a faster unloaded run is not proof."
