@@ -227,11 +227,16 @@ fn lapsed_history_refuses_while_a_remaining_outside_cell_has_a_player_edit() {
     assert_eq!(snapshot.completed_work_units, 0, "no cell was worked");
     assert!(snapshot.consumed.is_empty());
     // The ordinary stall path frees the unpaid slot and requeues the order.
-    shift_passes(&mut lot, 2_000, 301);
+    // Each of the two recoveries now grants one ordinary work admission before
+    // the next watchdog releases; the two 3000-tick windows therefore need 303
+    // passes, with no change to the required cancellation and requeue behavior.
+    shift_passes(&mut lot, 2_000, 303);
     let record = lot.state.settlements.get(lot.id).unwrap();
     assert!(
         record.projects.is_empty(),
-        "the stalled project gave back its slot"
+        "the stalled project gave back its slot: projects={:?}; watches={:?}",
+        record.projects,
+        lot.state.settlements.builder_watch,
     );
     assert!(
         record.orders.iter().any(|order| order.blueprint == "house"),

@@ -466,8 +466,11 @@ fn builder_that_cannot_advance_the_project_is_replaced_and_chosen_last() {
     let second = recruit(&mut state, 4.5);
     let third = recruit(&mut state, 6.5);
     // The planning cadence: one pass every 20 ticks of shift (day time 3000).
+    // This planner-only driver performs no executor work. Record the ordinary
+    // admission that completes the recovery barrier; completed work remains zero.
     let pass = |state: &mut TickState, ticks: u64| {
         for _ in 0..ticks / 20 {
+            super::builders::note_admission(state, id, &structure);
             state.tick += 20;
             assign_builder(state, id);
         }
