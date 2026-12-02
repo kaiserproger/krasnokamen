@@ -1790,6 +1790,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mc-block-drops"
+version = "1.0.0-rc.5"
+dependencies = [
+ "mc-data",
+ "mc-inventory",
+ "mc-nbt",
+ "mc-world",
+ "tempfile",
+]
+
+[[package]]
 name = "mc-block-ticks"
 version = "1.0.0-rc.5"
 dependencies = [
@@ -1862,6 +1873,7 @@ dependencies = [
  "crc32fast",
  "flate2",
  "im",
+ "mc-block-drops",
  "mc-block-ticks",
  "mc-blueprint",
  "mc-books",

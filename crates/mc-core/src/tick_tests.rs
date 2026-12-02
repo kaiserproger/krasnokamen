@@ -7099,7 +7099,7 @@ fn coal_break_experience_is_zero_to_two_and_silk_touch_suppresses_it() {
         vec![3.0; requires.len()],
         requires,
     );
-    let drops = crate::block_drops::BlockDropRules {
+    let drops = mc_block_drops::BlockDropRules {
         blocks: &registry.blocks,
         loot: &registry.loot,
         mining: &mining,
@@ -7130,7 +7130,7 @@ fn coal_break_experience_is_zero_to_two_and_silk_touch_suppresses_it() {
     let mut tool = mc_data::ItemStack::new(pickaxe, 1);
     let mut seen = [false; 3];
     for seed in 0..100 {
-        let xp = crate::block_drops::block_experience(&drops, &rules, coal, &tool, seed);
+        let xp = mc_block_drops::block_experience(&drops, &rules, coal, &tool, seed);
         assert!((0..=2).contains(&xp));
         seen[xp as usize] = true;
     }
@@ -7140,11 +7140,11 @@ fn coal_break_experience_is_zero_to_two_and_silk_touch_suppresses_it() {
         level: 1,
     });
     assert_eq!(
-        crate::block_drops::block_experience(&drops, &rules, coal, &tool, 2),
+        mc_block_drops::block_experience(&drops, &rules, coal, &tool, 2),
         0
     );
     assert_eq!(
-        crate::block_drops::block_experience(&drops, &rules, coal, &mc_data::ItemStack::EMPTY, 2),
+        mc_block_drops::block_experience(&drops, &rules, coal, &mc_data::ItemStack::EMPTY, 2),
         0
     );
 }

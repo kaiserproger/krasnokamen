@@ -64,9 +64,12 @@ class CustodyTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual([r["kind"] for r in build([path])["reviewers"]], ["custody"])
 
-    def test_inventory_crate_change_runs_core_conservation(self):
-        found = gates(build(["crates/mc-inventory/src/click.rs"]))
-        self.assertIn(f"{PY} test -p mc-core --lib conservation custody", found)
+    def test_lower_custody_crate_changes_run_core_conservation(self):
+        for path in ("crates/mc-inventory/src/click.rs", "crates/mc-block-drops/src/lib.rs"):
+            with self.subTest(path=path):
+                result = build([path])
+                self.assertIn(f"{PY} test -p mc-core --lib conservation custody", gates(result))
+                self.assertEqual([r["kind"] for r in result["reviewers"]], ["custody"])
 
 
 class GameplayTests(unittest.TestCase):

@@ -233,7 +233,7 @@ def expand_src(s):
 
 
 TEST_TEXT = {}
-for crate in ("mc-core", "mc-world-conversion", "mc-world-tools", "mc-edge", "mc-script", "mc-plugin-host", "mc-loader", "mc-survival", "mc-entity-motion"):
+for crate in ("mc-core", "mc-world-conversion", "mc-world-tools", "mc-edge", "mc-script", "mc-plugin-host", "mc-loader", "mc-survival", "mc-entity-motion", "mc-block-drops"):
     for p in (SOL / "crates" / crate / "src").rglob("*.rs"):
         if p.name.endswith("_tests.rs") or p.name == "tests.rs":
             TEST_TEXT[str(p.relative_to(SOL))] = p.read_text(errors="ignore")
@@ -257,6 +257,8 @@ def unit_tests_for(srcs):
             continue
         base = s[:-3]
         cands = [base + "_tests.rs", base + "/tests.rs"]
+        if s == "crates/mc-block-drops/src/lib.rs":
+            cands.append("crates/mc-block-drops/src/block_drops_tests.rs")
         if s == "crates/mc-survival/src/lib.rs":
             cands.append("crates/mc-survival/src/survival_tests.rs")
         if s == "crates/mc-entity-motion/src/lib.rs":

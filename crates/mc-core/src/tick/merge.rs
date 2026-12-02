@@ -1022,7 +1022,7 @@ impl TickState {
                 .mining
                 .requires_correct_tool_for_drops(broken)
                 .unwrap_or(false)
-                || crate::block_drops::correct_tool(&rules, &block.block, held)
+                || mc_block_drops::correct_tool(&rules, &block.block, held)
             {
                 player
                     .statistics
@@ -1062,8 +1062,8 @@ impl TickState {
         }
         let rules = self.registry.item_rules();
         let held = &player.inventory.slots[usize::from(player.inventory.selected.min(8))];
-        crate::block_drops::block_experience(
-            &crate::block_drops::BlockDropRules {
+        mc_block_drops::block_experience(
+            &mc_block_drops::BlockDropRules {
                 blocks: &self.registry.blocks,
                 loot: &self.registry.loot,
                 mining: &self.registry.mining,

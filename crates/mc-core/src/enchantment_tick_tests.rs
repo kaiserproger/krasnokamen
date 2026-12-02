@@ -688,7 +688,7 @@ fn existing_enchantment_fortune_silk_and_efficiency_change_real_loot_and_progres
     let fortune = stack(&state, "diamond_pickaxe", &[("fortune", 3)]);
     let silk = stack(&state, "diamond_pickaxe", &[("silk_touch", 1)]);
     {
-        let drops = crate::block_drops::BlockDropRules {
+        let drops = mc_block_drops::BlockDropRules {
             blocks: &state.registry.blocks,
             loot: &state.registry.loot,
             mining: &state.registry.mining,
@@ -697,16 +697,15 @@ fn existing_enchantment_fortune_silk_and_efficiency_change_real_loot_and_progres
         let mut improved = false;
         for seed in 0..64 {
             let base =
-                crate::block_drops::block_drops(&drops, &rules, ore, &ordinary, seed, None, true)
+                mc_block_drops::block_drops(&drops, &rules, ore, &ordinary, seed, None, true)
                     .unwrap();
             let boosted =
-                crate::block_drops::block_drops(&drops, &rules, ore, &fortune, seed, None, true)
+                mc_block_drops::block_drops(&drops, &rules, ore, &fortune, seed, None, true)
                     .unwrap();
             assert_eq!(base.iter().map(|stack| stack.count).sum::<i32>(), 1);
             improved |= boosted.iter().map(|stack| stack.count).sum::<i32>() > 1;
             let silk_drops =
-                crate::block_drops::block_drops(&drops, &rules, ore, &silk, seed, None, true)
-                    .unwrap();
+                mc_block_drops::block_drops(&drops, &rules, ore, &silk, seed, None, true).unwrap();
             assert_eq!(silk_drops.len(), 1);
             assert_eq!(
                 state
@@ -718,7 +717,7 @@ fn existing_enchantment_fortune_silk_and_efficiency_change_real_loot_and_progres
                 "diamond_ore"
             );
             assert_eq!(
-                crate::block_drops::block_experience(&drops, &rules, ore, &silk, seed),
+                mc_block_drops::block_experience(&drops, &rules, ore, &silk, seed),
                 0
             );
         }

@@ -1820,7 +1820,7 @@ dimensions:
     block_break:
       sources:
       - crates/mc-core/src/tick/mining.rs
-      - crates/mc-core/src/block_drops.rs
+      - crates/mc-block-drops/src/lib.rs
       - crates/mc-core/src/block_drop_context.rs
       - crates/mc-core/src/block_tools.rs
       subjects:
@@ -1833,12 +1833,12 @@ dimensions:
         - read_world_state
         sources:
         - crates/mc-core/src/tick/mining.rs
-        - crates/mc-core/src/block_drops.rs
+        - crates/mc-block-drops/src/lib.rs
         - crates/mc-core/src/block_drop_context.rs
         - crates/mc-core/src/block_tools.rs
         unit_tests:
         - crates/mc-core/src/tick/mining_tests.rs
-        - crates/mc-core/src/block_drops_tests.rs
+        - crates/mc-block-drops/src/block_drops_tests.rs
         - crates/mc-core/src/block_drop_context_tests.rs
         - crates/mc-core/src/block_tools_tests.rs
         dims:
@@ -1866,12 +1866,12 @@ dimensions:
         - read_world_state
         sources:
         - crates/mc-core/src/tick/mining.rs
-        - crates/mc-core/src/block_drops.rs
+        - crates/mc-block-drops/src/lib.rs
         - crates/mc-core/src/block_drop_context.rs
         - crates/mc-core/src/block_tools.rs
         unit_tests:
         - crates/mc-core/src/tick/mining_tests.rs
-        - crates/mc-core/src/block_drops_tests.rs
+        - crates/mc-block-drops/src/block_drops_tests.rs
         - crates/mc-core/src/block_drop_context_tests.rs
         - crates/mc-core/src/block_tools_tests.rs
         custody: true
@@ -1900,12 +1900,12 @@ dimensions:
         - read_world_state
         sources:
         - crates/mc-core/src/tick/mining.rs
-        - crates/mc-core/src/block_drops.rs
+        - crates/mc-block-drops/src/lib.rs
         - crates/mc-core/src/block_drop_context.rs
         - crates/mc-core/src/block_tools.rs
         unit_tests:
         - crates/mc-core/src/tick/mining_tests.rs
-        - crates/mc-core/src/block_drops_tests.rs
+        - crates/mc-block-drops/src/block_drops_tests.rs
         - crates/mc-core/src/block_drop_context_tests.rs
         - crates/mc-core/src/block_tools_tests.rs
         dims:
@@ -1934,13 +1934,13 @@ dimensions:
         sources:
         - crates/mc-core/src/enchantments.rs
         - crates/mc-core/src/tick/mining.rs
-        - crates/mc-core/src/block_drops.rs
+        - crates/mc-block-drops/src/lib.rs
         - crates/mc-core/src/block_drop_context.rs
         - crates/mc-core/src/block_tools.rs
         unit_tests:
         - crates/mc-core/src/enchantments_tests.rs
         - crates/mc-core/src/tick/mining_tests.rs
-        - crates/mc-core/src/block_drops_tests.rs
+        - crates/mc-block-drops/src/block_drops_tests.rs
         - crates/mc-core/src/block_drop_context_tests.rs
         - crates/mc-core/src/block_tools_tests.rs
         dims:
@@ -1968,12 +1968,12 @@ dimensions:
         - read_world_state
         sources:
         - crates/mc-core/src/tick/mining.rs
-        - crates/mc-core/src/block_drops.rs
+        - crates/mc-block-drops/src/lib.rs
         - crates/mc-core/src/block_drop_context.rs
         - crates/mc-core/src/block_tools.rs
         unit_tests:
         - crates/mc-core/src/tick/mining_tests.rs
-        - crates/mc-core/src/block_drops_tests.rs
+        - crates/mc-block-drops/src/block_drops_tests.rs
         - crates/mc-core/src/block_drop_context_tests.rs
         - crates/mc-core/src/block_tools_tests.rs
         dims:
@@ -2001,12 +2001,12 @@ dimensions:
         - read_world_state
         sources:
         - crates/mc-core/src/tick/mining.rs
-        - crates/mc-core/src/block_drops.rs
+        - crates/mc-block-drops/src/lib.rs
         - crates/mc-core/src/block_drop_context.rs
         - crates/mc-core/src/block_tools.rs
         unit_tests:
         - crates/mc-core/src/tick/mining_tests.rs
-        - crates/mc-core/src/block_drops_tests.rs
+        - crates/mc-block-drops/src/block_drops_tests.rs
         - crates/mc-core/src/block_drop_context_tests.rs
         - crates/mc-core/src/block_tools_tests.rs
         custody: true
@@ -2036,13 +2036,13 @@ dimensions:
         sources:
         - crates/mc-core/src/shulker.rs
         - crates/mc-core/src/tick/mining.rs
-        - crates/mc-core/src/block_drops.rs
+        - crates/mc-block-drops/src/lib.rs
         - crates/mc-core/src/block_drop_context.rs
         - crates/mc-core/src/block_tools.rs
         unit_tests:
         - crates/mc-core/src/shulker_tests.rs
         - crates/mc-core/src/tick/mining_tests.rs
-        - crates/mc-core/src/block_drops_tests.rs
+        - crates/mc-block-drops/src/block_drops_tests.rs
         - crates/mc-core/src/block_drop_context_tests.rs
         - crates/mc-core/src/block_tools_tests.rs
         custody: true
@@ -2071,12 +2071,12 @@ dimensions:
         - read_world_state
         sources:
         - crates/mc-core/src/tick/mining.rs
-        - crates/mc-core/src/block_drops.rs
+        - crates/mc-block-drops/src/lib.rs
         - crates/mc-core/src/block_drop_context.rs
         - crates/mc-core/src/block_tools.rs
         unit_tests:
         - crates/mc-core/src/tick/mining_tests.rs
-        - crates/mc-core/src/block_drops_tests.rs
+        - crates/mc-block-drops/src/block_drops_tests.rs
         - crates/mc-core/src/block_drop_context_tests.rs
         - crates/mc-core/src/block_tools_tests.rs
         dims:
@@ -2105,13 +2105,13 @@ dimensions:
         sources:
         - crates/mc-core/src/placement.rs
         - crates/mc-core/src/tick/mining.rs
-        - crates/mc-core/src/block_drops.rs
+        - crates/mc-block-drops/src/lib.rs
         - crates/mc-core/src/block_drop_context.rs
         - crates/mc-core/src/block_tools.rs
         unit_tests:
         - crates/mc-core/src/placement_tests.rs
         - crates/mc-core/src/tick/mining_tests.rs
-        - crates/mc-core/src/block_drops_tests.rs
+        - crates/mc-block-drops/src/block_drops_tests.rs
         - crates/mc-core/src/block_drop_context_tests.rs
         - crates/mc-core/src/block_tools_tests.rs
         dims:
@@ -2140,13 +2140,13 @@ dimensions:
         sources:
         - crates/mc-core/src/falling.rs
         - crates/mc-core/src/tick/mining.rs
-        - crates/mc-core/src/block_drops.rs
+        - crates/mc-block-drops/src/lib.rs
         - crates/mc-core/src/block_drop_context.rs
         - crates/mc-core/src/block_tools.rs
         unit_tests:
         - crates/mc-core/src/falling_tests.rs
         - crates/mc-core/src/tick/mining_tests.rs
-        - crates/mc-core/src/block_drops_tests.rs
+        - crates/mc-block-drops/src/block_drops_tests.rs
         - crates/mc-core/src/block_drop_context_tests.rs
         - crates/mc-core/src/block_tools_tests.rs
         dims:
@@ -2174,12 +2174,12 @@ dimensions:
         - read_world_state
         sources:
         - crates/mc-core/src/tick/mining.rs
-        - crates/mc-core/src/block_drops.rs
+        - crates/mc-block-drops/src/lib.rs
         - crates/mc-core/src/block_drop_context.rs
         - crates/mc-core/src/block_tools.rs
         unit_tests:
         - crates/mc-core/src/tick/mining_tests.rs
-        - crates/mc-core/src/block_drops_tests.rs
+        - crates/mc-block-drops/src/block_drops_tests.rs
         - crates/mc-core/src/block_drop_context_tests.rs
         - crates/mc-core/src/block_tools_tests.rs
         dims:
@@ -2208,13 +2208,13 @@ dimensions:
         sources:
         - crates/mc-core/src/leaves.rs
         - crates/mc-core/src/tick/mining.rs
-        - crates/mc-core/src/block_drops.rs
+        - crates/mc-block-drops/src/lib.rs
         - crates/mc-core/src/block_drop_context.rs
         - crates/mc-core/src/block_tools.rs
         unit_tests:
         - crates/mc-core/src/leaves_tests.rs
         - crates/mc-core/src/tick/mining_tests.rs
-        - crates/mc-core/src/block_drops_tests.rs
+        - crates/mc-block-drops/src/block_drops_tests.rs
         - crates/mc-core/src/block_drop_context_tests.rs
         - crates/mc-core/src/block_tools_tests.rs
         dims:
@@ -2242,12 +2242,12 @@ dimensions:
         - read_world_state
         sources:
         - crates/mc-core/src/tick/mining.rs
-        - crates/mc-core/src/block_drops.rs
+        - crates/mc-block-drops/src/lib.rs
         - crates/mc-core/src/block_drop_context.rs
         - crates/mc-core/src/block_tools.rs
         unit_tests:
         - crates/mc-core/src/tick/mining_tests.rs
-        - crates/mc-core/src/block_drops_tests.rs
+        - crates/mc-block-drops/src/block_drops_tests.rs
         - crates/mc-core/src/block_drop_context_tests.rs
         - crates/mc-core/src/block_tools_tests.rs
         dims:
@@ -2275,12 +2275,12 @@ dimensions:
         - read_world_state
         sources:
         - crates/mc-core/src/tick/mining.rs
-        - crates/mc-core/src/block_drops.rs
+        - crates/mc-block-drops/src/lib.rs
         - crates/mc-core/src/block_drop_context.rs
         - crates/mc-core/src/block_tools.rs
         unit_tests:
         - crates/mc-core/src/tick/mining_tests.rs
-        - crates/mc-core/src/block_drops_tests.rs
+        - crates/mc-block-drops/src/block_drops_tests.rs
         - crates/mc-core/src/block_drop_context_tests.rs
         - crates/mc-core/src/block_tools_tests.rs
         dims:
@@ -2308,12 +2308,12 @@ dimensions:
         - read_world_state
         sources:
         - crates/mc-core/src/tick/mining.rs
-        - crates/mc-core/src/block_drops.rs
+        - crates/mc-block-drops/src/lib.rs
         - crates/mc-core/src/block_drop_context.rs
         - crates/mc-core/src/block_tools.rs
         unit_tests:
         - crates/mc-core/src/tick/mining_tests.rs
-        - crates/mc-core/src/block_drops_tests.rs
+        - crates/mc-block-drops/src/block_drops_tests.rs
         - crates/mc-core/src/block_drop_context_tests.rs
         - crates/mc-core/src/block_tools_tests.rs
         dims:
@@ -2342,12 +2342,12 @@ dimensions:
         sources:
         - crates/mc-core/src/experience_orbs.rs
         - crates/mc-core/src/tick/mining.rs
-        - crates/mc-core/src/block_drops.rs
+        - crates/mc-block-drops/src/lib.rs
         - crates/mc-core/src/block_drop_context.rs
         - crates/mc-core/src/block_tools.rs
         unit_tests:
         - crates/mc-core/src/tick/mining_tests.rs
-        - crates/mc-core/src/block_drops_tests.rs
+        - crates/mc-block-drops/src/block_drops_tests.rs
         - crates/mc-core/src/block_drop_context_tests.rs
         - crates/mc-core/src/block_tools_tests.rs
         dims:
@@ -2376,13 +2376,13 @@ dimensions:
         sources:
         - crates/mc-core/src/monster_spawner.rs
         - crates/mc-core/src/tick/mining.rs
-        - crates/mc-core/src/block_drops.rs
+        - crates/mc-block-drops/src/lib.rs
         - crates/mc-core/src/block_drop_context.rs
         - crates/mc-core/src/block_tools.rs
         unit_tests:
         - crates/mc-core/src/monster_spawner_tests.rs
         - crates/mc-core/src/tick/mining_tests.rs
-        - crates/mc-core/src/block_drops_tests.rs
+        - crates/mc-block-drops/src/block_drops_tests.rs
         - crates/mc-core/src/block_drop_context_tests.rs
         - crates/mc-core/src/block_tools_tests.rs
         dims:
@@ -2411,13 +2411,13 @@ dimensions:
         sources:
         - crates/mc-core/src/block_entity_defaults.rs
         - crates/mc-core/src/tick/mining.rs
-        - crates/mc-core/src/block_drops.rs
+        - crates/mc-block-drops/src/lib.rs
         - crates/mc-core/src/block_drop_context.rs
         - crates/mc-core/src/block_tools.rs
         unit_tests:
         - crates/mc-core/src/block_entity_defaults_tests.rs
         - crates/mc-core/src/tick/mining_tests.rs
-        - crates/mc-core/src/block_drops_tests.rs
+        - crates/mc-block-drops/src/block_drops_tests.rs
         - crates/mc-core/src/block_drop_context_tests.rs
         - crates/mc-core/src/block_tools_tests.rs
         dims:
@@ -2446,13 +2446,13 @@ dimensions:
         sources:
         - crates/mc-core/src/farming.rs
         - crates/mc-core/src/tick/mining.rs
-        - crates/mc-core/src/block_drops.rs
+        - crates/mc-block-drops/src/lib.rs
         - crates/mc-core/src/block_drop_context.rs
         - crates/mc-core/src/block_tools.rs
         unit_tests:
         - crates/mc-core/src/farming_tests.rs
         - crates/mc-core/src/tick/mining_tests.rs
-        - crates/mc-core/src/block_drops_tests.rs
+        - crates/mc-block-drops/src/block_drops_tests.rs
         - crates/mc-core/src/block_drop_context_tests.rs
         - crates/mc-core/src/block_tools_tests.rs
         dims:
@@ -2481,13 +2481,13 @@ dimensions:
         sources:
         - crates/mc-core/src/fluids.rs
         - crates/mc-core/src/tick/mining.rs
-        - crates/mc-core/src/block_drops.rs
+        - crates/mc-block-drops/src/lib.rs
         - crates/mc-core/src/block_drop_context.rs
         - crates/mc-core/src/block_tools.rs
         unit_tests:
         - crates/mc-core/src/fluids_tests.rs
         - crates/mc-core/src/tick/mining_tests.rs
-        - crates/mc-core/src/block_drops_tests.rs
+        - crates/mc-block-drops/src/block_drops_tests.rs
         - crates/mc-core/src/block_drop_context_tests.rs
         - crates/mc-core/src/block_tools_tests.rs
         dims:
@@ -2515,12 +2515,12 @@ dimensions:
         - read_world_state
         sources:
         - crates/mc-core/src/tick/mining.rs
-        - crates/mc-core/src/block_drops.rs
+        - crates/mc-block-drops/src/lib.rs
         - crates/mc-core/src/block_drop_context.rs
         - crates/mc-core/src/block_tools.rs
         unit_tests:
         - crates/mc-core/src/tick/mining_tests.rs
-        - crates/mc-core/src/block_drops_tests.rs
+        - crates/mc-block-drops/src/block_drops_tests.rs
         - crates/mc-core/src/block_drop_context_tests.rs
         - crates/mc-core/src/block_tools_tests.rs
         dims:
@@ -2550,14 +2550,14 @@ dimensions:
         - crates/mc-core/src/effects.rs
         - crates/mc-core/src/enchantments.rs
         - crates/mc-core/src/tick/mining.rs
-        - crates/mc-core/src/block_drops.rs
+        - crates/mc-block-drops/src/lib.rs
         - crates/mc-core/src/block_drop_context.rs
         - crates/mc-core/src/block_tools.rs
         unit_tests:
         - crates/mc-core/src/effects_tests.rs
         - crates/mc-core/src/enchantments_tests.rs
         - crates/mc-core/src/tick/mining_tests.rs
-        - crates/mc-core/src/block_drops_tests.rs
+        - crates/mc-block-drops/src/block_drops_tests.rs
         - crates/mc-core/src/block_drop_context_tests.rs
         - crates/mc-core/src/block_tools_tests.rs
         dims:
@@ -2586,12 +2586,12 @@ dimensions:
         - timed_mining_survival
         sources:
         - crates/mc-core/src/tick/mining.rs
-        - crates/mc-core/src/block_drops.rs
+        - crates/mc-block-drops/src/lib.rs
         - crates/mc-core/src/block_drop_context.rs
         - crates/mc-core/src/block_tools.rs
         unit_tests:
         - crates/mc-core/src/tick/mining_tests.rs
-        - crates/mc-core/src/block_drops_tests.rs
+        - crates/mc-block-drops/src/block_drops_tests.rs
         - crates/mc-core/src/block_drop_context_tests.rs
         - crates/mc-core/src/block_tools_tests.rs
         dims:
@@ -2619,12 +2619,12 @@ dimensions:
         - read_world_state
         sources:
         - crates/mc-core/src/tick/mining.rs
-        - crates/mc-core/src/block_drops.rs
+        - crates/mc-block-drops/src/lib.rs
         - crates/mc-core/src/block_drop_context.rs
         - crates/mc-core/src/block_tools.rs
         unit_tests:
         - crates/mc-core/src/tick/mining_tests.rs
-        - crates/mc-core/src/block_drops_tests.rs
+        - crates/mc-block-drops/src/block_drops_tests.rs
         - crates/mc-core/src/block_drop_context_tests.rs
         - crates/mc-core/src/block_tools_tests.rs
         custody: true
@@ -33983,7 +33983,7 @@ scenarios:
     status: unit_only
     unit:
     - crates/mc-core/src/tick/mining_tests.rs
-    - crates/mc-core/src/block_drops_tests.rs
+    - crates/mc-block-drops/src/block_drops_tests.rs
     - crates/mc-core/src/block_drop_context_tests.rs
     - crates/mc-core/src/block_tools_tests.rs
 - id: pw:advancements_stats.advancement_location/native_windows/creative/the_nether/normal/1/malformed_or_stale_packet/pause_when_empty_resume/op_4
@@ -35857,7 +35857,7 @@ scenarios:
     unit:
     - crates/mc-core/src/block_entity_defaults_tests.rs
     - crates/mc-core/src/tick/mining_tests.rs
-    - crates/mc-core/src/block_drops_tests.rs
+    - crates/mc-block-drops/src/block_drops_tests.rs
     - crates/mc-core/src/block_drop_context_tests.rs
 - id: pw:chat.chat_spam/native_windows/adventure/overworld/easy/1/duplicate_login/save_all_checkpoint/op_1
   cell: chat.chat_spam/native_windows/adventure/overworld/easy/1/duplicate_login/save_all_checkpoint/op_1
@@ -36350,7 +36350,7 @@ scenarios:
     status: unit_only
     unit:
     - crates/mc-core/src/tick/mining_tests.rs
-    - crates/mc-core/src/block_drops_tests.rs
+    - crates/mc-block-drops/src/block_drops_tests.rs
     - crates/mc-core/src/block_drop_context_tests.rs
     - crates/mc-core/src/block_tools_tests.rs
 - id: pw:chat.advancement_announce/forge_krasnokamen_loader/creative/the_end/hard/N8/slow_reader_backpressure/pause_when_empty_resume/op_4
@@ -40285,7 +40285,7 @@ scenarios:
     status: unit_only
     unit:
     - crates/mc-core/src/tick/mining_tests.rs
-    - crates/mc-core/src/block_drops_tests.rs
+    - crates/mc-block-drops/src/block_drops_tests.rs
     - crates/mc-core/src/block_drop_context_tests.rs
     - crates/mc-core/src/block_tools_tests.rs
 - id: pw:resource_packs.pack_download_fail/protocol_bot/survival/overworld/peaceful/1/malformed_or_stale_packet/save_all_checkpoint/op_2
@@ -43532,7 +43532,7 @@ scenarios:
     unit:
     - crates/mc-core/src/farming_tests.rs
     - crates/mc-core/src/tick/mining_tests.rs
-    - crates/mc-core/src/block_drops_tests.rs
+    - crates/mc-block-drops/src/block_drops_tests.rs
     - crates/mc-core/src/block_drop_context_tests.rs
 - id: pw:session.kick/fabric_distant_horizons/adventure/overworld/easy/N8/malformed_or_stale_packet/pause_when_empty_resume/op_1
   cell: session.kick/fabric_distant_horizons/adventure/overworld/easy/N8/malformed_or_stale_packet/pause_when_empty_resume/op_1
@@ -45854,7 +45854,7 @@ scenarios:
     status: unit_only
     unit:
     - crates/mc-core/src/tick/mining_tests.rs
-    - crates/mc-core/src/block_drops_tests.rs
+    - crates/mc-block-drops/src/block_drops_tests.rs
     - crates/mc-core/src/block_drop_context_tests.rs
     - crates/mc-core/src/block_tools_tests.rs
 - id: pw:farming.kelp_seagrass/native_windows/spectator/overworld/hard/N8/normal/save_all_checkpoint/op_4
@@ -46281,7 +46281,7 @@ scenarios:
     status: unit_only
     unit:
     - crates/mc-core/src/tick/mining_tests.rs
-    - crates/mc-core/src/block_drops_tests.rs
+    - crates/mc-block-drops/src/block_drops_tests.rs
     - crates/mc-core/src/block_drop_context_tests.rs
     - crates/mc-core/src/block_tools_tests.rs
 - id: pw:villagers.lightning_to_witch/native_linux/creative/overworld/peaceful/2/slow_reader_backpressure/steady/op_3
@@ -46743,7 +46743,7 @@ scenarios:
     status: unit_only
     unit:
     - crates/mc-core/src/tick/mining_tests.rs
-    - crates/mc-core/src/block_drops_tests.rs
+    - crates/mc-block-drops/src/block_drops_tests.rs
     - crates/mc-core/src/block_drop_context_tests.rs
     - crates/mc-core/src/block_tools_tests.rs
 - id: pw:crafting.enchanting_offers/native_linux/adventure/overworld/normal/N8/malformed_or_stale_packet/hot_backup_during_action/op_1
@@ -48616,7 +48616,7 @@ scenarios:
     unit:
     - crates/mc-core/src/falling_tests.rs
     - crates/mc-core/src/tick/mining_tests.rs
-    - crates/mc-core/src/block_drops_tests.rs
+    - crates/mc-block-drops/src/block_drops_tests.rs
     - crates/mc-core/src/block_drop_context_tests.rs
 - id: pw:block_place.door/protocol_bot/creative/the_end/hard/1/slow_reader_backpressure/steady/op_2
   cell: block_place.door/protocol_bot/creative/the_end/hard/1/slow_reader_backpressure/steady/op_2
@@ -52590,7 +52590,7 @@ scenarios:
     - playable-32-two-client-earned-torch-block-edit
     unit:
     - crates/mc-core/src/tick/mining_tests.rs
-    - crates/mc-core/src/block_drops_tests.rs
+    - crates/mc-block-drops/src/block_drops_tests.rs
     - crates/mc-core/src/block_drop_context_tests.rs
     - crates/mc-core/src/block_tools_tests.rs
 - id: bl:block_break.tool_tier_required/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0
@@ -52631,7 +52631,7 @@ scenarios:
     - java-v2-p5-parity
     unit:
     - crates/mc-core/src/tick/mining_tests.rs
-    - crates/mc-core/src/block_drops_tests.rs
+    - crates/mc-block-drops/src/block_drops_tests.rs
     - crates/mc-core/src/block_drop_context_tests.rs
     - crates/mc-core/src/block_tools_tests.rs
 - id: bl:block_break.wrong_tool_no_drop/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0
@@ -52665,7 +52665,7 @@ scenarios:
     - playable-02-natural-wood-to-tool
     unit:
     - crates/mc-core/src/tick/mining_tests.rs
-    - crates/mc-core/src/block_drops_tests.rs
+    - crates/mc-block-drops/src/block_drops_tests.rs
     - crates/mc-core/src/block_drop_context_tests.rs
     - crates/mc-core/src/block_tools_tests.rs
 - id: bl:block_break.silk_touch/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0
@@ -52698,7 +52698,7 @@ scenarios:
     unit:
     - crates/mc-core/src/enchantments_tests.rs
     - crates/mc-core/src/tick/mining_tests.rs
-    - crates/mc-core/src/block_drops_tests.rs
+    - crates/mc-block-drops/src/block_drops_tests.rs
     - crates/mc-core/src/block_drop_context_tests.rs
 - id: bl:block_break.shulker_keeps_contents/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0
   cell: block_break.shulker_keeps_contents/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0
@@ -52731,7 +52731,7 @@ scenarios:
     unit:
     - crates/mc-core/src/shulker_tests.rs
     - crates/mc-core/src/tick/mining_tests.rs
-    - crates/mc-core/src/block_drops_tests.rs
+    - crates/mc-block-drops/src/block_drops_tests.rs
     - crates/mc-core/src/block_drop_context_tests.rs
 - id: bl:block_break.support_cascade/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0
   cell: block_break.support_cascade/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0
@@ -52763,7 +52763,7 @@ scenarios:
     unit:
     - crates/mc-core/src/placement_tests.rs
     - crates/mc-core/src/tick/mining_tests.rs
-    - crates/mc-core/src/block_drops_tests.rs
+    - crates/mc-block-drops/src/block_drops_tests.rs
     - crates/mc-core/src/block_drop_context_tests.rs
 - id: bl:block_break.ice_to_water/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0
   cell: block_break.ice_to_water/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0
@@ -52794,7 +52794,7 @@ scenarios:
     status: unit_only
     unit:
     - crates/mc-core/src/tick/mining_tests.rs
-    - crates/mc-core/src/block_drops_tests.rs
+    - crates/mc-block-drops/src/block_drops_tests.rs
     - crates/mc-core/src/block_drop_context_tests.rs
     - crates/mc-core/src/block_tools_tests.rs
 - id: bl:block_break.leaves_shears/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0
@@ -52829,7 +52829,7 @@ scenarios:
     unit:
     - crates/mc-core/src/leaves_tests.rs
     - crates/mc-core/src/tick/mining_tests.rs
-    - crates/mc-core/src/block_drops_tests.rs
+    - crates/mc-block-drops/src/block_drops_tests.rs
     - crates/mc-core/src/block_drop_context_tests.rs
 - id: bl:block_break.unbreakable/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0
   cell: block_break.unbreakable/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0
@@ -52860,7 +52860,7 @@ scenarios:
     status: unit_only
     unit:
     - crates/mc-core/src/tick/mining_tests.rs
-    - crates/mc-core/src/block_drops_tests.rs
+    - crates/mc-block-drops/src/block_drops_tests.rs
     - crates/mc-core/src/block_drop_context_tests.rs
     - crates/mc-core/src/block_tools_tests.rs
 - id: bl:block_break.ore_xp/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0
@@ -52892,7 +52892,7 @@ scenarios:
     status: unit_only
     unit:
     - crates/mc-core/src/tick/mining_tests.rs
-    - crates/mc-core/src/block_drops_tests.rs
+    - crates/mc-block-drops/src/block_drops_tests.rs
     - crates/mc-core/src/block_drop_context_tests.rs
     - crates/mc-core/src/block_tools_tests.rs
 - id: bl:block_break.spawner_xp/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0
@@ -52925,7 +52925,7 @@ scenarios:
     unit:
     - crates/mc-core/src/monster_spawner_tests.rs
     - crates/mc-core/src/tick/mining_tests.rs
-    - crates/mc-core/src/block_drops_tests.rs
+    - crates/mc-block-drops/src/block_drops_tests.rs
     - crates/mc-core/src/block_drop_context_tests.rs
 - id: bl:block_break.waterlogged_break/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0
   cell: block_break.waterlogged_break/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0
@@ -52957,7 +52957,7 @@ scenarios:
     unit:
     - crates/mc-core/src/fluids_tests.rs
     - crates/mc-core/src/tick/mining_tests.rs
-    - crates/mc-core/src/block_drops_tests.rs
+    - crates/mc-block-drops/src/block_drops_tests.rs
     - crates/mc-core/src/block_drop_context_tests.rs
 - id: bl:block_break.infested_block/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0
   cell: block_break.infested_block/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0
@@ -52988,7 +52988,7 @@ scenarios:
     status: unit_only
     unit:
     - crates/mc-core/src/tick/mining_tests.rs
-    - crates/mc-core/src/block_drops_tests.rs
+    - crates/mc-block-drops/src/block_drops_tests.rs
     - crates/mc-core/src/block_drop_context_tests.rs
     - crates/mc-core/src/block_tools_tests.rs
 - id: bl:block_break.mining_speed_modifiers/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0
@@ -53022,7 +53022,7 @@ scenarios:
     - crates/mc-core/src/effects_tests.rs
     - crates/mc-core/src/enchantments_tests.rs
     - crates/mc-core/src/tick/mining_tests.rs
-    - crates/mc-core/src/block_drops_tests.rs
+    - crates/mc-block-drops/src/block_drops_tests.rs
 - id: bl:block_break.tool_durability_on_break/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0
   cell: block_break.tool_durability_on_break/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0
   origin: baseline
@@ -53053,7 +53053,7 @@ scenarios:
     status: unit_only
     unit:
     - crates/mc-core/src/tick/mining_tests.rs
-    - crates/mc-core/src/block_drops_tests.rs
+    - crates/mc-block-drops/src/block_drops_tests.rs
     - crates/mc-core/src/block_drop_context_tests.rs
     - crates/mc-core/src/block_tools_tests.rs
 - id: bl:block_place.full_block/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0
@@ -72849,7 +72849,7 @@ scenarios:
     - survival
     unit:
     - crates/mc-core/src/tick/mining_tests.rs
-    - crates/mc-core/src/block_drops_tests.rs
+    - crates/mc-block-drops/src/block_drops_tests.rs
     - crates/mc-core/src/block_drop_context_tests.rs
     - crates/mc-core/src/block_tools_tests.rs
 - id: tr.dupe.destroy_during_interaction:block_break.tool_tier_required/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0
@@ -72892,7 +72892,7 @@ scenarios:
     - java-v2-p5-parity
     unit:
     - crates/mc-core/src/tick/mining_tests.rs
-    - crates/mc-core/src/block_drops_tests.rs
+    - crates/mc-block-drops/src/block_drops_tests.rs
     - crates/mc-core/src/block_drop_context_tests.rs
     - crates/mc-core/src/block_tools_tests.rs
 - id: tr.dupe.restart_after_interaction:block_break.tool_tier_required/native_linux/survival/overworld/normal/1/normal/clean_restart_mid_action/non_op_0
@@ -72935,7 +72935,7 @@ scenarios:
     - survival
     unit:
     - crates/mc-core/src/tick/mining_tests.rs
-    - crates/mc-core/src/block_drops_tests.rs
+    - crates/mc-block-drops/src/block_drops_tests.rs
     - crates/mc-core/src/block_drop_context_tests.rs
     - crates/mc-core/src/block_tools_tests.rs
 - id: tr.dupe.two_players_take_same_tick:block_break.container_spill/protocol_bot/survival/overworld/normal/2/normal/steady/non_op_0
@@ -72974,7 +72974,7 @@ scenarios:
     status: unit_only
     unit:
     - crates/mc-core/src/tick/mining_tests.rs
-    - crates/mc-core/src/block_drops_tests.rs
+    - crates/mc-block-drops/src/block_drops_tests.rs
     - crates/mc-core/src/block_drop_context_tests.rs
     - crates/mc-core/src/block_tools_tests.rs
 - id: tr.dupe.destroy_during_interaction:block_break.container_spill/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0
@@ -73009,7 +73009,7 @@ scenarios:
     status: unit_only
     unit:
     - crates/mc-core/src/tick/mining_tests.rs
-    - crates/mc-core/src/block_drops_tests.rs
+    - crates/mc-block-drops/src/block_drops_tests.rs
     - crates/mc-core/src/block_drop_context_tests.rs
     - crates/mc-core/src/block_tools_tests.rs
 - id: tr.dupe.restart_after_interaction:block_break.container_spill/native_linux/survival/overworld/normal/1/normal/clean_restart_mid_action/non_op_0
@@ -73045,7 +73045,7 @@ scenarios:
     status: unit_only
     unit:
     - crates/mc-core/src/tick/mining_tests.rs
-    - crates/mc-core/src/block_drops_tests.rs
+    - crates/mc-block-drops/src/block_drops_tests.rs
     - crates/mc-core/src/block_drop_context_tests.rs
     - crates/mc-core/src/block_tools_tests.rs
 - id: tr.dupe.two_players_take_same_tick:block_break.shulker_keeps_contents/protocol_bot/survival/overworld/normal/2/normal/steady/non_op_0
@@ -73085,7 +73085,7 @@ scenarios:
     unit:
     - crates/mc-core/src/shulker_tests.rs
     - crates/mc-core/src/tick/mining_tests.rs
-    - crates/mc-core/src/block_drops_tests.rs
+    - crates/mc-block-drops/src/block_drops_tests.rs
     - crates/mc-core/src/block_drop_context_tests.rs
 - id: tr.dupe.destroy_during_interaction:block_break.shulker_keeps_contents/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0
   cell: block_break.shulker_keeps_contents/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0
@@ -73120,7 +73120,7 @@ scenarios:
     unit:
     - crates/mc-core/src/shulker_tests.rs
     - crates/mc-core/src/tick/mining_tests.rs
-    - crates/mc-core/src/block_drops_tests.rs
+    - crates/mc-block-drops/src/block_drops_tests.rs
     - crates/mc-core/src/block_drop_context_tests.rs
 - id: tr.dupe.restart_after_interaction:block_break.shulker_keeps_contents/native_linux/survival/overworld/normal/1/normal/clean_restart_mid_action/non_op_0
   cell: block_break.shulker_keeps_contents/native_linux/survival/overworld/normal/1/normal/clean_restart_mid_action/non_op_0
@@ -73156,7 +73156,7 @@ scenarios:
     unit:
     - crates/mc-core/src/shulker_tests.rs
     - crates/mc-core/src/tick/mining_tests.rs
-    - crates/mc-core/src/block_drops_tests.rs
+    - crates/mc-block-drops/src/block_drops_tests.rs
     - crates/mc-core/src/block_drop_context_tests.rs
 - id: tr.dupe.two_players_take_same_tick:block_break.tool_durability_on_break/protocol_bot/survival/overworld/normal/2/normal/steady/non_op_0
   cell: block_break.tool_durability_on_break/protocol_bot/survival/overworld/normal/2/normal/steady/non_op_0
@@ -73194,7 +73194,7 @@ scenarios:
     status: unit_only
     unit:
     - crates/mc-core/src/tick/mining_tests.rs
-    - crates/mc-core/src/block_drops_tests.rs
+    - crates/mc-block-drops/src/block_drops_tests.rs
     - crates/mc-core/src/block_drop_context_tests.rs
     - crates/mc-core/src/block_tools_tests.rs
 - id: tr.dupe.destroy_during_interaction:block_break.tool_durability_on_break/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0
@@ -73229,7 +73229,7 @@ scenarios:
     status: unit_only
     unit:
     - crates/mc-core/src/tick/mining_tests.rs
-    - crates/mc-core/src/block_drops_tests.rs
+    - crates/mc-block-drops/src/block_drops_tests.rs
     - crates/mc-core/src/block_drop_context_tests.rs
     - crates/mc-core/src/block_tools_tests.rs
 - id: tr.dupe.restart_after_interaction:block_break.tool_durability_on_break/native_linux/survival/overworld/normal/1/normal/clean_restart_mid_action/non_op_0
@@ -73265,7 +73265,7 @@ scenarios:
     status: unit_only
     unit:
     - crates/mc-core/src/tick/mining_tests.rs
-    - crates/mc-core/src/block_drops_tests.rs
+    - crates/mc-block-drops/src/block_drops_tests.rs
     - crates/mc-core/src/block_drop_context_tests.rs
     - crates/mc-core/src/block_tools_tests.rs
 - id: tr.dupe.two_players_take_same_tick:block_interact.jukebox/protocol_bot/survival/overworld/normal/2/normal/steady/non_op_0
@@ -83057,7 +83057,7 @@ scenarios:
     - survival
     unit:
     - crates/mc-core/src/tick/mining_tests.rs
-    - crates/mc-core/src/block_drops_tests.rs
+    - crates/mc-block-drops/src/block_drops_tests.rs
     - crates/mc-core/src/block_drop_context_tests.rs
     - crates/mc-core/src/block_tools_tests.rs
 - id: tr.multiplayer_x_same_block:block_break.tool_tier_required/vanilla_java_26_1_2/survival/overworld/normal/N8/normal/steady/non_op_0
@@ -83103,7 +83103,7 @@ scenarios:
     - survival
     unit:
     - crates/mc-core/src/tick/mining_tests.rs
-    - crates/mc-core/src/block_drops_tests.rs
+    - crates/mc-block-drops/src/block_drops_tests.rs
     - crates/mc-core/src/block_drop_context_tests.rs
     - crates/mc-core/src/block_tools_tests.rs
 - id: tr.multiplayer_x_same_block:block_place.full_block/native_linux/survival/overworld/normal/2/normal/steady/non_op_0

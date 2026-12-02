@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 mc-data = { path = "../mc-data" }
+mc-block-drops = { path = "../mc-block-drops" }
 mc-blueprint = { path = "../mc-blueprint" }
 mc-entity-motion = { path = "../mc-entity-motion" }
 mc-books = { path = "../mc-books" }

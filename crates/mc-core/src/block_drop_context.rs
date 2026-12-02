@@ -153,8 +153,8 @@ pub(crate) fn explosion_drops(
         return Ok(drops);
     }
     let entity = capture(state, pos, block)?;
-    crate::block_drops::explosion_drops(
-        &crate::block_drops::BlockDropRules {
+    mc_block_drops::explosion_drops(
+        &mc_block_drops::BlockDropRules {
             blocks: &state.registry.blocks,
             loot: &state.registry.loot,
             mining: &state.registry.mining,
@@ -165,6 +165,7 @@ pub(crate) fn explosion_drops(
         entity.as_ref(),
         radius,
     )
+    .map_err(crate::CoreError::from)
 }
 
 pub(crate) fn retains_contents(drops: &[mc_data::ItemStack]) -> bool {
@@ -189,8 +190,8 @@ pub(crate) fn roll(
         return Ok(drops);
     }
     let entity = capture(state, pos, block)?;
-    crate::block_drops::block_drops(
-        &crate::block_drops::BlockDropRules {
+    mc_block_drops::block_drops(
+        &mc_block_drops::BlockDropRules {
             blocks: &state.registry.blocks,
             loot: &state.registry.loot,
             mining: &state.registry.mining,
@@ -202,6 +203,7 @@ pub(crate) fn roll(
         entity.as_ref(),
         this_entity,
     )
+    .map_err(crate::CoreError::from)
 }
 
 pub(crate) fn player_drops(

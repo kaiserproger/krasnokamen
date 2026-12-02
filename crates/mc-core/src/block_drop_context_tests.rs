@@ -239,6 +239,12 @@ fn shulker_break_pickup_and_accepted_or_rejected_clicks_publish_one_custody_imag
 fn corrupt_block_entity_break_quarantines_without_writes_debit_or_custody_loss() {
     let mut scalar = Vec::new();
     mc_nbt::write_network_value(&mut scalar, &Tag::String("invalid root".into())).unwrap();
+    let mut bad_components = Vec::new();
+    mc_nbt::write_network(
+        &mut bad_components,
+        &Tag::Compound(vec![("components".into(), Tag::Int(1))]),
+    )
+    .unwrap();
     for (raw, expected) in [
         (vec![10], None),
         (
@@ -251,6 +257,10 @@ fn corrupt_block_entity_break_quarantines_without_writes_debit_or_custody_loss()
                 "storage: block loot: corrupt block entity NBT: non-Compound type 0x8 used where a Compound is required",
             ),
         ),
+        (
+            bad_components,
+            Some("storage: block loot block entity: components must be a compound"),
+        ),
     ] {
         let (mut state, actor, pos, current) = setup();
         state.world.set_opaque_block_entity(pos, Some(raw.clone()));
@@ -260,7 +270,7 @@ fn corrupt_block_entity_break_quarantines_without_writes_debit_or_custody_loss()
         };
         let snapshot = state.world.chunk(chunk_pos).unwrap().clone();
         let inventory = state.players[&actor].inventory.slots.clone();
-        let error = capture(&state, pos, current).unwrap_err();
+        let error = roll(&state, pos, current, &ItemStack::EMPTY, 1, true).unwrap_err();
         assert!(matches!(error, crate::CoreError::Storage(_)));
         let reason = error.to_string();
         if let Some(expected) = expected {

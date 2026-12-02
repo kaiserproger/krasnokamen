@@ -18,7 +18,6 @@ mod beacon;
 mod beacon_tests;
 pub mod bees;
 mod block_drop_context;
-pub mod block_drops;
 mod block_entity_defaults;
 pub mod block_log;
 pub mod block_ticks;

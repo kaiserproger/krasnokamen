@@ -478,6 +478,12 @@ sampler, neighbour-write and loot settlement, and hatch entity registration
 stay in core, as do the TickState and scheduled-fluid tests. The crate is in
 `split_crates`.
 
+**`mc-block-drops`:** Vanilla block loot, tool eligibility and block-break
+experience move below core with the two pure loot tests. Core retains block
+entity capture and custody, tick settlement, and command reporting. Loot
+failures keep their `storage: ` diagnostics at the core boundary. The crate
+is in `split_crates`; the core module cycle ceiling drops from 172 to 171.
+
 **Build effect.** An edit inside a lower crate still rebuilds every crate above
 it (`mc-core`, then the server), so the server edit loop changes only by the
 lines that left `mc-core`; the crate's own test loop (`cargo test -p

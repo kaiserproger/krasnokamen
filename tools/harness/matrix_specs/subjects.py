@@ -74,7 +74,7 @@ domain("movement", ["core:tick/input/movement.rs", "core:contact_hazards.rs"], [
 ])
 
 # ---------------------------------------------------------------- block break
-domain("block_break", ["core:tick/mining.rs", "core:block_drops.rs", "core:block_drop_context.rs", "core:block_tools.rs"], ["break_block", "read_world_state"], [
+domain("block_break", ["core:tick/mining.rs", "crates/mc-block-drops/src/lib.rs", "core:block_drop_context.rs", "core:block_tools.rs"], ["break_block", "read_world_state"], [
     ("instant_break", "break flowers, torches, crops, saplings by hand", "breaks in one tick (hardness 0); item drops", {}),
     ("tool_tier_required", "mine stone/iron/diamond/obsidian ore with wood..netherite pickaxes", "drops only with sufficient tier; break time follows hardness/tool speed", {"custody": True}),
     ("wrong_tool_no_drop", "break stone by hand", "slow break, no drop", {}),
