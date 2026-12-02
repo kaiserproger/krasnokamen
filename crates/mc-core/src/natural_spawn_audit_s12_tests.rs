@@ -723,13 +723,12 @@ fn whole_pass_fixtures_fence_asymmetric_chunk_admission() {
     assert!(expected.spawn_census.eligible.contains(&(-5, 1)));
     fence_active_chunks(&mut actual);
     fence_active_chunks(&mut expected);
-    assert!(actual.world.is_active(-5, 1));
-    assert!(expected.world.is_active(-5, 1));
-    assert_eq!(active_spawn_cells(&actual), active_spawn_cells(&expected));
-
     census(&mut actual, &players);
     old_census(&mut expected, &players);
     assert_eq!(actual.spawn_census.eligible, expected.spawn_census.eligible);
+    assert!(actual.world.is_active(-5, 1));
+    assert!(expected.world.is_active(-5, 1));
+    assert_eq!(active_spawn_cells(&actual), active_spawn_cells(&expected));
 }
 
 #[test]
