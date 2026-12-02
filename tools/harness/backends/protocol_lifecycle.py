@@ -24,6 +24,7 @@ Repo evidence used (never memory):
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -531,6 +532,12 @@ seed = {self.seed}
             "same_config": str(self.config_path),
             "same_binary": str(self.binary),
         }
+        frozen_checkpoint = snapshot / "world" / "native" / "state.redb"
+        if frozen_checkpoint.is_file():
+            with frozen_checkpoint.open("rb") as handle:
+                proof["checkpoint_sha256_before_restart"] = hashlib.file_digest(
+                    handle, "sha256"
+                ).hexdigest()
         proof_path = snapshot / "proof.json"
         proof_path.write_text(json.dumps(proof, indent=2) + "\n")
         self.log_path.parent.mkdir(parents=True, exist_ok=True)

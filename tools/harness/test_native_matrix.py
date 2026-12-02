@@ -273,6 +273,33 @@ class NativeMatrixTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, 'server_log_error'):
                     health.verify_log()
 
+    def test_health_accepts_only_receipted_sigkill_allocator_repair(self):
+        baseline = {'latest_tick': 10, 'source_skipped_ticks_total': 0,
+                    'instance_started_unix_ns': 42}
+        repair = ('2026-12-02T01:15:19.275960Z ERROR mc_core::core: redb repaired the native store '
+                  '(unclean stop or damaged commit); it may have rolled back to an earlier commit. '
+                  'WAL replay restores what the journal still covers; a repair after a clean stop '
+                  'points at the disk repairs=1')
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / 'server.log'
+            prefix = 'INFO before crash\n'
+            log.write_text(prefix + repair + '\n')
+            host = SimpleNamespace(running=True, _process=object(), log_path=log)
+            with patch.object(native_matrix.HealthInterval, '_snapshot', return_value=baseline):
+                health = native_matrix.HealthInterval(host)
+            with self.assertRaisesRegex(RuntimeError, 'server_log_error.*redb repaired'):
+                health.verify_log()
+            self.assertEqual(health.allow_redb_repair_after_sigkill(len(prefix)), repair)
+            self.assertEqual(health.log_error(log.read_text()), None)
+            health.verify_log()
+
+            for unhealthy in (repair + '\n' + repair, repair + '\nERROR plugin failure',
+                              repair.replace('repairs=1', 'repairs=2')):
+                log.write_text(prefix + unhealthy + '\n')
+                with self.subTest(unhealthy=unhealthy):
+                    with self.assertRaisesRegex(RuntimeError, 'server_log_error'):
+                        health.verify_log()
+
     def test_bad_health_prevents_restart(self):
         from unittest.mock import Mock
 

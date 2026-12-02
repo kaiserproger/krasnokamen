@@ -6,6 +6,9 @@ severity = "blocker"
 status = "open"
 repro = "client"
 source = "Persistence: NativeHealthFullWave scene/20261129T185736-native-matrix-_oizzpn1/result.json, matrix row ac0095c8f169e8bb, server.log:41 and crashes/549044e07d26470d8259d6446754041d/proof.json; candidate 1ec8c55f9608. The repair report allows possible rollback; this run does not establish that a committed record was lost."
-repro_check = "Run the pinned native-matrix profile with --client native --windowed --only-id tr.dupe.kill9_between_click_and_checkpoint:containers.chest/native_linux/survival/overworld/normal/1/normal/crash_kill9_wal_replay/non_op_0. The native client transfers through a chest, the old server exits -9 (published prefix 252), and the next server opens the same world and logs ERROR mc_core::core: redb repaired the native store ... repairs=1 before its listener is ready. Inspect the retained crash copy and replay separately from the tick-health oracle."
-regression = []
+repro_check = "No committed chest transaction was lost. redb 3.1.0 normally rebuilds allocator state after SIGKILL because Database::drop cannot write its quick-repair table; this is distinct from its 0.3-progress rollback of a checksum-failing commit. In the narrow replay the frozen pre-repair state.redb SHA-256 equals the pre-click checkpoint, WAL replay runs, and holder XOR, withdrawal, reopen and final conservation all pass. The generic no-ERROR oracle incorrectly treated this fenced expected repair as data loss. Control with only oracle-fix.patch reversed: receipts/PersistenceSigkillRepair/control-scene/20261202T012418-native-matrix-rj8br9cd, red only at server_no_error_or_panic while every custody assertion remained green. Restored candidate: receipts/PersistenceSigkillRepair/scene/20261202T012207-native-matrix-_fthbbds, green; the actual redb ERROR remains in server.log and is explicitly receipted as fenced_redb_repair_after_sigkill."
+regression = [
+    "cargo:mc-world:native::checkpoint::drill_tests::abrupt_stop_at_every_checkpoint_stage_never_mixes_domains",
+    "harness:native-matrix:26.3.tr.dupe.kill9_between_click_and_checkpoint:containers.chest/native_linux/survival/overworld/normal/1/normal/crash_kill9_wal_replay/non_op_0",
+]
 failing_first = "reported"

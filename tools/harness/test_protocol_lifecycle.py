@@ -129,6 +129,7 @@ class LifecycleGuardTests(unittest.TestCase):
                     "new_pid": 13,
                     "old_exit": -9,
                     "published_prefix_before_kill": 9,
+                    "checkpoint_sha256_before_restart": "d80b9c7b10fa4c1ac1dd4f77d291901fbb0d7fa9ca20cf0a4187b33455299a6e",
                     "crash_snapshot_dir": str(snapshot),
                     "log_offset_after_kill": len(b"checkpoint committed tick=7\n"),
                     "mutation_tick_bounds": None,
