@@ -1,0 +1,165 @@
+diff --git a/crates/mc-world/src/native.rs b/crates/mc-world/src/native.rs
+index 96cbcde43..91deac2e0 100644
+--- a/crates/mc-world/src/native.rs
++++ b/crates/mc-world/src/native.rs
+@@ -191,6 +191,23 @@ pub(crate) fn database_builder(cache_bytes: usize) -> redb::Builder {
+     builder
+ }
+ 
++/// Begin a native write with its recovery policy owned here. Every durable
++/// commit persists redb's allocator state through a two-phase quick-repair
++/// commit, so a routine SIGKILL reopen does not rebuild or select another root.
++/// Unpublished conversion batches keep their explicit non-durable policy.
++pub(crate) fn begin_write(
++    database: &Database,
++    durability: Durability,
++) -> Result<redb::WriteTransaction, NativeError> {
++    let quick_repair = !matches!(durability, Durability::None);
++    let mut transaction = db(database.begin_write())?;
++    db(transaction.set_durability(durability))?;
++    if quick_repair {
++        transaction.set_quick_repair(true);
++    }
++    Ok(transaction)
++}
++
+ /// A bounded off-thread snapshot, borrowed from the existing world owner.
+ /// `base` must come from this world's source resolver, not from the live view.
+ pub struct NativeChunkSnapshot<'a> {
+@@ -607,8 +624,7 @@ impl NativeStore {
+         // Immutable instance identity: random, written once, never derived from
+         // the world seed or the build (Books R4-P3).
+         let store_uuid = *uuid::Uuid::new_v4().as_bytes();
+-        let mut transaction = db(database.begin_write())?;
+-        db(transaction.set_durability(Durability::Immediate))?;
++        let transaction = begin_write(&database, Durability::Immediate)?;
+         {
+             let mut header = db(transaction.open_table(HEADER))?;
+             db(header.insert("identity", identity.as_slice()))?;
+@@ -765,8 +781,7 @@ impl NativeStore {
+         }
+         let bytes = codec::baseline(chunk, blocks, items)?;
+         let key = chunk_key(dimension, chunk.pos);
+-        let mut transaction = db(self.database.begin_write())?;
+-        db(transaction.set_durability(durability))?;
++        let transaction = begin_write(&self.database, durability)?;
+         checkpoint::check_write_geometry(&transaction, dimension, chunk)?;
+         {
+             let mut imported = db(transaction.open_table(IMPORTED))?;
+@@ -838,8 +853,7 @@ impl NativeStore {
+         items: &ItemRegistry,
+         mode: SnapshotCommit,
+     ) -> Result<usize, NativeError> {
+-        let mut transaction = db(self.database.begin_write())?;
+-        db(transaction.set_durability(Durability::Immediate))?;
++        let transaction = begin_write(&self.database, Durability::Immediate)?;
+         let floor = checkpoint::checkpoint_floor(&transaction)?;
+         let written = write_snapshots(&transaction, snapshots, blocks, items, mode, floor, None)?;
+         let entities_written = state::write(&transaction, entities, floor)?;
+@@ -859,8 +873,7 @@ impl NativeStore {
+         blocks: &BlockRegistry,
+         items: &ItemRegistry,
+     ) -> Result<u64, NativeError> {
+-        let mut transaction = db(self.database.begin_write())?;
+-        db(transaction.set_durability(Durability::Immediate))?;
++        let transaction = begin_write(&self.database, Durability::Immediate)?;
+         let floor = checkpoint::checkpoint_floor(&transaction)?;
+         let key = chunk_key(dimension, base.pos);
+         let previous = {
+diff --git a/crates/mc-world/src/native/block_log.rs b/crates/mc-world/src/native/block_log.rs
+index 1f27f674f..1b1073efb 100644
+--- a/crates/mc-world/src/native/block_log.rs
++++ b/crates/mc-world/src/native/block_log.rs
+@@ -18,8 +18,7 @@ impl NativeStore {
+         rows: &[(Vec<u8>, Vec<u8>)],
+         prune: &[(Vec<u8>, Vec<u8>)],
+     ) -> Result<(), NativeError> {
+-        let mut tx = db(self.database.begin_write())?;
+-        db(tx.set_durability(redb::Durability::Immediate))?;
++        let tx = super::begin_write(&self.database, redb::Durability::Immediate)?;
+         {
+             let mut table = db(tx.open_table(BLOCK_LOG))?;
+             for (key, value) in rows {
+diff --git a/crates/mc-world/src/native/checkpoint.rs b/crates/mc-world/src/native/checkpoint.rs
+index a9c75849f..57844c6b7 100644
+--- a/crates/mc-world/src/native/checkpoint.rs
++++ b/crates/mc-world/src/native/checkpoint.rs
+@@ -804,8 +804,7 @@ impl NativeStore {
+         to: &NativeGenerationContract,
+     ) -> Result<(), NativeError> {
+         let database = db(super::database_builder(super::DB_CACHE_BYTES).open(path))?;
+-        let mut tx = db(database.begin_write())?;
+-        db(tx.set_durability(redb::Durability::Immediate))?;
++        let tx = super::begin_write(&database, redb::Durability::Immediate)?;
+         {
+             let mut header = db(tx.open_table(super::HEADER))?;
+             if db(header.get("identity"))?.is_none_or(|v| v.value() != from.identity) {
+@@ -862,8 +861,7 @@ impl NativeStore {
+             ));
+         }
+         let bytes = encode(record)?;
+-        let mut tx = db(self.database.begin_write())?;
+-        db(tx.set_durability(redb::Durability::Immediate))?;
++        let tx = super::begin_write(&self.database, redb::Durability::Immediate)?;
+         {
+             let mut global = db(tx.open_table(GLOBAL))?;
+             if db(global.get("checkpoint"))?.is_some() {
+@@ -1012,8 +1010,7 @@ impl NativeStore {
+             ));
+         }
+         let mut manifest = validate_globals(image.globals, image.tick, &self.identity)?;
+-        let mut tx = db(self.database.begin_write())?;
+-        db(tx.set_durability(redb::Durability::Immediate))?;
++        let tx = super::begin_write(&self.database, redb::Durability::Immediate)?;
+         let mut released = BTreeSet::new();
+         {
+             let mut global = db(tx.open_table(GLOBAL))?;
+@@ -1213,8 +1210,7 @@ impl NativeStore {
+         blocks: &BlockRegistry,
+         items: &ItemRegistry,
+     ) -> Result<(), NativeError> {
+-        let mut tx = db(self.database.begin_write())?;
+-        db(tx.set_durability(redb::Durability::Immediate))?;
++        let tx = super::begin_write(&self.database, redb::Durability::Immediate)?;
+         let mut seen = BTreeSet::new();
+         for chunk in chunks {
+             check_write_geometry(&tx, dimension, chunk)?;
+diff --git a/crates/mc-world/src/native/maintenance.rs b/crates/mc-world/src/native/maintenance.rs
+index 522c1211e..437ee1fd0 100644
+--- a/crates/mc-world/src/native/maintenance.rs
++++ b/crates/mc-world/src/native/maintenance.rs
+@@ -192,8 +192,7 @@ impl NativeStore {
+             return Ok(report);
+         }
+         for batch in doomed.chunks(BATCH) {
+-            let mut transaction = db(self.database.begin_write())?;
+-            db(transaction.set_durability(redb::Durability::Immediate))?;
++            let transaction = super::begin_write(&self.database, redb::Durability::Immediate)?;
+             {
+                 let mut imported = db(transaction.open_table(IMPORTED))?;
+                 let mut metadata = db(transaction.open_table(METADATA))?;
+@@ -252,8 +251,8 @@ impl NativeStore {
+                 }
+                 let Some(last) = last else { break };
+                 if !batch.is_empty() {
+-                    let mut transaction = db(self.database.begin_write())?;
+-                    db(transaction.set_durability(redb::Durability::Immediate))?;
++                    let transaction =
++                        super::begin_write(&self.database, redb::Durability::Immediate)?;
+                     {
+                         let mut rows = db(transaction.open_table(table))?;
+                         for (key, value) in &batch {
+diff --git a/crates/mc-world/src/native/state.rs b/crates/mc-world/src/native/state.rs
+index bc8822a35..1de377b74 100644
+--- a/crates/mc-world/src/native/state.rs
++++ b/crates/mc-world/src/native/state.rs
+@@ -273,8 +273,7 @@ impl NativeStore {
+             ));
+         }
+         let metadata = codec::encode(&metadata)?;
+-        let mut transaction = db(self.database.begin_write())?;
+-        db(transaction.set_durability(redb::Durability::Immediate))?;
++        let transaction = super::begin_write(&self.database, redb::Durability::Immediate)?;
+         let mut identities = std::collections::BTreeSet::new();
+         let mut tombstones = Vec::new();
+         for entity in snapshots {

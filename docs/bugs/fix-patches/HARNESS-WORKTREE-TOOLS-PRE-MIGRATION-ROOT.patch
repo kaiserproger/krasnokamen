@@ -1,0 +1,22 @@
+diff --git a/tools/dev/wtlib.py b/tools/dev/wtlib.py
+index 6323574c2..ca9e117be 100644
+--- a/tools/dev/wtlib.py
++++ b/tools/dev/wtlib.py
+@@ -17,7 +17,16 @@ import tempfile
+ import time
+ from pathlib import Path
+ 
+-WORK = Path("/run/media/kaiserroman/games/solaris-work")
++def _checkout_work_root() -> Path:
++    result = subprocess.run(
++        ["git", "-C", str(Path(__file__).resolve().parent), "rev-parse",
++         "--path-format=absolute", "--git-common-dir"],
++        check=True, capture_output=True, text=True,
++    )
++    return Path(result.stdout.strip()).resolve().parent.parent
++
++
++WORK = _checkout_work_root()
+ REPOS = {
+     "core": WORK / "solaris",
+     "client": WORK / "solaris-client",
