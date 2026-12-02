@@ -1,0 +1,105 @@
+{
+  "id": "PERSISTENCE-NATIVE-STORE-REPAIR-AFTER-SIGKILL",
+  "verdict": "promoted",
+  "fix_commit": "patch:c8c653821ce9eca097267f30503e4c71a79d2713bf2a941655bd3a13aac9fe99",
+  "fix_commit_full": "patch:c8c653821ce9eca097267f30503e4c71a79d2713bf2a941655bd3a13aac9fe99",
+  "promoted_at": "2026-12-02T08:01:12+00:00",
+  "tree_head": "158ec444b76cf817f971c18e6cd7ec9f8c86c3e7",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "65642f4d6d39c0b06aba738721353b7ffa0998e71db3a81aee3147bb1b97bf29",
+  "control_tree_head": "158ec444b76cf817f971c18e6cd7ec9f8c86c3e7",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "c8c653821ce9eca097267f30503e4c71a79d2713bf2a941655bd3a13aac9fe99",
+  "reversed_files": [
+    "crates/mc-world/src/native.rs",
+    "crates/mc-world/src/native/block_log.rs",
+    "crates/mc-world/src/native/checkpoint.rs",
+    "crates/mc-world/src/native/maintenance.rs",
+    "crates/mc-world/src/native/state.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-world:native::checkpoint::drill_tests::abrupt_stop_at_every_checkpoint_stage_never_mixes_domains": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-world/src/native/checkpoint_drill_tests.rs",
+        "line": 178,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "cargo:mc-world:native::checkpoint::drill_tests::damaged_primary_must_not_select_an_older_same_tick_commit": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-world/src/native/checkpoint_drill_tests.rs",
+        "line": 282,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "harness:native-matrix:26.3.tr.dupe.kill9_between_click_and_checkpoint:containers.chest/native_linux/survival/overworld/normal/1/normal/crash_kill9_wal_replay/non_op_0": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run native-matrix --client native --windowed --only-id tr.dupe.kill9_between_click_and_checkpoint:containers.chest/native_linux/survival/overworld/normal/1/normal/crash_kill9_wal_replay/non_op_0 --server-bin /run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/pins/158ec444b76c-65642f4d-server-x86_64-unknown-linux-gnu-incr/krasnokamen --plugins-dir /run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/siblings/solaris-default-plugins exited 1; see /run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/PersistenceSigkillRepair/.analysis/validation/20261202T075827-ledger-promote-6lmaihn0/regressions-client-6.log",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/PersistenceSigkillRepair/.analysis/validation/20261202T075827-ledger-promote-6lmaihn0/client-artifacts/20261202T080000-native-matrix-wwek1t6a/result.json"
+    },
+    "python:tools.harness.test_protocol_lifecycle:LifecycleGuardTests.test_kill9_restart_sends_sigkill_and_requires_minus9": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "restored": {
+    "cargo:mc-world:native::checkpoint::drill_tests::abrupt_stop_at_every_checkpoint_stage_never_mixes_domains": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-world:native::checkpoint::drill_tests::damaged_primary_must_not_select_an_older_same_tick_commit": {
+      "state": "green",
+      "detail": ""
+    },
+    "harness:native-matrix:26.3.tr.dupe.kill9_between_click_and_checkpoint:containers.chest/native_linux/survival/overworld/normal/1/normal/crash_kill9_wal_replay/non_op_0": {
+      "state": "green",
+      "detail": "",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/PersistenceSigkillRepair/.analysis/validation/20261202T075827-ledger-promote-6lmaihn0/client-artifacts/20261202T080048-native-matrix-uxwb0p70/result.json"
+    },
+    "python:tools.harness.test_protocol_lifecycle:LifecycleGuardTests.test_kill9_restart_sends_sigkill_and_requires_minus9": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/PersistenceSigkillRepair/final-green/20261202T075407-native-matrix-_h819ilb/result.json",
+    "tree_head": "158ec444b76cf817f971c18e6cd7ec9f8c86c3e7",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "dcacad71a0149f6a4671418ca6055ed3d7339c8ee2af63e119b36943c1e462ba",
+    "covers": [
+      "harness:native-matrix:26.3.tr.dupe.kill9_between_click_and_checkpoint:containers.chest/native_linux/survival/overworld/normal/1/normal/crash_kill9_wal_replay/non_op_0"
+    ],
+    "profile": "native-matrix"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-world"
+    ],
+    "tests": {
+      "baseline": 1302,
+      "after": 1302,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/PersistenceSigkillRepair/.analysis/validation/20261202T075827-ledger-promote-6lmaihn0"
+}
