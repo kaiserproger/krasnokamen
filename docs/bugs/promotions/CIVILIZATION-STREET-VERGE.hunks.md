@@ -42,14 +42,24 @@ A real reversed-tree run was then made here: this patch reversed on `a57a56706e`
 (`wt/D123Civ-ctl-verge/.analysis/validation/20261124T113936-settlement-map-qa-oali0iw_`,
 tree dirty, diff sha `5123419dcb6f`).
 
-So the scene does not discriminate: with the verge excluded from the walk the funded Mine
-is still admitted at the same lot, because the wall spans one road column at the storage's
-z while the street grid reaches every frontage column around it. The unit test that made
-this a defect uses `street_plateau`: every lot column except one is stone to the sky, so the
-only frontage is the one behind the wall. A client fixture would have to reproduce that
-plateau *and* its one open lot, which this scene does not.
+The previous scene let the Mine route around the wall through the street grid. It did not
+reproduce the Cargo fixture's `street_plateau`: the registered Cargo check leaves only the
+requested workshop footprint open and cuts off the next road crossing at its loaded edge.
+The old candidate and control are historical observations, not proof for the corrected scene.
 
-Consequence: the row stays `open`. The candidate receipt `20261124T035325` is real client
-evidence that the behaviour is present on this tree (Mine admitted, status page
-`Active projects: 1/8`, wall intact), but a gate that cannot go red on a reversal is not a
-check (docs/bugs/README.md rule 4, Main 2026-11-24).
+## Corrected live fixture — red/green not yet recorded
+
+`settlement-map-qa --scenario verge` now leaves only the Mine footprint at bell-relative
+`x = 3..13, z = 8..18` and puts the three-wide, three-high road wall at `z = 5`. The
+24-block claim ends before the next crossing, as the loaded chunks do in the Cargo fixture;
+the road edge at `(1, 14)` can only be reached from the plaza via a verge. Stone starts at
+standing level on every other lot column and extends above the claim, so there is no other
+lot or levelable hill. Funding storage is on the plaza side of the obstruction.
+
+Both arms visit Construction → Status. The reverted arm must reach
+`verge_project_admitted_on_the_status_page` with no Mine card at the target origin and
+no cobblestone in the target floor. The restored arm must show an active Mine card at that
+origin and new Mine foundation blocks there (`verge_lot_worked`). The gate reads all
+nine wall blocks in both arms and requires each to remain stone (`verge_obstacle_stands`).
+The `verge_connected` verdict requires all three assertions. A setup failure is not a red
+control. Keep the row open until `ledger promote` has real red/green receipts.

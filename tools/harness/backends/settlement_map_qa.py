@@ -20,6 +20,8 @@ import sys
 import time
 import uuid
 import zipfile
+from collections.abc import Iterator
+from itertools import groupby
 from pathlib import Path
 from typing import Any, Callable
 
@@ -318,9 +320,13 @@ def layout_cell(anchor: list[int], x: int, z: int) -> str:
     return "lot"
 
 
+# The verge fixture uses the Cargo test's anchor-relative wall and Mine footprint.
+# Radius 24 replaces that test's loaded-chunk boundary: the next road crossing is at 27.
+_VERGE_RADIUS = 24
+_VERGE_LOT = (3, 8, 13, 18)  # min x/z, max x/z; west-facing Mine's road edge is (1, 14)
+VERGE_ASSERTIONS = ("verge_obstacle_stands", "verge_project_admitted_on_the_status_page",
+                    "verge_lot_worked")
 # Assertions the `--scenario selected-card` run must record true for its verdict.
-# Assertions the `--scenario verge` run must record true for its verdict.
-VERGE_ASSERTIONS = ("verge_project_admitted_on_the_status_page", "verge_obstacle_stands")
 SELECTED_CARD_ASSERTIONS = ("map_features_house_and_site", "selected_card_site_only",
                             "selected_card_back_returns_map", "selected_card_building_only")
 # The `--scenario bell-hub` run's assertions: the client targeted the anchor bell and its own screen
@@ -456,7 +462,8 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
                 return _verge_script(probe, artifact, steps, client, args)
             finally:
                 checks = probe.report["assertions"]
-                ok = all(checks.get(name) is True for name in VERGE_ASSERTIONS)
+                observed = [checks.get(name) for name in VERGE_ASSERTIONS]
+                ok = False if False in observed else True if all(observed) else None
                 published = {"verge_connected": ok, "all": ok}
                 probe.report["verdicts"] = published
                 ctx.client_evidence["verdicts"] = published
@@ -1348,17 +1355,73 @@ def _bell_script(probe: ProbeSteps, artifact: Path, _steps: list[dict[str, Any]]
         gui.close()
 
 
+def _verge_wall(anchor: list[int]) -> tuple[int, int, int, int, int, int]:
+    x, y, z = anchor
+    return (x - 1, y, z + 5, x + 1, y + 2, z + 5)
+
+
+def _verge_terrain(anchor: list[int]) -> Iterator[str]:
+    """Flat pad, stone plateau on every lot column except the one Mine footprint, and road wall."""
+    from .buildings_qa_consts import _chunked_fills
+
+    x, y, z = anchor
+    radius = _VERGE_RADIUS
+    top = y + radius + 1  # Above the claim, not a hill the builder can level.
+    yield from _chunked_fills(x - radius, y - 2, z - radius, x + radius, y - 1, z + radius,
+                              "minecraft:stone")
+    yield from _chunked_fills(x - radius, y, z - radius, x + radius, top, z + radius, "minecraft:air")
+
+    left, near, right, far = _VERGE_LOT
+    span = range(-radius, radius + 1)
+
+    def stone_rows(dx: int) -> tuple[int, ...]:
+        return tuple(dz for dz in span if layout_cell(anchor, x + dx, z + dz) == "lot"
+                     and not (left <= dx <= right and near <= dz <= far))
+
+    # Coalesce adjacent columns with the same row mask, then consecutive rows into fills.
+    for rows, columns in groupby(span, key=stone_rows):
+        first_x = next(columns)
+        last_x = max(columns, default=first_x)
+        for _, run in groupby(enumerate(rows), key=lambda row: row[1] - row[0]):
+            first_z = next(run)[1]
+            last_z = max((dz for _, dz in run), default=first_z)
+            yield from _chunked_fills(x + first_x, y, z + first_z, x + last_x, top, z + last_z,
+                                      "minecraft:stone")
+    yield from _chunked_fills(*_verge_wall(anchor), "minecraft:stone")
+
+
+def _verge_floor(probe: ProbeSteps, anchor: list[int]) -> dict[tuple[int, int], str]:
+    """The client's view of the only Mine floor, before and after the order."""
+    x, y, z = anchor
+    left, near, right, far = _VERGE_LOT
+    count = (right - left + 1) * (far - near + 1)
+    scan = probe.call("minecraft_scan_blocks", {
+        "min_x": x + left, "max_x": x + right, "min_y": y - 1, "max_y": y - 1,
+        "min_z": z + near, "max_z": z + far, "max_blocks": count,
+    })
+    floor = {(block["x"], block["z"]): block["block_id"] for block in scan["blocks"]}
+    if len(floor) != count or scan.get("next_offset") is not None:
+        raise RuntimeError(f"verge Mine floor observation incomplete: {len(floor)}/{count}")
+    return floor
+
+
+def _verge_mine_lore(probe: ProbeSteps, slots: list[dict[str, Any]], mine_name: str) -> list[str]:
+    from .buildings_qa_probe import _text_plain
+
+    # A queued Mine also appears in the status summary and order book. Only an admitted
+    # project has its own level/phase icon with placement coordinates in its lore.
+    for slot in slots:
+        if str(slot.get("name", "")).startswith(f"{mine_name} L1 · "):
+            components = probe.call("minecraft_read_item_components",
+                                    {"source": "container", "slot": slot["slot"]})["components"]
+            return [_text_plain(line).strip() for line in components.get("minecraft:lore", [])]
+    return []
+
+
 def _verge_script(probe: ProbeSteps, artifact: Path, _steps: list[dict[str, Any]], client: str,
                   args: argparse.Namespace) -> list[str]:
-    """`--scenario verge` (CIVILIZATION-STREET-VERGE): one legally fronting lot stays usable when a
-    stone wall spans its street's road band and only the walkable verge is free.
-
-    The fixture buries every other lot column to the sky (as the unit test's `street_plateau` does,
-    so a low hill the builder would level cannot count), keeps the storage's own eleven-block lot
-    square open, funds a Mine and walls its street at the storage's z. The fix routes the site's
-    frontage over the verge, so the order is admitted; without it the frontage is hidden, no site is
-    offered, and the Status page lists nothing. The wall must still stand afterwards."""
-    from .buildings_qa import _chunked_fills
+    """Admit and work the only Mine lot via a shoulder without clearing its road obstacle."""
+    from .buildings_qa_probe import _read
 
     size = tuple(map(int, args.size.split("x")))
     scene_shot.resize_window(probe.client.p4_window, size)
@@ -1379,23 +1442,20 @@ def _verge_script(probe: ProbeSteps, artifact: Path, _steps: list[dict[str, Any]
         me = probe.observe(wait_for_play=True)["player"]
         x, z = (math.floor(float(me[axis])) for axis in ("x", "z"))
         y = 201
-        probe.fixture(f"tp @s {x + .5} {y} {z - 2.0}")
-        for command in _chunked_fills(x - 64, y - 2, z - 64, x + 64, y - 2, z + 64, "minecraft:dirt"):
-            probe.fixture(command)
-        for command in _chunked_fills(x - 64, y - 1, z - 64, x + 64, y - 1, z + 64, "minecraft:grass_block"):
-            probe.fixture(command)
-        for command in _chunked_fills(x - 64, y, z - 64, x + 64, y + 40, z + 64, "minecraft:air"):
+        anchor = [x, y, z]
+        for command in _verge_terrain(anchor):
             probe.fixture(command)
         probe.fixture(f"tp @s {x + .5} {y} {z + .5}")
         probe.wait(lambda state: all(state.get("player", {}).get(axis) == expected
                                      for axis, expected in (("x", x + .5), ("y", y), ("z", z + .5))),
                    "fixture_founder_at_anchor", timeout_seconds=30)
         probe.fixture("gamemode survival @s")
-        _command(probe, f"settlement create {NAME} {RADIUS}", f"Founded {NAME}")
+        _command(probe, f"settlement create {NAME} {_VERGE_RADIUS}", f"Founded {NAME}")
+        _command(probe, f"settlement info {NAME}", f"anchor=[{x}, {y}, {z}]")
         probe.fixture(f"setblock {x} {y} {z} minecraft:bell")
-        chest = [x + 20, y, z + 20]
+        chest = [x - 3, y, z - 3]
         probe.fixture(f"setblock {chest[0]} {chest[1]} {chest[2]} minecraft:chest")
-        _command(probe, f"settlement building certify storage {x + 19} {y - 1} {z + 19} {x + 21} {y + 2} {z + 21}",
+        _command(probe, f"settlement building certify storage {x - 4} {y - 1} {z - 4} {x - 2} {y + 2} {z - 2}",
                  "Certified storage #")
         taken: set[str] = set()
         candidates: list[dict[str, Any]] = []
@@ -1409,42 +1469,32 @@ def _verge_script(probe: ProbeSteps, artifact: Path, _steps: list[dict[str, Any]
             return bool(candidates)
 
         for index in range(3):
-            probe.fixture(f"summon minecraft:villager {x + 5.5 + index} {y} {z + 5.5}")
+            probe.fixture(f"summon minecraft:villager {x + index + .5} {y} {z + 3.5}")
             probe.wait(arrived, f"fixture_villager_{index}_received", timeout_seconds=30)
             worker = str(candidates[0]["entity_uuid"])
             taken.add(worker)
             probe.fixture(f"settlement bind {NAME} {worker}")
-        # Every lot column but the storage's own eleven-block square is stone to the sky, so the
-        # planner's only legal lot is the one the storage already stands in.
-        # Lot bands are |signed| 3..13: world offsets 3..13 and 15..25 (and their negative-period
-        # twins); offset 2 and 26 are verges and stay walkable.
-        target = (15, 25)
-        for x0 in (-25, -13, 3, 15):
-            for z0 in (-25, -13, 3, 15):
-                if (x0, z0) == target:
-                    continue
-                probe.fixture(f"fill {x + x0} {y + 1} {z + z0} {x + x0 + 10} {y + 40} {z + z0 + 10} "
-                              f"minecraft:stone")
-        # A stone wall spans the street's road band (offset 27..29) at the storage's z; the verge at
-        # offset 26 stays walkable, which is the route the fix must find.
-        wall = (x + 27, y + 1, z + 19, x + 29, y + 3, z + 19)
-        probe.fixture(f"fill {wall[0]} {wall[1]} {wall[2]} {wall[3]} {wall[4]} {wall[5]} minecraft:stone")
-        _fund_chest(probe, chest, "mine")
+        wall = _verge_wall(anchor)
+        floor_before = _verge_floor(probe, anchor)
+        probe.check("fixture_verge_lot_untouched", all(block == "minecraft:stone"
+                                                     for block in floor_before.values()))
         probe.fixture("settlement build mine")
-        # Admission is the product's own outcome line: an order that finds no site stays "waiting
-        # for a site", so the bounded wait refuses rather than counting a queued order as a pass.
-        deadline_ticks = 0
-        chat = ""
+        _fund_chest(probe, chest, "mine")
+        # A bounded admission window on both trees; still open Status if the order never starts,
+        # so the control reaches the row assertion rather than timing out in setup.
         started = False
-        while deadline_ticks <= 1200:
+        for _ in range(60):
             probe.call("minecraft_wait_ticks", {"ticks": 20})
             chat = "\n".join(str(line) for line in probe.observe().get("recent_chat", []))
             if re.search(r"Started mine construction", chat, re.IGNORECASE):
                 started = True
                 break
-            deadline_ticks += 20
-        probe.report.setdefault("verge", {})["admitted_chat"] = started
-        probe.report["verge"]["admission_chat"] = chat[-400:]
+        left, near, _, _ = _VERGE_LOT
+        origin = [x + left, y - 1, z + near]
+        evidence = probe.report["verge"] = {
+            "anchor": anchor, "radius": _VERGE_RADIUS, "wall": wall, "mine_origin": origin,
+            "admitted_chat": started, "admission_chat": chat[:400],
+        }
         probe.fixture(f"tp @s {x + .5} {y} {z - 2.0}")
         probe.wait(lambda state: all(state.get("player", {}).get(axis) == expected
                                      for axis, expected in (("x", x + .5), ("y", y), ("z", z - 2.0))),
@@ -1452,7 +1502,7 @@ def _verge_script(probe: ProbeSteps, artifact: Path, _steps: list[dict[str, Any]
         _enter_hub(probe, gui, [x, y, z], label(f"Settlement {NAME}", f"Поселение {NAME}"))
         _enter_dashboard(probe, gui, label("Management", "Управление"), label("Management", "Управление"))
         shot("verge-dashboard")
-        gui.slot_named(r"^Construction$", "dashboard Construction")
+        gui.slot_named(r"^Construction$|^Строительство$", "dashboard Construction")
 
         def blueprint_page(state: dict[str, Any]) -> bool:
             # The catalogue, not the dashboard it was opened from: the dashboard has no blueprint
@@ -1463,10 +1513,7 @@ def _verge_script(probe: ProbeSteps, artifact: Path, _steps: list[dict[str, Any]
                     and (state.get("container") or {}).get("slot_count") == 90
                     and any(label("House L1", "Дом L1") in name for name in names))
 
-        blueprints = probe.wait(blueprint_page, "verge_blueprints_GUI", timeout_seconds=30)
-        probe.report["verge"] = {"blueprint_slots": [str(row.get("name")) for row in
-                                                     (blueprints.get("container") or {}).get("slots", [])
-                                                     if row.get("name")][:16]}
+        probe.wait(blueprint_page, "verge_blueprints_GUI", timeout_seconds=30)
         gui.slot_named(r"^Status$|^Статус$", "blueprints Status")
 
         def project_page(state: dict[str, Any]) -> bool:
@@ -1475,19 +1522,32 @@ def _verge_script(probe: ProbeSteps, artifact: Path, _steps: list[dict[str, Any]
                      if row.get("name")]
             return ((state.get("screen") or {}).get("class") == CONTAINER
                     and (state.get("container") or {}).get("slot_count") == 90
-                    and any(label("Active projects", "Активные проекты") in name for name in names))
+                    and any(label("Active projects", "Активные стройки") in name for name in names))
 
         status = probe.wait(project_page, "verge_status_GUI", timeout_seconds=30)
-        names = [str(row.get("name")) for row in (status.get("container") or {}).get("slots", [])
-                 if row.get("name")]
-        probe.report["verge"]["status_names"] = names[:16]
+        slots = status["container"]["slots"]
+        lore = _verge_mine_lore(probe, slots, label("Mine", "Шахта"))
+        evidence["status_names"] = [str(row["name"]) for row in slots if row.get("name")][:16]
+        evidence["mine_card_lore"] = lore
         shot("verge-status")
-        text = "\n".join(names)
-        probe.check("verge_project_admitted_on_the_status_page",
-                    label("Mine", "Шахта") in text
-                    and not re.search(r"Active projects:\s*0\b|Активные проекты:\s*0\b", text))
-        wall_block = probe.call("minecraft_read_block", {"x": wall[0], "y": wall[1] + 1, "z": wall[2]})
-        probe.check("verge_obstacle_stands", wall_block.get("block_id") == "minecraft:stone")
+        admitted = " ".join(map(str, origin)) in lore
+
+        # Look for an actual Mine foundation block, not an assigned builder or queued order.
+        # The pre-order scan proves these cobblestone cells were absent in the fixture.
+        for sample in range(31 if admitted else 1):
+            if sample:
+                probe.call("minecraft_wait_ticks", {"ticks": 40})
+            worked = [at for at, block in _verge_floor(probe, anchor).items()
+                      if block == "minecraft:cobblestone" and block != floor_before[at]]
+            if worked:
+                break
+        evidence["worked_floor_columns"] = worked
+        stone = sum(_read(probe, (wx, wy, wall[2])).get("block_id") == "minecraft:stone"
+                    for wx in range(wall[0], wall[3] + 1) for wy in range(wall[1], wall[4] + 1))
+        evidence["wall_stone_blocks"] = stone
+        probe.check("verge_obstacle_stands", stone == 9)
+        probe.check("verge_project_admitted_on_the_status_page", admitted)
+        probe.check("verge_lot_worked", bool(worked))
         shot("verge-final")
         return []
     finally:

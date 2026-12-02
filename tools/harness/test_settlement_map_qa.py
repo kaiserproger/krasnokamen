@@ -3,6 +3,7 @@ import json
 import tempfile
 import unittest
 import zipfile
+from collections import deque
 from pathlib import Path
 from unittest.mock import Mock, call, patch
 
@@ -465,6 +466,69 @@ class LayoutMirrorTests(unittest.TestCase):
         self.assertEqual(gate.layout_cell(anchor, 30, 19), "wall")
         self.assertEqual(gate.layout_cell(anchor, -2, 5), "verge")
         self.assertEqual(gate.layout_cell(anchor, -5, 5), "lot")
+
+
+class VergeFixtureTests(unittest.TestCase):
+    anchor = [-39, 201, 73]
+
+    def setUp(self):
+        self.fills = []
+        for command in gate._verge_terrain(self.anchor):
+            _, *coords, block = command.split()
+            x0, y0, z0, x1, y1, z1 = map(int, coords)
+            self.assertLessEqual((x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1), 32_768, command)
+            self.fills.append(((x0, y0, z0, x1, y1, z1), block))
+
+    def block(self, dx, dy, dz):
+        x, y, z = (base + delta for base, delta in zip(self.anchor, (dx, dy, dz)))
+        for (x0, y0, z0, x1, y1, z1), block in reversed(self.fills):
+            if x0 <= x <= x1 and y0 <= y <= y1 and z0 <= z <= z1:
+                return block
+        return None
+
+    def test_every_lot_column_except_the_exact_mine_footprint_is_buried(self):
+        radius = gate._VERGE_RADIUS
+        ax, _, az = self.anchor
+        open_lot = set()
+        for dx in range(-radius, radius + 1):
+            for dz in range(-radius, radius + 1):
+                if dx * dx + dz * dz > radius * radius:
+                    continue
+                if gate.layout_cell(self.anchor, ax + dx, az + dz) != "lot":
+                    continue
+                if self.block(dx, 0, dz) == "minecraft:air":
+                    open_lot.add((dx, dz))
+                else:
+                    for dy in (0, 1, 8, radius + 1):
+                        self.assertEqual(self.block(dx, dy, dz), "minecraft:stone", (dx, dy, dz))
+        self.assertEqual(open_lot, {(dx, dz) for dx in range(3, 14) for dz in range(8, 19)})
+        self.assertTrue(all(self.block(dx, -1, dz) == "minecraft:stone" for dx, dz in open_lot))
+
+    def test_wall_cuts_the_only_frontage_unless_the_walk_can_use_the_verge(self):
+        ax, _, az = self.anchor
+
+        def walk(kinds):
+            reached = {(0, 0)}
+            queue = deque(reached)
+            while queue:
+                x, z = queue.popleft()
+                for dx, dz in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                    nx, nz = x + dx, z + dz
+                    if ((nx, nz) not in reached and nx * nx + nz * nz <= gate._VERGE_RADIUS ** 2
+                            and gate.layout_cell(self.anchor, ax + nx, az + nz) in kinds
+                            and self.block(nx, -1, nz) == "minecraft:stone"
+                            and self.block(nx, 0, nz) == self.block(nx, 1, nz) == "minecraft:air"):
+                        reached.add((nx, nz))
+                        queue.append((nx, nz))
+            return reached
+
+        for x in (-1, 0, 1):
+            for y in (0, 1, 2):
+                self.assertEqual(self.block(x, y, 5), "minecraft:stone")
+        old = walk({"road", "plaza"})
+        self.assertIn((1, 4), old)
+        self.assertTrue(old.isdisjoint((1, z) for z in range(8, 19)))
+        self.assertIn((1, 14), walk({"road", "plaza", "verge"}))
 
 
 class SelectedCardScenarioTests(unittest.TestCase):
