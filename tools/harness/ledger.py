@@ -895,6 +895,9 @@ def _run_harness(ctx, refs, tree):
     for command, group in grouped.items():
         _, profile, check, is_profile = group[0]
         command = list(command)
+        if profile == 'native-matrix':
+            command += ['--server-bin', str(binary),
+                        '--plugins-dir', str(sibling_root('plugins'))]
         if profile == 'loader-live':
             if loader_reason is not None:
                 results.update({ref: (UNRUNNABLE, loader_reason, None, None) for ref, *_ in group})

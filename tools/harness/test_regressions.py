@@ -2836,6 +2836,41 @@ class LedgerToolTests(unittest.TestCase):
                 os.close(fd)
         self.assertEqual([free(index) for index in range(1, ledger.CONTROL_POOL + 1)], [True] * ledger.CONTROL_POOL)
 
+    def test_native_matrix_control_command_binds_tree_server_and_plugins(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            server = root / 'server'
+            plugins = root / 'plugins'
+            row_id = ('tr.dupe.kill9_between_click_and_checkpoint:containers.chest/native_linux/survival/'
+                      'overworld/normal/1/normal/crash_kill9_wal_replay/non_op_0')
+            verdict = '26.3.' + row_id
+            ref = 'harness:native-matrix:' + verdict
+            receipt = RegressionLedgerTests._named_matrix_receipt()
+            receipt.update(status='passed', error=None)
+            receipt['details']['matrix']['rows'][0]['status'] = 'pass'
+            receipt['details']['verdicts'][verdict] = True
+            receipt['details']['failed_rows'] = []
+            receipt['details']['failure'] = None
+            ctx = profiles.ProfileContext(root)
+            commands = []
+            def release_server(ctx, profiles_module, tree=None):
+                ctx.client_evidence['regressions_server'] = {'sha256': 'abc'}
+                return server
+            def client_receipt(ctx, profiles_module, command, env, profile, check, is_profile, cwd=None):
+                commands.append(command)
+                return receipt, root / 'result.json'
+            with patch.object(regressions, '_release_server', release_server), \
+                    patch.object(regressions, '_client_receipt', client_receipt), \
+                    patch.object(ledger, 'tree_fingerprint', return_value={'head': 'h', 'sha256': 's'}), \
+                    patch.object(ledger, '_register_server'), \
+                    patch.dict(os.environ, {'KRASNOKAMEN_DEFAULT_PLUGINS_ROOT': str(plugins)}):
+                result = ledger.run_refs(ctx, [ref], root, True)
+            self.assertEqual(result[ref]['state'], ledger.GREEN)
+            command = commands[0]
+            self.assertEqual(command[command.index('--server-bin') + 1], str(server))
+            self.assertEqual(command[command.index('--plugins-dir') + 1], str(plugins))
+            self.assertEqual(command[command.index('--only-id') + 1], row_id)
+
     def test_client_refs_are_classified_from_their_receipts(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
