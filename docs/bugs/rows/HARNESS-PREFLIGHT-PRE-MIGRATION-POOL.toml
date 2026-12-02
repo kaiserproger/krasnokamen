@@ -14,8 +14,10 @@ regression = [
     "python:tools.dev.test_bytecheck:BytecheckTargetTests.test_uncached_real_main_uses_runtime_runner_for_precondition",
 ]
 failing_first = "reported"
+fix_commit = "6be88ac8a79fbc6b6cd9f5ca6e3c616fbaf697d8"
 repro_check = [
     "Control: restore exactly tools/harness/preflight.py, tools/dev/bytecheck.py and tools/dev/bytecheck_real.py from ca6c462420fa84d9b680bb63bf5f4b7017b74914 with git show; retain the current tests. The three Git blob hashes matched the overlaid bytes. All four registered unittest refs went red (seven assertion failures, no errors): mutable runtime and override slot binaries were accepted, both bytecheck builds selected the legacy outer target, and both accepted a foreign artifact.",
     "Restore: the same four refs passed. Preflight accepts the immutable copy from the runtime pool and no longer treats the outer root as a pool unless explicitly selected by KRASNOKAMEN_SLOT_TARGETS. Bytecheck pins from private runtime targets, never borrowing a shared slot or an inherited CARGO_TARGET_DIR, and rejects both direct foreign output and a library symlink that escapes the private target.",
     "Logs in the runtime worktree receipts/PoolGuardFix/: pool-guard-preimage.log (exit 1; assertions at test_preflight.py:59,80 and test_bytecheck.py:202,209) and pool-guard-focused-green.log (exit 0; all four refs plus seven WAL tests).",
+    "PoolGuardMistralReview found the uncached bytecheck_real.main fold/repair path still referencing deleted RUNNER. The added fifth ref drives that public main path and requires its first precondition command to use wtlib.MEM_RUN; Main's five-ref candidate check passed before commit.",
 ]
