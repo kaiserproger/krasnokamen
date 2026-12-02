@@ -12,7 +12,9 @@ from pathlib import Path
 import shutil
 import subprocess
 import tomllib
-from bytecheck import RUNNER, digest, provenance, vanilla_provenance, wal_lines
+
+import wtlib
+from bytecheck import _private_target, _target_artifact, digest, provenance, vanilla_provenance, wal_lines
 
 
 def hashes(root):
@@ -30,9 +32,9 @@ def input_hashes(run, world):
 def build(tree, out):
     source = provenance(tree)
     vanilla = vanilla_provenance(tree)
-    target = Path('/run/media/kaiserroman/games/solaris-work/targets') / ('CoreUnloadImpl-bytecheck-' + digest(str(tree).encode())[:16])
+    target = _private_target(tree)
     env = dict(os.environ, CARGO_TARGET_DIR=str(target))
-    cmd = [str(RUNNER), '-m', '6G', 'cargo', 'build', '-j', '1', '--manifest-path', str(tree / 'Cargo.toml'),
+    cmd = [str(wtlib.MEM_RUN), '-m', '6G', 'cargo', 'build', '-j', '1', '--manifest-path', str(tree / 'Cargo.toml'),
            '-p', 'mc-world-conversion', '-p', 'workspace-features', '--lib', '--message-format=json']
     with (out / 'compile.log').open('wb') as log:
         subprocess.run(cmd, cwd=tree, env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
@@ -52,10 +54,10 @@ def build(tree, out):
                     libraries[entry['target']['name']] = path
     helper = Path(__file__).with_suffix('.rs')
     pin = out / 'probe'
-    rustc = [str(RUNNER), '-m', '6G', 'rustc', '--edition=2024', '-C', 'debuginfo=line-tables-only',
+    rustc = [str(wtlib.MEM_RUN), '-m', '6G', 'rustc', '--edition=2024', '-C', 'debuginfo=line-tables-only',
              '-L', 'dependency=' + str(target / 'debug/deps'), str(helper), '-o', str(pin)]
     for name in ('mc_core', 'mc_world_conversion', 'mc_world', 'mc_nbt', 'serde_json'):
-        rustc.extend(['--extern', name + '=' + libraries[name]])
+        rustc.extend(['--extern', f'{name}={_target_artifact(target, libraries[name])}'])
     for path in sorted(native_paths):
         rustc.extend(['-L', path])
     with (out / 'link.log').open('wb') as log:
@@ -97,7 +99,7 @@ def consume(tree, out, snapshot, seed, pin, expected_refusal):
         shutil.copytree(snapshot / 'world', world)
         for path in [world, *world.rglob('*')]:
             path.chmod(path.stat().st_mode | 0o200)
-        cmd = [str(RUNNER), '-m', '6G', str(pin), mode, str(world), str(out), str(seed),
+        cmd = [str(wtlib.MEM_RUN), '-m', '6G', str(pin), mode, str(world), str(out), str(seed),
                str(tree / 'data/vanilla'), str(out / 'plugins')]
         with (out / (mode + '.log')).open('wb') as log:
             result = subprocess.run(cmd, cwd=tree, env=os.environ,
@@ -160,7 +162,7 @@ def main():
             base_out.mkdir()
             base_pin = build(base_tree, base_out)
             seed = tomllib.loads((snapshot / 'server.toml').read_text())['data']['seed']
-            preflight = [str(RUNNER), '-m', '6G', str(base_pin), 'fold', str(snapshot / 'world'),
+            preflight = [str(wtlib.MEM_RUN), '-m', '6G', str(base_pin), 'fold', str(snapshot / 'world'),
                          str(base_out), str(seed), str(base_tree / 'data/vanilla'), str(snapshot / 'plugins')]
             with (out / 'precondition.log').open('wb') as log:
                 result = subprocess.run(preflight, cwd=base_tree, env=os.environ,

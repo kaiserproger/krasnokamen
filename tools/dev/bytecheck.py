@@ -16,7 +16,11 @@ import shutil
 import struct
 import subprocess
 
-RUNNER = Path('/run/media/kaiserroman/games/solaris-work/solaris/tools/dev/mem-run.sh')
+if __package__:
+    from . import wtlib
+else:
+    import wtlib
+
 ARTIFACTS = ('A', 'B', 'C-live', 'C-offline', 'D-custody', 'D-crash', 'D-export')
 BINARIES = {}
 BUILDS = {}
@@ -58,17 +62,31 @@ def seed_snapshot(world):
     return files
 
 
+def _private_target(tree):
+    # The runner releases pooled slots when Cargo exits. Keep a private
+    # per-tree target on the same disk, independent of slot overrides.
+    target = wtlib.TARGETS.resolve() / ('CoreUnloadImpl-bytecheck-' + digest(str(tree).encode())[:16])
+    if target.is_symlink():
+        raise SystemExit(f'private bytecheck target must not be a symlink: {target}')
+    return target
+
+
+def _target_artifact(target, artifact):
+    path = Path(artifact).resolve()
+    if not path.is_relative_to(target) or path == target:
+        raise SystemExit(f'Cargo artifact outside private bytecheck target {target}: {path}')
+    return path
+
+
 def test(tree, out, crate, name):
     env = dict(os.environ, CORE_UNLOAD_OUT=str(out))
-    # Never use pooled output paths: their lease ends before cargo returns to
-    # this caller. A private per-tree target cannot be rebuilt by another lane.
-    target = Path('/run/media/kaiserroman/games/solaris-work/targets') / ('CoreUnloadImpl-bytecheck-' + digest(str(tree).encode())[:16])
+    target = _private_target(tree)
     env['CARGO_TARGET_DIR'] = str(target)
     built = tree not in BINARIES
     if built:
         source = provenance(tree)
         vanilla = vanilla_provenance(tree)
-        cmd = [str(RUNNER), '-m', BUILD_MEMORY, 'cargo', 'test', '-j', '1', '--manifest-path', str(tree / 'Cargo.toml'),
+        cmd = [str(wtlib.MEM_RUN), '-m', BUILD_MEMORY, 'cargo', 'test', '-j', '1', '--manifest-path', str(tree / 'Cargo.toml'),
                '-p', 'mc-core', '-p', 'mc-world-conversion', '--lib', '--no-run', '--message-format=json']
         with (out / 'compile.log').open('wb') as log:
             subprocess.run(cmd, cwd=tree, env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
@@ -81,20 +99,18 @@ def test(tree, out, crate, name):
             except json.JSONDecodeError:
                 continue
             if message.get('reason') == 'compiler-artifact' and message.get('executable'):
-                binaries[message['target']['name']] = message['executable']
+                binaries[message['target']['name']] = _target_artifact(target, message['executable'])
         if not {'mc_core', 'mc_world_conversion'} <= binaries.keys():
             raise SystemExit(f'missing test executables: {binaries}')
-        BINARIES[tree] = binaries
-        # Shared build slots can be reused by another agent between tests.
-        # Keep exactly the executables emitted by this compile.
         pins = out / 'binaries'
         pins.mkdir()
         build = dict(source=source, data_vanilla=vanilla, target_dir=str(target), binaries={})
-        for target_name, binary in BINARIES[tree].items():
+        for target_name, binary in binaries.items():
             pinned = pins / target_name
             shutil.copy2(binary, pinned)
-            BINARIES[tree][target_name] = str(pinned)
+            binaries[target_name] = str(pinned)
             build['binaries'][target_name] = dict(path=str(pinned), sha256=digest(pinned.read_bytes()))
+        BINARIES[tree] = binaries
         BUILDS[tree] = build
     (out / 'build.json').write_text(json.dumps(BUILDS[tree], indent=2) + '\n')
     if built:
@@ -102,7 +118,7 @@ def test(tree, out, crate, name):
         # Release this scratch target before another tree starts compiling.
         shutil.rmtree(target)
     binary = BINARIES[tree][crate.replace('-', '_')]
-    cmd = [str(RUNNER), '-m', '6G', binary, name, '--nocapture']
+    cmd = [str(wtlib.MEM_RUN), '-m', '6G', binary, name, '--nocapture']
     if name != 'persistence_byte_capture':
         cmd.append('--ignored')
     with (out / (name + '.log')).open('wb') as log:

@@ -11,7 +11,6 @@ from pathlib import Path
 
 from . import runtime
 
-_POOL = Path('/run/media/kaiserroman/games/solaris-work/targets')
 # Read-only client content under XDG_DATA_HOME/krasnokamen-client. Runs link these and
 # never copy anything else (settings, caches such as far-terrain, saved runs).
 CLIENT_CONTENT_DIRS = ('facts', 'assets', 'data', 'entities', 'resources', 'mojang')
@@ -91,10 +90,21 @@ _JAVA_MCP_PROFILES = {
 
 
 def _binary(name: str, value: str, evidence: dict, prefix: str) -> None:
+    from tools.dev import wtlib
+
     path = Path(value).expanduser().resolve()
     evidence[prefix + '_path'] = str(path)
-    if _POOL in path.parents and path.relative_to(_POOL).parts[0].startswith('slot-'):
-        raise ValueError(f'{name} points inside a pooled target: {path}; pin a copy outside targets/slot-*')
+    pools = [wtlib.TARGETS]
+    if override := os.environ.get('KRASNOKAMEN_SLOT_TARGETS'):
+        pools.append(Path(override))
+    # An override can add another mutable pool; it cannot make default slots safe.
+    for pool in pools:
+        try:
+            relative = path.relative_to(pool.resolve())
+        except ValueError:
+            continue
+        if relative.parts and relative.parts[0].startswith('slot-'):
+            raise ValueError(f'{name} points inside a pooled target: {path}; pin a copy outside targets/slot-*')
     if not path.is_file() or not os.access(path, os.X_OK):
         raise ValueError(f'{name} is missing or not executable: {path}; provide a pinned executable')
     with path.open('rb') as executable:

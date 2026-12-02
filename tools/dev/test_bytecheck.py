@@ -1,12 +1,18 @@
-"""WAL v3 framing and X1/X2/X3 classifier tests, not producer byte proofs."""
+"""Synthetic WAL classification and private Cargo target regressions."""
 import base64
 import copy
+import importlib
 import json
+import os
+from pathlib import Path
 import struct
+import sys
+import tempfile
 import unittest
 import zlib
+from unittest import mock
 
-from tools.dev import bytecheck
+from tools.dev import bytecheck, wtlib
 
 
 def frame(entries):
@@ -113,6 +119,118 @@ class WalClassificationTests(unittest.TestCase):
         struct.pack_into('<I', raw, 56, len(raw))
         with self.assertRaisesRegex(SystemExit, 'WAL frame length mismatch'):
             bytecheck.wal_lines(artifact(raw))
+
+
+class BytecheckTargetTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.pool = self.root / 'runtime' / 'targets'
+        self.tree = self.root / 'tree'
+        # bytecheck_real is a direct script and imports its bare sibling names.
+        with mock.patch.dict(sys.modules, {'bytecheck': bytecheck, 'wtlib': wtlib}):
+            self.real = importlib.import_module('tools.dev.bytecheck_real')
+        self.enterContext(mock.patch.object(wtlib, 'TARGETS', self.pool))
+        self.enterContext(mock.patch.dict(os.environ, {
+            'KRASNOKAMEN_SLOT_TARGETS': str(self.root / 'override pool'),
+            'CARGO_TARGET_DIR': str(self.root / 'inherited target'),
+        }))
+        for module in (bytecheck, self.real):
+            self.enterContext(mock.patch.object(module, 'provenance', return_value={}))
+            self.enterContext(mock.patch.object(module, 'vanilla_provenance', return_value={}))
+        for name in ('BINARIES', 'BUILDS'):
+            self.enterContext(mock.patch.object(bytecheck, name, {}))
+        # A pre-fix control must not remove anything on the actual legacy disk.
+        remove_tree = bytecheck.shutil.rmtree
+
+        def remove_fixture_target(target):
+            if target.is_relative_to(self.root):
+                remove_tree(target)
+
+        self.enterContext(mock.patch.object(bytecheck.shutil, 'rmtree', side_effect=remove_fixture_target))
+        self.enterContext(mock.patch.object(bytecheck.subprocess, 'run', side_effect=self._runner))
+        self.cargo_targets = []
+        self.foreign = False
+
+    def _runner(self, argv, *, env, stdout, **kwargs):
+        mode = argv[3]
+        if mode == 'cargo':
+            target = Path(env['CARGO_TARGET_DIR'])
+            self.cargo_targets.append(target)
+            products = self.pool / target.name / 'debug' / 'deps'
+            products.mkdir(parents=True, exist_ok=True)
+            real = argv[4] == 'build'
+            names = ('mc_core', 'mc_world_conversion')
+            if real:
+                names += ('mc_world', 'mc_nbt', 'serde_json')
+            for name in names:
+                artifact = products / (name + '.rlib' if real else name)
+                if self.foreign and name == 'mc_core':
+                    foreign = self.root / 'targets' / 'slot-a' / name
+                    foreign.parent.mkdir(parents=True, exist_ok=True)
+                    foreign.write_bytes(b'foreign artifact')
+                    if real:
+                        artifact.symlink_to(foreign)
+                    else:
+                        artifact = foreign
+                else:
+                    artifact.write_bytes(name.encode())
+                entry = dict(reason='compiler-artifact', target={'name': name})
+                if real:
+                    entry.update(profile={'debuginfo': 'line-tables-only'}, filenames=[str(artifact)])
+                else:
+                    entry['executable'] = str(artifact)
+                stdout.write(json.dumps(entry).encode() + b'\n')
+        elif mode == 'rustc':
+            inputs = (Path(value.split('=', 1)[1]) for flag, value in zip(argv, argv[1:]) if flag == '--extern')
+            Path(argv[argv.index('-o') + 1]).write_bytes(b' '.join(path.read_bytes() for path in inputs))
+        else:
+            stdout.write(Path(mode).read_bytes() + b'\ntest result: ok. 1 passed;\n')
+
+    def _pin(self, real):
+        out = self.root / ('real' if real else 'synthetic')
+        out.mkdir()
+        if real:
+            return self.real.build(self.tree, out)
+        bytecheck.test(self.tree, out, 'mc-core', 'persistence_byte_capture')
+        return out / 'binaries' / 'mc_core'
+
+    def test_both_oracles_pin_from_private_runtime_targets(self):
+        for real, expected in ((False, b'mc_core'),
+                               (True, b'mc_core mc_world_conversion mc_world mc_nbt serde_json')):
+            with self.subTest(real=real):
+                self.assertEqual(self._pin(real).read_bytes(), expected)
+                self.assertEqual(self.cargo_targets[-1].parent, self.pool)
+                self.assertFalse(self.cargo_targets[-1].name.startswith('slot-'))
+
+    def test_both_oracles_refuse_foreign_cargo_artifacts(self):
+        self.foreign = True
+        for real in (False, True):
+            with self.subTest(real=real):
+                with self.assertRaisesRegex(SystemExit, 'Cargo artifact outside private bytecheck target'):
+                    self._pin(real)
+
+    def test_uncached_real_main_uses_runtime_runner_for_precondition(self):
+        retained = self.root / 'retained'
+        (retained / 'world').mkdir(parents=True)
+        (retained / 'plugins').mkdir()
+        (retained / 'server.toml').write_text('[data]\nseed = 1\n')
+        base_pin = self.root / 'base-pin'
+        base_pin.write_bytes(b'pin')
+        calls = []
+        class StopAfterPrecondition(Exception):
+            pass
+        def stop(argv, **kwargs):
+            calls.append(argv)
+            raise StopAfterPrecondition
+        argv = ['bytecheck_real.py', str(self.tree), str(self.tree), str(retained),
+                '--out', str(self.root / 'out')]
+        with mock.patch.object(self.real, 'build', return_value=base_pin), \
+                mock.patch.object(self.real.subprocess, 'run', side_effect=stop), \
+                mock.patch.object(sys, 'argv', argv):
+            with self.assertRaises(StopAfterPrecondition):
+                self.real.main()
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][0], str(wtlib.MEM_RUN))
 
 
 if __name__ == '__main__':

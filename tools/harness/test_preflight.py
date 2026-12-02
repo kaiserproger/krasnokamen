@@ -1,10 +1,14 @@
 """Regression checks for pre-launch refusal and failure receipts."""
+import hashlib
 import json
 import os
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
+
+from tools.dev import wtlib
 
 from . import __main__ as cli, profiles, runtime
 
@@ -32,19 +36,49 @@ class PreflightTests(unittest.TestCase):
             self.assertIn('invalid scene step', receipt['error'])
             self.assertEqual(receipt['details']['failure']['phase'], 'preflight')
 
+    def _executable(self, path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b'#!/bin/sh\n')
+        path.chmod(0o755)
+        return path
+
     def test_pooled_binary_is_refused_even_through_symlink(self):
         from . import preflight
         with tempfile.TemporaryDirectory() as tmp:
-            pool = Path(tmp) / 'targets'
-            binary = pool / 'slot-a' / 'binary'
-            binary.parent.mkdir(parents=True)
-            binary.write_text('#!/bin/sh\n')
-            binary.chmod(0o755)
-            link = Path(tmp) / 'pinned'
+            root = Path(tmp).resolve()
+            pool = root / 'runtime' / 'targets'
+            binary = self._executable(pool / 'slot-a' / 'release' / 'server')
+            link = root / 'pinned'
             link.symlink_to(binary)
-            with mock.patch.object(preflight, '_POOL', pool):
+            pin = root / 'runtime' / 'pins' / 'server'
+            pin.parent.mkdir()
+            shutil.copy2(binary, pin)
+            legacy = self._executable(root / 'targets' / 'slot-a' / 'release' / 'server')
+            with mock.patch.object(wtlib, 'TARGETS', pool), \
+                    mock.patch.dict(os.environ, {'KRASNOKAMEN_SLOT_TARGETS': ''}):
                 with self.assertRaisesRegex(ValueError, 'pooled target'):
                     preflight._binary('KRASNOKAMEN_SERVER_BINARY', str(link), {}, 'server_binary')
+                for accepted in (pin, legacy):
+                    evidence = {}
+                    preflight._binary('KRASNOKAMEN_SERVER_BINARY', str(accepted), evidence, 'server_binary')
+                    self.assertEqual(evidence['server_binary_path'], str(accepted))
+                    self.assertEqual(evidence['server_binary_sha256'], hashlib.sha256(binary.read_bytes()).hexdigest())
+
+    def test_explicit_pool_override_also_refuses_mutable_binaries(self):
+        from . import preflight
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pool = root / 'runtime' / 'targets'
+            override = root / 'targets'
+            alias = root / 'pool alias'
+            alias.symlink_to(override, target_is_directory=True)
+            with mock.patch.object(wtlib, 'TARGETS', pool), \
+                    mock.patch.dict(os.environ, {'KRASNOKAMEN_SLOT_TARGETS': str(alias)}):
+                for directory in (override, pool):
+                    with self.subTest(pool=directory):
+                        binary = self._executable(directory / 'slot-b' / 'release' / 'server')
+                        with self.assertRaisesRegex(ValueError, 'pooled target'):
+                            preflight._binary('KRASNOKAMEN_SERVER_BINARY', str(binary), {}, 'server_binary')
 
     def test_headless_root_links_template_and_restores_environment(self):
         from . import preflight
