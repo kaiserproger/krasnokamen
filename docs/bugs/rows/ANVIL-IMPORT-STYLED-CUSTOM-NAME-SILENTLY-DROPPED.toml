@@ -17,11 +17,18 @@ The defect is the same missing representation as ENTITY-STYLED-CUSTOM-NAME-REFUS
 with untagged string-or-struct serde); this row records the import path's silent loss with its own
 reproducer.
 
-The 2026-11-26 design review returned amend. This candidate reads the whole component into
-the appearance; the checkpoint then emits it rather than dropping it. Evidence:
-receipts/StyledNames/LEDGER.md."""
+The original reader fix is dd24526d35de8412587626a0f532537b979423a3. Its
+preimage stores plain strings, while the current appearance uses Name. Commit
+b6e111900af1432743a718756f3397bdacd04e4c later reversed that reader and
+664f0f723a79001df3c469e06963d898dfc85b03 restored it; the latter is not an
+independent original fix and must not be used as its control provenance.
+The provisional patch hand-ports the original string-only behavior to the retained
+Name API with Name::plain; its preimage is adapted, not byte-identical to Git.
+It still requires a red control and green restore before promotion.
+See receipts/StyledNames/LEDGER.md for historical evidence."""
 regression = ["cargo:mc-core:core::capture::tests::an_imported_styled_custom_name_is_not_dropped"]
-fix_commit = "664f0f723a79001df3c469e06963d898dfc85b03"
+proving_assertions = { "cargo:mc-core:core::capture::tests::an_imported_styled_custom_name_is_not_dropped" = "crates/mc-core/src/core/capture_tests.rs:35" }
+fix_commit = "patch:c037b8d75d1690feef68ce4c6804dc3ff7704cac0b2dae1e661fd02fc8bc10e7"
 repro_check = """Read a vanilla entity whose CustomName is {text:"Bessie",color:"red"}.
 The string-only reader drops the entire name ("a compound CustomName must be read, not dropped",
 exit 101). The registered check passes with the reader fix. See receipts/StyledNames/LEDGER.md."""
