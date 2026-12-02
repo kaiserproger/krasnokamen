@@ -677,6 +677,49 @@ fn observer(state: &mut TickState) {
         .set_pos(slot, [number as f64 + 0.5, 250.0, 0.5]);
 }
 
+// Join ticks admit ready chunks asynchronously. Finish the same simulation
+// demand in each fixture before comparing two spawn implementations.
+fn fence_active_chunks(state: &mut TickState) {
+    let wanted = state.world.active_positions().map(|pos| (pos, 0)).collect();
+    state.world.ensure_blocking(&wanted);
+    state.world.refresh_active_clock(state.tick);
+}
+
+fn active_spawn_cells(state: &TickState) -> rustc_hash::FxHashSet<(i32, i32)> {
+    (-8..=8)
+        .flat_map(|x| (-8..=8).map(move |z| (x, z)))
+        .filter(|&(x, z)| state.world.is_active(x, z))
+        .collect()
+}
+
+#[test]
+fn whole_pass_fixtures_fence_asymmetric_chunk_admission() {
+    let mut actual = fixture();
+    let mut expected = fixture();
+    let extra = mc_world::ChunkPos { x: -5, z: 1 };
+    let wanted = [(extra, 0)].into_iter().collect();
+    expected.world.ensure_blocking(&wanted);
+    let mut demand: rustc_hash::FxHashSet<_> =
+        crate::world::chunks_in_radius(mc_world::ChunkPos { x: 0, z: 0 }, 4)
+            .into_iter()
+            .collect();
+    demand.insert(extra);
+    actual.world.set_active_chunks(demand.clone(), actual.tick);
+    expected.world.set_active_chunks(demand, expected.tick);
+    assert!(!actual.world.is_active(-5, 1));
+    assert!(expected.world.is_active(-5, 1));
+    fence_active_chunks(&mut actual);
+    fence_active_chunks(&mut expected);
+    assert!(actual.world.is_active(-5, 1));
+    assert!(expected.world.is_active(-5, 1));
+    assert_eq!(active_spawn_cells(&actual), active_spawn_cells(&expected));
+
+    let players = [[1.5, 250.0, 0.5]];
+    census(&mut actual, &players);
+    old_census(&mut expected, &players);
+    assert_eq!(actual.spawn_census.eligible, expected.spawn_census.eligible);
+}
+
 #[test]
 fn whole_pass_matches_old_spawn_output_and_cadence() {
     for observer_count in [0, 1, 3] {
@@ -691,7 +734,13 @@ fn whole_pass_matches_old_spawn_output_and_cadence() {
                 state
                     .gamerules
                     .insert("spawn_mobs".into(), enabled.to_string());
+                fence_active_chunks(state);
             }
+            assert_eq!(
+                active_spawn_cells(&actual),
+                active_spawn_cells(&expected),
+                "fixture active sets before spawn passes"
+            );
             let mut births = 0;
             for tick in (399..=528).chain([800]) {
                 actual.tick = tick;
