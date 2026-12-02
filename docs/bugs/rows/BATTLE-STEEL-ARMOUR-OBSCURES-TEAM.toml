@@ -8,4 +8,14 @@ source = "Owner-played A1 GO-17c-A live Horizon take: the player avatar is visib
 repro = "manual"
 regression = []
 failing_first = "reported"
-repro_check = "D123BattleD source survey, 2026-11-24: no team-colour lever exists to switch on. The client draws the armour item and its texture; there is no per-faction tint, dyed armour or team marker in mc-core/mc-data/mc-edge (no `team_colour`/`tint` on the entity view; the battle tables carry faction ids only). Making steel armour read as red vs blue therefore needs a rendering decision (faction-tinted armour item or an overlay/marker), an owner call on which accent, a client change, and the live front/rear gate from the source line — so it stays open for the client sweep and cannot be closed by a source-only change."
+repro_check = [
+    "D123BattleD source survey, 2026-11-24: no team-colour lever exists to switch on. The client draws the armour item and its texture; there is no per-faction tint, dyed armour or team marker in mc-core/mc-data/mc-edge (no `team_colour`/`tint` on the entity view; the battle tables carry faction ids only). Making steel armour read as red vs blue therefore needs a rendering decision (faction-tinted armour item or an overlay/marker), an owner call on which accent, a client change, and the live front/rear gate from the source line — so it stays open for the client sweep and cannot be closed by a source-only change.",
+    """2026-12-02 upstream Horizon diagnostic: `receipts/HorizonUpstreamSurcoatGate/RESULT.md`.
+Source-built Horizon mirror `8c402229c927` includes upstream `e88d4cdd` (#19214) and ran on a RADV AMD iGPU.
+Experimental server binary SHA-256: `0598cb48b032173d093b5787f0546d6ab0eaf64ed7d848d6023b6cafb50ebb6c`.
+Unmodified standard battle pack SHA-256: `ff0fdcb0deb33ac387a7e6a8ecbfce93e86b79db0177dbf13f0b75b48d2b707c`.
+Red and blue iron, chainmail and Holy chest tabards were readable in 12/12 matched front/rear views of six actual battle soldiers without private chest metadata (`minecraft:custom_data`).
+Chest tabards were the reliable team cue; some blue helmets still showed red crests or trim, and shield-face colors were not verified.
+These were agent-run matched poses before combat, not owner-played, stock-client or official-release acceptance.
+The row stays open pending owner-path acceptance in the ordinary live battle view.""",
+]
