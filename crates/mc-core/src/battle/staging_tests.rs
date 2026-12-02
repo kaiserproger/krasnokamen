@@ -418,36 +418,48 @@ fn dyed(components: &[(String, Tag)]) -> Option<i32> {
     }
 }
 
-/// Side-colour rule read back from a spawned husk, independent of `Loadout`:
-/// a side surcoat or side-dyed leather torso, or the side heater shield.
-fn husk_shows_side_colour(state: &TickState, slot: crate::entities::EntitySlot, side: u16) -> bool {
-    let row = state.entities.row(slot);
-    let (surcoat, heater, shades) = if side == 1 {
-        (
-            "krasnokamen_battle:red_surcoat",
-            "krasnokamen_battle:red_heater_shield",
-            RED_SHADES,
-        )
-    } else {
-        (
-            "krasnokamen_battle:blue_surcoat",
-            "krasnokamen_battle:blue_heater_shield",
-            BLUE_SHADES,
-        )
+fn outer_surcoat(components: &[(String, Tag)]) -> Option<&str> {
+    let Some(Tag::Compound(data)) = mc_data::item_nbt::field(components, "minecraft:custom_data")
+    else {
+        return None;
     };
-    let chest = components(state, row.appearance.equipment[4].as_ref().unwrap());
-    let torso = match worn_asset(&chest) {
-        Some((slot, asset)) if slot == "chest" && asset == surcoat => true,
-        Some((slot, asset)) if slot == "chest" && asset == "minecraft:leather" => {
-            dyed(&chest).is_some_and(|rgb| shades.contains(&rgb))
+    match mc_data::item_nbt::field(data, "krasnokamen_battle:surcoat") {
+        Some(Tag::String(asset)) => Some(asset),
+        _ => None,
+    }
+}
+
+/// A coloured shield is not sufficient: the chest must identify the side from
+/// behind, too. An iron or chainmail carrier must still render its steel.
+fn chest_shows_side_colour(chest: &[(String, Tag)], carrier: &str, side: u16) -> bool {
+    let (surcoat, shades) = if side == 1 {
+        ("krasnokamen_battle:red_surcoat", RED_SHADES)
+    } else {
+        ("krasnokamen_battle:blue_surcoat", BLUE_SHADES)
+    };
+    let Some((slot, asset)) = worn_asset(chest) else {
+        return false;
+    };
+    if slot != "chest" {
+        return false;
+    }
+    match carrier {
+        "minecraft:iron_chestplate" | "minecraft:chainmail_chestplate" => {
+            let steel = if carrier == "minecraft:iron_chestplate" {
+                "minecraft:iron"
+            } else {
+                "minecraft:chainmail"
+            };
+            (asset == steel || asset == "krasnokamen_battle:holy")
+                && outer_surcoat(chest) == Some(surcoat)
+        }
+        "minecraft:leather_chestplate" => {
+            asset == surcoat
+                || (asset == "minecraft:leather"
+                    && dyed(chest).is_some_and(|rgb| shades.contains(&rgb)))
         }
         _ => false,
-    };
-    torso
-        || row.appearance.equipment[1]
-            .as_ref()
-            .and_then(|shield| shield.item_model.as_deref())
-            .is_some_and(|model| model.as_str() == heater)
+    }
 }
 
 /// No piece carries the other side's colour: no other-side `red_`/`blue_` model or
@@ -471,7 +483,8 @@ fn only_own_side(pieces: &[Vec<(String, Tag)>], head: Option<&[(String, Tag)]>, 
             mc_data::item_nbt::field(components, "minecraft:item_model"),
             Some(Tag::String(model)) if model.starts_with(foreign)
         );
-        let asset = worn_asset(components).is_some_and(|(_, asset)| asset.starts_with(foreign));
+        let asset = worn_asset(components).is_some_and(|(_, asset)| asset.starts_with(foreign))
+            || outer_surcoat(components).is_some_and(|asset| asset.starts_with(foreign));
         let dye = dyed(components).is_some_and(|rgb| !palette.contains(&rgb));
         !model && !asset && !dye
     }) && head.is_none_or(|head| dyed(head) == Some(plume))
@@ -503,8 +516,11 @@ fn staged_equipment_varies_appearance_only_and_shows_side_colour_on_every_fighte
             caparisons.insert((side, worn_asset(&armor).unwrap()));
             continue;
         };
+        let chest = row.appearance.equipment[4].as_ref().unwrap();
+        let chest_name = name(&state, chest);
+        let chest = components(&state, chest);
         assert!(
-            husk_shows_side_colour(&state, slot, side),
+            chest_shows_side_colour(&chest, &chest_name, side),
             "fighter {id:?} hides side {side}"
         );
         let pieces: Vec<_> = row
@@ -521,11 +537,10 @@ fn staged_equipment_varies_appearance_only_and_shows_side_colour_on_every_fighte
         );
         // Combat identities stay vanilla: only appearance components vary.
         let mounted = row.entity_life.mount.vehicle.is_some();
-        let chest = name(&state, row.appearance.equipment[4].as_ref().unwrap());
         let kind = match (name(&state, weapon).as_str(), mounted) {
             ("minecraft:bow", _) => Kind::Archer,
             ("minecraft:iron_spear", true) => Kind::Cavalry,
-            ("minecraft:iron_spear", false) if chest == "minecraft:chainmail_chestplate" => {
+            ("minecraft:iron_spear", false) if chest_name == "minecraft:chainmail_chestplate" => {
                 Kind::Spear
             }
             ("minecraft:iron_spear", false) => Kind::Infantry,
@@ -591,7 +606,6 @@ fn staged_equipment_varies_appearance_only_and_shows_side_colour_on_every_fighte
         let (head_slot, helmet) = head.unwrap();
         assert_eq!(head_slot, "head");
         seen.insert(("helmet", helmet));
-        let chest = components(&state, row.appearance.equipment[4].as_ref().unwrap());
         seen.insert(("torso", worn_asset(&chest).unwrap().1));
         match row.appearance.equipment[3].as_ref() {
             None => {
@@ -628,6 +642,8 @@ fn staged_equipment_varies_appearance_only_and_shows_side_colour_on_every_fighte
         ("torso", "krasnokamen_battle:blue_surcoat"),
         ("torso", "minecraft:leather"),
         ("torso", "krasnokamen_battle:holy"),
+        ("torso", "minecraft:iron"),
+        ("torso", "minecraft:chainmail"),
         ("legs", "bare"),
         ("legs", "minecraft:leather"),
         ("legs", "krasnokamen_battle:holy"),
@@ -736,30 +752,16 @@ fn ten_thousand_side_spreads_every_variant_near_its_share_and_shows_side_colour(
                     }
                     _ => Vec::new(),
                 };
-                let chest = parts("chest");
-                let (surcoat, heater, shades) = if side == 1 {
-                    (
-                        "krasnokamen_battle:red_surcoat",
-                        "krasnokamen_battle:red_heater_shield",
-                        RED_SHADES,
-                    )
-                } else {
-                    (
-                        "krasnokamen_battle:blue_surcoat",
-                        "krasnokamen_battle:blue_heater_shield",
-                        BLUE_SHADES,
-                    )
+                let Some(Tag::Compound(chest)) = mc_data::item_nbt::field(slots, "chest") else {
+                    panic!("summon tag without chest equipment");
                 };
-                let torso = match worn_asset(&chest) {
-                    Some((_, asset)) if asset == surcoat => true,
-                    Some((_, asset)) if asset == "minecraft:leather" => {
-                        dyed(&chest).is_some_and(|rgb| shades.contains(&rgb))
-                    }
-                    _ => false,
+                let Some(Tag::String(carrier)) = mc_data::item_nbt::field(chest, "id") else {
+                    panic!("summon tag without chest carrier");
                 };
-                let shield = mc_data::item_nbt::field(&parts("offhand"), "minecraft:item_model")
-                    == Some(&Tag::String(heater.into()));
-                assert!(torso || shield, "{unit:?} hides side {side}");
+                assert!(
+                    chest_shows_side_colour(&parts("chest"), carrier, side),
+                    "{unit:?} hides side {side}"
+                );
                 let pieces: Vec<_> = ["mainhand", "offhand", "head", "chest", "legs"]
                     .into_iter()
                     .map(&parts)
@@ -847,28 +849,6 @@ fn ten_thousand_side_spreads_every_variant_near_its_share_and_shows_side_colour(
                 ("krasnokamen_battle:holy", 25.0),
             ] {
                 near(share(&every, |l| l.helmet, helmet), expected, helmet);
-            }
-            let (heater, plain): (Vec<&Loadout>, Vec<&Loadout>) = every
-                .iter()
-                .copied()
-                .partition(|l| l.shield == Some(Shield::Heater));
-            for (torso, expected) in [
-                (Torso::Surcoat, 45.0),
-                (Torso::Leather, 35.0),
-                (Torso::Holy, 20.0),
-            ] {
-                near(
-                    share(&heater, |l| l.torso, torso),
-                    expected,
-                    &format!("heater {torso:?}"),
-                );
-            }
-            for (torso, expected) in [(Torso::Surcoat, 55.0), (Torso::Leather, 45.0)] {
-                near(
-                    share(&plain, |l| l.torso, torso),
-                    expected,
-                    &format!("plain {torso:?}"),
-                );
             }
             for (legs, expected) in [
                 (Legs::Bare, 35.0),

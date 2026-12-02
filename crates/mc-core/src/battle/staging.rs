@@ -158,10 +158,12 @@ enum Shield {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Torso {
+    /// The carrier's own steel armour, underneath a side surcoat.
+    Steel,
     Surcoat,
     /// Vanilla leather dyed in a shade of the side colour.
     Leather,
-    /// Neutral; only worn behind a side-coloured heater shield.
+    /// Authored Holy steel, underneath the same side surcoat.
     Holy,
 }
 
@@ -172,9 +174,8 @@ enum Legs {
     Holy,
 }
 
-/// One fighter's appearance. Side colour stays readable on a wide shot: the
-/// torso is a side surcoat or side-dyed leather, or the off hand carries the
-/// side heater shield (holy torso only behind a heater).
+/// One fighter's appearance. Steel chests wear a side surcoat over the armour;
+/// archers wear a side surcoat or side-dyed leather.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Loadout {
     kind: Kind,
@@ -273,17 +274,14 @@ fn loadout(seed: u64, side: u16, regiment: u32, index: usize, kind: Kind) -> Loa
             (25, "krasnokamen_battle:holy"),
         ],
     );
-    let torso = if shield == Some(Shield::Heater) {
-        band(
-            &mut roll,
-            &[
-                (45, Torso::Surcoat),
-                (35, Torso::Leather),
-                (20, Torso::Holy),
-            ],
-        )
-    } else {
-        band(&mut roll, &[(55, Torso::Surcoat), (45, Torso::Leather)])
+    // Consume the same draw for every kind so leg and dye draws stay stable.
+    let torso_roll = roll % 100;
+    roll /= 100;
+    let torso = match kind {
+        Kind::Archer if torso_roll < 55 => Torso::Surcoat,
+        Kind::Archer => Torso::Leather,
+        _ if shield == Some(Shield::Heater) && torso_roll >= 80 => Torso::Holy,
+        _ => Torso::Steel,
     };
     let legs = band(
         &mut roll,
@@ -473,6 +471,10 @@ fn equipment_slots(unit: Option<&Loadout>, side: u16) -> Vec<StagedEquipment> {
                 "minecraft:dyed_color".to_owned(),
                 Tag::Int(coloured_shade(red, unit.shade)),
             );
+            let surcoat = coloured(
+                "krasnokamen_battle:red_surcoat",
+                "krasnokamen_battle:blue_surcoat",
+            );
             for &(slot, item) in equipment(unit.kind) {
                 let components = match slot {
                     "mainhand" => vec![item_model(unit.weapon)],
@@ -492,15 +494,25 @@ fn equipment_slots(unit: Option<&Loadout>, side: u16) -> Vec<StagedEquipment> {
                         ),
                     ],
                     "chest" => match unit.torso {
-                        Torso::Surcoat => vec![worn(
-                            "chest",
-                            coloured(
-                                "krasnokamen_battle:red_surcoat",
-                                "krasnokamen_battle:blue_surcoat",
-                            ),
-                        )],
+                        Torso::Steel | Torso::Holy => {
+                            let armour = match (unit.torso, item) {
+                                (Torso::Holy, _) => "krasnokamen_battle:holy",
+                                (_, KitItem::Chain) => "minecraft:chainmail",
+                                _ => "minecraft:iron",
+                            };
+                            vec![
+                                worn("chest", armour),
+                                (
+                                    "minecraft:custom_data".into(),
+                                    Tag::Compound(vec![(
+                                        "krasnokamen_battle:surcoat".into(),
+                                        Tag::String(surcoat.into()),
+                                    )]),
+                                ),
+                            ]
+                        }
+                        Torso::Surcoat => vec![worn("chest", surcoat)],
                         Torso::Leather => vec![worn("chest", "minecraft:leather"), dyed.clone()],
-                        Torso::Holy => vec![worn("chest", "krasnokamen_battle:holy")],
                     },
                     _ => unreachable!("battle equipment table contains an unknown slot"),
                 };
