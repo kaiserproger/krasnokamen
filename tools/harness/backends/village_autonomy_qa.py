@@ -43,7 +43,7 @@ from .. import runtime
 from ..profiles import ProfileContext, SplitPart, run_split, split_part_label
 from . import native_client
 from .civ_local_scan_fixture import LOCAL_SCAN, RETURN as LOCAL_SCAN_RETURN
-from .civ_read_fixtures import STORAGE_REPLY, StorageReplyLog
+from .civ_read_fixtures import PLANNER_BLOCKED, STORAGE_REPLY, PlannerBlockedReadProbe, StorageReplyLog
 from .civ_remote_scan_fixture import REMOTE_SCAN
 from .civ_remaining_fixtures import FOCUSED as REMAINING_CIV_FIXTURES
 from .gameplay import peak_rss_kib, prepare_operator_fixture
@@ -800,7 +800,8 @@ def run(ctx: ProfileContext, *, owner_order: bool = False, civilization: bool = 
         from . import civilization_seed_qa
         if (ctx.parts == 1 and ctx.extra_args[:2] == ["--", "--scenario"]
                 and len(ctx.extra_args) == 3
-                and ctx.extra_args[2] in (STORAGE_REPLY, LOCAL_SCAN, REMOTE_SCAN, *REMAINING_CIV_FIXTURES)):
+                and ctx.extra_args[2] in (
+                    STORAGE_REPLY, PLANNER_BLOCKED, LOCAL_SCAN, REMOTE_SCAN, *REMAINING_CIV_FIXTURES)):
             focused = ctx.extra_args[2]
         if ctx.parts > 1 and split_part_label() is None:
             # One observation world per part: the stages are time-ordered on a
@@ -935,7 +936,8 @@ def run(ctx: ProfileContext, *, owner_order: bool = False, civilization: bool = 
         mcp.request_timeout_seconds = min(timeout + 10, 130.0)
         scenario_name = ("civilization-seed-qa" if civilization else
                          "village-owner-order-qa" if owner_order else "village-autonomy-qa")
-        with ProbeSteps(mcp, artifact / scenario_name, timeout, scenario_name) as probe:
+        probe_type = PlannerBlockedReadProbe if focused == PLANNER_BLOCKED else ProbeSteps
+        with probe_type(mcp, artifact / scenario_name, timeout, scenario_name) as probe:
             probe.call("minecraft_wait_for_play", {"timeout_seconds": probe.remaining()})
             if ctx.windowed:
                 native_client.capture(mcp, artifact, "autonomy-spawn")

@@ -269,6 +269,7 @@ _BOOLEAN_PROFILE_VERDICTS = {
     'civilization-seed-qa': frozenset({
         'new_house', 'births', 'second_building', 'iron_smelted', 'all',
         'embedded_storage_reply_read',
+        'planner_read_blocked_by_status_dialog',
         'local_building_scan_waits_for_chunks',
         'remote_scan_requires_arrival',
         'observer_move_bounded_landing',
@@ -305,6 +306,8 @@ _BOOLEAN_PROFILE_VERDICTS = {
 _PROFILE_VERDICT_RUN = {
     ('civilization-seed-qa', 'embedded_storage_reply_read'): (
         'native', ['--', '--scenario', 'embedded_storage_reply_read']),
+    ('civilization-seed-qa', 'planner_read_blocked_by_status_dialog'): (
+        'native', ['--', '--scenario', 'planner_read_blocked_by_status_dialog']),
     ('civilization-seed-qa', 'local_building_scan_waits_for_chunks'): (
         'native', ['--', '--scenario', 'local_building_scan_waits_for_chunks']),
     ('civilization-seed-qa', 'remote_scan_requires_arrival'): (
