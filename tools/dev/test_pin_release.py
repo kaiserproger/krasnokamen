@@ -205,6 +205,119 @@ def git(cwd, *args):
                    check=True, capture_output=True)
 
 
+class RuntimeTargetPoolTests(unittest.TestCase):
+    """Use real git worktrees and pin validation, with a synthetic Cargo artifact."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.runtime = self.root / "host migration" / "runtime"
+        self.main = self.runtime / "solaris"
+        self.targets = self.runtime / "targets"
+        self.targets.mkdir(parents=True)
+        self.tools = self.main / "tools/dev"
+        self.tools.mkdir(parents=True)
+        self.locks = self.root / "locks"
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        self.env = os.environ | {"PATH": f"{self.bin}:{os.environ['PATH']}", "PIN_TEST_LOCKS": str(self.locks)}
+        self.env.pop("KRASNOKAMEN_SLOT_TARGETS", None)
+        self.env.pop("CARGO_TARGET_DIR", None)
+        for name in ("wtlib.py", "release-build-policy.sh", "slot-lock.py"):
+            shutil.copy2(HERE / name, self.tools)
+        (self.tools / "slot-select.sh").write_text(self.relocate_outer_default("slot-select.sh"))
+        self.write_script(self.tools / "pin-release", (HERE / "pin-release").read_text().replace(
+            'Path("/tmp/solaris-mem-slots")', 'Path(os.environ["PIN_TEST_LOCKS"])'))
+        # Only bypass scope/admission here. Run the actual selector and let pin-release
+        # execute its ordinary Cargo argv (including the explicit locked rebuild).
+        self.write_script(self.tools / "mem-run.sh", """#!/bin/bash
+set -euo pipefail
+shift 2
+dir=$PIN_TEST_LOCKS
+source "$(dirname "$0")/slot-select.sh"
+select_slot "$@"
+exec "$@"
+""")
+        self.write_script(self.bin / "rustc", f"#!/bin/sh\nprintf '%s\\n' 'host: {LINUX}'\n")
+        self.write_script(self.bin / "cargo", """#!/usr/bin/env python3
+import json, os
+from pathlib import Path
+artifact = Path(os.environ["CARGO_TARGET_DIR"]) / "release/krasnokamen"
+artifact.parent.mkdir(parents=True, exist_ok=True)
+artifact.write_text(str(Path.cwd()))
+print(json.dumps({"reason": "compiler-artifact", "target": {"name": "krasnokamen", "kind": ["bin"]},
+                  "executable": str(artifact)}))
+""")
+        self.init_project(self.main)
+        self.linked = self.runtime / "wt/linked"
+        git(self.main, "worktree", "add", "--detach", str(self.linked), "HEAD")
+        # Distinct inputs ensure the linked checkout can't reuse Main's pin.
+        (self.linked / "crates/mc-edge/Cargo.toml").write_text("# linked tree\n")
+        outer_main = self.root / "solaris"
+        self.init_project(outer_main)
+        self.legacy = self.root / "wt/legacy"
+        git(outer_main, "worktree", "add", "--detach", str(self.legacy), "HEAD")
+
+    def relocate_outer_default(self, name):
+        # Confine the pre-fix control's hardcoded pool to the fixture too.
+        return (HERE / name).read_text().replace(
+            "/run/media/kaiserroman/games/solaris-work/targets", str(self.root / "targets"))
+
+    @staticmethod
+    def write_script(path, text):
+        path.write_text(text)
+        path.chmod(0o755)
+
+    @staticmethod
+    def init_project(tree):
+        crate = tree / "crates/mc-edge"
+        crate.mkdir(parents=True)
+        (crate / "Cargo.toml").write_text("# synthetic server manifest\n")
+        git(tree, "init", "-q")
+        git(tree, "add", ".")
+        git(tree, "commit", "-qm", "synthetic server")
+
+    def test_pin_release_accepts_runtime_pool_artifacts_from_main_and_worktrees(self):
+        for entry, tree in ((self.main, self.main), (self.linked, self.linked), (self.main, self.legacy)):
+            with self.subTest(tree=tree):
+                done = subprocess.run([sys.executable, "-B", str(entry / "tools/dev/pin-release"), str(tree)],
+                                      env=self.env, capture_output=True, text=True, timeout=10)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                final = Path(done.stdout.strip().removeprefix("KRASNOKAMEN_SERVER_BINARY="))
+                self.assertEqual(final.parent.parent, self.runtime / "pins")
+                artifact = self.targets / "slot-a/release/krasnokamen"
+                self.assertEqual(artifact.read_text(), str(tree))
+                self.assertEqual(final.read_bytes(), artifact.read_bytes())
+
+    def test_explicit_slot_pool_override_reaches_the_child(self):
+        override = self.root / "override pool"
+        done = subprocess.run(
+            [str(self.tools / "mem-run.sh"), "-m", "1G", "bash", "-c", 'printf "%s\\n" "$CARGO_TARGET_DIR"'],
+            cwd=self.legacy, env=self.env | {"KRASNOKAMEN_SLOT_TARGETS": str(override)},
+            capture_output=True, text=True, timeout=10)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.stdout.strip(), str(override / "slot-a"))
+
+    def test_exhaustion_guard_checks_the_same_pool(self):
+        runner = self.tools / "guard-runner.sh"
+        self.write_script(runner, self.relocate_outer_default("mem-run.sh").replace(
+            "dir=/tmp/solaris-mem-slots", 'dir="$PIN_TEST_LOCKS"', 1))
+        self.write_script(self.bin / "systemctl", """#!/bin/sh
+case " $* " in *" -p ControlGroup "*) printf '%s\\n' /fixture.slice ;; esac
+""")
+        self.write_script(self.bin / "systemd-run", "#!/bin/sh\nexit 99\n")
+        self.write_script(self.bin / "df", "#!/bin/sh\nprintf 'Avail\\n1G\\n'\n")
+        env = self.env | {"KRASNOKAMEN_DISK_REFUSE_BELOW_GB": "2"}
+        for extra, pool in (({}, self.targets),
+                            ({"KRASNOKAMEN_SLOT_TARGETS": str(self.root / "override")}, self.root / "override")):
+            with self.subTest(pool=pool):
+                done = subprocess.run([str(runner), "-m", "1G", "true"], cwd=self.legacy, env=env | extra,
+                                      capture_output=True, text=True, timeout=10)
+                self.assertEqual(done.returncode, 75, done.stderr)
+                self.assertIn(f"1G free on {pool}, below the 2G exhaustion guard", done.stderr)
+
+
 class InputKeyTests(unittest.TestCase):
     """inputs_sha256 over a real throwaway repository; rustc is stubbed."""
 

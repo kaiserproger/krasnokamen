@@ -1,4 +1,4 @@
-# Sourced by mem-run.sh: choose and lock the command's Cargo target dir.
+# Sourced by mem-run.sh: resolve its Cargo target pool, then choose and lock a slot.
 # Needs `dir` (the runner's lock dir). `select_slot "$@"` sets `target` (exporting
 # CARGO_TARGET_DIR for a picked slot) and, for a pooled slot, keeps fd 7 (pool
 # lock, when this command owns the slot) and fd 8 (use lock, shared) open for the
@@ -33,6 +33,15 @@
 #   only when nobody holds it, so a same-tree sharer still running after its owner
 #   exited keeps the slot. slot-gc deletes only while holding pool and use locks.
 
+# Use wtlib's pool for the runner checkout, not the command's cwd: a build can
+# still run from a worktree linked to the pre-migration outer checkout.
+slots=${KRASNOKAMEN_SLOT_TARGETS:-$(python3 -IB -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+from wtlib import TARGETS
+print(TARGETS)
+' "$(dirname "${BASH_SOURCE[0]}")")}
+
 slot_tree() { cat "$1/.krasnokamen-tree" 2>/dev/null; }
 
 slot_switch_tree() {  # $1 = slot dir: re-mark it for this tree (caller holds pool + use exclusively)
@@ -54,7 +63,6 @@ select_slot() {
   local w l pass picked= attempt real slots_real
   target=${CARGO_TARGET_DIR:-}
   for w in "$@"; do [[ $w == CARGO_TARGET_DIR=* ]] && target=${w#CARGO_TARGET_DIR=}; done
-  slots=${KRASNOKAMEN_SLOT_TARGETS:-/run/media/kaiserroman/games/solaris-work/targets}
   tree=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
   mkdir -p "$dir"
   if [ -z "$target" ]; then

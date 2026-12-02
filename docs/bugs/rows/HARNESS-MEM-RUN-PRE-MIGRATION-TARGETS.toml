@@ -7,5 +7,5 @@ severity = "major"
 status = "open"
 source = "ClientRenderingBatch on 2026-12-03 used runtime/solaris/tools/dev/pin-release after the wtlib Git-common root fix. wtlib.TARGETS resolved to <runtime>/targets, but slot-select.sh:57 and mem-run.sh:231 defaulted the actual build to /run/media/kaiserroman/games/solaris-work/targets/slot-a; pin-release then refused the binary as outside its pooled target slot."
 failing_first = "reported"
-regression = []
-repro_check = "An ordinary runtime pin-release must select and verify the same <runtime>/targets pool without a process environment override. KRASNOKAMEN_SLOT_TARGETS=<runtime>/targets is a temporary per-lane workaround, not the fix. Do not edit the shared runner while active lanes depend on it; after they drain, derive the default from the runtime Git root or pass wtlib.TARGETS through the entry point, and add a linked-worktree pin-release/slot-select regression that checks the actual child target path."
+regression = ["python:tools.dev.test_pin_release:RuntimeTargetPoolTests.test_pin_release_accepts_runtime_pool_artifacts_from_main_and_worktrees", "python:tools.dev.test_pin_release:RuntimeTargetPoolTests.test_exhaustion_guard_checks_the_same_pool"]
+repro_check = "Without KRASNOKAMEN_SLOT_TARGETS, runtime pin-release must accept an artifact the runner produced in the runtime pool for Main, a runtime linked checkout, and a legacy outer linked checkout. The disk guard must check that same pool. Explicit runner pool overrides must still reach the child unchanged."

@@ -265,7 +265,10 @@ fi
 # for -x and -p, whose windows are quiet measurements. The only refusal is the
 # last-resort exhaustion guard below KRASNOKAMEN_DISK_REFUSE_BELOW_GB (default 20):
 # there world/WAL writes could fail, so the command does not start (exit 75).
-gc_root=${KRASNOKAMEN_SLOT_TARGETS:-/run/media/kaiserroman/games/solaris-work/targets}
+# The disk guard and slot selection must use the same pool.
+# shellcheck source=slot-select.sh
+source "$here/slot-select.sh"
+gc_root=$slots
 gc_below=${KRASNOKAMEN_DISK_GC_BELOW_GB:-300}
 refuse_below=${KRASNOKAMEN_DISK_REFUSE_BELOW_GB:-20}
 disk_free() { df --output=avail -BG "$gc_root" 2>/dev/null | tail -1 | tr -dc 0-9; }
@@ -282,7 +285,7 @@ fi
 if [ -n "$gc_free" ] && [ "$exclusive" = 0 ] && [ "$perf" = 0 ] && [ "$gc_free" -lt "$gc_below" ]; then
   echo "mem-run: ${gc_free}G free, below ${gc_below}G: running slot-gc --delete on idle slots" >&2
   gc_target=$(( gc_below > 10 ? gc_below - 10 : 0 ))
-  if gc_out=$(timeout "${KRASNOKAMEN_SLOT_GC_TIMEOUT:-120}" "$here/slot-gc" --delete --min-free-gb "$gc_target" --lock-dir "$dir" 3>&- 6>&- 9>&- 2>&1); then
+  if gc_out=$(timeout "${KRASNOKAMEN_SLOT_GC_TIMEOUT:-120}" "$here/slot-gc" --delete --min-free-gb "$gc_target" --targets "$gc_root" --lock-dir "$dir" 3>&- 6>&- 9>&- 2>&1); then
     printf '%s\n' "$gc_out" | sed 's/^/mem-run: slot-gc: /' >&2
   else
     gc_st=$?
@@ -295,10 +298,6 @@ if [ -n "$gc_free" ] && [ "$exclusive" = 0 ] && [ "$perf" = 0 ] && [ "$gc_free" 
     exit 75
   fi
 fi
-# Target dir and its slot locks: see slot-select.sh (ownership of pooled slots,
-# tree switches, the use lock slot-gc respects).
-# shellcheck source=slot-select.sh
-source "$here/slot-select.sh"
 select_slot "$@" 3>&- 6>&- 9>&-
 # Incremental: debug/test builds always; release builds only in the normal lane
 # (a re-pin after a small change should cost less CPU: one uncontrolled 2026-11-11
