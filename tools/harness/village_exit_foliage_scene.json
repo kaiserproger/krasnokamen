@@ -9,11 +9,17 @@
       "cmd": "gamemode creative"
     },
     {
+      "cmd": "time set 6000"
+    },
+    {
+      "wait_chat": "tick(s)"
+    },
+    {
       "tp": [
-        124.5,
+        126.5,
         73,
         -275.5,
-        180,
+        90,
         12
       ]
     },
@@ -31,18 +37,6 @@
           "timeout_seconds": 60
         }
       }
-    },
-    {
-      "cmd": "gamerule advance_time false"
-    },
-    {
-      "cmd": "gamerule spawn_mobs false"
-    },
-    {
-      "cmd": "time set 6000"
-    },
-    {
-      "wait_ticks": 40
     },
     {
       "assert_block": {

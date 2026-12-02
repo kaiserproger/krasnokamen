@@ -420,7 +420,8 @@ def run(
         console_fd = os.open(artifact / "console.fifo", os.O_RDWR)  # read+write: never blocks, never sees EOF
     server_stdin = subprocess.PIPE if ctx.scenario_id == "java-matrix-console-fence" else console_fd
     server_command = [str(binary), "--config", str(config)] + ([] if server_stdin is not None else ["--no-console"])
-    if start_frozen:
+    # Read the generated entrance before resident door cleanup or leaf decay can clear it.
+    if start_frozen or ctx.scenario_id == "native-village-exit-foliage":
         server_command.append("--start-frozen")
     ctx.commands.append(server_command)
     ctx.cwds.append(str(runtime.REPO_ROOT))
