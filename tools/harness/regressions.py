@@ -463,23 +463,29 @@ class VerdictNotMet(RuntimeError):
 
 def _profile_verdict(receipt, profile, verdict):
     details = receipt.get('details', {})
+    verdicts = details.get('verdicts')
+    value = verdicts.get(verdict) if isinstance(verdicts, dict) else None
     if profile == 'native-matrix' and details.get('matrix_full_run') is not True:
         if verdict == 'all':
             raise VerdictNotMet(f'{profile}:{verdict} requires the full frozen matrix', None)
         row_id = verdict.removeprefix('26.3.')
         rows = details.get('matrix', {}).get('rows')
-        selected_pass = isinstance(rows, list) and any(
-            isinstance(row, dict) and row.get('id') == row_id
-            and row.get('status') == 'pass' and bool(row.get('run_dir'))
-            for row in rows
-        )
-        if not selected_pass:
-            raise VerdictNotMet(
-                f'{profile}:{verdict} has no selected passing matrix row receipt', None
-            )
-    verdicts = details.get('verdicts')
+        selected = (next((row for row in rows if isinstance(row, dict)
+                          and row.get('id') == row_id and bool(row.get('run_dir'))), None)
+                    if isinstance(rows, list) else None)
+        if value is True:
+            if selected is None or selected.get('status') != 'pass':
+                raise VerdictNotMet(
+                    f'{profile}:{verdict} has no selected passing matrix row receipt', None
+                )
+        elif value is False:
+            if selected is None or selected.get('status') != 'fail':
+                raise VerdictNotMet(
+                    f'{profile}:{verdict} has no selected failing matrix row receipt', None
+                )
+        else:
+            raise VerdictNotMet(f'{profile}:{verdict} verdict is {value!r}, not true', None)
     if profile == 'native-matrix' or profile in _BOOLEAN_PROFILE_VERDICTS or verdicts is not None:
-        value = verdicts.get(verdict) if isinstance(verdicts, dict) else None
         if value is not True:
             raise VerdictNotMet(f'{profile}:{verdict} verdict is {value!r}, not true', value)
         return

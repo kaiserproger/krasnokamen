@@ -731,7 +731,23 @@ def _failing_verdict(receipt, profile, verdict):
         regressions._profile_verdict(receipt, profile, verdict)
     except regressions.VerdictNotMet as error:
         if error.value is not None:
-            return True
+            details = receipt.get('details') if isinstance(receipt.get('details'), dict) else {}
+            if profile != 'native-matrix' or (verdict == 'all'
+                                              and details.get('matrix_full_run') is True):
+                return True
+            row_id = verdict.removeprefix('26.3.')
+            rows = details.get('matrix', {}).get('rows')
+            selected = (next((row for row in rows if isinstance(row, dict)
+                              and row.get('id') == row_id and row.get('status') == 'fail'
+                              and bool(row.get('run_dir'))), None)
+                        if isinstance(rows, list) else None)
+            failed_rows = details.get('failed_rows')
+            failed = (next((row for row in failed_rows if isinstance(row, dict)
+                            and row.get('id') == row_id), None)
+                      if isinstance(failed_rows, list) else None)
+            if selected is None or failed is None:
+                return False
+            return _assertion_failure({'error': failed.get('reason'), 'details': details}) is not None
         if profile != 'buildings-qa':
             return False
         from .backends.buildings_qa import NEGATIVE_CONTROL_STEPS

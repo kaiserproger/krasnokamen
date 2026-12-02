@@ -135,6 +135,69 @@ class RegressionLedgerTests(unittest.TestCase):
         receipt['details']['verdicts']['all'] = True
         regressions._profile_verdict(receipt, 'native-matrix', 'all')
 
+    @staticmethod
+    def _named_matrix_receipt():
+        row_id = ('tr.dupe.kill9_between_click_and_checkpoint:containers.chest/native_linux/survival/'
+                  'overworld/normal/1/normal/crash_kill9_wal_replay/non_op_0')
+        return {
+            'profile': 'native-matrix', 'status': 'failed',
+            'error': 'native matrix incomplete: {"pass": 0, "fail": 1, "blocked": 0, "skipped": 0}',
+            'details': {
+                'matrix_full_run': False,
+                'matrix': {'rows': [{'id': row_id, 'status': 'fail', 'run_dir': '/evidence/chest'}]},
+                'verdicts': {'26.3.' + row_id: False, 'all': False},
+                'failed_rows': [{'id': row_id, 'reason':
+                    f'RuntimeError: {row_id} assertion failed: server_no_error_or_panic; evidence=/evidence/chest'}],
+                'failure': {'phase': 'unknown'},
+            },
+        }
+
+    def test_native_matrix_named_cell_red_uses_selected_scenario_assertion(self):
+        row_id = self._named_matrix_receipt()['details']['matrix']['rows'][0]['id']
+        verdict = '26.3.' + row_id
+        red = self._named_matrix_receipt()
+        with self.assertRaises(regressions.VerdictNotMet) as caught:
+            regressions._profile_verdict(red, 'native-matrix', verdict)
+        self.assertIs(caught.exception.value, False)
+        self.assertTrue(ledger._failing_verdict(red, 'native-matrix', verdict))
+
+        green = self._named_matrix_receipt()
+        green.update(status='passed', error=None)
+        green['details']['matrix']['rows'][0]['status'] = 'pass'
+        green['details']['verdicts'][verdict] = True
+        green['details']['failed_rows'] = []
+        green['details']['failure'] = None
+        regressions._profile_verdict(green, 'native-matrix', verdict)
+        self.assertFalse(ledger._failing_verdict(green, 'native-matrix', verdict))
+
+    def test_native_matrix_named_cell_red_rejects_non_scenario_failures(self):
+        row_id = self._named_matrix_receipt()['details']['matrix']['rows'][0]['id']
+        verdict = '26.3.' + row_id
+        reasons = (
+            'RuntimeError: always_oracle:tick_mspt_at_least_50:354:616408',
+            'RuntimeError: timed out waiting for the native client',
+            f'RuntimeError: {row_id} assertion failed: in_play',
+        )
+        for reason in reasons:
+            with self.subTest(reason=reason):
+                receipt = self._named_matrix_receipt()
+                receipt['details']['failed_rows'][0]['reason'] = reason
+                self.assertFalse(ledger._failing_verdict(receipt, 'native-matrix', verdict))
+
+        setup = self._named_matrix_receipt()
+        setup['details']['failure']['phase'] = 'client_start'
+        self.assertFalse(ledger._failing_verdict(setup, 'native-matrix', verdict))
+        wrong_row = self._named_matrix_receipt()
+        wrong_row['details']['failed_rows'][0]['id'] = 'another-cell'
+        self.assertFalse(ledger._failing_verdict(wrong_row, 'native-matrix', verdict))
+        no_evidence = self._named_matrix_receipt()
+        no_evidence['details']['matrix']['rows'][0]['run_dir'] = None
+        self.assertFalse(ledger._failing_verdict(no_evidence, 'native-matrix', verdict))
+        self.assertFalse(ledger._failing_verdict(self._named_matrix_receipt(), 'native-matrix', 'all'))
+        full = self._named_matrix_receipt()
+        full['details']['matrix_full_run'] = True
+        self.assertTrue(ledger._failing_verdict(full, 'native-matrix', 'all'))
+
     def test_native_matrix_true_verdict_still_requires_passing_receipt(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
