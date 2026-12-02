@@ -52,6 +52,21 @@ class RegressionLedgerTests(unittest.TestCase):
         receipt = {'details': {'scenario': {'autonomy_acceptance': {
             'behaviour': {'walk_to_village': 'PASS'}}}}}
         regressions._profile_verdict(receipt, 'village-autonomy-qa', 'walk_to_village')
+        ref = 'harness:village-autonomy-qa:all'
+        unrelated = {'status': 'passed', 'profile': 'village-autonomy-qa',
+                     'details': {'named_scenario': {'id': 'native-v2-craft-drag'},
+                                 'verdicts': {'all': True}}}
+        self.assertIsNone(ledger._client_ref_states(unrelated, [ref])[ref])
+        wrong_profile = {'status': 'passed', 'profile': 'entities', 'details': {}}
+        self.assertIsNone(ledger._client_ref_states(wrong_profile, [ref])[ref])
+        boolean_ref = 'harness:civilization-seed-qa:new_house'
+        for status in ('prepared', 'passed'):
+            not_failed = {'status': status, 'profile': 'civilization-seed-qa',
+                          'details': {'verdicts': {'new_house': False}}}
+            self.assertIsNone(ledger._client_ref_states(not_failed, [boolean_ref])[boolean_ref])
+        failed = {'status': 'failed', 'profile': 'village-autonomy-qa', 'details': {},
+                  'error': 'walk_to_village assertion failed: arrival'}
+        self.assertEqual(ledger._client_ref_states(failed, [ref])[ref], ledger.RED)
         for profile in ('civilization-seed-qa', 'village-owner-order-qa'):
             regressions._profile_command(profile, 'all')
             with self.assertRaises(ValueError):
@@ -288,6 +303,23 @@ class RegressionLedgerTests(unittest.TestCase):
                 with self.assertRaises(regressions.ReceiptNotPassed):
                     regressions._client_receipt(ctx, profiles, [], {}, 'native-matrix',
                                                 '26.3.example', True)
+
+    def test_passed_receipt_with_unmet_verdict_is_unrunnable_not_red(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            ctx = profiles.ProfileContext(root)
+            ctx.client_evidence['regressions_server'] = {'sha256': 'abc'}
+            receipt_path = root / 'result.json'
+            receipt = {'status': 'passed', 'profile': 'village-autonomy-qa',
+                       'details': {'named_scenario': {'id': 'native-v2-craft-drag'},
+                                   'verdicts': {'all': True}}}
+            ref = 'harness:village-autonomy-qa:all'
+            with patch.object(regressions, '_release_server', return_value=root / 'server'), \
+                    patch.object(ledger, '_register_server'), \
+                    patch.object(ledger, 'tree_fingerprint', return_value={'head': '0' * 40, 'sha256': '1' * 64}), \
+                    patch.object(regressions, '_client_receipt', return_value=(receipt, receipt_path)):
+                result = ledger._run_harness(ctx, [ref], root)
+            self.assertEqual(result[ref][0], ledger.UNRUNNABLE)
 
     def test_profile_verdicts_fail_closed_and_share_one_run(self):
         import json
@@ -1895,9 +1927,80 @@ class LedgerToolTests(unittest.TestCase):
             self.promote(root, runner, client_receipt=receipt(now))
         self.assertEqual(runner.seen, [])
         register(now)
-        self.promote(root, runner, client_receipt=receipt(now), dry_run=True)
-        # The ref the receipt covers carried the red control, so it is rerun on restore.
-        self.assertEqual(len(runner.seen), 2)
+        candidate_receipt = receipt(now)
+        body = json.loads(candidate_receipt.read_text())
+        body['client_binary'] = {'sha256': 'same-client'}
+        candidate_receipt.write_text(json.dumps(body))
+        control_receipt = root / '.analysis/validation/control/result.json'
+        control_receipt.parent.mkdir(parents=True, exist_ok=True)
+        control_receipt.write_text(json.dumps({'client_binary': {'sha256': 'same-client'}}))
+        def controlled(ctx, refs, tree, client):
+            results = runner(ctx, refs, tree, client)
+            for entry in results.values():
+                if entry['state'] == ledger.RED:
+                    entry['receipt'] = str(control_receipt)
+            return results
+        promoted = self.promote(root, controlled, client_receipt=candidate_receipt, dry_run=True)
+        # The exact-tree candidate receipt is the restore even though this ref carried the red control.
+        self.assertEqual(len(runner.seen), 1)
+        self.assertEqual(promoted['restored'], {})
+        self.assertEqual(promoted['client_receipt']['covers'], ['harness:entities:native-v2-craft-drag'])
+        body['client_binary']['sha256'] = 'different-client'
+        candidate_receipt.write_text(json.dumps(body))
+        with self.assertRaisesRegex(ledger.Refused, 'different client binaries'):
+            self.promote(root, controlled, client_receipt=candidate_receipt, dry_run=True)
+        body['client'] = 'native'
+        body['client_binary'] = {}
+        candidate_receipt.write_text(json.dumps(body))
+        with self.assertRaisesRegex(ledger.Refused, 'missing native client_binary.sha256'):
+            self.promote(root, controlled, client_receipt=candidate_receipt, dry_run=True)
+        # Java receipts intentionally have no native hash; do not manufacture one for them.
+        body['client'] = 'java'
+        body['client_binary'] = None
+        candidate_receipt.write_text(json.dumps(body))
+        control_receipt.write_text(json.dumps({'client': 'java', 'client_binary': None}))
+        ledger._require_same_client_binary(
+            'JAVA', {'harness:java-matrix:all': {'receipt': str(control_receipt)}},
+            {'harness:java-matrix:all': {'receipt': str(candidate_receipt)}})
+        body['profile'] = 'java-matrix'
+        candidate_receipt.write_text(json.dumps(body))
+        with self.assertRaisesRegex(ledger.Refused, 'does not pass any'):
+            self.promote(root, controlled, client_receipt=candidate_receipt, dry_run=True)
+
+    def test_multiple_candidate_receipts_cover_their_own_graphical_refs(self):
+        refs = ['harness:entities:native-v2-craft-drag', 'harness:entities:native-v2-summon-nbt']
+        root = self.scratch(area='client', ref=refs[0])
+        text = ledger.document(root)
+        text = re.sub(r'^regression = .*$', 'regression = ' + json.dumps(refs), text, count=1, flags=re.M)
+        ledger.write_rows(root, text)
+        self.git(root, 'commit', '-qam', 'two graphical refs')
+        now = ledger.tree_fingerprint(root)
+        registry = root / '.analysis/ledger-builds'
+        registry.mkdir(parents=True, exist_ok=True)
+        (registry / 'abc.json').write_text(json.dumps({'sha256': 'abc', 'tree': {
+            'head': now['head'], 'sha256': now['sha256']}}))
+        receipts = []
+        for index, ref in enumerate(refs):
+            path = root / f'.analysis/validation/receipt-{index}/result.json'
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({'status': 'passed', 'profile': 'entities', 'tree': now,
+                                        'details': {'named_scenario': {'id': ref.rsplit(':', 1)[1]},
+                                                    'server_binary_sha256': 'abc'}}))
+            receipts.append(path)
+        original_second = receipts[1].read_text()
+        foreign = json.loads(original_second)
+        foreign['tree']['head'] = self.base
+        receipts[1].write_text(json.dumps(foreign))
+        with self.assertRaisesRegex(ledger.Refused, 'not at the tree being promoted'):
+            self.promote(root, self.runner(), client_receipt=receipts, dry_run=True)
+        receipts[1].write_text(original_second)
+        runner = self.runner()
+        promoted = self.promote(root, runner, client_receipt=receipts, dry_run=True)
+        self.assertEqual(len(runner.seen), 1)  # only the reversed control; both restores are already proven
+        self.assertEqual(promoted['restored'], {})
+        self.assertEqual(promoted['client_receipt']['covers'], refs)
+        self.assertEqual([entry['path'] for entry in promoted['client_receipt']['receipts']],
+                         [str(path.resolve()) for path in receipts])
 
     def client_repo(self):
         """A second repository beside the server one: the client the `client:<sha>` fix lives in."""
@@ -2083,11 +2186,8 @@ class LedgerToolTests(unittest.TestCase):
                                          control_refs=[drag, scene])
         del root
 
-    def test_a_two_graphical_pair_with_one_green_exclusion_promotes(self):
-        """N1(1): two real-client refs, the excluded one GREEN in the receipt, the other red -> pass.
-
-        Replacing `pair_control` with the raw `control` dict at ledger.py (`_promote_client_fix`) turns
-        this red: the states live under `control['states']`, so the excluded ref reads as unreported."""
+    def test_a_two_profile_control_receipt_cannot_prove_both_refs(self):
+        """A receipt is bound to its profile; an entities run cannot prove settlement-map dashboard green."""
         self.client_repo()
         drag = 'harness:entities:native-v2-craft-drag'
         dash = 'harness:settlement-map-qa:dashboard'
@@ -2099,9 +2199,9 @@ class LedgerToolTests(unittest.TestCase):
         body = json.loads(control.read_text())
         body['details'].setdefault('verdicts', {})['dashboard'] = True
         control.write_text(json.dumps(body))
-        receipt = self.promote(root, self.runner(), client_control_receipt=control,
-                               client_receipt=self.client_receipt(root, self.client_fix), dry_run=True)
-        self.assertEqual(receipt['verdict'], 'promoted')
+        with self.assertRaisesRegex(ledger.Refused, 'excluded ref must be green'):
+            self.promote(root, self.runner(), client_control_receipt=control,
+                         client_receipt=self.client_receipt(root, self.client_fix), dry_run=True)
 
     def test_a_pair_that_names_a_cargo_ref_as_proving_is_refused(self):
         """N1(2): the pair can only prove what its receipt observes (N1: `cannot observe`)."""

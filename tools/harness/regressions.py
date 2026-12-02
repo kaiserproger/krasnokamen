@@ -505,6 +505,10 @@ def _profile_verdict(receipt, profile, verdict):
     details = receipt.get('details', {})
     verdicts = details.get('verdicts')
     value = verdicts.get(verdict) if isinstance(verdicts, dict) else None
+    if verdict == 'all':
+        named = details.get('named_scenario')
+        if isinstance(named, dict) and named.get('id'):
+            raise VerdictNotMet(f'{profile}:{verdict} requires the full profile, not named scenario {named["id"]}', None)
     if profile == 'native-matrix' and details.get('matrix_full_run') is not True:
         if verdict == 'all':
             raise VerdictNotMet(f'{profile}:{verdict} requires the full frozen matrix', None)

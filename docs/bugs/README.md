@@ -330,8 +330,11 @@ must use the same pinned server and client and the candidate core tree.
 3. For `area = "client"` or `repro` in `manual`/`client`: a graphical harness
    ref, and `--client-receipt <result.json>` of a real-client run whose status
    is `passed`, which covers one of the row's real-client refs (a scenario ref
-   by `named_scenario.id`; a profile ref by profile plus the named verdict),
-   and whose `tree` field, written by the harness at run start, is the
+   by `named_scenario.id`; a profile ref by profile plus the named verdict).
+   Repeat `--client-receipt` to combine refs proved by separate runs; every
+   receipt is validated independently and must cover at least one requested
+   ref. A named-scenario run never proves a profile's `:all` ref. The receipt's
+   `tree` field, written by the harness at run start, must be the
    candidate's fingerprint (HEAD and the hash of the uncommitted state). A
    receipt without that field, from another revision or with other
    uncommitted changes is refused: rerun the gate on the candidate, and after
@@ -389,10 +392,11 @@ must use the same pinned server and client and the candidate core tree.
    or the uncommitted state moved during the run, so a commit landing in the
    checkout is never stamped by a receipt that describes the tree before it
    (rerun on the settled tree,
-   LEDGER-PROMOTE-STAMPS-A-ROW-WHILE-MAIN-MOVES). A ref already passed by the
-   supplied client receipt (same
-   `HEAD`) is not rerun, unless it carried the red control. A client ref is red
-   only when the failed receipt carries an explicitly failing verdict for that
+   LEDGER-PROMOTE-STAMPS-A-ROW-WHILE-MAIN-MOVES). A ref already passed by a
+   supplied client receipt for this exact candidate fingerprint and registered
+   candidate server is not rerun, including when it carried the red control:
+   the reversed control and the candidate receipt are the red/green pair. A
+   client ref is red only when the failed receipt carries an explicitly failing
    profile check (a failed run's `details.scenario` is read from the probe's own
    `<artifact>/<probe>/scenario.json`, so a verdict recorded before the aggregate
    assertion failed counts, e.g. village-qa `miner_deposit` before
