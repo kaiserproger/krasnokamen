@@ -2,7 +2,7 @@
 id = "LEDGER-CLIENT-RECEIPT-FAIL-OPEN"
 title = "Profile receipts can classify unrelated, non-failed, or named-scenario results as promotion evidence"
 area = "harness"
-severity = "critical"
+severity = "major"
 status = "open"
 source = "ClientRenderingBatch found that an unrelated no-verdict :all receipt could be treated as green while preparing NATIVE-FREEZE-CAMERA. Main and HarnessLedgerReview confirmed the adjacent profile/status and client-identity bypasses in ledger.py and regressions.py."
 repro = "source"
