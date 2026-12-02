@@ -2189,7 +2189,12 @@ def _client_ref_states(receipt, graphical_refs, proving_assertions=None):
             states[ref] = GREEN
         except regressions.VerdictNotMet as missing:
             # A verdict that was never reported is not a red observation of the bug.
-            states[ref] = RED if missing.value is False else None
+            if profile == 'native-matrix' and details.get('matrix_full_run') is not True:
+                assertion = _native_matrix_assertion(receipt, check)
+                expected = (proving_assertions or {}).get(ref)
+                states[ref] = RED if assertion is not None and (expected is None or assertion == expected) else None
+            else:
+                states[ref] = RED if missing.value is False else None
     return states
 
 
@@ -3473,6 +3478,7 @@ def graphical_control(ident, *, root=REPO_ROOT, receipt=None, control_tree=None,
             raise Refused(f"{ident}: receipt {receipt} ran tree {recorded_tree.get('sha256')!r}, not the "
                           f"promotion's reversed control {recorded_control!r}: only the candidate minus the fix "
                           'patch is that control, and only a run on it proves the reversal')
+        regressions._attach_failed_scenario(data, path.parent)
         server_binary = _server_built_from(root, path.read_text(), recorded_tree)
         client_head = _client_pin_of_receipt(root, data, path)
         states = _client_ref_states(data, pending, proving)
