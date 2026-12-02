@@ -889,6 +889,23 @@ fn lock_world_lease(world_dir: &std::path::Path) -> Result<std::fs::File, CoreEr
     }
 }
 
+fn report_native_repair_failure(
+    repairs: u64,
+    commit_rollbacks: u64,
+    operation: &'static str,
+    error: &CoreError,
+) {
+    if repairs > 0 {
+        tracing::error!(
+            repairs,
+            commit_rollbacks,
+            operation,
+            error = %error,
+            "redb native-store repair could not be verified; a committed transaction may have been rolled back"
+        );
+    }
+}
+
 impl Core {
     /// The WAL binding this world writes and would accept back: the store id
     /// and the palette of the registry recovery runs on. Tooling and tests that
@@ -996,6 +1013,7 @@ impl Core {
         }
         let identity = crate::native_checkpoint::native_identity(&config);
         let repairs_before = mc_world::native::redb_repairs();
+        let rollbacks_before = mc_world::native::redb_commit_rollbacks();
         if fresh && !path.exists() {
             // Created under a temporary name and renamed once redb has committed
             // it, so `state.redb` is never a partly written file. A temporary
@@ -1016,36 +1034,41 @@ impl Core {
             mc_world::atomic_file::sync_parent_dir(&path).map_err(refuse)?;
         }
         let store = Arc::new(
-            mc_world::native::NativeStore::open(&path, identity)
-                .map_err(|e| crate::native_checkpoint::open_refusal(&config, &path, e))?,
+            mc_world::native::NativeStore::open(&path, identity).map_err(|e| {
+                let error = crate::native_checkpoint::open_refusal(&config, &path, e);
+                report_native_repair_failure(
+                    mc_world::native::redb_repairs().saturating_sub(repairs_before),
+                    mc_world::native::redb_commit_rollbacks().saturating_sub(rollbacks_before),
+                    "native_open",
+                    &error,
+                );
+                error
+            })?,
         );
+        let repairs = mc_world::native::redb_repairs().saturating_sub(repairs_before);
+        let commit_rollbacks =
+            mc_world::native::redb_commit_rollbacks().saturating_sub(rollbacks_before);
         // Stopped between the initial checkpoint and removing the marker.
         let fresh = fresh
-            && !store
-                .has_checkpoint()
-                .map_err(|e| CoreError::Storage(e.to_string()))?;
-        // Books R4-P1 (logging half). Every repair is reported as a possible
-        // rollback: redb may have switched to an earlier commit (a damaged
-        // header slot or newest commit) and the store cannot tell which, and
-        // the WAL behind an acknowledged checkpoint is already pruned.
-        let repairs = mc_world::native::redb_repairs().saturating_sub(repairs_before);
-        if repairs > 0 {
-            tracing::error!(
-                repairs,
-                "redb repaired the native store (unclean stop or damaged commit); it may \
-                 have rolled back to an earlier commit. WAL replay restores what the \
-                 journal still covers; a repair after a clean stop points at the disk"
-            );
-        }
+            && !store.has_checkpoint().map_err(|e| {
+                let error = CoreError::Storage(e.to_string());
+                report_native_repair_failure(repairs, commit_rollbacks, "checkpoint_probe", &error);
+                error
+            })?;
+        // The callback cannot exclude a damaged-header switch. Do not call a
+        // repair benign until the checkpoint marker and complete WAL replay
+        // have verified the recovered state below.
         #[cfg(test)]
         crate::native_checkpoint::tests::register_store(&config, &store)?;
         // Books R4-P1: before any replay, refuse a store that the checkpoint
         // marker proves lost a committed checkpoint. A store ahead of the
         // marker is the crash window between the commit and the marker write;
         // it is accepted and the marker is rewritten.
-        let store_tick = store
-            .checkpoint_tick()
-            .map_err(|e| CoreError::Storage(e.to_string()))?;
+        let store_tick = store.checkpoint_tick().map_err(|e| {
+            let error = CoreError::Storage(e.to_string());
+            report_native_repair_failure(repairs, commit_rollbacks, "checkpoint_read", &error);
+            error
+        })?;
         // A first start interrupted between its tick-0 commit and the first
         // marker write never served a player. The first-start file is the
         // bootstrap proof: exactly that state (first-start present, no marker,
@@ -1064,19 +1087,33 @@ impl Core {
                 0,
             )
             .map_err(|error| {
-                CoreError::Storage(format!(
+                let error = CoreError::Storage(format!(
                     "world {}: interrupted first start could not publish its checkpoint \
                          marker: {error}",
                     config.world_dir.display()
-                ))
+                ));
+                report_native_repair_failure(
+                    repairs,
+                    commit_rollbacks,
+                    "checkpoint_marker_write",
+                    &error,
+                );
+                error
             })?;
         }
         mc_world::store_marker::check(&config.world_dir, store.store_uuid(), store_tick).map_err(
             |error| {
-                CoreError::Storage(format!(
+                let error = CoreError::Storage(format!(
                     "world {}: {error}; refusing to open",
                     config.world_dir.display()
-                ))
+                ));
+                report_native_repair_failure(
+                    repairs,
+                    commit_rollbacks,
+                    "checkpoint_marker_check",
+                    &error,
+                );
+                error
             },
         )?;
         let base_registry = Arc::clone(&registry);
@@ -1087,9 +1124,33 @@ impl Core {
             fresh,
             plugin_runtime,
             build_queries,
-        )?;
-        #[cfg(test)]
+        )
+        .map_err(|error| {
+            report_native_repair_failure(repairs, commit_rollbacks, "wal_replay", &error);
+            error
+        })?;
         let recovered_tick = tick_state.tick;
+        if repairs > 0 {
+            if commit_rollbacks > 0 {
+                tracing::error!(
+                    repairs,
+                    commit_rollbacks,
+                    checkpoint_tick = root_manifest.tick,
+                    recovered_tick,
+                    recovery_verified = true,
+                    "redb rolled back a native store commit; checkpoint marker and WAL replay completed"
+                );
+            } else {
+                tracing::warn!(
+                    repairs,
+                    commit_rollbacks,
+                    checkpoint_tick = root_manifest.tick,
+                    recovered_tick,
+                    recovery_verified = true,
+                    "redb repaired the native store; checkpoint marker and WAL replay verified recovery; no commit-checksum rollback was reported"
+                );
+            }
+        }
         if config.start_frozen {
             tick_state.tick_control.set_frozen(true);
             tracing::info!(

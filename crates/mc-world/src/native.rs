@@ -162,30 +162,40 @@ fn read_only_database(
 }
 
 static REDB_REPAIRS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static REDB_COMMIT_ROLLBACKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// redb repairs this process performed (`Database` open/create), one per
-/// repaired open. A repair can include a rollback to an earlier commit that
-/// this crate cannot tell apart (a damaged header slot is switched before the
-/// callback runs), so the serving caller logs every repair as a possible
-/// rollback (Books R4-P1). This crate has no logging dependency.
+/// repaired open. The callback cannot exclude a damaged-header commit switch,
+/// so the serving caller must verify the checkpoint marker and WAL replay
+/// before reporting recovery as verified (Books R4-P1).
 #[must_use]
 pub fn redb_repairs() -> u64 {
     REDB_REPAIRS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Repairs where redb's 0.3-progress checksum pass rejected the selected
+/// commit and switched to the alternate commit. A damaged-header switch can
+/// happen before the callback and is not counted here.
+#[must_use]
+pub fn redb_commit_rollbacks() -> u64 {
+    REDB_COMMIT_ROLLBACKS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// redb builder for every serving and offline path.
 ///
 /// redb calls the repair callback several times per repair with the scan
-/// progress (0.0 first, then 0.3 when the newest commit fails its checksum,
-/// 0.6, 0.9); only the first call of a repair is counted (see
-/// [`redb_repairs`]). It never aborts, because aborting would turn every
-/// unclean stop into a refusal to serve.
+/// progress (0.0 first, 0.3 only when the selected commit fails its checksum,
+/// then 0.6 and 0.9); count each event once. It never aborts, because aborting
+/// would turn every unclean stop into a refusal to serve.
 pub(crate) fn database_builder(cache_bytes: usize) -> redb::Builder {
     let mut builder = redb::Builder::new();
     builder.set_cache_size(cache_bytes);
     builder.set_repair_callback(|session| {
-        if session.progress() < 0.1 {
+        let progress = session.progress();
+        if progress < 0.1 {
             REDB_REPAIRS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        } else if (0.3..0.6).contains(&progress) {
+            REDB_COMMIT_ROLLBACKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
     });
     builder

@@ -87,12 +87,6 @@ def record_outcome(details: dict[str, Any], row: dict[str, Any], declared: dict[
 _ANSI_STYLE = re.compile(r'\x1b\[[0-9;]*m')
 _UNHEALTHY_LOG = re.compile(
     r'(?m)^(?:(?:\S+Z[ \t]+)?ERROR(?:[ \t]|$)|(?i:(?:thread\b[^\n]*[ \t]+)?panic(?:ked)?\b)).*$')
-_REDB_REPAIR_AFTER_SIGKILL = re.compile(
-    r'(?m)^\S+Z ERROR mc_core::core: redb repaired the native store '
-    r'\(unclean stop or damaged commit\); it may have rolled back to an earlier commit\. '
-    r'WAL replay restores what the journal still covers; a repair after a clean stop points '
-    r'at the disk repairs=1$'
-)
 
 
 def _server_log_error(text: str) -> re.Match[str] | None:
@@ -114,16 +108,11 @@ def _wait_client_tick(client: Any, steps: ProbeSteps) -> None:
             client.request_timeout_seconds = previous
 
 
-def _health_log_error(lane: Any, text: str) -> re.Match[str] | None:
-    health = getattr(lane, 'health', None)
-    return health.log_error(text) if health is not None else _server_log_error(text)
-
-
 def check_health(lane: Any, steps: ProbeSteps) -> None:
     """Require observed server and client health before crediting any scenario."""
     steps.check('server_alive', lane.host.running)
     log = lane.host.log_path.read_text(errors='replace')
-    steps.check('server_no_error_or_panic', _health_log_error(lane, log) is None)
+    steps.check('server_no_error_or_panic', _server_log_error(log) is None)
     baseline = lane.host.dashboard_full_stats()
     baseline_tick = baseline.get('simulation_tick')
     steps.check('server_tick_baseline', type(baseline_tick) is int)
@@ -155,7 +144,7 @@ def check_health(lane: Any, steps: ProbeSteps) -> None:
                 and math.isfinite(p50) and 0 <= p50 < 50000)
     steps.check('server_alive_after_health', lane.host.running)
     log = lane.host.log_path.read_text(errors='replace')
-    steps.check('server_no_error_or_panic_after_health', _health_log_error(lane, log) is None)
+    steps.check('server_no_error_or_panic_after_health', _server_log_error(log) is None)
 
 
 
@@ -239,7 +228,6 @@ class HealthInterval:
         self.host = host
         self.segments: list[dict[str, Any]] = []
         self.restart_boundaries: list[dict[str, Any]] = []
-        self.expected_redb_repair: str | None = None
         self.begin()
 
     def _snapshot(self, after: int | None = None) -> dict[str, Any]:
@@ -299,32 +287,10 @@ class HealthInterval:
                               'samples': [{'tick': sample['tick'], 'wall_us': sample['wall_us']} for sample in samples],
                               'source_skipped_ticks_total': skipped})
 
-    def allow_redb_repair_after_sigkill(self, log_offset: int) -> str | None:
-        """Retain one exact repair as evidence, not as an unhealthy successor.
-
-        The caller must first prove that the frozen pre-repair database is the
-        pre-action checkpoint. The crash scenario's subsequent WAL/custody
-        assertions decide whether recovery conserved the transferred stack.
-        """
-        with self.host.log_path.open('rb') as log:
-            log.seek(log_offset)
-            successor_log = log.read().decode(errors='replace')
-        match = _REDB_REPAIR_AFTER_SIGKILL.search(successor_log)
-        if match:
-            self.expected_redb_repair = match.group(0)
-        return self.expected_redb_repair
-
-    def log_error(self, text: str) -> re.Match[str] | None:
-        if self.expected_redb_repair is not None:
-            # Remove at most one explicitly receipted repair. A duplicate or any
-            # other ERROR/panic remains an ordinary unhealthy-server failure.
-            text = text.replace(self.expected_redb_repair, '', 1)
-        return _server_log_error(text)
-
     def verify_log(self, end: int = -1) -> None:
         with self.host.log_path.open('rb') as log:
             text = log.read(end).decode(errors='replace')
-        match = self.log_error(text)
+        match = _server_log_error(text)
         if match:
             raise RuntimeError('always_oracle:server_log_error:' + match.group(0))
 
@@ -544,12 +510,6 @@ class Lane:
             if proof.get('checkpoint_sha256_before_restart')!=self.wal_checkpoint_baseline:
                 raise NotImplementedError('server_kill9_before_next_checkpoint: checkpoint changed during action; WAL-only recovery unproven')
             self.steps.check('ordinary_transfer_not_checkpointed_before_SIGKILL',True)
-            repair = self.health.allow_redb_repair_after_sigkill(proof['log_offset_after_kill'])
-            if repair is not None:
-                self.steps.report['fenced_redb_repair_after_sigkill'] = {
-                    'line': repair,
-                    'checkpoint_sha256': self.wal_checkpoint_baseline,
-                }
         deadline=time.monotonic()+self.timeout
         for client,name in zip(self.clients,self.names):
             state=client.call_tool('minecraft_observe')

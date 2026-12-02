@@ -1,7 +1,7 @@
 //! Real subprocess stops and redb backend ENOSPC; no graceful shutdown can commit.
 use super::super::checkpoint_tests::{globals, registries};
 use super::*;
-use crate::native::NativeFile;
+use crate::native::{NativeFile, redb_commit_rollbacks, redb_repairs};
 use redb::StorageBackend;
 use std::cell::Cell;
 use std::sync::{
@@ -134,6 +134,25 @@ fn assert_image(store: &NativeStore, tick: u64) {
 
 #[test]
 fn abrupt_stop_at_every_checkpoint_stage_never_mixes_domains() {
+    const ISOLATED: &str = "KRASNOKAMEN_CHECKPOINT_DRILL_ISOLATED";
+    if std::env::var_os(ISOLATED).is_none() {
+        let name = concat!(
+            module_path!(),
+            "::abrupt_stop_at_every_checkpoint_stage_never_mixes_domains"
+        );
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name.split_once("::").unwrap().1, "--nocapture"])
+            .env(ISOLATED, "1")
+            .output()
+            .unwrap();
+        assert!(
+            child.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&child.stdout),
+            String::from_utf8_lossy(&child.stderr)
+        );
+        return;
+    }
     const CHILD: &str = "KRASNOKAMEN_CHECKPOINT_DRILL_PATH";
     const STAGES: [&str; 5] = ["globals", "chunks", "entities", "players", "committed"];
     if let Some(path) = std::env::var_os(CHILD) {
@@ -154,13 +173,31 @@ fn abrupt_stop_at_every_checkpoint_stage_never_mixes_domains() {
             .args(["--exact", "native::checkpoint::drill_tests::abrupt_stop_at_every_checkpoint_stage_never_mixes_domains", "--nocapture"])
             .env(CHILD, &path).env("KRASNOKAMEN_CHECKPOINT_DRILL_STAGE", stage).status().unwrap();
         assert_eq!(status.code(), Some(39), "stage {stage}");
+        let repairs_before = redb_repairs();
+        let rollbacks_before = redb_commit_rollbacks();
         let store = NativeStore::open(&path, [1; 32]).unwrap();
+        if stage == "committed" {
+            assert!(
+                redb_repairs() > repairs_before,
+                "stopping after a durable commit must exercise redb repair"
+            );
+        }
+        assert_eq!(
+            redb_commit_rollbacks(),
+            rollbacks_before,
+            "abrupt stop at {stage} must not roll back a checksummed commit"
+        );
         assert_image(&store, if stage == "committed" { 7 } else { 0 });
         drop(store);
-        assert_image(
-            &NativeStore::open(&path, [1; 32]).unwrap(),
-            if stage == "committed" { 7 } else { 0 },
+        let repairs_before = redb_repairs();
+        let reopened = NativeStore::open(&path, [1; 32]).unwrap();
+        assert_eq!(
+            redb_repairs(),
+            repairs_before,
+            "clean close at {stage} must persist quick-repair allocator state"
         );
+        assert_eq!(redb_commit_rollbacks(), rollbacks_before);
+        assert_image(&reopened, if stage == "committed" { 7 } else { 0 });
     }
 }
 
