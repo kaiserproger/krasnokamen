@@ -2333,17 +2333,20 @@ def check_loader_client_receipt(ident, root, receipt_path, row, tree, loader_hea
     return info
 
 
-def check_client_control_receipt(root, receipt_path, graphical_refs, fix_full, tree, proving_assertions):
+def check_client_control_receipt(root, receipt_path, graphical_refs, fix_full, tree, proving_assertions,
+                                 require_red=True):
     """Validate the negative control of a `client:<sha>` row -> info dict.
 
     The control is a pinned client on the same server tree with the row's proving ref red.
-    Its exact difference from the restored client is checked after both receipts are read."""
+    Its exact difference from the restored client is checked after both receipts are read. Multi-receipt
+    aggregation uses require_red=False for supplemental green-only evidence of non-proving refs; the
+    promotion still requires every proving ref to be red across the complete control set."""
     receipt, path, server, recorded = _receipt_identity(root, receipt_path, tree)
     if not graphical_refs:
         raise Refused('a client:<sha> fix_commit needs a real-client ref to carry the control')
     states = _client_ref_states(receipt, graphical_refs, proving_assertions)
     red = [ref for ref, state in states.items() if state == RED]
-    if not red:
+    if not red and require_red:
         raise Refused(f"client receipt {path} is not red on any of the row's real-client refs ("
                       + ', '.join(f'{ref}={states[ref] or "unreported"}' for ref in graphical_refs)
                       + '): a control that stays green does not test the fix')
@@ -2419,6 +2422,40 @@ def check_client_restore_receipt(root, receipt_path, graphical_refs, fix_full, t
     return {'path': str(path), 'client_head': client_head, 'server_binary_sha256': server,
             'green': green, 'states': states, 'tree_head': recorded['head'],
             'tree_dirty': bool(recorded.get('dirty')), 'tree_sha256': recorded['sha256']}
+
+
+def _aggregate_client_pair_receipts(ident, infos, state_key, head_description):
+    heads = {info['client_head'] for info in infos}
+    if len(heads) != 1:
+        raise Refused(f'{ident}: all {head_description} receipts must run one client head, got '
+                      + ', '.join(sorted(head[:12] for head in heads)))
+    states = {}
+    for info in infos:
+        for ref, state in info['states'].items():
+            if state is None:
+                continue
+            if ref in states and states[ref] != state:
+                raise Refused(f'{ident}: conflicting {head_description} states for {ref}: '
+                              f'{states[ref]} versus {state}')
+            states[ref] = state
+    return {'receipts': infos, 'client_head': next(iter(heads)),
+            state_key: sorted({ref for info in infos for ref in info[state_key]}), 'states': states}
+
+
+def check_client_control_receipts(ident, root, receipt_paths, graphical_refs, fix_full, tree, proving_assertions):
+    paths = list(receipt_paths) if isinstance(receipt_paths, (list, tuple)) else [receipt_paths]
+    if len(paths) == 1:
+        return check_client_control_receipt(root, paths[0], graphical_refs, fix_full, tree, proving_assertions)
+    infos = [check_client_control_receipt(root, path, graphical_refs, fix_full, tree, proving_assertions,
+                                          require_red=False)
+             for path in paths]
+    return _aggregate_client_pair_receipts(ident, infos, 'red', 'pre-fix control')
+
+
+def check_client_restore_receipts(ident, root, receipt_paths, graphical_refs, fix_full, tree):
+    paths = list(receipt_paths) if isinstance(receipt_paths, (list, tuple)) else [receipt_paths]
+    infos = [check_client_restore_receipt(root, path, graphical_refs, fix_full, tree) for path in paths]
+    return infos[0] if len(infos) == 1 else _aggregate_client_pair_receipts(ident, infos, 'green', 'fixed restore')
 
 
 def _verbatim_patch_id(repo, patch):
@@ -2516,9 +2553,9 @@ def _promote_client_fix(ident, *, row, fix, root, tree_now, dry_run, ctx, client
     if not client_receipt:
         raise Refused(f'{ident}: fix_commit {fix} needs the restore (--client-receipt <result.json>): a passed '
                       'receipt of the client that contains the fix with the same ref green')
-    control = check_client_control_receipt(root, client_control_receipt, graphical, fix_full, tree_now,
-                                           row.get('proving_assertions', {}))
-    restored_info = check_client_restore_receipt(root, client_receipt, graphical, fix_full, tree_now)
+    control = check_client_control_receipts(ident, root, client_control_receipt, graphical, fix_full, tree_now,
+                                            row.get('proving_assertions', {}))
+    restored_info = check_client_restore_receipts(ident, root, client_receipt, graphical, fix_full, tree_now)
     delta = _check_client_control_delta(root, control['client_head'], restored_info['client_head'], fix_full)
     pair_control = {ref: {'state': state} for ref, state in (control.get('states') or {}).items() if state}
     chosen = _check_proving_choice(ident, row, pair_control, control_refs=graphical)
@@ -2534,9 +2571,10 @@ def _promote_client_fix(ident, *, row, fix, root, tree_now, dry_run, ctx, client
     if lacking:
         raise Refused(f"{ident}: the control receipt is not red on every proving real-client ref "
                       f"({', '.join(lacking)}); a row that carries a non-flipping check names `proving_refs`")
-    if not set(control['red']) & set(restored_info['green']):
-        raise Refused(f"{ident}: the control's red refs {control['red']} and the restore's green refs "
-                      f"{restored_info['green']} do not overlap: the same check has to flip")
+    lacking_green = [ref for ref in graphical_proving if ref not in restored_info['green']]
+    if lacking_green:
+        raise Refused(f"{ident}: the fixed-client restore is not green on every proving real-client ref "
+                      f"({', '.join(lacking_green)}); each proving ref needs its own red/green pair")
     remaining = [ref for ref in refs if ref not in restored_info['green']]
     checked = runner(ctx, remaining, root, True) if remaining else {}
     bad = {ref: checked.get(ref, {'state': UNRUNNABLE, 'detail': 'no result'})
@@ -3186,9 +3224,14 @@ def promote(ident, *, root=REPO_ROOT, client_receipt=None, client_control_receip
     receipt_paths = list(client_receipt) if isinstance(client_receipt, (list, tuple)) \
         else ([client_receipt] if client_receipt else [])
     if len(receipt_paths) > 1 and (client_build.has_ref(row) or row.get('fix_repo') == 'plugins'
-                                   or fix.startswith((CLIENT_TEST_PREFIX, LOADER_FIX_PREFIX, 'client:'))):
-        raise Refused(f'{ident}: repeated --client-receipt is only for core commit and patch promotions')
+                                   or fix.startswith((CLIENT_TEST_PREFIX, LOADER_FIX_PREFIX))):
+        raise Refused(f'{ident}: repeated --client-receipt is only for core commit, patch, and client pair promotions')
     client_receipt = receipt_paths[0] if len(receipt_paths) == 1 else client_receipt
+    control_paths = list(client_control_receipt) if isinstance(client_control_receipt, (list, tuple)) \
+        else ([client_control_receipt] if client_control_receipt else [])
+    if len(control_paths) > 1 and not fix.startswith('client:'):
+        raise Refused(f'{ident}: repeated --client-control-receipt is only for a client:<sha> promotion')
+    client_control_receipt = control_paths[0] if len(control_paths) == 1 else client_control_receipt
     if fix.startswith('client:') and row.get('test_only_fix') is True:
         raise Refused(f'{ident}: test_only_fix is for a committed core test fix; a client:<sha> fix is proved '
                       'by real-client receipts, never by a reversed test oracle')
@@ -3674,8 +3717,8 @@ def main(argv):
     promote_parser.add_argument('id')
     promote_parser.add_argument('--client-receipt', type=Path, action='append', default=None,
                                 help='passed graphical result.json; repeat to combine exact-tree refs, or retained compile and runtime result for client-build')
-    promote_parser.add_argument('--client-control-receipt', type=Path, default=None,
-                                help='negative control for fix_commit client:<sha>: a real-client result.json of the pre-fix client with the row\'s ref red')
+    promote_parser.add_argument('--client-control-receipt', type=Path, action='append', default=None,
+                                help='negative control for fix_commit client:<sha>: a real-client result.json of the pre-fix client with the row\'s ref red; repeat for separate profiles')
     promote_parser.add_argument('--fix-patch', type=Path, default=None,
                                 help="git diff of an uncommitted fix, for a fix_commit of the form patch:<sha256> of its non-test hunks")
     promote_parser.add_argument('--dry-run', action='store_true', help='run every check, write nothing to the ledger')

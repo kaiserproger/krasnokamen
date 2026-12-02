@@ -2070,18 +2070,19 @@ class LedgerToolTests(unittest.TestCase):
 
     def client_receipt(self, root, client_head, *, verdict=True, status=None, register=True, server_tree=None,
                        pin_binary_sha='d' * 64, pin_head=None, dirty=False, manifest=True,
-                       assertions=None, client_binary=True, pin_override=None):
+                       assertions=None, client_binary=True, pin_override=None,
+                       profile='entities', scenario='native-v2-craft-drag'):
         """A real-client result.json: its client binary bound to its own pin manifest with `client_head`."""
         tree = server_tree or ledger.tree_fingerprint(root)
-        stamp = abs(hash((client_head, verdict, status, dirty, pin_binary_sha)))
+        stamp = abs(hash((client_head, verdict, status, dirty, pin_binary_sha, profile, scenario)))
         pin_dir = root.parent / f'pin-{stamp}'
         path = root / f'.analysis/validation/{stamp}-x/result.json'
         path.parent.mkdir(parents=True, exist_ok=True)
-        details = {'named_scenario': {'id': 'native-v2-craft-drag'},
-                   'verdicts': {'native-v2-craft-drag': verdict}, 'server_binary_sha256': 'abc'}
+        details = {'named_scenario': {'id': scenario},
+                   'verdicts': {scenario: verdict}, 'server_binary_sha256': 'abc'}
         if assertions is not None:
-            details['scenario'] = {'scenario': {'id': 'native-v2-craft-drag', 'assertions': assertions}}
-        body = {'status': status or ('passed' if verdict else 'failed'), 'profile': 'entities',
+            details['scenario'] = {'scenario': {'id': scenario, 'assertions': assertions}}
+        body = {'status': status or ('passed' if verdict else 'failed'), 'profile': profile,
                 'ended_at': '2999-01-01T00:00:00+00:00', 'details': details, 'tree': tree}
         if client_binary:
             body['client_binary'] = {'path': str(pin_dir / 'solaris-client'), 'sha256': pin_binary_sha,
@@ -2228,6 +2229,71 @@ class LedgerToolTests(unittest.TestCase):
         with self.assertRaisesRegex(ledger.Refused, 'excluded ref must be green'):
             self.promote(root, self.runner(), client_control_receipt=control,
                          client_receipt=self.client_receipt(root, self.client_fix), dry_run=True)
+
+    def test_multiple_client_receipt_pairs_cover_all_proving_refs_with_one_delta(self):
+        client = self.client_repo()
+        drag = 'harness:entities:native-v2-craft-drag'
+        dash = 'harness:settlement-map-qa:dashboard'
+        root = self.client_row(client_sha=self.client_fix[:12], refs=[drag, dash],
+                               replace_assertions={drag: 'initial_drag_keeps_server_cursor'})
+        controls = [
+            self.client_receipt(root, self.client_base, verdict=False,
+                                assertions={'initial_drag_keeps_server_cursor': False}),
+            self.client_receipt(root, self.client_base, verdict=False,
+                                profile='settlement-map-qa', scenario='dashboard'),
+        ]
+        restores = [
+            self.client_receipt(root, self.client_fix),
+            self.client_receipt(root, self.client_fix,
+                                profile='settlement-map-qa', scenario='dashboard'),
+        ]
+        runner = self.runner()
+        receipt = self.promote(root, runner, client_control_receipt=controls,
+                               client_receipt=restores, dry_run=True)
+        self.assertEqual(set(receipt['negative_control']['red']), {drag, dash})
+        self.assertEqual(set(receipt['restored']['green']), {drag, dash})
+        self.assertEqual(receipt['negative_control']['client_head'], self.client_base)
+        self.assertEqual(receipt['restored']['client_head'], self.client_fix)
+        self.assertEqual(len(receipt['negative_control']['receipts']), 2)
+        self.assertEqual(len(receipt['restored']['receipts']), 2)
+        self.assertEqual(runner.seen, [])
+        with self.assertRaisesRegex(ledger.Refused, 'restore is not green on every proving'):
+            self.promote(root, self.runner(), client_control_receipt=controls,
+                         client_receipt=restores[:1], dry_run=True)
+        wrong_head = self.client_receipt(root, self.client_fix, verdict=False,
+                                         profile='settlement-map-qa', scenario='dashboard')
+        with self.assertRaisesRegex(ledger.Refused, 'pre-fix control receipts must run one client head'):
+            self.promote(root, self.runner(), client_control_receipt=[controls[0], wrong_head],
+                         client_receipt=restores, dry_run=True)
+        (client / 'later.txt').write_text('later candidate change\n')
+        self.git(client, 'add', 'later.txt')
+        self.git(client, 'commit', '-qm', 'later fixed candidate')
+        later = self.git(client, 'rev-parse', 'HEAD')
+        later_restore = self.client_receipt(root, later, profile='settlement-map-qa', scenario='dashboard')
+        with self.assertRaisesRegex(ledger.Refused, 'fixed restore receipts must run one client head'):
+            self.promote(root, self.runner(), client_control_receipt=controls,
+                         client_receipt=[restores[0], later_restore], dry_run=True)
+
+    def test_client_pair_accepts_green_only_control_for_nonproving_ref(self):
+        self.client_repo()
+        drag = 'harness:entities:native-v2-craft-drag'
+        dash = 'harness:settlement-map-qa:dashboard'
+        root = self.client_row(client_sha=self.client_fix[:12], refs=[drag, dash],
+                               extra='proving_refs = ["' + drag + '"]',
+                               replace_assertions={drag: 'initial_drag_keeps_server_cursor'})
+        controls = [
+            self.client_receipt(root, self.client_base, verdict=False,
+                                assertions={'initial_drag_keeps_server_cursor': False}),
+            self.client_receipt(root, self.client_base, verdict=True,
+                                profile='settlement-map-qa', scenario='dashboard'),
+        ]
+        runner = self.runner()
+        receipt = self.promote(root, runner, client_control_receipt=controls,
+                               client_receipt=self.client_receipt(root, self.client_fix), dry_run=True)
+        self.assertEqual(receipt['negative_control']['states'][dash], ledger.GREEN)
+        self.assertEqual(receipt['restored']['green'], [drag])
+        self.assertEqual(receipt['candidate_refs'][dash]['state'], ledger.GREEN)
+        self.assertEqual(len(runner.seen), 1)
 
     def test_a_pair_that_names_a_cargo_ref_as_proving_is_refused(self):
         """N1(2): the pair can only prove what its receipt observes (N1: `cannot observe`)."""

@@ -230,12 +230,19 @@ must use the same pinned server and client and the candidate core tree.
    hunks: `--client-control-receipt` is a real-client `result.json` of the
    candidate client with only the fix's non-test hunks reversed, whose client ref
    is **red**; `--client-receipt` is a `passed` one of the client that contains
-   `<sha>` with the same ref **green**. Their pinned clean commits must differ by
-   exactly the fix's non-test patch (verbatim patch ID); an unrelated change, even
-   on the same path, refuses. Both ran on the tree being
-   promoted (the same `tree` identity and server-binary registry checks as rule
-   3). The client is bound to its source through the pin-release manifest, not
-   the checkout beside it: each receipt records `client_binary` at run start
+   `<sha>` with the same ref **green**. Repeat both options for separate
+   profiles: all control receipts must name one clean pre-fix client head, all
+   restores one clean fixed client head, and every proving real-client ref must
+   have both its red and its green observation. A passed pre-fix receipt without
+   a red is allowed only as a supplemental element of the repeated control set,
+   proving a non-proving ref stayed green; it never replaces a proving ref's
+   red. Their pinned clean commits must differ by exactly the fix's non-test
+   patch (verbatim patch ID), checked once between those common heads; an
+   unrelated change, even on the same path, refuses. Both kinds of receipt ran
+   on the tree being promoted (the same
+   `tree` identity and server-binary registry checks as rule 3). The client is
+   bound to its source through the pin-release manifest, not the checkout beside
+   it: each receipt records `client_binary` at run start
    (the binary's sha256, hashed then, its `manifest.json`, and the manifest's
    `head`/`dirty`), and promotion refuses a receipt without it, a manifest that
    pins another binary than the one that ran, a `dirty` pin, or a pin without a
@@ -246,9 +253,9 @@ must use the same pinned server and client and the candidate core tree.
    inline map, for example `proving_assertions = { "harness:entities:native-v2-craft-drag" = "initial_drag_keeps_server_cursor" }`.
    Choose the assertion that proves this row's symptom, not a setup assertion.
    A missing mapping, timeout, launch error or crash cannot carry the control.
-   The restore receipt covers only its reported refs; every other registered ref
-   must run green on the candidate. A row whose only refs are unit tests cannot
-   use this form. The candidate is the
+   Every proving ref must be green in the supplied restore receipts; each
+   remaining non-proving registered ref must run green on the candidate. A row
+   whose only refs are unit tests cannot use this form. The candidate is the
    exact tree: `HEAD` plus its uncommitted diff and untracked files
    (`docs/bugs/` aside), identified by a fingerprint. No commit is needed for
    the production patch. Test files, inline and conditionally compiled Rust
