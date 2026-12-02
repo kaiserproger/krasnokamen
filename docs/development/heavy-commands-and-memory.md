@@ -30,7 +30,7 @@ hidden inside `sh -c`/`bash -c`; the runner does not classify commands any more.
 
 | Mechanism | Contract |
 |---|---|
-| Memory | No memory slots. Per-command default 8G, non-`-x` requests capped at 12G; agent policy normally selects 6G/12G. Slice `MemoryMax` is the lower of host RAM−16 GiB and, if set, parent `MemoryHigh`−8 GiB. Slice `MemoryHigh` is cleared. Effective parent limits still apply. |
+| Memory | No memory slots. Per-command default 8G, non-`-x` requests capped at 16G; agent policy normally selects 6G/12G and reserves 16G for workloads demonstrated to OOM at 12G. Slice `MemoryMax` is the lower of host RAM minus its dynamic reserve (13 GiB below 64 GiB total RAM, 16 GiB on larger hosts, with at least half left outside the slice on small hosts) and, if set, parent `MemoryHigh`−8 GiB. Slice `MemoryHigh` is cleared. Effective parent limits still apply. |
 | Scope | `MemorySwapMax=1G`, CPU quota = physical cores ×100%, `CPUWeight=50`, nice 19. Preemptible builds get weight 10; scene-slot commands 500. `KRASNOKAMEN_HARNESS_CPU_SCOPE=1` keeps harness children in this scope rather than escaping into another. |
 | Admission | None (owner D127, 2026-11-27): every command starts at once; no build token, priority lane, disk floor or per-agent cap queues it. `fleet-status` lists what is running. |
 | Jobserver | Watchdog owns `/tmp/solaris-mem-slots/jobserver`, a make-style FIFO with one token per logical CPU, passed by `CARGO_MAKEFLAGS`; concurrent Cargo builds share roughly `nproc` compilers. It shares cores and never queues a run. |
