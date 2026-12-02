@@ -115,7 +115,6 @@ class CancelledScopeTests(unittest.TestCase):
     def start(self, runner, env, *, child, compile=False):
         """Start one scope and return (process, grandchild, child, wrapper, cgroup) at its first line."""
         if compile:
-            # A build-token command whose "cargo" is our child: the token is taken before the scope.
             binary = runner.parent / 'bin'
             binary.mkdir(exist_ok=True)
             (binary / 'cargo').write_text('#!/usr/bin/env bash\nexec python3 -c "$TEST_CHILD"\n')
@@ -206,12 +205,12 @@ class CancelledScopeTests(unittest.TestCase):
         self.assertEqual(log.read_text().strip(), '1',
                          'the direct child got the cancellation TERM exactly once')
 
-    def test_a_cargo_scope_takes_no_token_and_ends_on_cancellation(self):
-        # Owner D127 removed build tokens: a cargo-classified command starts with no token lock,
-        # and a cancellation still ends it (the mechanism that used to be proved on a token).
+    def test_a_cancelled_cargo_scope_releases_its_admission_slot(self):
         root, runner, env = self.sandbox()
         proc, grandchild, child, wrapper, cg = self.start(runner, env, child=IGNORING, compile=True)
-        self.assertFalse((root / 'state' / 'tokens').exists(), 'no build token may be created')
+        probe = [str(root / 'state' / 'heavy-slot-a.lock'), 'sleep', '0']
+        held = subprocess.run(['flock', '-n', '-E', '99', *probe], check=False, timeout=10)
+        self.assertEqual(held.returncode, 99, 'running cargo scope did not hold an admission slot')
         os.kill(int(wrapper), signal.SIGTERM)
         try:
             proc.wait(timeout=45)
@@ -219,6 +218,7 @@ class CancelledScopeTests(unittest.TestCase):
         except subprocess.TimeoutExpired:
             self.scope_kill(cg)
             self.fail('the cancelled cargo scope never ended')
+        subprocess.run(['flock', '-w', '10', *probe], check=True, timeout=11)
 
 
 if __name__ == '__main__':

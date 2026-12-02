@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 # Run one heavy command (cargo build/test/clippy/check, harness run, gradle) under a
-# hard memory cap inside solaris-heavy.slice (all heavy commands together <=25G).
-# No memory slots, no admission queue and no build tokens (owner 2026-10-28, D127
-# 2026-11-27: every command starts at once in its own scope; CPU is shared by the
-# jobserver, never queued). Each scope registers its
-# cgroup, expected peak and a preemptible flag;
+# hard memory cap inside solaris-heavy.slice (at most 30 GiB combined).
+# Three machine-wide admission slots bound independent runs. Nested runs share
+# their ancestor's admission so a full queue cannot block its own work.
+# Each scope registers its cgroup, expected peak and a preemptible flag;
 # heavy-watchdog.py (a user service this script starts) freezes the youngest
 # preemptible command only on real memory shortage (slice PSI or the slice hitting
 # MemoryMax) and thaws frozen commands oldest first once commands exit and their
@@ -45,24 +44,29 @@
 # Usage: mem-run.sh [-x] [-p] [-m 8G] command args...
 set -euo pipefail
 trap 'echo "mem-run: failed (exit $?) at line $LINENO" >&2' ERR
+args=("$@")  # preserved across admission's same-PID execs
 mem=8G
 exclusive=0
 perf=0
 if [ "${1:-}" = "-x" ]; then exclusive=1; shift; fi
 if [ "${1:-}" = "-p" ]; then perf=1; shift; fi
 if [ "${1:-}" = "-m" ]; then mem=$2; shift 2; fi
-mem_mib() {
-  local v=${1%[KkMmGg]} u=${1: -1}
-  case "$u" in
-    G|g) echo $(( v * 1024 ));;
-    M|m) echo "$v";;
-    K|k) echo $(( v / 1024 ));;
-    *) echo $(( $1 / 1024 / 1024 ));;
-  esac
-}
-if [ "$exclusive" = 0 ] && [ "$(mem_mib "$mem")" -gt 16384 ]; then
-  echo "mem-run: per-command cap is 16G; requested $mem lowered to 16G (use -x for more)" >&2
-  mem=16G
+scope_cap_gib=16
+if ! cap_kib=$(awk -v size="$mem" -v cap="$scope_cap_gib" 'BEGIN {
+  if (size !~ /^[0-9]+[KkMmGgTtPpEe]?$/) exit 1
+  unit = index("KMGTPE", toupper(substr(size, length(size))))
+  bytes = (size + 0) * 1024 ^ unit
+  printf "%.0f\n", (bytes > cap * 1024 ^ 3 ? -1 : int(bytes / 1024))
+}'); then
+  echo "mem-run: invalid -m size '$mem'; expected bytes or a whole number with a binary size suffix" >&2
+  exit 64
+fi
+if [ "$cap_kib" = -1 ]; then
+  if [ "${MEMRUN_ADMISSION_PID:-}" = "$$" ]; then
+    echo "mem-run: per-command cap is ${scope_cap_gib}G; requested $mem lowered to ${scope_cap_gib}G" >&2
+  fi
+  mem=${scope_cap_gib}G
+  cap_kib=$(( scope_cap_gib * 1024 * 1024 ))
 fi
 dir=/tmp/solaris-mem-slots
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -79,10 +83,25 @@ release_build_guard "$@"
 # KRASNOKAMEN_WINDOW_OVERRIDE=1.
 if [ "$exclusive" = 1 ]; then
   if [ -n "${KRASNOKAMEN_WINDOW_OVERRIDE:-}" ]; then
-    echo "mem-run: -x: measurement-window schedule overridden (KRASNOKAMEN_WINDOW_OVERRIDE, Main only)" >&2
+    if [ "${MEMRUN_ADMISSION_PID:-}" = "$$" ]; then
+      echo "mem-run: -x: measurement-window schedule overridden (KRASNOKAMEN_WINDOW_OVERRIDE, Main only)" >&2
+    fi
   elif ! python3 "$here/measurement-window.py" --config "${KRASNOKAMEN_MEASUREMENT_WINDOWS:-$here/measurement-windows}"; then
     exit 75
   fi
+fi
+# Proceed under a registered ancestor rather than waiting for a slot that it
+# cannot release until its child finishes. This also preserves old scopes'
+# ability to launch nested work during an atomic rollout.
+nested=0
+p=$PPID
+while [ "${p:-0}" -gt 1 ]; do
+  if [ -e "$dir/run/$p" ]; then nested=1; break; fi
+  p=$(awk '$1 == "PPid:" {print $2}' "/proc/$p/status" 2>/dev/null) || p=0
+done
+if [ "$nested" = 1 ] && [ "$exclusive" = 1 ]; then
+  echo "mem-run: -x cannot wait for its own running ancestor; open the window outside that scope" >&2
+  exit 75
 fi
 # Signature: argv without a leading `env` (its -u NAME / -flag / VAR=value words)
 # and without path-like words, so reruns of one command in different worktrees share
@@ -113,18 +132,62 @@ if ! awk -v g="$_grace" 'BEGIN { exit !(g ~ /^[0-9]+([.][0-9]+)?$/ && g + 0 > 0 
   echo "mem-run: KRASNOKAMEN_MEMRUN_CANCEL_GRACE must be a finite positive number of seconds no larger than 86400, got '$_grace'" >&2
   exit 75
 fi
-# Owner D127 (2026-11-27) removed build tokens entirely: no compile/gate/run admission
-# throttles remain. Every command starts at once; the shared jobserver (one token per
-# logical CPU) shares cores without queueing, and each scope's MemoryMax plus
-# heavy-watchdog bound memory. tools/dev/fleet-status shows what is running.
+if [ "${MEMRUN_ADMISSION_PID:-}" != "$$" ]; then
+  # Order: outer scene slot, heavy slot, exclusive/shared window lock, perf
+  # lock. Never wait for capacity while holding the window lock: ordinary
+  # scopes must be able to drain before -x can freeze any remaining builds.
+  # Admission waits keep the runner's PID; no flock subprocess can outlive a
+  # killed waiter and retain a heavy slot or window lock.
+  launch=(python3 -c '
+import fcntl, os, sys
+from pathlib import Path
+
+directory, exclusive, nested, perf, *argv = sys.argv[1:]
+
+def take(fd, name, lock):
+    path = Path(directory) / name
+    opened = os.open(path, os.O_WRONLY | os.O_CREAT, 0o666)
+    if opened == fd:
+        os.set_inheritable(fd, True)
+    else:
+        os.dup2(opened, fd)
+        os.close(opened)
+    if lock:
+        try:
+            fcntl.flock(fd, lock | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print(f"mem-run: waiting for {path}", file=sys.stderr, flush=True)
+            fcntl.flock(fd, lock)
+
+# Nested scopes keep fd 3 for the wrapper, but do not wait on the window:
+# it already waits for their ancestor, which needs them to finish.
+window_lock = fcntl.LOCK_EX if exclusive == "1" else fcntl.LOCK_SH
+take(3, "exclusive.lock", window_lock if nested == "0" else 0)
+if perf == "1" and exclusive == "0":
+    take(6, "perf", fcntl.LOCK_EX)
+os.execvp(argv[0], argv)
+' "$dir" "$exclusive" "$nested" "$perf" bash "$here/${BASH_SOURCE[0]##*/}" "${args[@]}")
+  if [ "$nested" = 0 ]; then
+    # slot-lock.py waits on all three locks in one PID. The scope guardian
+    # already accepts fd 9 and holds the winning lock until the scope is empty.
+    launch=(python3 "$here/slot-lock.py" --dir "$dir" --name 'heavy-slot-%s.lock' --slots a,b,c
+      --env MEMRUN_HEAVY_SLOT --fd 9 --wait-message "mem-run: all 3 heavy slots are in use; waiting for one"
+      -- "${launch[@]}")
+  else
+    exec 9>&-
+  fi
+  export MEMRUN_ADMISSION_PID=$$
+  # Leave our own fd 3 free so slot-lock.py can reserve fixed fd 9 via a
+  # different descriptor even when the caller had all of 3..8 open.
+  exec "${launch[@]}" 3>&-
+fi
+heavy_slot=${MEMRUN_HEAVY_SLOT:-nested}
+unset MEMRUN_ADMISSION_PID MEMRUN_HEAVY_SLOT MEMRUN_HEAVY_SLOT_PID
+
 slice=solaris-heavy.slice
-# Capacity is derived from the host: reserve 13 GiB for agents and the system on
-# hosts below 64 GiB (43 GiB PC: 30 GiB heavy slice), 16 GiB on larger hosts (Aeza
-# 2026-11-10: 16 CPUs, 90 GiB), and every CPU. Stay 8 GiB under the parent
-# solaris.slice MemoryHigh when the owner set one (Aeza 2026-11-11: 72G high / 80G
-# max, 1400% CPU). The agents themselves (omp, scope solaris-agents.scope) run in
-# that parent too, so the heavy cap OOM-kills inside the slice before the parent
-# throttles the agents and every heavy command at once.
+# Keep the host's existing reserve and parent headroom, with a 30 GiB ceiling.
+# This uses the same slice as older invocations; on the owner host it already
+# has a 30 GiB cap, so rollout does not lower the cap on their active scopes.
 ncpu=$(nproc --all)
 total_gib=$(awk '/MemTotal/{print int($2/1048576)}' /proc/meminfo)
 reserve_gib=16
@@ -132,6 +195,7 @@ if [ "$total_gib" -lt 64 ]; then reserve_gib=13; fi
 slice_gib=$(( total_gib - reserve_gib ))
 # A small host (a 16 GiB CI runner) keeps half its memory, never a negative cap.
 [ "$slice_gib" -ge $(( total_gib / 2 )) ] || slice_gib=$(( total_gib / 2 ))
+[ "$slice_gib" -le 30 ] || slice_gib=30
 parent_high=$(systemctl --user show solaris.slice -p MemoryHigh --value 2>/dev/null || true)
 if [[ "$parent_high" =~ ^[0-9]+$ ]] && [ $(( parent_high / 1073741824 - 8 )) -lt "$slice_gib" ]; then
   slice_gib=$(( parent_high / 1073741824 - 8 ))
@@ -170,26 +234,12 @@ if systemctl --user is-active -q solaris-heavy-watchdog.service && [ -p "$dir/jo
 fi
 # Wake the watchdog. Opened read-write: never blocks, even if it is restarting.
 notify() { local fd; exec {fd}<>"$dir/events"; printf '%s\n' "$1" >&"$fd"; exec {fd}>&-; }
-cap_kib=$(( $(mem_mib "$mem") * 1024 ))
 peak_kib=$(awk -F'\t' -v k="$key" '$1 == k { v[n++] = $2 }
   END { m = 0; for (j = (n > 5 ? n - 5 : 0); j < n; j++) if (v[j] > m) m = v[j]; print m }' \
   "$dir/peaks" 2>/dev/null || echo 0)
 if [ "$peak_kib" -gt 0 ]; then est_kib=$(( peak_kib * 5 / 4 )); else est_kib=$(( 4 * 1024 * 1024 )); fi
 [ "$est_kib" -gt "$cap_kib" ] && est_kib=$cap_kib
-nested_scope() {  # is this runner inside a running mem-run scope (its wrapper is registered in $dir/run)?
-  local p=$PPID
-  while [ "${p:-0}" -gt 1 ]; do
-    [ -e "$dir/run/$p" ] && return 0
-    p=$(awk '$1 == "PPid:" {print $2}' "/proc/$p/status" 2>/dev/null) || p=0
-  done
-  return 1
-}
-nested=0
-[ "$exclusive" = 0 ] && nested_scope && nested=1
 if [ "$exclusive" = 1 ]; then
-  # One window at a time; while it holds this lock new commands wait at start.
-  exec 3>"$dir/exclusive.lock"
-  flock 3 9>&-
   # Lock order: a scene slot (scene-slot.sh) is taken before this lock, never inside the
   # window. Gates hold scene slots while they wait for this lock (shared), so a window
   # command waiting for a slot deadlocked the whole fleet for ~50 min (2026-11-14).
@@ -203,19 +253,6 @@ if [ "$exclusive" = 1 ]; then
   notify exclusive
   read -r -u 4 _
   exec 4>&-
-else
-  # Held (shared) until the wrapper has registered its scope, so a -x window that
-  # starts meanwhile always sees this command and waits for it. A command nested in a
-  # running scope (a ledger promote's builds and gates) does not wait: the window
-  # already waits for its ancestor, so waiting here deadlocked both (2026-11-12).
-  # The lock fd is not inherited by the flock child (9>&-): a runner killed while
-  # waiting must not leave an orphaned `flock -s 3` holding the -x window open.
-  exec 3>"$dir/exclusive.lock"
-  [ "$nested" = 1 ] || flock -s 3 9>&-
-  if [ "$perf" = 1 ]; then
-    exec 6>"$dir/perf"
-    flock 6 9>&-
-  fi
 fi
 # Disk exhaustion guard (owner D127, 2026-11-27): free space is a safety limit, not a
 # launch budget. The 250 GiB floor is gone; the owner keeps >=280 GiB free by
@@ -262,7 +299,7 @@ fi
 # tree switches, the use lock slot-gc respects).
 # shellcheck source=slot-select.sh
 source "$here/slot-select.sh"
-select_slot "$@"
+select_slot "$@" 3>&- 6>&- 9>&-
 # Incremental: debug/test builds always; release builds only in the normal lane
 # (a re-pin after a small change should cost less CPU: one uncontrolled 2026-11-11
 # measurement, size unproven; the binary has more codegen units and can run slower,
@@ -377,7 +414,7 @@ if [ -n "$reserved" ] && [ "${KRASNOKAMEN_RESERVED_CPUS:-}" != use ] && [ "$excl
 fi
 [ "$preemptible" = 1 ] && props=("${props[@]/CPUWeight=50/CPUWeight=10}")
 [ -n "${KRASNOKAMEN_SCENE_SLOT:-}" ] && [ "$perf" = 0 ] && props=("${props[@]/CPUWeight=*/CPUWeight=500}")
-echo "mem-run: scope ${props[*]} nice=$niceness exclusive=$exclusive perf=$perf cpus=${cpu_pin[*]:-all} slice=$slice target=$target expect=$((est_kib / 1024))MiB key='$key'" >&2
+echo "mem-run: scope ${props[*]} nice=$niceness exclusive=$exclusive perf=$perf cpus=${cpu_pin[*]:-all} slice=$slice target=$target expect=$((est_kib / 1024))MiB heavy_slot=$heavy_slot key='$key'" >&2
 # The wrapper registers its scope, expectation, preemptible flag and target dir with
 # the watchdog (the watchdog never freezes a command whose target dir another running
 # command uses: cargo's build lock would chain them), releases the shared -x lock,
@@ -392,8 +429,8 @@ grace=$_grace
 mkfifo "$guard_dir/events" "$guard_dir/ready"
 if ! systemd-run --user --quiet --collect --unit="${unit%.scope}-guard" \
   python3 "$here/mem-run-guard.py" "$guard_dir" "/sys/fs/cgroup$cgroup/$unit" "$$" "$PPID" \
-  "$grace" \
-  || ! timeout 10 bash -c 'read -r ready < "$1/ready"' _ "$guard_dir"; then
+  "$grace" 3>&- 6>&- 7>&- 8>&- 9>&- \
+  || ! timeout 10 bash -c 'read -r ready < "$1/ready"' _ "$guard_dir" 3>&- 6>&- 7>&- 8>&- 9>&-; then
   rm -rf "$guard_dir"
   echo "mem-run: failed to start scope guardian" >&2
   exit 75

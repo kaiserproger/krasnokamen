@@ -32,7 +32,7 @@ class BuildEnvTests(unittest.TestCase):
         self.source = self.source.replace('dir=/tmp/solaris-mem-slots', f'dir={self.root}/state', 1)
         self.source = self.source.replace('slice=solaris-heavy.slice', f'slice={slice_name}', 1)
         self.source = self.source.replace('solaris-heavy-watchdog', self.watchdog)
-        for name in ('slot-select.sh', 'heavy-watchdog.py', 'mem-run-guard.py', 'sccache.sh',
+        for name in ('slot-select.sh', 'slot-lock.py', 'heavy-watchdog.py', 'mem-run-guard.py', 'sccache.sh',
                      'release-build-policy.sh', 'measurement-window.py', 'measurement-windows'):
             if (HERE / name).exists():
                 shutil.copy(HERE / name, self.root)
@@ -76,22 +76,29 @@ class BuildEnvTests(unittest.TestCase):
         parent_line = "parent_high=$(systemctl --user show solaris.slice -p MemoryHigh --value 2>/dev/null || true)"
         self.assertIn(total_line, self.source)
         self.assertIn(parent_line, self.source)
-        for total_gib, parent_high, expected_slice_gib in [
-            (43, 'max', 30),
-            (90, 'max', 74),
-            (16, 'max', 8),
-            (43, str(35 * 1024**3), 27),
+        for total_gib, parent_high, expected_slice_gib, lane, requested, effective, scope_mib in [
+            (43, 'max', 30, (), '20G', '16G', 16384),
+            (90, 'max', 30, ('-x',), '20G', '16G', 16384),
+            (16, 'max', 8, ('-p',), '1536M', '1536M', 1536),
+            (43, str(35 * 1024**3), 27, (), str(16 * 1024**3 + 1), '16G', 16384),
         ]:
-            with self.subTest(total_gib=total_gib, parent_high=parent_high):
+            with self.subTest(total_gib=total_gib, parent_high=parent_high, lane=lane, requested=requested):
                 source = self.source.replace(total_line, f'total_gib={total_gib}', 1)
                 source = source.replace(parent_line, f'parent_high={parent_high}', 1)
                 runner = self.root / 'mem-run-memory.sh'
                 runner.write_text(source)
                 runner.chmod(0o755)
-                proc = subprocess.run([str(runner), '-m', '20G', 'sh', '-c', 'true'],
-                                      env=self.env, check=True, capture_output=True, text=True, timeout=120)
-                self.assertIn('per-command cap is 16G; requested 20G lowered to 16G', proc.stderr)
-                self.assertIn('-p MemoryMax=16G', proc.stderr)
+                probe = ('read -r cg < /proc/self/cgroup; '
+                         'read -r limit < "/sys/fs/cgroup${cg#0::}/memory.max"; '
+                         'printf "%s\\n" "$limit"; exec sleep 0')
+                proc = subprocess.run([str(runner), *lane, '-m', requested, 'sh', '-c', probe],
+                                      env=self.env, check=True, capture_output=True, text=True, timeout=10)
+                self.assertEqual(proc.stdout.strip(), str(scope_mib * 1024**2), proc.stderr)
+                if requested != effective:
+                    self.assertIn(f'per-command cap is 16G; requested {requested} lowered to 16G', proc.stderr)
+                else:
+                    self.assertNotIn('lowered to', proc.stderr)
+                self.assertIn(f'-p MemoryMax={effective}', proc.stderr)
                 actual = subprocess.check_output(['systemctl', '--user', 'show', self.slice_name,
                                                   '-p', 'MemoryMax', '--value'], text=True).strip()
                 self.assertEqual(actual, str(expected_slice_gib * 1024**3))

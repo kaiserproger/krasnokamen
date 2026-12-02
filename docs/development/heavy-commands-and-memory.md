@@ -21,37 +21,37 @@ Wrap heavy Cargo, harness and Gradle commands in Main's absolute
 `<work>/solaris/tools/dev/mem-run.sh`, never a worktree's or sibling repo's copy.
 Use one source tree per invocation; there is no per-agent cap on concurrent commands:
 `mem-run.sh [-x] [-p] [-m SIZE] COMMAND ...` (that flag order).
-There is no admission queue and no build token (owner D127, 2026-11-27): every
-command starts at once, CPU is shared by the jobserver and memory is bounded per
-scope. The only refusal is the last-resort exhaustion guard below 20 GiB free
-(see [Disk](#disk)); scene slots still serialize graphical gates.
-Pass actual build argv, not a build
-hidden inside `sh -c`/`bash -c`; the runner does not classify commands any more.
+Three machine-wide admission slots limit independent runs, regardless of command
+type or agent. When all three are occupied, a new run waits for whichever slot
+frees first. Scene slots still serialize graphical gates. Pass actual build argv,
+not a build hidden inside `sh -c`/`bash -c`, so build-specific policies see it.
 
 | Mechanism | Contract |
 |---|---|
-| Memory | No memory slots. Per-command default 8G, non-`-x` requests capped at 16G; agent policy normally selects 6G/12G and reserves 16G for workloads demonstrated to OOM at 12G. Slice `MemoryMax` is the lower of host RAM minus its dynamic reserve (13 GiB below 64 GiB total RAM, 16 GiB on larger hosts, with at least half left outside the slice on small hosts) and, if set, parent `MemoryHigh`−8 GiB. Slice `MemoryHigh` is cleared. Effective parent limits still apply. |
+| Memory | Default 8G per scope. Every mode, including `-x`, caps requests above 16G and reports the reduction; requests at or below 16G are unchanged. Agent policy normally selects 6G/12G and reserves 16G for workloads demonstrated to OOM at 12G. The existing `solaris-heavy.slice` has a 30 GiB ceiling; host RAM minus its dynamic reserve or parent `MemoryHigh`−8 GiB can lower it. The reserve is 13 GiB below 64 GiB total RAM, 16 GiB on larger hosts, and at least half of RAM stays outside the slice on small hosts. Slice `MemoryHigh` is cleared. Effective parent limits still apply. |
 | Scope | `MemorySwapMax=1G`, CPU quota = physical cores ×100%, `CPUWeight=50`, nice 19. Preemptible builds get weight 10; scene-slot commands 500. `KRASNOKAMEN_HARNESS_CPU_SCOPE=1` keeps harness children in this scope rather than escaping into another. |
-| Admission | None (owner D127, 2026-11-27): every command starts at once; no build token, priority lane, disk floor or per-agent cap queues it. `fleet-status` lists what is running. |
+| Admission | Three first-free slots across ordinary, `-p`, and `-x` runs. A nested run shares its registered ancestor's admission instead of queuing behind it. These slots do not reserve a fixed amount of memory. |
 | Jobserver | Watchdog owns `/tmp/solaris-mem-slots/jobserver`, a make-style FIFO with one token per logical CPU, passed by `CARGO_MAKEFLAGS`; concurrent Cargo builds share roughly `nproc` compilers. It shares cores and never queues a run. |
 | Peak estimate | Successful scope `memory.peak` goes to `/tmp/solaris-mem-slots/peaks`, keyed by argv without paths/leading env. Next estimate = 1.25× largest of last five, unknown 4 GiB, bounded by cap. |
 
-The scope line reports properties, lane, target, peak and signature. Do not build
+The scope line reports properties, lane, target, peak estimate, admission slot and signature. Do not build
 in `-p`: it pins the last four CPUs and would pollute the perf lane's numbers.
 
 **Locks and lanes**
 
-- Take scene slot **before** exclusive lock: `scene-slot.sh mem-run.sh -x COMMAND`.
+- Take a scene slot **before** heavy admission and the exclusive lock: `scene-slot.sh mem-run.sh -x COMMAND`.
   The reverse order deadlocks the host ([pitfall](../PITFALLS.md#the-owner-host)).
   In `KRASNOKAMEN_EXCLUSIVE_WINDOW`, `scene-slot.sh` reuses an ancestor's
   `KRASNOKAMEN_SCENE_SLOT_PID` or refuses exit 75; never acquire scene lock names
   directly through `slot-lock.py`.
 - `-p`: serialized perf lock, last four CPUs, weight 10000, nice 0, never frozen;
   compare only matching perf-lane runs.
-- `-x`: quiet measurement, not extra-memory convenience. Freeze preemptible
-  builds, wait for running tests/servers, hold new work until completion.
-  Descendants of already-running scopes continue, or the ancestor wait deadlocks.
-  Admission uses `tools/dev/measurement-windows`: daily intervals and dated
+- `-x`: quiet measurement, not extra-memory convenience. It takes one of the
+  three heavy slots before taking the exclusive lock, then freezes preemptible
+  builds, waits for running tests/servers, and holds new work until completion.
+  Ordinary descendants of already-running scopes continue; a nested `-x` is
+  refused rather than waiting on its own ancestor.
+  The window schedule uses `tools/dev/measurement-windows`: daily intervals and dated
   one-offs (may cross midnight; never recur after expiration). The daily
   `01:00-02:30` baseline was removed on 2026-11-16 ("do the tasks, measure
   everything later"); on 2026-11-27 every dated grant has expired, so `-x` needs
@@ -67,8 +67,8 @@ in `-p`: it pins the last four CPUs and would pollute the perf lane's numbers.
   If the guardian fifo is unwritable the runner says so on stderr and the
   `TERM` pass still applies.
 - Exit 75 is admission refusal (named cgroup/watchdog/window/target/exhaustion
-  cause), not an executed gate. Scene, exclusive and perf waits have different
-  owners; waiting is not death. Consume completion, never poll or bypass another lane.
+  cause), not an executed gate. Heavy, scene, exclusive and perf waits have
+  different causes; waiting is not death. Consume completion, never poll or bypass another lane.
 
 **Release and build identity**
 
@@ -108,7 +108,7 @@ Room = min(`MemAvailable`, slice cap−unreclaimable memory)−4 GiB; tmpfs/dirt
 writeback count, reclaimable clean cache does not. On exit, thaw oldest-first
 while expected growth fits. Restart preserves the shared jobserver.
 Relevant regression sources: `tools/dev/test_disk_guard.py`,
-`test_build_tokens.py` (no token admission), `test_scene_slot.py`,
+`test_build_tokens.py` (heavy admission), `test_scene_slot.py`,
 `test_mem_run_release_policy.py`, `test_measurement_window.py`, `test_heavy_watchdog.py`.
 
 ## Diagnosing "are they stuck?"
@@ -117,7 +117,7 @@ One bounded `/proc`/cgroup observation, never a polling loop:
 
 | State | Evidence |
 |---|---|
-| Before start | `fleet-status` scene holders/waiters and running scopes; runner's child `flock` for the exclusive/perf lock. There is no build admission to wait on. Never kill a legitimately queued `-p` run. |
+| Before start | Runner stderr distinguishes waiting for one of the three heavy slots from waiting for `exclusive.lock` or `perf`. `fleet-status` lists scene holders/waiters and running scopes. A legitimate queue is not a stuck run. |
 | Frozen | `systemctl --user show solaris-heavy.slice -p ControlGroup --value`; scope `cgroup.freeze` requests freeze, `cgroup.events` `frozen 1` confirms. Read `memory.current`, `cgroup.procs`; reasons: `journalctl --user -u solaris-heavy-watchdog -o cat -n 20`. |
 | CPU throttled | Slice `cpu.max`, `cpu.stat` `nr_throttled/nr_periods`; owner quota comes from `/tmp/solaris-mem-slots/cpu-quota` (e.g. `600%`) and is reapplied each call. Other quotas are cleared. Runtime drop-ins: `/run/user/<uid>/systemd/user.control/solaris-heavy.slice.d/`. Never remove an owner cap without authorization. High CPU pressure with >40% idle suggests quota/pinning, not load. |
 | Pinned | Cargo/rustc `Cpus_allowed_list`; authorized live widening must cover every `/proc/<pid>/task/*` via `os.sched_setaffinity`. |
@@ -125,9 +125,9 @@ One bounded `/proc`/cgroup observation, never a polling loop:
 | Cargo lock | `wchan=locks_lock_inode_wait`, fd for `<target>/.cargo-build-lock`, matching inode in `/proc/locks` (`->` waiter). Shared target contention, not runner admission; resolves when holder exits. |
 | Agent | A long wait is not death; [fleet liveness/recovery](agent-fleet.md#liveness-and-recovery). |
 
-For a diagnosed stuck waiter, cancel its parent job/owned PID tree including
-flock children, never by broad name. Report commands exiting before their
-scope line for rerun. Wrong-freeze repair: stop watchdog, thaw frozen scopes
+For a diagnosed stuck waiter, cancel its parent job or owned PID tree, never by
+broad name. Report commands exiting before their scope line for rerun.
+Wrong-freeze repair: stop watchdog, thaw frozen scopes
 (`cgroup.freeze=0`), atomically replace fixed code, start watchdog; other runner
 calls may restart it during repair.
 
@@ -257,10 +257,9 @@ and evidence, not reproducible bulk.
 
 ## Superseded runner designs (do not follow old skills)
 
-The October fixed-memory-slot, 3×5G, CPU-2/3 and Main-GO recipes are retired, and
-so are the 2026-11 build tokens and token priority/background lanes (owner D127,
-2026-11-27): there is no build admission. Current design is the watchdog/shared
-jobserver (2026-10-28), tree-marked pooled targets (11-04) and the last-resort
-exhaustion guard below 20 GiB free. Exit 75 is a named refusal (scene/window/
-exhaustion), not an admission queue. Follow this page and the live runner, not
-historical skills.
+The October fixed-memory slots, 3×5G, CPU-2/3 and Main-GO recipes are retired,
+as are the November compile-only tokens, priority/background lanes and later
+uncapped admission. The current three slots cover independent heavy commands
+without reserving memory per slot. The watchdog, shared CPU jobserver,
+tree-marked pooled targets and last-resort exhaustion guard still apply.
+Exit 75 is a named refusal, not an admission wait.

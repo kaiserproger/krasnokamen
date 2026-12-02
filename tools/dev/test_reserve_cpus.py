@@ -173,7 +173,7 @@ class MemRunReservationTests(unittest.TestCase):
         self.runner = root / 'mem-run.sh'
         self.runner.write_text(source)
         self.runner.chmod(0o755)
-        for name in ('slot-select.sh', 'heavy-watchdog.py', 'release-build-policy.sh',
+        for name in ('slot-select.sh', 'slot-lock.py', 'heavy-watchdog.py', 'release-build-policy.sh',
                      'measurement-window.py', 'measurement-windows', 'reserved_cpus.py'):
             shutil.copy(HERE / name, root)
         shutil.copy(HERE / 'mem-run-guard.py', root)

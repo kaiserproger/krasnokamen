@@ -1,9 +1,7 @@
 """Integration: mem-run must retain its scope until a killed harness's tree is gone.
 
-The harness command is started through `sh -c`; the runner no longer classifies or
-queues commands at all (owner D127 removed build tokens), and the scope line has no
-token field. The test runs the installed host runner on purpose: it proves scope
-lifetime, not admission.
+The harness command is started through `sh -c`. The test runs the installed
+host runner on purpose: it proves scope lifetime, not admission.
 """
 import json
 import os
@@ -57,8 +55,6 @@ else:
                     self.assertTrue(select.select([ready], [], [], START_BOUND)[0],
                                     f'stage did not start: {stderr.read_text(errors="replace")[-2000:]}')
                     grandchild, stage, _ = map(int, os.read(ready, 128).split())
-                    self.assertNotIn('token=', stderr.read_text(errors='replace'),
-                                     'owner D127 removed build tokens: the scope line must have no token field')
                     with open(f'/proc/{stage}/stat') as f:
                         harness = int(f.read().split(') ', 1)[1].split()[1])
                     cgroup = Path('/sys/fs/cgroup' + Path(f'/proc/{stage}/cgroup').read_text().strip().split('::', 1)[1])
