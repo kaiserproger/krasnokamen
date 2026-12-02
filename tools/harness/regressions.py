@@ -639,20 +639,26 @@ def _keep_artifact(ctx, artifact):
 
 
 def _attach_failed_scenario(receipt, artifact):
-    """A failed profile run leaves `details.scenario` out of result.json, but its probe wrote the
-    same report to `<artifact>/<probe>/scenario.json` on the way out. The verdicts recorded before
-    the failing assertion (village-qa writes `miner_deposit` before its aggregate `all_behaviours_pass`)
-    are what name a failed run red for one verdict. The run's own artifact only; nothing is guessed
-    when the probe wrote no single report."""
+    """Attach the failed probe's structured report from its own artifact, never guessed text."""
     details = receipt.get('details')
     if not isinstance(details, dict) or 'scenario' in details:
         return
-    reports = list(Path(artifact).glob('*/scenario.json'))
-    if len(reports) != 1:
+    if receipt.get('profile') == 'native-matrix' and details.get('matrix_full_run') is not True:
+        rows = details.get('matrix', {}).get('rows')
+        if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
+            return
+        run_dir = rows[0].get('run_dir')
+        paths = [Path(run_dir) / 'probe' / 'scenario.json'] if run_dir else []
+        paths = [path for path in paths if path.is_file()]
+        if not paths:
+            paths = list(Path(artifact).glob('matrix-runs/*/*/probe/scenario.json'))
+    else:
+        paths = list(Path(artifact).glob('*/scenario.json'))
+    if len(paths) != 1:
         return
     try:
-        report = json.loads(reports[0].read_text())
-    except ValueError:
+        report = json.loads(paths[0].read_text())
+    except (OSError, ValueError):
         return
     if isinstance(report, dict):
         details['scenario'] = report

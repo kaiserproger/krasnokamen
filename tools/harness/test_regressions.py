@@ -149,6 +149,12 @@ class RegressionLedgerTests(unittest.TestCase):
                 'failed_rows': [{'id': row_id, 'reason':
                     f'RuntimeError: {row_id} assertion failed: server_no_error_or_panic; evidence=/evidence/chest'}],
                 'failure': {'phase': 'unknown'},
+                'scenario': {
+                    'id': row_id, 'passed': False,
+                    'assertions': {'in_play': True, 'grounded': True,
+                                   'server_no_error_or_panic': False},
+                    'error': f'RuntimeError: {row_id} assertion failed: server_no_error_or_panic',
+                },
             },
         }
 
@@ -182,12 +188,14 @@ class RegressionLedgerTests(unittest.TestCase):
             with self.subTest(reason=reason):
                 receipt = self._named_matrix_receipt()
                 receipt['details']['failed_rows'][0]['reason'] = reason
+                del receipt['details']['scenario']
                 self.assertFalse(ledger._failing_verdict(receipt, 'native-matrix', verdict))
 
         setup = self._named_matrix_receipt()
         setup['details']['failure']['phase'] = 'client_start'
         self.assertFalse(ledger._failing_verdict(setup, 'native-matrix', verdict))
         wrong_row = self._named_matrix_receipt()
+        wrong_row['details']['matrix']['rows'][0]['id'] = 'another-cell'
         wrong_row['details']['failed_rows'][0]['id'] = 'another-cell'
         self.assertFalse(ledger._failing_verdict(wrong_row, 'native-matrix', verdict))
         no_evidence = self._named_matrix_receipt()
@@ -197,6 +205,61 @@ class RegressionLedgerTests(unittest.TestCase):
         full = self._named_matrix_receipt()
         full['details']['matrix_full_run'] = True
         self.assertTrue(ledger._failing_verdict(full, 'native-matrix', 'all'))
+
+    def test_native_matrix_red_requires_selected_structured_scenario_assertion(self):
+        row_id = self._named_matrix_receipt()['details']['matrix']['rows'][0]['id']
+        verdict = '26.3.' + row_id
+        for name in ('server_mspt_below_50', 'grounded', 'in_play'):
+            with self.subTest(infrastructure_assertion=name):
+                receipt = self._named_matrix_receipt()
+                receipt['details']['failed_rows'][0]['reason'] = (
+                    f'RuntimeError: {row_id} assertion failed: {name}')
+                receipt['details']['scenario']['assertions'] = {name: False}
+                receipt['details']['scenario']['error'] = (
+                    f'RuntimeError: {row_id} assertion failed: {name}')
+                self.assertFalse(ledger._failing_verdict(receipt, 'native-matrix', verdict))
+
+        timeout = self._named_matrix_receipt()
+        timeout['details']['failed_rows'][0]['reason'] = (
+            f'TimeoutError: {row_id} assertion failed: server_no_error_or_panic')
+        timeout['details']['scenario']['error'] = timeout['details']['failed_rows'][0]['reason']
+        self.assertFalse(ledger._failing_verdict(timeout, 'native-matrix', verdict))
+
+        wrong_scenario = self._named_matrix_receipt()
+        wrong_scenario['details']['scenario']['id'] = 'another-scenario'
+        self.assertFalse(ledger._failing_verdict(wrong_scenario, 'native-matrix', verdict))
+
+        wrong_check = self._named_matrix_receipt()
+        wrong_check['details']['scenario']['error'] = (
+            f'RuntimeError: {row_id} assertion failed: grounded')
+        self.assertFalse(ledger._failing_verdict(wrong_check, 'native-matrix', verdict))
+
+        missing_structure = self._named_matrix_receipt()
+        del missing_structure['details']['scenario']
+        self.assertFalse(ledger._failing_verdict(missing_structure, 'native-matrix', verdict))
+
+    def test_attach_failed_native_matrix_scenario_uses_selected_structured_probe(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            receipt = self._named_matrix_receipt()
+            report = receipt['details']['scenario']
+            row = receipt['details']['matrix']['rows'][0]
+            probe = root / 'selected' / 'probe'
+            probe.mkdir(parents=True)
+            (probe / 'scenario.json').write_text(json.dumps(report))
+            row['run_dir'] = str(probe.parent)
+            del receipt['details']['scenario']
+            regressions._attach_failed_scenario(receipt, root)
+            self.assertEqual(receipt['details']['scenario']['id'], row['id'])
+
+            del receipt['details']['scenario']
+            row['run_dir'] = '/removed/control/probe'
+            retained = root / 'retained' / 'matrix-runs' / 'run' / 'hash' / 'probe'
+            retained.mkdir(parents=True)
+            (retained / 'scenario.json').write_text(json.dumps(report))
+            regressions._attach_failed_scenario(receipt, root / 'retained')
+            self.assertEqual(receipt['details']['scenario']['assertions'],
+                             {'in_play': True, 'grounded': True, 'server_no_error_or_panic': False})
 
     def test_native_matrix_true_verdict_still_requires_passing_receipt(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -2835,6 +2898,31 @@ class LedgerToolTests(unittest.TestCase):
                 fcntl.flock(fd, fcntl.LOCK_UN)
                 os.close(fd)
         self.assertEqual([free(index) for index in range(1, ledger.CONTROL_POOL + 1)], [True] * ledger.CONTROL_POOL)
+
+    def test_native_matrix_red_carries_structured_assertion_name(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            receipt = RegressionLedgerTests._named_matrix_receipt()
+            row_id = receipt['details']['matrix']['rows'][0]['id']
+            verdict = '26.3.' + row_id
+            ref = 'harness:native-matrix:' + verdict
+            ctx = profiles.ProfileContext(root)
+            def release_server(ctx, profiles_module, tree=None):
+                ctx.client_evidence['regressions_server'] = {'sha256': 'abc'}
+                return root / 'server'
+            def client_receipt(*args, **kwargs):
+                raise regressions.ReceiptNotPassed('failed', receipt=receipt, path=root / 'result.json')
+            with patch.object(regressions, '_release_server', release_server), \
+                    patch.object(regressions, '_client_receipt', client_receipt), \
+                    patch.object(ledger, 'tree_fingerprint', return_value={'head': 'h', 'sha256': 's'}), \
+                    patch.object(ledger, '_register_server'), \
+                    patch.dict(os.environ, {'KRASNOKAMEN_DEFAULT_PLUGINS_ROOT': str(root / 'plugins')}):
+                result = ledger.run_refs(ctx, [ref], root, True)[ref]
+            self.assertEqual(result['state'], ledger.RED)
+            self.assertEqual(result.get('assertion'), {'name': 'server_no_error_or_panic'})
+            row = {'id': 'R', 'proving_assertions': {ref: 'server_no_error_or_panic'}}
+            classified = ledger._classify_control('R', {ref: result}, row, root)[ref]
+            self.assertEqual(classified['state'], ledger.RED)
 
     def test_native_matrix_control_command_binds_tree_server_and_plugins(self):
         with tempfile.TemporaryDirectory() as directory:
