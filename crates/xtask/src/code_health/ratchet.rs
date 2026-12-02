@@ -99,7 +99,8 @@ pub(super) const CEILINGS: Ceilings = Ceilings {
     // D123 integration 2026-11-24: the predicate refusal names its registry
     // once (`minecraft:predicate`, command_context.rs, review Mechanics7 N1:
     // the translated error carries the id and the registry): +1, 2669.
-    vanilla_id_literals: 2_669,
+    // D124 block-drops cut, 2026-12-02: integrated split-crate total measures 2667.
+    vanilla_id_literals: 2_667,
     // Measured 113 on 87c33206, 2026-11-13.
     path_equality: 113,
     panics: 5,
