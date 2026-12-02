@@ -26,7 +26,7 @@
 # only slow down. A graphical gate holding a scene slot (scene-slot.sh exports
 # KRASNOKAMEN_SCENE_SLOT) gets CPUWeight=500: with dozens of test scopes at 50 a gate's
 # client fell to 6-8 TPS and missed its tick deadlines (2026-11-11).
-# Lanes: ordinary commands run on all CPUs, at most 12G each; every cargo under
+# Lanes: ordinary commands run on all CPUs, at most 16G each; every cargo under
 # mem-run shares the watchdog's make-style jobserver (one token per logical CPU, via
 # CARGO_MAKEFLAGS), so all builds together run about nproc compilers instead of nproc
 # per build. `-p` (perf lane: A/B benches, profiles) runs one at a time on the last four CPUs beside other
@@ -60,9 +60,9 @@ mem_mib() {
     *) echo $(( $1 / 1024 / 1024 ));;
   esac
 }
-if [ "$exclusive" = 0 ] && [ "$(mem_mib "$mem")" -gt 12288 ]; then
-  echo "mem-run: per-command cap is 12G; requested $mem lowered to 12G (use -x for more)" >&2
-  mem=12G
+if [ "$exclusive" = 0 ] && [ "$(mem_mib "$mem")" -gt 16384 ]; then
+  echo "mem-run: per-command cap is 16G; requested $mem lowered to 16G (use -x for more)" >&2
+  mem=16G
 fi
 dir=/tmp/solaris-mem-slots
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -118,15 +118,18 @@ fi
 # logical CPU) shares cores without queueing, and each scope's MemoryMax plus
 # heavy-watchdog bound memory. tools/dev/fleet-status shows what is running.
 slice=solaris-heavy.slice
-# Capacity is derived from the host (owner host since 2026-11-10: Aeza, 16 CPUs, 90 GiB):
-# the slice gets all RAM but 16 GiB kept for agents and the system, and every CPU, but
-# stays 8 GiB under the parent solaris.slice MemoryHigh when the owner set one (Aeza
-# 2026-11-11: 72G high / 80G max, 1400% CPU). The agents themselves (omp, scope
-# solaris-agents.scope) run in that parent too, so the heavy cap OOM-kills inside the
-# slice before the parent throttles the agents and every heavy command at once.
+# Capacity is derived from the host: reserve 13 GiB for agents and the system on
+# hosts below 64 GiB (43 GiB PC: 30 GiB heavy slice), 16 GiB on larger hosts (Aeza
+# 2026-11-10: 16 CPUs, 90 GiB), and every CPU. Stay 8 GiB under the parent
+# solaris.slice MemoryHigh when the owner set one (Aeza 2026-11-11: 72G high / 80G
+# max, 1400% CPU). The agents themselves (omp, scope solaris-agents.scope) run in
+# that parent too, so the heavy cap OOM-kills inside the slice before the parent
+# throttles the agents and every heavy command at once.
 ncpu=$(nproc --all)
 total_gib=$(awk '/MemTotal/{print int($2/1048576)}' /proc/meminfo)
-slice_gib=$(( total_gib - 16 ))
+reserve_gib=16
+if [ "$total_gib" -lt 64 ]; then reserve_gib=13; fi
+slice_gib=$(( total_gib - reserve_gib ))
 # A small host (a 16 GiB CI runner) keeps half its memory, never a negative cap.
 [ "$slice_gib" -ge $(( total_gib / 2 )) ] || slice_gib=$(( total_gib / 2 ))
 parent_high=$(systemctl --user show solaris.slice -p MemoryHigh --value 2>/dev/null || true)
