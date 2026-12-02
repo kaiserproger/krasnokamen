@@ -17,7 +17,7 @@ import tempfile
 import time
 from pathlib import Path
 
-WORK = Path("/run/media/kaiserroman/games/solaris-work")
+WORK = Path(__file__).resolve().parents[3]
 REPOS = {
     "core": WORK / "solaris",
     "client": WORK / "solaris-client",
