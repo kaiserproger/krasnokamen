@@ -1,0 +1,113 @@
+{
+  "id": "HARNESS-PREFLIGHT-PRE-MIGRATION-POOL",
+  "verdict": "promoted",
+  "fix_commit": "6be88ac8a79fbc6b6cd9f5ca6e3c616fbaf697d8",
+  "fix_commit_full": "6be88ac8a79fbc6b6cd9f5ca6e3c616fbaf697d8",
+  "promoted_at": "2026-12-02T20:45:00+00:00",
+  "tree_head": "d6b35b4d1486fcc2bae8d15eb3673aac61ddd6a8",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "b218ace87263e86d192429e928933001c2e94d5b54ec1262cc697e32035fa2b6",
+  "control_tree_head": "d6b35b4d1486fcc2bae8d15eb3673aac61ddd6a8",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": null,
+  "reversed_files": [
+    "tools/dev/bytecheck.py",
+    "tools/dev/bytecheck_real.py",
+    "tools/harness/preflight.py"
+  ],
+  "kept_test_files": [
+    "tools/dev/test_bytecheck.py",
+    "tools/harness/test_preflight.py"
+  ],
+  "negative_control": {
+    "python:tools.dev.test_bytecheck:BytecheckTargetTests.test_both_oracles_pin_from_private_runtime_targets": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/dev/test_bytecheck.py",
+        "line": 202,
+        "error": "AssertionError"
+      }
+    },
+    "python:tools.dev.test_bytecheck:BytecheckTargetTests.test_both_oracles_refuse_foreign_cargo_artifacts": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/dev/test_bytecheck.py",
+        "line": 209,
+        "error": "AssertionError"
+      }
+    },
+    "python:tools.dev.test_bytecheck:BytecheckTargetTests.test_uncached_real_main_uses_runtime_runner_for_precondition": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/dev/test_bytecheck.py",
+        "line": 233,
+        "error": "AssertionError"
+      }
+    },
+    "python:tools.harness.test_preflight:PreflightTests.test_explicit_pool_override_also_refuses_mutable_binaries": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_preflight.py",
+        "line": 80,
+        "error": "AssertionError"
+      }
+    },
+    "python:tools.harness.test_preflight:PreflightTests.test_pooled_binary_is_refused_even_through_symlink": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_preflight.py",
+        "line": 59,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.dev.test_bytecheck:BytecheckTargetTests.test_both_oracles_pin_from_private_runtime_targets": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.dev.test_bytecheck:BytecheckTargetTests.test_both_oracles_refuse_foreign_cargo_artifacts": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.dev.test_bytecheck:BytecheckTargetTests.test_uncached_real_main_uses_runtime_runner_for_precondition": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_preflight:PreflightTests.test_explicit_pool_override_also_refuses_mutable_binaries": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_preflight:PreflightTests.test_pooled_binary_is_refused_even_through_symlink": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19776,
+      "after": 19776,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/PoolGuardFixPromote/.analysis/validation/20261202T195457-ledger-promote-47s7hxcs"
+}

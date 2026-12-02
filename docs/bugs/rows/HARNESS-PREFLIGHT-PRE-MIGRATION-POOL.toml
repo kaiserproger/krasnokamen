@@ -3,7 +3,7 @@ id = "HARNESS-PREFLIGHT-PRE-MIGRATION-POOL"
 title = "Preflight trusts mutable runtime slots and bytecheck still builds in the legacy pool"
 area = "harness"
 severity = "major"
-status = "open"
+status = "fixed"
 source = "TargetPoolMistralReview found the old outer pool hardcoded in preflight.py:14,96 and the two bytecheck build paths after mem-run and pin-release moved to wtlib.TARGETS. This is a tool-side executable provenance and build isolation defect, not an observed in-game failure."
 repro = "source"
 regression = [
@@ -21,3 +21,4 @@ repro_check = [
     "Logs in the runtime worktree receipts/PoolGuardFix/: pool-guard-preimage.log (exit 1; assertions at test_preflight.py:59,80 and test_bytecheck.py:202,209) and pool-guard-focused-green.log (exit 0; all four refs plus seven WAL tests).",
     "PoolGuardMistralReview found the uncached bytecheck_real.main fold/repair path still referencing deleted RUNNER. The added fifth ref drives that public main path and requires its first precondition command to use wtlib.MEM_RUN; Main's five-ref candidate check passed before commit.",
 ]
+promotion = "docs/bugs/promotions/HARNESS-PREFLIGHT-PRE-MIGRATION-POOL.json"
