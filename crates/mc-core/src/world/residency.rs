@@ -14,6 +14,14 @@ impl ChunkWorld {
         self.ensure_with_clock(want, std::time::Instant::now)
     }
 
+    #[cfg(test)]
+    pub(crate) fn wait_for_ready_for_test(&mut self, pos: ChunkPos) {
+        while !self.ready.iter().any(|entry| entry.0 == pos) {
+            assert!(self.loader.pending() > 0, "chunk {pos:?} was not submitted");
+            self.ready.push(self.loader.recv());
+        }
+    }
+
     pub(super) fn ensure_with_clock(
         &mut self,
         want: &HashMap<ChunkPos, i32>,

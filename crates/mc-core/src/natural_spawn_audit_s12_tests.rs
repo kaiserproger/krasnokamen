@@ -348,6 +348,13 @@ fn fixture() -> TickState {
 }
 
 fn fixture_in(dimension: crate::dimensions::Dimension) -> TickState {
+    fixture_in_with_gap(dimension, None)
+}
+
+fn fixture_in_with_gap(
+    dimension: crate::dimensions::Dimension,
+    gap: Option<mc_world::ChunkPos>,
+) -> TickState {
     let registry = Arc::new(crate::registry::CoreRegistry::load(None).unwrap());
     let generator = Arc::new(Flat {
         air: registry.states.air,
@@ -362,8 +369,10 @@ fn fixture_in(dimension: crate::dimensions::Dimension) -> TickState {
         [0, 250, 0],
         dimension.geometry(),
     );
-    let wanted = crate::world::chunks_in_radius(mc_world::ChunkPos { x: 0, z: 0 }, 4)
+    let radius = if gap.is_some() { 5 } else { 4 };
+    let wanted = crate::world::chunks_in_radius(mc_world::ChunkPos { x: 0, z: 0 }, radius)
         .into_iter()
+        .filter(|pos| Some(*pos) != gap)
         .map(|pos| (pos, 0))
         .collect();
     world.ensure_blocking(&wanted);
@@ -694,27 +703,30 @@ fn active_spawn_cells(state: &TickState) -> rustc_hash::FxHashSet<(i32, i32)> {
 
 #[test]
 fn whole_pass_fixtures_fence_asymmetric_chunk_admission() {
-    let mut actual = fixture();
-    let mut expected = fixture();
     let extra = mc_world::ChunkPos { x: -5, z: 1 };
-    let wanted = [(extra, 0)].into_iter().collect();
-    expected.world.ensure_blocking(&wanted);
-    let mut demand: rustc_hash::FxHashSet<_> =
-        crate::world::chunks_in_radius(mc_world::ChunkPos { x: 0, z: 0 }, 4)
-            .into_iter()
-            .collect();
-    demand.insert(extra);
-    actual.world.set_active_chunks(demand.clone(), actual.tick);
-    expected.world.set_active_chunks(demand, expected.tick);
+    let mut actual = fixture_in_with_gap(crate::dimensions::Dimension::Overworld, Some(extra));
+    let mut expected = fixture_in_with_gap(crate::dimensions::Dimension::Overworld, Some(extra));
+    for state in [&mut actual, &mut expected] {
+        state.config_sim_distance = 5;
+        observer(state);
+    }
+    // Both Join ticks submitted the same missing chunk. Only the expected
+    // world's worker completion is released to the next ordinary tick.
+    expected.world.wait_for_ready_for_test(extra);
+    crate::tick::run_tick(&mut expected, &[]);
     assert!(!actual.world.is_active(-5, 1));
     assert!(expected.world.is_active(-5, 1));
+    let players = [[1.5, 250.0, 0.5]];
+    census(&mut actual, &players);
+    old_census(&mut expected, &players);
+    assert!(!actual.spawn_census.eligible.contains(&(-5, 1)));
+    assert!(expected.spawn_census.eligible.contains(&(-5, 1)));
     fence_active_chunks(&mut actual);
     fence_active_chunks(&mut expected);
     assert!(actual.world.is_active(-5, 1));
     assert!(expected.world.is_active(-5, 1));
     assert_eq!(active_spawn_cells(&actual), active_spawn_cells(&expected));
 
-    let players = [[1.5, 250.0, 0.5]];
     census(&mut actual, &players);
     old_census(&mut expected, &players);
     assert_eq!(actual.spawn_census.eligible, expected.spawn_census.eligible);
