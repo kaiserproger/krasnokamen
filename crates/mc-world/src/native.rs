@@ -162,43 +162,50 @@ fn read_only_database(
 }
 
 static REDB_REPAIRS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static REDB_COMMIT_ROLLBACKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// redb repairs this process performed (`Database` open/create), one per
-/// repaired open. The callback cannot exclude a damaged-header commit switch,
-/// so the serving caller must verify the checkpoint marker and WAL replay
-/// before reporting recovery as verified (Books R4-P1).
+/// repaired open. A repair can include a rollback to an earlier commit that
+/// this crate cannot tell apart (a damaged header slot is switched before the
+/// callback runs), so the serving caller logs every repair as a possible
+/// rollback (Books R4-P1). This crate has no logging dependency.
 #[must_use]
 pub fn redb_repairs() -> u64 {
     REDB_REPAIRS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// Repairs where redb's 0.3-progress checksum pass rejected the selected
-/// commit and switched to the alternate commit. A damaged-header switch can
-/// happen before the callback and is not counted here.
-#[must_use]
-pub fn redb_commit_rollbacks() -> u64 {
-    REDB_COMMIT_ROLLBACKS.load(std::sync::atomic::Ordering::Relaxed)
-}
-
 /// redb builder for every serving and offline path.
 ///
 /// redb calls the repair callback several times per repair with the scan
-/// progress (0.0 first, 0.3 only when the selected commit fails its checksum,
-/// then 0.6 and 0.9); count each event once. It never aborts, because aborting
-/// would turn every unclean stop into a refusal to serve.
+/// progress (0.0 first, then 0.3 when the newest commit fails its checksum,
+/// 0.6, 0.9); only the first call of a repair is counted (see
+/// [`redb_repairs`]). It never aborts, because aborting would turn every
+/// unclean stop into a refusal to serve.
 pub(crate) fn database_builder(cache_bytes: usize) -> redb::Builder {
     let mut builder = redb::Builder::new();
     builder.set_cache_size(cache_bytes);
     builder.set_repair_callback(|session| {
-        let progress = session.progress();
-        if progress < 0.1 {
+        if session.progress() < 0.1 {
             REDB_REPAIRS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        } else if (0.3..0.6).contains(&progress) {
-            REDB_COMMIT_ROLLBACKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
     });
     builder
+}
+
+/// Begin a native write with its recovery policy owned here. Every durable
+/// commit persists redb's allocator state through a two-phase quick-repair
+/// commit, so a routine SIGKILL reopen does not rebuild or select another root.
+/// Unpublished conversion batches keep their explicit non-durable policy.
+pub(crate) fn begin_write(
+    database: &Database,
+    durability: Durability,
+) -> Result<redb::WriteTransaction, NativeError> {
+    let quick_repair = !matches!(durability, Durability::None);
+    let mut transaction = db(database.begin_write())?;
+    db(transaction.set_durability(durability))?;
+    if quick_repair {
+        transaction.set_quick_repair(true);
+    }
+    Ok(transaction)
 }
 
 /// A bounded off-thread snapshot, borrowed from the existing world owner.
@@ -617,8 +624,7 @@ impl NativeStore {
         // Immutable instance identity: random, written once, never derived from
         // the world seed or the build (Books R4-P3).
         let store_uuid = *uuid::Uuid::new_v4().as_bytes();
-        let mut transaction = db(database.begin_write())?;
-        db(transaction.set_durability(Durability::Immediate))?;
+        let transaction = begin_write(&database, Durability::Immediate)?;
         {
             let mut header = db(transaction.open_table(HEADER))?;
             db(header.insert("identity", identity.as_slice()))?;
@@ -775,8 +781,7 @@ impl NativeStore {
         }
         let bytes = codec::baseline(chunk, blocks, items)?;
         let key = chunk_key(dimension, chunk.pos);
-        let mut transaction = db(self.database.begin_write())?;
-        db(transaction.set_durability(durability))?;
+        let transaction = begin_write(&self.database, durability)?;
         checkpoint::check_write_geometry(&transaction, dimension, chunk)?;
         {
             let mut imported = db(transaction.open_table(IMPORTED))?;
@@ -848,8 +853,7 @@ impl NativeStore {
         items: &ItemRegistry,
         mode: SnapshotCommit,
     ) -> Result<usize, NativeError> {
-        let mut transaction = db(self.database.begin_write())?;
-        db(transaction.set_durability(Durability::Immediate))?;
+        let transaction = begin_write(&self.database, Durability::Immediate)?;
         let floor = checkpoint::checkpoint_floor(&transaction)?;
         let written = write_snapshots(&transaction, snapshots, blocks, items, mode, floor, None)?;
         let entities_written = state::write(&transaction, entities, floor)?;
@@ -869,8 +873,7 @@ impl NativeStore {
         blocks: &BlockRegistry,
         items: &ItemRegistry,
     ) -> Result<u64, NativeError> {
-        let mut transaction = db(self.database.begin_write())?;
-        db(transaction.set_durability(Durability::Immediate))?;
+        let transaction = begin_write(&self.database, Durability::Immediate)?;
         let floor = checkpoint::checkpoint_floor(&transaction)?;
         let key = chunk_key(dimension, base.pos);
         let previous = {

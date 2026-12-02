@@ -192,8 +192,7 @@ impl NativeStore {
             return Ok(report);
         }
         for batch in doomed.chunks(BATCH) {
-            let mut transaction = db(self.database.begin_write())?;
-            db(transaction.set_durability(redb::Durability::Immediate))?;
+            let transaction = super::begin_write(&self.database, redb::Durability::Immediate)?;
             {
                 let mut imported = db(transaction.open_table(IMPORTED))?;
                 let mut metadata = db(transaction.open_table(METADATA))?;
@@ -252,8 +251,8 @@ impl NativeStore {
                 }
                 let Some(last) = last else { break };
                 if !batch.is_empty() {
-                    let mut transaction = db(self.database.begin_write())?;
-                    db(transaction.set_durability(redb::Durability::Immediate))?;
+                    let transaction =
+                        super::begin_write(&self.database, redb::Durability::Immediate)?;
                     {
                         let mut rows = db(transaction.open_table(table))?;
                         for (key, value) in &batch {

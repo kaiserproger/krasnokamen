@@ -6,13 +6,16 @@ severity = "blocker"
 status = "open"
 repro = "client"
 source = "Persistence: NativeHealthFullWave scene/20261129T185736-native-matrix-_oizzpn1/result.json, matrix row ac0095c8f169e8bb, server.log:41 and crashes/549044e07d26470d8259d6446754041d/proof.json; candidate 1ec8c55f9608. The repair report allows possible rollback; this run does not establish that a committed record was lost."
-repro_check = "No committed chest transaction was lost: the frozen pre-repair state.redb SHA-256 equals the pre-click checkpoint and WAL replay restores exactly one diamond through holder XOR, withdrawal, reopen and final conservation. The product owner now distinguishes redb's 0.3-progress commit-checksum rollback from an allocator repair. Core reports a benign repair only after checkpoint-marker validation and complete WAL replay, with recovery_verified=true, recovered_tick and commit_rollbacks=0. Marker/replay failures and every observed commit rollback remain ERROR; the original chest cell keeps its custody assertions and strict no-ERROR oracle with no whitelist. Original report: the successor logged the possible-rollback ERROR before verification; candidate behavior and selective product-side control are recorded in receipts/PersistenceSigkillRepair/EVIDENCE.md."
+repro_check = "The damaged-primary control proves the gap in dd8b72b7: redb selected tick Some(7) with newer_state=false, repairs=1 and callback_rollbacks=0. Native durable writes now persist redb allocator state with set_quick_repair(true), which also selects two-phase commit; staging Durability::None is unchanged. Routine SIGKILL reopen therefore needs no repair. A damaged two-phase primary refuses instead of selecting an older same-tick root, and any actual repair retains the original conservative possible-rollback ERROR; there is no verified-WARN path. The original live chest cell retains strict no-ERROR and all custody assertions. Product red/green and cost observations are in receipts/PersistenceSigkillRepair/EVIDENCE.md."
 regression = [
     "cargo:mc-world:native::checkpoint::drill_tests::abrupt_stop_at_every_checkpoint_stage_never_mixes_domains",
+    "cargo:mc-world:native::checkpoint::drill_tests::damaged_primary_must_not_select_an_older_same_tick_commit",
     "python:tools.harness.test_protocol_lifecycle:LifecycleGuardTests.test_kill9_restart_sends_sigkill_and_requires_minus9",
     "harness:native-matrix:26.3.tr.dupe.kill9_between_click_and_checkpoint:containers.chest/native_linux/survival/overworld/normal/1/normal/crash_kill9_wal_replay/non_op_0",
 ]
 proving_refs = [
+    "cargo:mc-world:native::checkpoint::drill_tests::abrupt_stop_at_every_checkpoint_stage_never_mixes_domains",
+    "cargo:mc-world:native::checkpoint::drill_tests::damaged_primary_must_not_select_an_older_same_tick_commit",
     "harness:native-matrix:26.3.tr.dupe.kill9_between_click_and_checkpoint:containers.chest/native_linux/survival/overworld/normal/1/normal/crash_kill9_wal_replay/non_op_0",
 ]
 failing_first = "reported"
