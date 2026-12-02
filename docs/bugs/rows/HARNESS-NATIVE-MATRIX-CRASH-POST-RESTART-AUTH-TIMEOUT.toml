@@ -1,0 +1,11 @@
+[[bug]]
+id = "HARNESS-NATIVE-MATRIX-CRASH-POST-RESTART-AUTH-TIMEOUT"
+title = "The chest crash cell can time out in plugin-auth after the restarted control server reports a native-store repair"
+area = "harness"
+repro = "client"
+severity = "major"
+status = "open"
+source = "Direct diagnostic control receipts/PersistenceF32MsptCandidate/perf-control/20261202T134242-native-matrix-uxpbj1cg used the 786682c6d6/65642f4d reversed-server pin and completed with only server_no_error_or_panic=false; its harness receipt recorded the clean candidate tree, not the reversal. The canonical control used the same server binary but failed receipts/PersistenceF32MsptCandidate/promote/20261202T134631-native-matrix-d4t1crrs with TimeoutError: plugin-auth deadline expired after restart. Its server log records the expected redb repair ERROR at 2026-12-02T13:46:50Z and a second Play login, but no second unlock-session before teardown; the structured scenario has no accepted proving assertion."
+failing_first = "reported"
+regression = []
+repro_check = "This is an unrunnable post-restart authentication path, not a green recovery or a replacement for the direct proving red. The failed auth-NativeMx0-2/transcript.json first observes Please wait at game tick 415 and the /login prompt at tick 420, with no logged-in acknowledgement. native_matrix.Lane.authenticate sends register and login immediately after Play; the auth plugin emits Please wait while the account is not loaded or is busy. Verify a fresh prompt-driven command before changing any deadline. Do not turn the timeout into proving red, accept the raw ERROR without the structured assertion, or add a blind retry."
