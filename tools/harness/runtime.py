@@ -65,7 +65,7 @@ def sibling_root(kind: str, root: Path = REPO_ROOT) -> Path:
 
 
 USERNAME_RE = re.compile(r"[A-Za-z0-9_]{1,16}\Z")
-CLIENT_PROFILES = ("vanilla", "loader", "svc", "dh")
+CLIENT_PROFILES = ("vanilla", "loader", "svc", "dh", "svc-pure", "dh-pure")
 PLATFORMS = ("fabric", "neoforge", "forge")
 
 _PROFILE_MOD_ARTIFACTS = {"svc": "svc-artifacts.json", "dh": "dh-artifacts.json"}
@@ -184,6 +184,12 @@ def profile_prerequisites(profile: str, platform: str | None) -> dict[str, Any]:
     if profile not in CLIENT_PROFILES:
         raise ValueError(f"client_profile must be one of {CLIENT_PROFILES}, got {profile!r}")
     resolved = _resolve_profile_task(profile, platform)
+    if profile in ("svc-pure", "dh-pure"):
+        from .pure_target_fabric import pure_target_fabric_prerequisites
+
+        info = pure_target_fabric_prerequisites(profile.removesuffix("-pure"), platform)
+        info["client_profile"] = profile
+        return info
     info: dict[str, Any] = {"client_profile": profile, "platform": resolved["platform"],
                              "task": resolved["task"], "label": resolved["label"],
                              "composition": resolved["composition"]}
@@ -230,7 +236,9 @@ def _resolve_profile_task(profile: str | None, platform: str | None) -> dict[str
     the pinned publisher jar staged into the run's mods dir — that lane also
     carries the Krasnokamen Loader, so receipts must record the full composition
     (``krasnokamen-loader`` + the mod) and never claim a Loader-free mod-only
-    client. Exact voice/DH behavior additionally needs runtime negotiation,
+    client. ``svc-pure``/``dh-pure`` instead use the pinned MC 26.3 publisher
+    jars on Fabric Knot directly, with no Krasnokamen Loader classes or Gradle
+    run task. Exact voice/DH behavior additionally needs runtime negotiation,
     not just jar presence.
     """
     if profile is None:
@@ -251,6 +259,10 @@ def _resolve_profile_task(profile: str | None, platform: str | None) -> dict[str
         return {"platform": platform, "task": f":loader-{platform}:runClientMcp",
                 "label": f"Loader {platform}",
                 "composition": [f"krasnokamen-loader-{platform}"]}
+    if profile in ("svc-pure", "dh-pure"):
+        from .pure_target_fabric import resolve_pure_target_profile
+
+        return resolve_pure_target_profile(profile.removesuffix("-pure"), platform)
     if profile in ("svc", "dh"):
         if platform is not None and platform != "fabric":
             raise ValueError(f"{profile} client_profile is Fabric-only; got platform={platform!r}")
@@ -982,9 +994,13 @@ def start_client(
     uses the matching Loader task; ``svc``/``dh`` reuse the real
     ``:loader-fabric:runClientMcp`` Fabric launch with the pinned publisher
     jar staged into the run's isolated ``game_dir/mods`` (verified
-    size/sha512/sha1, fail-closed before launch starts). Prewritten game
-    options are preserved. Readiness is the MCP port accepting (via
-    log/process events); the call never returns merely because time passed.
+    size/sha512/sha1, fail-closed before launch starts).
+    ``svc-pure``/``dh-pure`` instead launch MC 26.3 Fabric Knot directly with
+    only Fabric API, the verified publisher jar and the MCP agent; no Loader
+    classes or Gradle run task are used. Prewritten game options are preserved.
+    Readiness is the MCP port accepting (via log/process events), followed by
+    Minecraft's ``Setting user:`` initialization on either direct-Java path;
+    the call never returns merely because time passed.
     Profile artifacts stay under the caller's game dir (runs/RunJava or a
     worktree .analysis dir on the games disk), never the root disk.
     ``sound_sink`` names an audible client's own null sink on the private
@@ -1012,6 +1028,7 @@ def start_client(
         raise ValueError(f"client_profile must be one of {CLIENT_PROFILES}, got {client_profile!r}")
     resolved = _resolve_profile_task(client_profile, platform)
     task = resolved["task"]
+    pure_target = client_profile in ("svc-pure", "dh-pure")
     game_dir = REPO_ROOT / game_dir if not game_dir.is_absolute() else game_dir
     game_dir.mkdir(parents=True, exist_ok=True)
     options = game_dir / "options.txt"
@@ -1083,6 +1100,22 @@ def start_client(
                 stderr=subprocess.STDOUT,
                 start_new_session=True,
             )
+        elif pure_target:
+            from .pure_target_fabric import pure_target_fabric_command
+
+            command = pure_target_fabric_command(
+                client_profile.removesuffix("-pure"), game_dir=game_dir, username=username,
+                agent_jar=_agent_jar_path(),
+                gradle_home=Path(env["GRADLE_USER_HOME"]) if env.get("GRADLE_USER_HOME") else None,
+                window_size=window_size)
+            process = subprocess.Popen(
+                command,
+                cwd=REPO_ROOT,
+                env=env,
+                stdout=log_handle,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
         else:
             from .java_launcher import gradle_project_cache, modded_gradle_arguments, write_gradle_init
 
@@ -1119,7 +1152,7 @@ def start_client(
     try:
         wait_port(mcp_port, ready_timeout_seconds, process, log_path=log_path,
                   phase_name="client_start")
-        if client_profile == "vanilla":
+        if client_profile == "vanilla" or pure_target:
             # premain exposes MCP before Minecraft.getInstance() is assigned.
             # This constructor log precedes the render loop's event snapshots.
             def initialized():

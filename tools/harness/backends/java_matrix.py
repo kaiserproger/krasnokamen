@@ -24,10 +24,12 @@ from ..matrix_execution import copy_plugins, plugin_set_fingerprint, prepare_acc
 from .protocol_lifecycle import Blocked, PortReservation, ProtocolServer, reserve_matrix_port
 
 JAVA_KINDS = frozenset({"vanilla_java_26_1_2", "fabric_krasnokamen_loader", "fabric_svc",
-                        "fabric_distant_horizons", "neoforge_krasnokamen_loader", "forge_krasnokamen_loader"})
+                        "fabric_distant_horizons", "fabric_svc_pure", "fabric_distant_horizons_pure",
+                        "neoforge_krasnokamen_loader", "forge_krasnokamen_loader"})
 JAVA_CLIENT_LAUNCH = {"vanilla_java_26_1_2": (None, "vanilla"),
             "fabric_krasnokamen_loader": ("fabric", "loader"),
             "fabric_svc": (None, "svc"), "fabric_distant_horizons": (None, "dh"),
+            "fabric_svc_pure": (None, "svc-pure"), "fabric_distant_horizons_pure": (None, "dh-pure"),
             "neoforge_krasnokamen_loader": ("neoforge", "loader"),
             "forge_krasnokamen_loader": ("forge", "loader")}
 PORT_RANGE = (26200, 26299)

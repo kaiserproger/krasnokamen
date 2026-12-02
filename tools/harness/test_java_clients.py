@@ -182,6 +182,20 @@ class JavaClientsTests(unittest.TestCase):
         self.assertTrue(self.xvfb_log.closed)
         self.assertIn(self.xvfb_proc, self.stopped)
 
+    def test_matrix_pure_publisher_groups_do_not_select_loader(self) -> None:
+        args = SimpleNamespace(timeout_seconds=20)
+        server = SimpleNamespace(port=25567, enabled_plugins=[])
+        for kind, profile in (("fabric_svc_pure", "svc-pure"),
+                              ("fabric_distant_horizons_pure", "dh-pure")):
+            with self.subTest(kind=kind):
+                self._start_patches()
+                with mock.patch.object(java_clients, "_confirm_exact_permission", return_value="Allowed"):
+                    with java_matrix.group(args, self.artifact / kind, 1, server, kind):
+                        pass
+                kwargs = self.start_kwargs[-1]
+                self.assertEqual(kwargs["client_profile"], profile)
+                self.assertNotIn("platform", kwargs)
+
     def test_group_uses_distinct_identities_dirs_ports_tokens(self) -> None:
         self._start_patches()
         address = "127.0.0.1:25567"

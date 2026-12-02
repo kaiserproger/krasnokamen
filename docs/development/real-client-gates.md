@@ -145,7 +145,13 @@ neighbour-version fallback, and never switch the caller's task (use the matching
 Loader profile/platform). `KRASNOKAMEN_CLIENT_JAR` must be the matching local
 vanilla client jar. Plain vanilla `vanilla_command` accepts exact 26.1.2, 26.2
 and 26.3 metadata. Java matrix groups use the same launch after their private
-Xvfb starts.
+Xvfb starts. `runtime.start_client` also accepts `client_profile="svc-pure"` or
+`"dh-pure"`: these require `KRASNOKAMEN_JAVA_VERSION=26.3` and launch Fabric
+Knot directly with the verified Fabric API and publisher jar, without a
+Krasnokamen Loader class or Gradle run task. The older `svc`/`dh` profiles keep
+their Loader composition and existing 26.1.2 voice/DH gates; the names are not
+interchangeable evidence. Pure-profile prerequisites inspect local pinned jars
+only and never download during launch.
 
 **Gradle.** Java launches keep private game homes but reuse `GRADLE_USER_HOME`
 (owner host: the sibling `loader-gradle-home`; an explicit home is kept). Init

@@ -94,6 +94,47 @@ class ProfileTaskTests(unittest.TestCase):
                     self.assertIn("-PneoVersion=26.3.0.83", argv)
                     self.assertIn("-PfabricApiVersion=0.163.0+26.3", argv)
 
+    def test_pure_target_profiles_launch_direct_knot_without_loader(self):
+        for profile in ("svc-pure", "dh-pure"):
+            with self.subTest(profile=profile), tempfile.TemporaryDirectory() as directory, \
+                    mock.patch.dict(os.environ, {"KRASNOKAMEN_JAVA_VERSION": "26.3"}), \
+                    mock.patch.object(runtime, "port_open", return_value=False), \
+                    mock.patch.object(runtime, "wait_port"), \
+                    mock.patch.object(runtime, "wait_for_path_condition") as initialized, \
+                    mock.patch.object(runtime, "_agent_jar_path", return_value=Path("/test/agent.jar")), \
+                    mock.patch.object(runtime, "_stage_profile_mods") as legacy_stage, \
+                    mock.patch("tools.harness.pure_target_fabric.pure_target_fabric_command",
+                               return_value=["java", "PureTargetFabric"]) as command, \
+                    mock.patch.object(runtime.subprocess, "Popen") as launch:
+                root = Path(directory)
+                os.environ["GRADLE_USER_HOME"] = str(root / "gradle")
+                _, handle = runtime.start_client(**_valid_kwargs(
+                    root / "game", root / "client.log", client_profile=profile,
+                    window_size=(1280, 720)))
+                handle.close()
+                self.assertEqual(command.call_args.args[0], profile.removesuffix("-pure"))
+                self.assertEqual(command.call_args.kwargs["gradle_home"], root / "gradle")
+                self.assertEqual(command.call_args.kwargs["window_size"], (1280, 720))
+                self.assertEqual(launch.call_args.args[0], ["java", "PureTargetFabric"])
+                self.assertNotIn("--init-script", launch.call_args.args[0])
+                legacy_stage.assert_not_called()
+                initialized.assert_called_once()
+                resolved = runtime._resolve_profile_task(profile, None)
+                self.assertTrue(resolved["task"].startswith("direct-java:"))
+                self.assertNotIn("krasnokamen-loader", json.dumps(resolved))
+
+    def test_pure_prerequisites_keep_legacy_svc_loader_lane_separate(self):
+        self.assertIn("krasnokamen-loader-fabric",
+                      runtime._resolve_profile_task("svc", None)["composition"])
+        with mock.patch("tools.harness.pure_target_fabric.pure_target_fabric_prerequisites",
+                        return_value={"client_profile": "svc", "composition": ["fabric-api", "svc"]}) as prerequisites:
+            info = runtime.profile_prerequisites("svc-pure", None)
+        prerequisites.assert_called_once_with("svc", None)
+        self.assertEqual(info["client_profile"], "svc-pure")
+        self.assertNotIn("krasnokamen-loader", json.dumps(info))
+        with self.assertRaisesRegex(ValueError, "Pure target requires"):
+            runtime._resolve_profile_task("svc-pure", "neoforge")
+
     def test_neoforge_client_heap_does_not_limit_gradle(self):
         with tempfile.TemporaryDirectory() as directory, _gradlew_present(), \
                 mock.patch.object(runtime.os, "access", return_value=True), \
@@ -145,7 +186,7 @@ class ProfileTaskTests(unittest.TestCase):
             root = Path(directory)
             for profile, platform in ((None, None), ("vanilla", None), ("loader", "fabric"),
                                       ("loader", "neoforge"), ("loader", "forge"),
-                                      ("svc", None), ("dh", None)):
+                                      ("svc", None), ("dh", None), ("svc-pure", None), ("dh-pure", None)):
                 game = root / str(profile) / str(platform)
                 with self.subTest(profile=profile, platform=platform), \
                         self.assertRaisesRegex(MissingCapability, "java_audio:ALSOFT_DRIVERS"):

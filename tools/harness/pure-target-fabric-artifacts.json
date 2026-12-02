@@ -1,0 +1,88 @@
+{
+  "minecraft": {
+    "version": "26.3",
+    "url": "https://piston-meta.mojang.com/v1/packages/754b6bcf687e94523b96959bb4b55345144b4c70/26.3.json",
+    "sha1": "754b6bcf687e94523b96959bb4b55345144b4c70",
+    "size": 45476
+  },
+  "fabric": {
+    "source": "https://meta.fabricmc.net/v2/versions/loader/26.3/0.19.5/profile/json",
+    "jvm": [
+      "-XX:+UnlockDiagnosticVMOptions",
+      "-XX:-UseBASE64Intrinsics",
+      "-DFabricMcEmu= net.minecraft.client.main.Main "
+    ],
+    "libraries": [
+      {
+        "name": "net.fabricmc:fabric-loader:0.19.5",
+        "size": 1984980,
+        "sha1": "ff9e65cffca4a67f31523e1807fe0855940fcbfa"
+      },
+      {
+        "name": "org.ow2.asm:asm:9.10.1",
+        "size": 126151,
+        "sha1": "ada2141c0cc52ee8f5c48cd5fa4ce0e794f22236"
+      },
+      {
+        "name": "org.ow2.asm:asm-analysis:9.10.1",
+        "size": 35140,
+        "sha1": "8d49f14d51f632cb1d87c88d1ceaf50db0d8af1b"
+      },
+      {
+        "name": "org.ow2.asm:asm-commons:9.10.1",
+        "size": 74840,
+        "sha1": "4229e4c55fd8e01c23f9fe9884075cc628aacc50"
+      },
+      {
+        "name": "org.ow2.asm:asm-tree:9.10.1",
+        "size": 51958,
+        "sha1": "e244332a17564c1d1572449399a842de35881be2"
+      },
+      {
+        "name": "org.ow2.asm:asm-util:9.10.1",
+        "size": 95628,
+        "sha1": "7bb9d450e8d4cbf9f9e04096c44bbfe7fba80b15"
+      },
+      {
+        "name": "net.fabricmc:sponge-mixin:0.17.4+mixin.0.8.7",
+        "size": 1539080,
+        "sha1": "5f66cc9f59b8efaa942155a3d5a30599bf6640dd"
+      }
+    ]
+  },
+  "mods": {
+    "api": {
+      "project_id": "P7dR8mSH",
+      "version_id": "bq3SsNGk",
+      "mod_id": "fabric-api",
+      "version": "0.163.0+26.3",
+      "filename": "fabric-api-0.163.0+26.3.jar",
+      "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/bq3SsNGk/fabric-api-0.163.0%2B26.3.jar",
+      "size": 1774707,
+      "sha1": "65ada8c72b61ffb256e956baf53df28155daa479",
+      "sha512": "44fd8de10fa71ea39cf984d44d2ec4c8e9314f8af88ad95788d9a09ac7b02b5c2f796ae88f40e314bd27df677e66fed59d1a1b6784350b0cc1fd62efac9e08a3"
+    },
+    "svc": {
+      "project_id": "9eGKb6K1",
+      "version_id": "x9jLR94Q",
+      "mod_id": "voicechat",
+      "version": "2.6.27+26.3",
+      "filename": "voicechat-fabric-2.6.27+26.3.jar",
+      "url": "https://cdn.modrinth.com/data/9eGKb6K1/versions/x9jLR94Q/voicechat-fabric-2.6.27%2B26.3.jar",
+      "size": 5611159,
+      "sha1": "23442735927fe3839650196c0656eb82b0322d87",
+      "sha512": "f2de66761c0f249bb0f9a4b348f98b97ab4e89d3ed3fd37638420364b7431b757933aa08c0cc3e7ba3dd85a602d6c2de313c2309fc587e93cabf31fc5f6df27e"
+    },
+    "dh": {
+      "project_id": "uCdwusMi",
+      "version_id": "TGgEbP9A",
+      "mod_id": "distanthorizons",
+      "version": "3.3.4",
+      "filename": "DistantHorizons-3.3.4-26.3-fabric-neoforge.jar",
+      "url": "https://cdn.modrinth.com/data/uCdwusMi/versions/TGgEbP9A/DistantHorizons-3.3.4-26.3-fabric-neoforge.jar",
+      "size": 28476894,
+      "sha1": "310c0363068dfae18e91f799ed671a591b6ad49a",
+      "sha512": "0b90b1b08d99974bfc3c8e86b2ceb252e2f91715ed66b925004c28335fb44e1bddbbb6b8043e4d4d53c87ed247789cd1788b1ba4e3f4394efe154e0c59cff236"
+    }
+  }
+}
