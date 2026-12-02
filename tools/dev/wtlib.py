@@ -17,7 +17,16 @@ import tempfile
 import time
 from pathlib import Path
 
-WORK = Path(__file__).resolve().parents[3]
+def _checkout_work_root() -> Path:
+    result = subprocess.run(
+        ["git", "-C", str(Path(__file__).resolve().parent), "rev-parse",
+         "--path-format=absolute", "--git-common-dir"],
+        check=True, capture_output=True, text=True,
+    )
+    return Path(result.stdout.strip()).resolve().parent.parent
+
+
+WORK = _checkout_work_root()
 REPOS = {
     "core": WORK / "solaris",
     "client": WORK / "solaris-client",
