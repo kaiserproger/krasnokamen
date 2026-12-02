@@ -9,5 +9,5 @@ source = "/run/media/kaiserroman/games/solaris-work/scenarios/terra-armada-20261
 regression = ["client:krasnokamen-client:entities::render_blocks::village_tests::player_head_item_uses_listed_profile_skin", "harness:scene-shot:native-player-head-item-listed"]
 proving_refs = ["harness:scene-shot:native-player-head-item-listed"]
 proving_assertions = { "harness:scene-shot:native-player-head-item-listed" = "player_head_item_listed_skin" }
-fix_commit = "client:4380b088"
+fix_commit = "client:55359db760ec7725b8efcfc5dd5ce85a9d3949d7"
 repro_check = "2026-11-29 frozen core 42275d17e: historical client 4380b088^ and 4380b088 both fail player_head_item_listed_skin; the fix did not change this observed fixture outcome, so no discriminating pair exists and the cause is not established. Receipts: wt/ClientSceneFrozen/.analysis/validation/20261129T084856-native-player-head-item-listed-hor6nrwn/result.json and 20261129T084925-native-player-head-item-listed-7y47ucfc/result.json."

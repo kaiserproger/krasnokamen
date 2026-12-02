@@ -808,11 +808,16 @@ def check_slime_face_geometry(probe: ProbeSteps, artifact: Path) -> None:
     green = sum(1 for r, g, b in image.crop((450, 270, 830, 610)).getdata()
                 if g > r + 20 and g > b + 20)
     probe.report["slime_face_green_pixels"] = green
-    probe.check("slime_face_and_shell_drawn", green > 30000
-                and any(entity.get("entity_type") == "minecraft:slime"
-                        for entity in extraction.get("entities", []))
-                and materials.get("EntityCutout", 0) > 0
-                and materials.get("EntityTranslucent", 0) > 0)
+    drawn = (green > 30000
+             and any(entity.get("entity_type") == "minecraft:slime"
+                     for entity in extraction.get("entities", []))
+             and materials.get("EntityCutout", 0) > 0)
+    probe.check("slime_drawn", drawn)
+    shell_drawn = materials.get("EntityTranslucent", 0) > 0
+    probe.report["slime_layer_indices"] = materials
+    # This is product behaviour, not fixture setup: the original opaque
+    # outer cube hid the face precisely because it was drawn without this pass.
+    probe.check("slime_face_and_shell_drawn", drawn and shell_drawn)
     root_env = os.environ.get("KRASNOKAMEN_CLIENT_ROOT")
     binary_env = os.environ.get("KRASNOKAMEN_CLIENT_BINARY")
     probe.check("slime_geometry_inputs_available", bool(root_env and binary_env))
@@ -863,15 +868,23 @@ def check_magma_eye_geometry(probe: ProbeSteps, artifact: Path) -> None:
         embedded = data.find(raw) >= 0
     probe.check("magma_geometry_file_matches_running_pin", embedded)
     bones = {bone["name"]: bone for bone in json.loads(raw)["bones"]}
-    expected = {f"cube{i}": ([-4, 16 + i, -4], [8, 1, 8]) for i in range(8)}
-    expected["inside_cube"] = ([-2, 18, -2], [4, 4, 4])
-    def matches(bone, origin, size):
+    # UV order matters as much as layer dimensions: the audited rig had the
+    # eye net on non-adjacent slices, with a dark layer between the bands.
+    expected = {f"cube{i}": ([-4, 16 + i, -4], [8, 1, 8], [32 * (i // 4), 9 * (i % 4)])
+                for i in range(8)}
+    expected["inside_cube"] = ([-2, 18, -2], [4, 4, 4], [24, 40])
+    def matches(bone, origin, size, uv):
         cubes = bone.get("cubes", [])
         return (not bone.get("pivot") and len(cubes) == 1
-                and cubes[0].get("origin") == origin and cubes[0].get("size") == size)
+                and cubes[0].get("origin") == origin and cubes[0].get("size") == size
+                and cubes[0].get("uv") == uv)
     valid = set(bones) == set(expected) and all(
         matches(bones[name], *box) for name, box in expected.items())
     probe.report["magma_bones"] = list(bones)
+    probe.report["magma_layer_uvs"] = {
+        name: [cube.get("uv") for cube in bone.get("cubes", [])]
+        for name, bone in bones.items()
+    }
     probe.check("magma_eye_layers_match", valid)
 
 
@@ -902,25 +915,31 @@ def check_bell_wall_uv(probe: ProbeSteps, artifact: Path) -> None:
 
 
 def check_banner_height(probe: ProbeSteps, artifact: Path) -> None:
-    """Observe a drawn standing banner and the flag geometry in its actual pinned rig."""
-    frame, _ = _qa._load_shots(probe, artifact, ("banner-height",))["banner-height"]
-    probe.check("banner_block_entity_drawn",
-                (frame.get("entity_extraction") or {}).get("block_entities", 0) >= 1)
+    """Observe both drawn banner mounts and the flag geometry in their pinned rigs."""
+    names = ("banner-height", "wall-banner-height")
+    shots = _qa._load_shots(probe, artifact, names)
+    for name in names:
+        count = (shots[name][0].get("entity_extraction") or {}).get("block_entities", 0)
+        probe.check("banner_block_entity_drawn" if name == names[0]
+                    else "wall_banner_block_entity_drawn", count >= 1)
     root_env = os.environ.get("KRASNOKAMEN_CLIENT_ROOT")
     binary_env = os.environ.get("KRASNOKAMEN_CLIENT_BINARY")
     probe.check("banner_geometry_inputs_available", bool(root_env and binary_env))
-    path = Path(root_env).expanduser().resolve() / "assets/krasnokamen/models/entity/standing_banner.json"
-    raw = path.read_bytes()
+    rig_dir = Path(root_env).expanduser().resolve() / "assets/krasnokamen/models/entity"
+    raw = {name: (rig_dir / f"{name}.json").read_bytes()
+           for name in ("standing_banner", "wall_banner")}
     with Path(binary_env).expanduser().resolve().open("rb") as source, \
             mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ) as data:
-        embedded = data.find(raw) >= 0
+        embedded = all(data.find(content) >= 0 for content in raw.values())
     probe.check("banner_geometry_file_matches_running_pin", embedded)
-    flags = [bone for bone in json.loads(raw)["bones"] if bone.get("name") == "flag"]
-    cubes = flags[0].get("cubes", []) if len(flags) == 1 else []
-    probe.report["banner_flag_cubes"] = cubes
-    probe.check("banner_flag_full_height",
-                len(cubes) == 1 and cubes[0].get("size") == [20, 40, 1]
-                and cubes[0].get("uv") == [0, 0])
+    observed = {}
+    for name, content in raw.items():
+        flags = [bone for bone in json.loads(content)["bones"] if bone.get("name") == "flag"]
+        observed[name] = flags[0].get("cubes", []) if len(flags) == 1 else []
+    probe.report["banner_flag_cubes"] = observed
+    probe.check("banner_flag_full_height", all(
+        len(cubes) == 1 and cubes[0].get("size") == [20, 40, 1]
+        and cubes[0].get("uv") == [0, 0] for cubes in observed.values()))
 
 
 def check_potion_impact(probe: ProbeSteps, artifact: Path) -> None:

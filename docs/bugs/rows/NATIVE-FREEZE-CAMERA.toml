@@ -7,6 +7,6 @@ severity = "major"
 status = "open"
 source = "/run/media/kaiserroman/games/solaris-work/BUGS.md#NATIVE-FREEZE-CAMERA"
 regression = ["harness:entities:native-v2-input-camera", "harness:admin-commands:all"]
-proving_assertions = { "harness:entities:native-v2-input-camera" = "frozen_captured_camera_tracks_teleport" }
-fix_commit = "client:c6a56f1d"
+proving_assertions = { "harness:entities:native-v2-input-camera" = "frozen_teleport_keeps_client_clock_live", "harness:admin-commands:all" = "local_client_ticks_while_world_frozen" }
+fix_commit = "client:e227649e20ad0e7097c3c9f353dd996eb1b2eaa5"
 repro_check = "The registered native-v2-input-camera assertion frozen_captured_camera_tracks_teleport passed on the pre-fix client 9a645aa9, so it cannot prove this row. MEASURED 2026-11-29 on core d3b459f55: a control at client:9681a82f (the c6a56f1d production hunk reversed, pin 9681a82f9bf4) ran native-v2-input-camera PASSED (20261128T185453-native-v2-input-camera-felr3ygm), so the pair does not discriminate; the scene records the stepped zombie drawn and received positions but asserts no camera-frame lag. harness:admin-commands:all also timed out on the candidate (20261128T185036-admin-commands-pgcel9p6, native-admin-commands deadline expired), the same load flake receipts/D123/D123Client/HANDOFF-8.md records. A camera-specific graphical control is still missing; the witness capture fail-closed unit pair is not a control (receipts/D145ClientTail/frozen-witness/evidence.md)."

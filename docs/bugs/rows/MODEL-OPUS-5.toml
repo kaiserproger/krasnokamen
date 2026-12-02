@@ -8,6 +8,6 @@ status = "open"
 source = "/run/media/kaiserroman/games/solaris-work/scenarios/terra-armada-20261101/model-audit/model-review-opus-20261102.md:96"
 regression = ["client:krasnokamen-client:entities::asset_model_regression_tests::slime_face_parts_sit_on_the_inner_cube_under_a_separate_shell", "harness:scene-shot:native-slime-face-geometry"]
 proving_refs = ["harness:scene-shot:native-slime-face-geometry"]
-proving_assertions = { "harness:scene-shot:native-slime-face-geometry" = "slime_face_geometry_matches" }
-fix_commit = "client:4092ac53"
+proving_assertions = { "harness:scene-shot:native-slime-face-geometry" = "slime_face_and_shell_drawn" }
+fix_commit = "client:7c181dac18abf167a75f9d788c71500b4f1a59f8"
 repro_check = "2026-11-29 frozen core 42275d17e: historical client 4092ac53^ and 4092ac53 both stop at slime_face_and_shell_drawn because historical screenshot telemetry lacks entity_extraction.entities and entity_indices_by_material. The fixed screenshot visibly has eyes, mouth and translucent shell; this is an instrumentation incompatibility, not a rendering-defect verdict. Exact rig-coordinate geometry is not established from these pixels alone. Receipts: wt/ClientSceneFrozen/.analysis/validation/20261129T075905-native-slime-face-geometry-6o_z09yj/result.json and 20261129T080019-native-slime-face-geometry-jn1rx2nn/result.json."

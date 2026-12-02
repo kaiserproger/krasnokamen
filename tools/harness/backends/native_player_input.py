@@ -326,10 +326,30 @@ def camera(steps: ProbeSteps, origin: tuple[int, int, int]) -> None:
     steps.fixture("tick freeze")
     _echo(steps, "freeze_ordered")
     before = steps.observe()
+    steps.check("camera_server_is_frozen", before["tick_path"]["server_frozen"] is True)
     first = _shot(steps, "frozen-before-teleport")
     steps.fixture(f"tp @s {x + 3.5} {y} {z + 0.5} 90 0")
     after = steps.wait(lambda s: abs(s["player"]["x"] - x - 3.5) < .05,
                        "frozen_teleport_received", wait_for_play=True)
+    # Capture before asking the client to wait: the historical early return
+    # stops the clock needed by minecraft_wait_ticks but leaves MCP and rendering up.
+    teleport = _shot(steps, "frozen-teleport-received")
+    target = after["client_tick"] + 1
+    try:
+        current = steps.wait(lambda s: s["client_tick"] >= target, "frozen_local_tick",
+                             timeout_seconds=5, record=False)
+    except TimeoutError:
+        current = steps.observe()
+    steps.report["frozen_teleport"] = {
+        "client_ticks": [after["client_tick"], current["client_tick"]],
+        "world_ticks": [before["tick_path"]["world_tick"], current["tick_path"]["world_tick"]],
+        "received_x": after["player"]["x"],
+        "captured_position": teleport["camera_position"],
+    }
+    steps.check("camera_world_stays_frozen",
+                current["tick_path"]["server_frozen"] is True
+                and current["tick_path"]["world_tick"] == before["tick_path"]["world_tick"])
+    steps.check("frozen_teleport_keeps_client_clock_live", current["client_tick"] >= target)
     steps.call("minecraft_wait_ticks", {"ticks": 3})
     current = steps.observe()
     steps.check("frozen_client_clock_advances", current["client_tick"] > before["client_tick"])

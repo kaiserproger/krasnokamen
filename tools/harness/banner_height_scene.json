@@ -73,6 +73,32 @@
     },
     {
       "shot": "banner-height"
+    },
+    {
+      "cmd": "setblock 1000 160 1004 minecraft:air"
+    },
+    {
+      "cmd": "setblock 1000 161 1005 minecraft:stone"
+    },
+    {
+      "cmd": "setblock 1000 161 1004 minecraft:red_wall_banner[facing=north]"
+    },
+    {
+      "assert_block": {
+        "name": "wall-banner-block",
+        "args": {
+          "x": 1000,
+          "y": 161,
+          "z": 1004
+        },
+        "expect": "minecraft:red_wall_banner"
+      }
+    },
+    {
+      "wait_ticks": 40
+    },
+    {
+      "shot": "wall-banner-height"
     }
   ]
 }

@@ -9,5 +9,5 @@ source = "/run/media/kaiserroman/games/solaris-work/scenarios/terra-armada-20261
 regression = ["client:krasnokamen-client:entities::asset_model_regression_tests::banner_flags_keep_the_full_vanilla_height", "client:krasnokamen-client:entities::render_blocks::village_tests::static_banner_renders_standing_and_wall_with_patterns_and_world_time", "harness:scene-shot:native-banner-height"]
 proving_refs = ["harness:scene-shot:native-banner-height"]
 proving_assertions = { "harness:scene-shot:native-banner-height" = "banner_flag_full_height" }
-fix_commit = "client:43362918"
+fix_commit = "client:52af6074729bfbda6ad7b41142e79fea6507789b"
 repro_check = "2026-11-29 frozen core 42275d17e: historical client 43362918^ fails banner_block_entity_drawn; 43362918 errors reading assets/krasnokamen/models/entity/standing_banner.json because the historical tree uses assets/solaris. This is a pre-rename fixture/asset-path incompatibility, not a flag-height verdict. Receipts: wt/ClientSceneFrozen/.analysis/validation/20261129T084826-native-banner-height-qsjuo7ua/result.json and 20261129T084841-native-banner-height-v8vvmeot/result.json."
