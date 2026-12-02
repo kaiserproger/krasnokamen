@@ -257,7 +257,7 @@ pub struct RegistryTables {
     pub(crate) block_tools: crate::block_tools::BlockToolTable,
     pub(crate) paintings: Vec<crate::painting::Variant>,
     /// Plugin Loader blocks stored on reserved vanilla carrier states (ADR 0018).
-    pub(crate) carrier_blocks: crate::carrier_blocks::CarrierBlocks,
+    pub(crate) carrier_blocks: mc_carrier_blocks::CarrierBlocks,
 }
 
 impl std::ops::Deref for CoreRegistry {
@@ -789,7 +789,7 @@ impl CoreRegistry {
                 plugin_crafting_recipes: Vec::new(),
                 block_tools: crate::block_tools::BlockToolTable::default(),
                 paintings: crate::painting::load(root)?,
-                carrier_blocks: crate::carrier_blocks::CarrierBlocks::default(),
+                carrier_blocks: mc_carrier_blocks::CarrierBlocks::default(),
             }),
         })
     }

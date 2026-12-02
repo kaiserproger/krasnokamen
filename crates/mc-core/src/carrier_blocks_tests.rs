@@ -8,9 +8,9 @@ use mc_data::{Identifier, ItemStack};
 use mc_loader::CarrierBlockDeclaration;
 
 use crate::boundary::{BlockPos, PlayerInput};
-use crate::carrier_blocks::CarrierBlocks;
 use crate::farming_tests::{Y, block, put, setup};
 use crate::tick::{TickState, run_tick};
+use mc_carrier_blocks::CarrierBlocks;
 use mc_domain::{ConnectionId, EntityId, Hand};
 
 const MONITOR: &str = "computer:monitor";
@@ -60,7 +60,7 @@ fn monitor_setup() -> (TickState, EntityId) {
 }
 
 fn monitor_stack(state: &TickState) -> ItemStack {
-    crate::carrier_blocks::custom_stack(
+    mc_inventory::custom_stack(
         &state.registry.item_facts,
         &state.registry.items,
         &id(MONITOR),
@@ -167,7 +167,9 @@ fn naturally_generated_carriers_are_rejected_even_with_matching_custom_items() {
                     &registry.blocks,
                     &registry.item_facts,
                 ),
-                Err(crate::config::CoreError::Registry(_))
+                Err(error) if error.to_string() == format!(
+                    "carrier block {MONITOR} is unsupported: carrier is not a reserved carrier block"
+                )
             ),
             "{carrier} must not be admitted"
         );
@@ -219,7 +221,7 @@ fn distinct_owners_keep_their_carrier_states_and_drops_separate() {
         );
     }
     for (item, carrier) in owners {
-        let expected = crate::carrier_blocks::custom_stack(
+        let expected = mc_inventory::custom_stack(
             &state.registry.item_facts,
             &state.registry.items,
             &id(item),

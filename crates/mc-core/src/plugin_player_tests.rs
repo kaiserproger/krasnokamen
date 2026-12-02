@@ -785,7 +785,7 @@ async fn loader_block_grants_use_owned_carrier_items_atomically() {
             drop_item: item.into(),
         },
     );
-    registry.carrier_blocks = crate::carrier_blocks::CarrierBlocks::admit(
+    registry.carrier_blocks = mc_carrier_blocks::CarrierBlocks::admit(
         &declarations,
         &registry.blocks,
         &registry.item_facts,
@@ -814,7 +814,7 @@ async fn loader_block_grants_use_owned_carrier_items_atomically() {
             request_id, failure: None, ..
         } if request_id == "item-grant")
         );
-        let expected = crate::carrier_blocks::custom_stack(
+        let expected = mc_inventory::custom_stack(
             &state.registry.item_facts,
             &state.registry.items,
             &Identifier::parse(item).unwrap(),
@@ -919,7 +919,7 @@ async fn loader_block_grants_use_owned_carrier_items_atomically() {
         ScriptEventKind::LoaderItemGrantResult { failure: None, .. }
     ));
     let child = &state.other_dimensions[&crate::dimensions::Dimension::Nether];
-    let expected = crate::carrier_blocks::custom_stack(
+    let expected = mc_inventory::custom_stack(
         &child.registry.item_facts,
         &child.registry.items,
         &Identifier::parse("ruby-live:item").unwrap(),

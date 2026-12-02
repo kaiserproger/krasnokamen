@@ -277,6 +277,50 @@ fn client_blocks_need_permission_and_a_valid_carrier_declaration() {
 }
 
 #[test]
+fn invalid_carrier_keeps_registry_error_class_and_message() {
+    use sha2::{Digest, Sha256};
+    use std::io::Write;
+
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    zip.start_file(
+        "krasnokamen-client.json",
+        zip::write::SimpleFileOptions::default(),
+    )
+    .unwrap();
+    zip.write_all(br#"{"schema":2,"blocks":[{"id":"example:block","name":"Block","model":"example:block","carrier":"minecraft:stone","drop_item":"example:item"}]}"#).unwrap();
+    let bytes = zip.finish().unwrap().into_inner();
+    let digest = format!("{:x}", Sha256::digest(&bytes));
+    let block_bundle = ClientBundle::new(
+        "example",
+        "client",
+        "1",
+        "client.zip",
+        digest,
+        bytes.len() as u64,
+        "client.zip".into(),
+        Arc::from(bytes),
+        vec![ClientLoader::Native],
+        vec![ClientContentKind::Blocks],
+        vec![ClientPermission::RegisterBlocks],
+    );
+    let mut registry = CoreRegistry::load(None).unwrap();
+    let error = apply(
+        &mut registry,
+        &DeploymentContribution::default(),
+        None,
+        &[block_bundle],
+    )
+    .unwrap_err();
+    match error {
+        CoreError::Registry(message) => assert_eq!(
+            message,
+            "carrier block example:block is unsupported: carrier is not a reserved carrier block"
+        ),
+        other => panic!("expected registry error, got {other:?}"),
+    }
+}
+
+#[test]
 fn verified_client_package_catalog_is_retained_in_native_registry() {
     let mut registry = CoreRegistry::load(None).unwrap();
     let bundles = [bundle(

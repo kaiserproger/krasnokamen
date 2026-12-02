@@ -200,6 +200,7 @@ pub(super) const CEILINGS: Ceilings = Ceilings {
     // Domain crates split from core keep contributing to the anti-pattern counts.
     split_crates: &[
         "mc-block-drops",
+        "mc-carrier-blocks",
         "mc-block-ticks",
         "mc-blueprint",
         "mc-books",

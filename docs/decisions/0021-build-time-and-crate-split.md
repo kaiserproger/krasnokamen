@@ -484,6 +484,10 @@ entity capture and custody, tick settlement, and command reporting. Loot
 failures keep their `storage: ` diagnostics at the core boundary. The crate
 is in `split_crates`; the core module cycle ceiling drops from 172 to 171.
 
+Carrier block admission and lookup live in `mc-carrier-blocks`, below core;
+generic custom-item stack construction lives in `mc-inventory`. Core retains
+startup error classification and its existing carrier and integration tests.
+
 **Build effect.** An edit inside a lower crate still rebuilds every crate above
 it (`mc-core`, then the server), so the server edit loop changes only by the
 lines that left `mc-core`; the crate's own test loop (`cargo test -p
