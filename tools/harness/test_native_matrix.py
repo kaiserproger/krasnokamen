@@ -51,6 +51,56 @@ class NativeMatrixTests(unittest.TestCase):
             native_matrix.record_receipt({'details': ctx.client_evidence}, artifact / 'result.json')
             self.assertEqual(json.loads((artifact / 'matrix-ledger.jsonl').read_text())['status'], 'blocked')
 
+    def test_authenticate_waits_for_account_prompt_before_one_command(self):
+        class Client:
+            def __init__(self, states):
+                self.states = list(states)
+                self.sent = []
+                self.prompt_seen = False
+                self.command_prompt_seen = []
+
+            def call_tool(self, name, arguments=None):
+                if name == 'minecraft_wait_for_play':
+                    return {'in_play': True}
+                if name == 'minecraft_wait_for_state_change':
+                    return {}
+                if name == 'minecraft_observe':
+                    state = self.states.pop(0)
+                    if any('/login <password>' in line or '/register <password> <password>' in line
+                           for line in state['recent_chat']):
+                        self.prompt_seen = True
+                    return state
+                if name == 'minecraft_send_chat':
+                    self.sent.append(arguments['message'])
+                    self.command_prompt_seen.append(self.prompt_seen)
+                    return {}
+                raise AssertionError(name)
+
+        cases = (
+            ('Войдите /login <пароль> / Log in: /login <password>', 'login native-matrix-test'),
+            ('Зарегистрируйтесь /register <пароль> <пароль> / Register: /register <password> <password>',
+             'register native-matrix-test native-matrix-test'),
+        )
+        for prompt, expected in cases:
+            with self.subTest(prompt=prompt), tempfile.TemporaryDirectory() as directory:
+                states = [
+                    {'in_play': True, 'state_version': 1, 'recent_chat': []},
+                    {'in_play': True, 'state_version': 2, 'recent_chat': ['Подождите / Please wait']},
+                    {'in_play': True, 'state_version': 3, 'recent_chat': [prompt]},
+                    {'in_play': True, 'state_version': 4,
+                     'recent_chat': ['Вход выполнен / Successfully logged in', prompt]},
+                ]
+                client = Client(states)
+                lane = object.__new__(native_matrix.Lane)
+                lane.host = SimpleNamespace(enabled_plugins={'krasnokamen-auth'})
+                lane.timeout = 1
+                lane.directory = Path(directory)
+                lane.round = 2
+                lane.authenticate(client, 'NativeMx0')
+                self.assertEqual(client.sent, [expected])
+                self.assertEqual(client.command_prompt_seen, [True])
+                self.assertEqual(client.states, [])
+
     def test_wave_never_credits_missing_slow_or_restart_gap_health(self):
         from unittest.mock import MagicMock
 

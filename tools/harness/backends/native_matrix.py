@@ -492,11 +492,30 @@ class Lane:
             raise RuntimeError(f'native client cannot enter Play: {play}')
         if 'krasnokamen-auth' not in self.host.enabled_plugins:
             return
-        client.call_tool('minecraft_send_chat', {'message': 'register native-matrix-test native-matrix-test', 'command': True})
-        client.call_tool('minecraft_send_chat', {'message': 'login native-matrix-test', 'command': True})
+        def authenticated(state: dict[str, Any]) -> bool:
+            return any('Successfully logged in' in line or 'Уже авторизован' in line
+                       or 'already logged' in line.lower() for line in state['recent_chat'])
+
+        def action(state: dict[str, Any]) -> str | None:
+            for line in state['recent_chat']:
+                if 'Successfully logged in' in line or 'Уже авторизован' in line \
+                        or 'already logged' in line.lower():
+                    return 'done'
+                if '/register <password> <password>' in line:
+                    return 'register'
+                if '/login <password>' in line:
+                    return 'login'
+            return None
+
         with ProbeSteps(client, self.directory / f'auth-{name}-{self.round}', self.timeout, 'plugin-auth') as probe:
-            probe.wait(lambda s: any('Successfully logged in' in line or 'Уже авторизован' in line
-                                    or 'already logged' in line.lower() for line in s['recent_chat']), 'test_account_authenticated')
+            prompt = probe.wait(lambda state: action(state) is not None, 'test_account_auth_prompt')
+            selected = action(prompt)
+            if selected == 'done':
+                return
+            message = ('register native-matrix-test native-matrix-test' if selected == 'register'
+                       else 'login native-matrix-test')
+            probe.call('minecraft_send_chat', {'message': message, 'command': True})
+            probe.wait(authenticated, 'test_account_authenticated')
 
     def __enter__(self) -> Lane:
         from ..matrix_execution import prepare_access, copy_plugins
