@@ -22,7 +22,8 @@ class BuildEnvTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        slice_name = f'memenv{os.getpid()}.slice'
+        self.slice_name = f'memenv{os.getpid()}.slice'
+        slice_name = self.slice_name
         self.watchdog = f'memenv{os.getpid()}-watchdog'
         subprocess.run(['systemctl', '--user', 'start', slice_name], check=True)
         self.addCleanup(subprocess.run, ['systemctl', '--user', 'stop', slice_name], check=False)
@@ -69,6 +70,31 @@ class BuildEnvTests(unittest.TestCase):
         stub.write_text('#!/bin/sh\n')
         stub.chmod(0o755 if executable else 0o644)
         return stub
+
+    def test_memory_cap_and_dynamic_slice_budget(self):
+        total_line = "total_gib=$(awk '/MemTotal/{print int($2/1048576)}' /proc/meminfo)"
+        parent_line = "parent_high=$(systemctl --user show solaris.slice -p MemoryHigh --value 2>/dev/null || true)"
+        self.assertIn(total_line, self.source)
+        self.assertIn(parent_line, self.source)
+        for total_gib, parent_high, expected_slice_gib in [
+            (43, 'max', 30),
+            (90, 'max', 74),
+            (16, 'max', 8),
+            (43, str(35 * 1024**3), 27),
+        ]:
+            with self.subTest(total_gib=total_gib, parent_high=parent_high):
+                source = self.source.replace(total_line, f'total_gib={total_gib}', 1)
+                source = source.replace(parent_line, f'parent_high={parent_high}', 1)
+                runner = self.root / 'mem-run-memory.sh'
+                runner.write_text(source)
+                runner.chmod(0o755)
+                proc = subprocess.run([str(runner), '-m', '20G', 'sh', '-c', 'true'],
+                                      env=self.env, check=True, capture_output=True, text=True, timeout=120)
+                self.assertIn('per-command cap is 16G; requested 20G lowered to 16G', proc.stderr)
+                self.assertIn('-p MemoryMax=16G', proc.stderr)
+                actual = subprocess.check_output(['systemctl', '--user', 'show', self.slice_name,
+                                                  '-p', 'MemoryMax', '--value'], text=True).strip()
+                self.assertEqual(actual, str(expected_slice_gib * 1024**3))
 
     def test_incremental_policy_by_lane_and_profile(self):
         cases = [
