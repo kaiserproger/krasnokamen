@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
 from .backends import civilization_seed_qa as qa
+from .backends import civ_remaining_fixtures as focused
 from .backends import civ_read_fixtures as fixture
 from .backends import village_autonomy_qa as village
 
@@ -1166,6 +1167,49 @@ class IronEvidenceTests(unittest.TestCase):
         furnace = {"container_totals": {"minecraft:iron_ingot": 1},
                    "recipes_used": {"minecraft:iron_ingot_from_smelting_raw_iron": 1}}
         self.assertEqual(qa.iron_evidence(furnace, baseline=False), "output_slot")
+
+    def test_a_resident_inventory_delta_attributes_the_exact_furnace_output(self) -> None:
+        def resident(iron: int, x: float) -> dict:
+            return {"entity": {"x": x, "y": 64.0, "z": 0.5},
+                    "inventory": {"minecraft:iron_ingot": iron} if iron else {}}
+
+        before = {"a": resident(0, 0.5), "b": resident(0, 1.5)}
+        after = {"a": resident(1, 0.5), "b": resident(0, 1.5)}
+        direct = focused._direct_resident_collection(
+            (0, 64, 0), {"minecraft:iron_ingot": 1}, {}, before, after)
+        self.assertIsNotNone(direct)
+        self.assertEqual(direct["entity_uuid"], "a")
+        self.assertEqual(direct["iron_removed"], 1)
+
+    def test_resident_custody_rejects_distant_or_ambiguous_growth(self) -> None:
+        def resident(iron: int, x: float) -> dict:
+            return {"entity": {"x": x, "y": 64.0, "z": 0.5},
+                    "inventory": {"minecraft:iron_ingot": iron} if iron else {}}
+
+        before = {"a": resident(0, 8.0), "b": resident(0, 0.5)}
+        self.assertIsNone(focused._direct_resident_collection(
+            (0, 64, 0), {"minecraft:iron_ingot": 1}, {},
+            before, {"a": resident(1, 8.0), "b": resident(0, 0.5)}))
+        self.assertIsNone(focused._direct_resident_collection(
+            (0, 64, 0), {"minecraft:iron_ingot": 1}, {},
+            {"a": resident(0, 0.5), "b": resident(0, 1.5)},
+            {"a": resident(1, 0.5), "b": resident(1, 1.5)}))
+
+    def test_resident_custody_uses_reach_before_atomic_take(self) -> None:
+        before = {"a": {"entity": {"x": 0.5, "y": 64.0, "z": 0.5}, "inventory": {}}}
+        after = {"a": {"entity": {"x": 8.0, "y": 64.0, "z": 0.5},
+                       "inventory": {"minecraft:iron_ingot": 1}}}
+        direct = focused._direct_resident_collection(
+            (0, 64, 0), {"minecraft:iron_ingot": 1}, {}, before, after)
+        self.assertIsNotNone(direct)
+        self.assertEqual(direct["after"]["entity"]["x"], 8.0)
+
+    def test_server_position_supports_vanilla_double_nbt(self) -> None:
+        reply = "Villager has the following entity data: [86.38252277752586d, 64.0d, 15.523495450064573d]"
+        self.assertEqual(focused._entity_position(reply),
+                         (86.38252277752586, 64.0, 15.523495450064573))
+        with self.assertRaises(ValueError):
+            focused._entity_position("Villager has the following entity data: {Pos: [0d, 64d, 0d]}")
 
     def test_a_baseline_furnace_with_a_prewritten_counter_proves_nothing(self) -> None:
         # A furnace that stood before the fixture can carry a counter an earlier

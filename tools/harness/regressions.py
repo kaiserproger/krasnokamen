@@ -295,6 +295,10 @@ _BOOLEAN_PROFILE_VERDICTS = {
         'local_building_scan_waits_for_chunks',
         'remote_scan_requires_arrival',
         'storage_worksite_replay',
+        'observer_move_bounded_landing',
+        'remote_house_door_load_fenced',
+        'iron_recipe_outlives_collected_output',
+        'birth_capture_beside_baby',
         # Adoption certifies the generated Houses before any construction; not a
         # milestone of the four, but the only direct measurement of that fact.
         'adopted_houses_certified',
@@ -333,6 +337,14 @@ _PROFILE_VERDICT_RUN = {
         'native', ['--', '--scenario', 'remote_scan_requires_arrival']),
     ('civilization-seed-qa', 'storage_worksite_replay'): (
         'native', ['--', '--scenario', 'storage_worksite_replay']),
+    ('civilization-seed-qa', 'observer_move_bounded_landing'): (
+        'native', ['--', '--scenario', 'observer_move_bounded_landing']),
+    ('civilization-seed-qa', 'remote_house_door_load_fenced'): (
+        'native', ['--', '--scenario', 'remote_house_door_load_fenced']),
+    ('civilization-seed-qa', 'iron_recipe_outlives_collected_output'): (
+        'native', ['--', '--scenario', 'iron_recipe_outlives_collected_output']),
+    ('civilization-seed-qa', 'birth_capture_beside_baby'): (
+        'native', ['--', '--scenario', 'birth_capture_beside_baby']),
     ('settlement-map-qa', 'localized_text'): ('java', ['--', '--language', 'ru_ru']),
     # The starter chest founded under block churn in its chunk (row JAVA-CLIENT-MISSES-FOUNDING-STARTER-CHEST-BLOCK
     # was seen on vanilla Java 26.3); the scenario's default race: 4 observer clocks, founded 100 ticks after the pad.

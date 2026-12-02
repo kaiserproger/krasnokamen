@@ -1,0 +1,76 @@
+{
+  "id": "HARNESS-CIV-GATE-OBSERVER-WAIT-HANGS",
+  "verdict": "promoted",
+  "fix_commit": "patch:20b3d4b416e8513581030f152d51e18188479e0ec85e727515b19ca9a27fd534",
+  "fix_commit_full": "patch:20b3d4b416e8513581030f152d51e18188479e0ec85e727515b19ca9a27fd534",
+  "promoted_at": "2026-12-01T14:04:29+00:00",
+  "tree_head": "8a1dc4e68b683b6cb8b3a099c81136ce216cf578",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "5fe2cd15ba08fe8fc6fb0004ff20709b010145baae7bbab28ee637147c9aa1aa",
+  "control_tree_head": "8a1dc4e68b683b6cb8b3a099c81136ce216cf578",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "20b3d4b416e8513581030f152d51e18188479e0ec85e727515b19ca9a27fd534",
+  "reversed_files": [
+    "tools/harness/backends/civilization_seed_qa.py"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "harness:civilization-seed-qa:observer_move_bounded_landing": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run civilization-seed-qa --client native --windowed --timeout-seconds 7200 -- --scenario observer_move_bounded_landing exited 1; see /run/media/kaiserroman/games/solaris-work/wt/CivGateRemainingFixtures/.analysis/validation/20261201T134647-ledger-promote-wlw8mp48/regressions-client-4.log",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/CivGateRemainingFixtures/.analysis/validation/20261201T134647-ledger-promote-wlw8mp48/client-artifacts/20261201T140117-civilization-seed-qa-u5qhapu3/result.json"
+    },
+    "python:tools.harness.test_civilization_seed_qa:ObserverMoveTests.test_a_building_scan_is_refused_when_the_observer_never_arrives": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/tools/harness/test_civilization_seed_qa.py",
+        "line": 1036,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "harness:civilization-seed-qa:observer_move_bounded_landing": {
+      "state": "green",
+      "detail": "",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/CivGateRemainingFixtures/.analysis/validation/20261201T134647-ledger-promote-wlw8mp48/client-artifacts/20261201T140307-civilization-seed-qa-brbfp_x_/result.json"
+    },
+    "python:tools.harness.test_civilization_seed_qa:ObserverMoveTests.test_a_building_scan_is_refused_when_the_observer_never_arrives": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/CivGateRemainingFixtures/.analysis/validation/20261201T122127-civilization-seed-qa-l9me68jc/result.json",
+    "tree_head": "8a1dc4e68b683b6cb8b3a099c81136ce216cf578",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "02fdff5a95077be5f16e843b1496f9dccc70f00f34b40d1fd772b95be77e81af",
+    "covers": [
+      "harness:civilization-seed-qa:observer_move_bounded_landing"
+    ],
+    "profile": "civilization-seed-qa"
+  },
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19754,
+      "after": 19754,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/CivGateRemainingFixtures/.analysis/validation/20261201T134647-ledger-promote-wlw8mp48"
+}

@@ -1,0 +1,132 @@
+{
+  "id": "HARNESS-CIV-GATE-IRON-EVIDENCE-WINDOW",
+  "verdict": "promoted",
+  "fix_commit": "patch:6f5495f614789725393a826ff525c857ce36976dbd074d4af65ab13a79075b91",
+  "fix_commit_full": "patch:6f5495f614789725393a826ff525c857ce36976dbd074d4af65ab13a79075b91",
+  "promoted_at": "2026-12-01T13:24:56+00:00",
+  "tree_head": "8a1dc4e68b683b6cb8b3a099c81136ce216cf578",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "630b82e2f3e57e75ee413793e5e7c42b8e64512b942c2f2a1fc910047f4da643",
+  "control_tree_head": "8a1dc4e68b683b6cb8b3a099c81136ce216cf578",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "6f5495f614789725393a826ff525c857ce36976dbd074d4af65ab13a79075b91",
+  "reversed_files": [
+    "tools/harness/backends/civilization_seed_qa.py"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "harness:civilization-seed-qa:iron_recipe_outlives_collected_output": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run civilization-seed-qa --client native --windowed --timeout-seconds 7200 -- --scenario iron_recipe_outlives_collected_output exited 1; see /run/media/kaiserroman/games/solaris-work/wt/CivGateRemainingFixtures/.analysis/validation/20261201T130711-ledger-promote-f4rjipa_/regressions-client-4.log",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/CivGateRemainingFixtures/.analysis/validation/20261201T130711-ledger-promote-f4rjipa_/client-artifacts/20261201T132153-civilization-seed-qa-jo0m7sn8/result.json"
+    },
+    "python:tools.harness.test_civilization_seed_qa:IronEvidenceTests.test_a_baseline_furnace_with_a_prewritten_counter_proves_nothing": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_civilization_seed_qa:IronEvidenceTests.test_a_fixture_command_that_writes_block_entity_nbt_fails_closed": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_civilization_seed_qa:IronEvidenceTests.test_a_stored_ingot_is_the_stronger_evidence": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_civilization_seed_qa:IronEvidenceTests.test_a_town_furnace_counter_proves_a_smelt": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/tools/harness/test_civilization_seed_qa.py",
+        "line": 1163,
+        "error": "AssertionError"
+      }
+    },
+    "python:tools.harness.test_civilization_seed_qa:IronEvidenceTests.test_empty_zero_and_blasting_only_counters_are_no_evidence": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_village_autonomy_qa:IronSmeltCounterTests.test_a_furnace_recipe_counter_proves_a_smelt": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_village_autonomy_qa:IronSmeltCounterTests.test_an_empty_or_foreign_counter_is_no_evidence": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_village_autonomy_qa:IronSmeltCounterTests.test_recipe_read_reports_console_refusal_and_expiry": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "restored": {
+    "harness:civilization-seed-qa:iron_recipe_outlives_collected_output": {
+      "state": "green",
+      "detail": "",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/CivGateRemainingFixtures/.analysis/validation/20261201T130711-ledger-promote-f4rjipa_/client-artifacts/20261201T132325-civilization-seed-qa-x0o63urn/result.json"
+    },
+    "python:tools.harness.test_civilization_seed_qa:IronEvidenceTests.test_a_baseline_furnace_with_a_prewritten_counter_proves_nothing": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_civilization_seed_qa:IronEvidenceTests.test_a_fixture_command_that_writes_block_entity_nbt_fails_closed": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_civilization_seed_qa:IronEvidenceTests.test_a_stored_ingot_is_the_stronger_evidence": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_civilization_seed_qa:IronEvidenceTests.test_a_town_furnace_counter_proves_a_smelt": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_civilization_seed_qa:IronEvidenceTests.test_empty_zero_and_blasting_only_counters_are_no_evidence": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_village_autonomy_qa:IronSmeltCounterTests.test_a_furnace_recipe_counter_proves_a_smelt": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_village_autonomy_qa:IronSmeltCounterTests.test_an_empty_or_foreign_counter_is_no_evidence": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_village_autonomy_qa:IronSmeltCounterTests.test_recipe_read_reports_console_refusal_and_expiry": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/CivGateRemainingFixtures/.analysis/validation/20261201T121957-civilization-seed-qa-4v2kcugj/result.json",
+    "tree_head": "8a1dc4e68b683b6cb8b3a099c81136ce216cf578",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "02fdff5a95077be5f16e843b1496f9dccc70f00f34b40d1fd772b95be77e81af",
+    "covers": [
+      "harness:civilization-seed-qa:iron_recipe_outlives_collected_output"
+    ],
+    "profile": "civilization-seed-qa"
+  },
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19754,
+      "after": 19754,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/CivGateRemainingFixtures/.analysis/validation/20261201T130711-ledger-promote-f4rjipa_"
+}

@@ -74,6 +74,15 @@ class RegressionLedgerTests(unittest.TestCase):
         receipt['details']['verdicts']['storage_worksite_replay'] = True
         regressions._profile_verdict(receipt, 'civilization-seed-qa', 'storage_worksite_replay')
 
+    def test_civilization_focused_fixtures_use_their_named_native_scenarios(self):
+        for verdict in ('observer_move_bounded_landing', 'remote_house_door_load_fenced',
+                        'iron_recipe_outlives_collected_output', 'birth_capture_beside_baby'):
+            with self.subTest(verdict=verdict):
+                command = regressions._profile_command('civilization-seed-qa', verdict)
+                self.assertEqual(command[-3:], ['--', '--scenario', verdict])
+                self.assertIn('--windowed', command)
+                self.assertIn('native', command)
+
     def test_building_verdict_is_keyed_by_blueprint(self):
         command = regressions._profile_command('buildings-qa', 'wall.L1_built')
         # Only the wall is built and checked; the other blueprints neither run nor decide this verdict.

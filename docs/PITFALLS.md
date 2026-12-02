@@ -72,6 +72,8 @@ red at the row's own symptom on the reverted tree and green on the candidate,
 through code both trees share. Check: name the observed value that differs
 between the two runs; if the assertion's inputs cannot differ, it is no control.
 
+**Player furnace extraction erased the evidence window being reproduced.** A focused iron-smelting fixture produced a real ingot but found `RecipesUsed: {}` after the player shift-clicked the output: `FurnaceState::take_experience` clears the counter. The reported window is output collected without that player-experience path. A real hopper beneath a newly placed furnace retains the recipe counter while holding the collected ingot; assert furnace output empty, hopper custody and the counter before testing the evidence rule. Never write `RecipesUsed` with a fixture command.
+
 **A frame-level AABB could not separate two authored rigs.** While measuring
 `CLIENT-HELD-TRIDENT-ORIENTATION` (2026-11-28) the held trident's drawn item
 layer was read from a real-client frame and its world AABB diagonal was going to

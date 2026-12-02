@@ -1,0 +1,105 @@
+{
+  "id": "HARNESS-CIV-GATE-HOUSE-DOOR-UNLOADED",
+  "verdict": "promoted",
+  "fix_commit": "patch:2b0350fcee378665f6c213060cd4b0ac3983a61cdb7b35f8b46fc8202558d9b3",
+  "fix_commit_full": "patch:2b0350fcee378665f6c213060cd4b0ac3983a61cdb7b35f8b46fc8202558d9b3",
+  "promoted_at": "2026-12-01T14:25:37+00:00",
+  "tree_head": "8a1dc4e68b683b6cb8b3a099c81136ce216cf578",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "e2fa6585ebbbe66f5e7833362a7384e8e4449b7d17d8175e3df3c95c392108f7",
+  "control_tree_head": "8a1dc4e68b683b6cb8b3a099c81136ce216cf578",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "2b0350fcee378665f6c213060cd4b0ac3983a61cdb7b35f8b46fc8202558d9b3",
+  "reversed_files": [
+    "tools/harness/backends/civilization_seed_qa.py"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "harness:civilization-seed-qa:remote_house_door_load_fenced": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run civilization-seed-qa --client native --windowed --timeout-seconds 7200 -- --scenario remote_house_door_load_fenced exited 1; see /run/media/kaiserroman/games/solaris-work/wt/CivGateRemainingFixtures/.analysis/validation/20261201T140759-ledger-promote-wj7yzi1z/regressions-client-4.log",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/CivGateRemainingFixtures/.analysis/validation/20261201T140759-ledger-promote-wj7yzi1z/client-artifacts/20261201T142232-civilization-seed-qa-hhnsgfyu/result.json"
+    },
+    "python:tools.harness.test_civilization_seed_qa:RemoteHouseDoorTests.test_a_door_no_hop_can_reach_is_observed_from_the_console_teleport": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/tools/harness/test_civilization_seed_qa.py",
+        "line": 1381,
+        "error": "AssertionError"
+      }
+    },
+    "python:tools.harness.test_civilization_seed_qa:RemoteHouseDoorTests.test_a_door_no_hop_can_reach_without_a_teleport_fails_with_a_named_error": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_civilization_seed_qa:RemoteHouseDoorTests.test_a_refused_straight_walk_takes_a_lateral_hop_then_the_door": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_civilization_seed_qa:RemoteHouseDoorTests.test_a_remote_door_loads_its_chunk_then_walks_straight_to_the_capture": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/wt/ledger-control-p1-candidate/tools/harness/test_civilization_seed_qa.py",
+        "line": 1298,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "harness:civilization-seed-qa:remote_house_door_load_fenced": {
+      "state": "green",
+      "detail": "",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/CivGateRemainingFixtures/.analysis/validation/20261201T140759-ledger-promote-wj7yzi1z/client-artifacts/20261201T142403-civilization-seed-qa-58g03vbf/result.json"
+    },
+    "python:tools.harness.test_civilization_seed_qa:RemoteHouseDoorTests.test_a_door_no_hop_can_reach_is_observed_from_the_console_teleport": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_civilization_seed_qa:RemoteHouseDoorTests.test_a_door_no_hop_can_reach_without_a_teleport_fails_with_a_named_error": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_civilization_seed_qa:RemoteHouseDoorTests.test_a_refused_straight_walk_takes_a_lateral_hop_then_the_door": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_civilization_seed_qa:RemoteHouseDoorTests.test_a_remote_door_loads_its_chunk_then_walks_straight_to_the_capture": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/wt/CivGateRemainingFixtures/.analysis/validation/20261201T122248-civilization-seed-qa-ofpza7km/result.json",
+    "tree_head": "8a1dc4e68b683b6cb8b3a099c81136ce216cf578",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "02fdff5a95077be5f16e843b1496f9dccc70f00f34b40d1fd772b95be77e81af",
+    "covers": [
+      "harness:civilization-seed-qa:remote_house_door_load_fenced"
+    ],
+    "profile": "civilization-seed-qa"
+  },
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19754,
+      "after": 19754,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/CivGateRemainingFixtures/.analysis/validation/20261201T140759-ledger-promote-wj7yzi1z"
+}
