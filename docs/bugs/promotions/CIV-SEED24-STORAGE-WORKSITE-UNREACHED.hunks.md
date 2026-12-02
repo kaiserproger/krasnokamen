@@ -73,7 +73,9 @@ The real ledger restore must remain green on the final frozen selector tree.
 `harness:civilization-seed-qa:storage_worksite_replay` uses the exact preserved original world via
 `KRASNOKAMEN_STORAGE_WORKSITE_REPLAY=/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/evidence/StorageWorksiteDiag/validation/20261201T123911-civilization-seed-qa-bwoyksp_/world`.
 The retained world begins after the historical first release, so the original short replay was only
-candidate evidence. The registered selector now creates a genuinely timed threshold crossing through
+candidate evidence. The spent generic-gate 84k acceptance diagnostic is removed: only this selector
+reads `KRASNOKAMEN_STORAGE_WORKSITE_REPLAY`; other selectors ignore it and retain their prior bounds,
+signatures and behavior. The registered selector creates a genuinely timed threshold crossing through
 real entity state, without writing any navigation or project field:
 
 1. Start the retained server with `--start-frozen`, before startup reconciliation can replace its
@@ -86,7 +88,7 @@ real entity state, without writing any navigation or project field:
    `[120.5,72,-289.5]`, restore `NoAI:0b`, and unfreeze. The fixture writes no path, waypoint,
    navigation target, progress counter, project or route state.
 
-The real-promote old-behavior receipt `20261201T225136-civilization-seed-qa-xupup0wg` is RED at
+The real-promote old-behavior receipt `20261201T235809-civilization-seed-qa-8z_2gm45` is RED at
 `storage_replay_no_false_worksite_recovery`. Twenty ticks after the restore, the real builder had
 moved from `[120.5,72,-289.5]` to `[120.30000001192093,72,-289.30000001192093]`, had navigation
 target `[101,68,-160]`, `navigation_failed=false`, 50 cobblestone and work=0. The log's
@@ -94,15 +96,15 @@ target `[101,68,-160]`, `navigation_failed=false`, 50 cobblestone and work=0. Th
 `builder_released`. This is valid movement on the original long route, not a launch failure or a
 fabricated verdict.
 
-The real-promote candidate receipt `20261201T230003-civilization-seed-qa-g_q6osy0` is GREEN: the
+The real-promote candidate receipt `20261202T000423-civilization-seed-qa-v9326k0h` is GREEN: the
 same timed fixture passed `storage_replay_original_present`, `storage_replay_original_advanced`,
 `storage_replay_no_false_worksite_recovery`, and `storage_replay_timed_fixture_valid`; no recovery
-occurred, and the original project reached Building 18/139 after 320 post-restore ticks. The prior
+occurred, and the original project reached Building 7/139 after 320 post-restore ticks. The prior
 candidate receipt `20261201T184713-civilization-seed-qa-jzkenkv0` remains the original 0/139→67/139
 no-recovery proof. The graphical ref is in `proving_refs` and its proving assertion is
 `storage_replay_no_false_worksite_recovery`.
 
-Real promotion `20261201T223447-ledger-promote-khfbqecc` at clean head `24acbaa2818c` records all
+Real promotion `20261201T234435-ledger-promote-c64c84td` at clean head `5cb3ae81cfb1` records all
 seven cargo proving refs RED with their own assertion failures on the exact reversed fix and GREEN
 on restore, together with the graphical RED/GREEN pair. The panic-route guard is GREEN on both trees
 and is not a proving ref. The committed `CIV-SEED24-STORAGE-WORKSITE-UNREACHED.json` is byte-identical
