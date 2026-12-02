@@ -804,8 +804,7 @@ impl NativeStore {
         to: &NativeGenerationContract,
     ) -> Result<(), NativeError> {
         let database = db(super::database_builder(super::DB_CACHE_BYTES).open(path))?;
-        let mut tx = db(database.begin_write())?;
-        db(tx.set_durability(redb::Durability::Immediate))?;
+        let tx = super::begin_write(&database, redb::Durability::Immediate)?;
         {
             let mut header = db(tx.open_table(super::HEADER))?;
             if db(header.get("identity"))?.is_none_or(|v| v.value() != from.identity) {
@@ -862,8 +861,7 @@ impl NativeStore {
             ));
         }
         let bytes = encode(record)?;
-        let mut tx = db(self.database.begin_write())?;
-        db(tx.set_durability(redb::Durability::Immediate))?;
+        let tx = super::begin_write(&self.database, redb::Durability::Immediate)?;
         {
             let mut global = db(tx.open_table(GLOBAL))?;
             if db(global.get("checkpoint"))?.is_some() {
@@ -1012,8 +1010,7 @@ impl NativeStore {
             ));
         }
         let mut manifest = validate_globals(image.globals, image.tick, &self.identity)?;
-        let mut tx = db(self.database.begin_write())?;
-        db(tx.set_durability(redb::Durability::Immediate))?;
+        let tx = super::begin_write(&self.database, redb::Durability::Immediate)?;
         let mut released = BTreeSet::new();
         {
             let mut global = db(tx.open_table(GLOBAL))?;
@@ -1213,8 +1210,7 @@ impl NativeStore {
         blocks: &BlockRegistry,
         items: &ItemRegistry,
     ) -> Result<(), NativeError> {
-        let mut tx = db(self.database.begin_write())?;
-        db(tx.set_durability(redb::Durability::Immediate))?;
+        let tx = super::begin_write(&self.database, redb::Durability::Immediate)?;
         let mut seen = BTreeSet::new();
         for chunk in chunks {
             check_write_geometry(&tx, dimension, chunk)?;

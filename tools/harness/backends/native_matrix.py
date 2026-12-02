@@ -697,8 +697,16 @@ def storage(lane: Lane, scenario: dict[str, Any]) -> None:
         with checkpoint.open('rb') as handle:
             lane.wal_checkpoint_baseline=hashlib.file_digest(handle,'sha256').hexdigest()
     _click(steps, source); _click(steps, 0)
-    steps.wait(lambda s: container_slot(s, 0)['count'] == 1 and item_count(s, 'minecraft:diamond') == 0
-               and s['container']['carried']['count'] == 0, 'deposit_exact_once')
+    deposit = steps.wait(lambda s: container_slot(s, 0)['count'] == 1 and item_count(s, 'minecraft:diamond') == 0
+                         and s['container']['carried']['count'] == 0, 'deposit_exact_once')
+    if scenario['origin']=='triple:dupe:kill9_between_click_and_checkpoint':
+        vanilla = Path(os.environ.get('KRASNOKAMEN_VANILLA_DATA', runtime.REPO_ROOT/'data/vanilla'))
+        registries = json.loads((vanilla/'reports/registries.json').read_text())
+        diamond_item_id = registries['minecraft:item']['entries']['minecraft:diamond']['protocol_id']
+        steps.report['transfer_wal_publication'] = lane.host.wait_for_transfer_publication(
+            [point['x'], point['y'], point['z']], deposit['player']['entity_uuid'],
+            deposit['time']['game_time'], expected_item_id=diamond_item_id,
+            deposited_slot=0, container_slot_count=slots)
     # Boundary while the stack is in container custody and menu is still open.
     lane.custody_boundary()
     state = steps.observe(wait_for_play=True)

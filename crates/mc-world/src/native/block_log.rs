@@ -18,8 +18,7 @@ impl NativeStore {
         rows: &[(Vec<u8>, Vec<u8>)],
         prune: &[(Vec<u8>, Vec<u8>)],
     ) -> Result<(), NativeError> {
-        let mut tx = db(self.database.begin_write())?;
-        db(tx.set_durability(redb::Durability::Immediate))?;
+        let tx = super::begin_write(&self.database, redb::Durability::Immediate)?;
         {
             let mut table = db(tx.open_table(BLOCK_LOG))?;
             for (key, value) in rows {

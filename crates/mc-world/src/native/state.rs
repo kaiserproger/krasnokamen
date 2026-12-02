@@ -273,8 +273,7 @@ impl NativeStore {
             ));
         }
         let metadata = codec::encode(&metadata)?;
-        let mut transaction = db(self.database.begin_write())?;
-        db(transaction.set_durability(redb::Durability::Immediate))?;
+        let transaction = super::begin_write(&self.database, redb::Durability::Immediate)?;
         let mut identities = std::collections::BTreeSet::new();
         let mut tombstones = Vec::new();
         for entity in snapshots {

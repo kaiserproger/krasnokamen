@@ -10,8 +10,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from tools.harness.backends import native_matrix
-from tools.harness.backends.protocol_lifecycle import ProtocolServer
+from tools.harness import ledger, wal_frame
+from tools.harness.backends import native_matrix, native_v2
+from tools.harness.backends.protocol_lifecycle import ProtocolServer, transfer_publication_proof
 from tools.harness.matrix_api import MatrixContext, MissingCapability
 
 
@@ -607,6 +608,93 @@ sys.stdin.readline()
         loaded=[(call.args[1]['x'],call.args[1]['z']) for call in client.call_tool.call_args_list
                 if call.args[0]=='minecraft_wait_for_loaded_block']
         self.assertEqual(sorted(loaded),sorted((x*16,z*16) for x in (-1,0,1) for z in (-1,0,1)))
+
+
+    def test_chest_sigkill_requires_exact_published_transfer(self):
+        from unittest.mock import Mock
+        actor = '8d3a9195-2d6d-3e7d-925e-de516db9e30e'
+        row_id = ('tr.dupe.kill9_between_click_and_checkpoint:containers.chest/native_linux/survival/'
+                  'overworld/normal/1/normal/crash_kill9_wal_replay/non_op_0')
+        pos = [192, 100, -446]
+        class BoundaryReached(RuntimeError):
+            pass
+        for mode in ('missing', 'tmp-only', 'published'):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                journal = root / 'journal'
+                journal.mkdir()
+                (root / 'native').mkdir()
+                (root / 'native' / 'state.redb').write_bytes(b'unchanged-checkpoint')
+                if mode != 'missing':
+                    slots = [{'item_id': 0, 'count': 0} for _ in range(27)]
+                    slots[0] = {'item_id': 1012, 'count': 1}
+                    rows = [
+                        {'BlockEntity': {'pos': pos, 'tick': 530, 'slots': slots}},
+                        {'Player': {'uuid': actor, 'tick': 530,
+                                    'carried': {'item_id': 0, 'count': 0}, 'inventory': []}},
+                    ]
+                    payload = b'\n'.join(json.dumps(row).encode() for row in rows) + b'\n'
+                    suffix = '.tmp' if mode == 'tmp-only' else ''
+                    (journal / (wal_frame.batch_name(530, 530) + suffix)).write_bytes(
+                        wal_frame.encode(530, 530, payload, (b's' * 16, b'b' * 8, b'p' * 8)))
+
+                grounded = {'player': {'x': 192.5, 'y': 100.0, 'z': -447.5, 'on_ground': True}}
+                fixture = {'inventory': [{'item_id': 'minecraft:diamond', 'count': 1}]}
+                opened = {'container': {'slot_count': 63, 'slots': [
+                    {'slot': 54, 'item_id': 'minecraft:diamond', 'count': 1}]}}
+                deposit = {'container': {'slot_count': 63, 'slots': [
+                    {'slot': 0, 'item_id': 'minecraft:diamond', 'count': 1}],
+                    'carried': {'count': 0}}, 'inventory': [],
+                    'player': {'entity_uuid': actor}, 'time': {'game_time': 530}}
+                steps = SimpleNamespace(report={})
+                def wait(predicate, name, **kwargs):
+                    state = {'grounded': grounded, 'fixture_one_diamond': fixture,
+                             'deposit_exact_once': deposit}[name]
+                    self.assertTrue(predicate(state), name)
+                    return state
+                steps.wait = wait
+
+                def publish(*args, **kwargs):
+                    proof = transfer_publication_proof(journal, *args, **kwargs)
+                    if proof is None:
+                        raise TimeoutError('transfer WAL publication deadline expired')
+                    return proof
+                host = SimpleNamespace(world_dir=root,
+                                       wait_for_transfer_publication=Mock(side_effect=publish))
+                boundary = Mock(side_effect=BoundaryReached())
+                lane = SimpleNamespace(host=host, names=['NativeMx0'], console=Mock(), steps=steps,
+                                       custody_boundary=boundary, wal_checkpoint_baseline=None)
+                scenario = {'subject': 'containers.chest',
+                            'origin': 'triple:dupe:kill9_between_click_and_checkpoint'}
+                with patch.object(native_v2, '_block'), \
+                        patch.object(native_v2, '_open', return_value=opened), \
+                        patch.object(native_v2, '_click'), \
+                        patch.dict(os.environ, {'KRASNOKAMEN_VANILLA_DATA':
+                            str(Path(native_matrix.runtime.REPO_ROOT) / 'data/vanilla/26.3')}):
+                    if mode == 'published':
+                        with self.assertRaises(BoundaryReached):
+                            native_matrix.storage(lane, scenario)
+                    else:
+                        with self.assertRaises(TimeoutError):
+                            native_matrix.storage(lane, scenario)
+                if mode == 'published':
+                    boundary.assert_called_once()
+                    self.assertEqual(steps.report['transfer_wal_publication']['tick'], 530)
+                    self.assertEqual(host.wait_for_transfer_publication.call_args.kwargs,
+                                     {'expected_item_id': 1012, 'deposited_slot': 0,
+                                      'container_slot_count': 27})
+                else:
+                    boundary.assert_not_called()
+                    self.assertNotIn('transfer_wal_publication', steps.report)
+                    verdict = '26.3.' + row_id
+                    receipt = {'status': 'failed', 'details': {
+                        'matrix_full_run': False,
+                        'matrix': {'rows': [{'id': row_id, 'status': 'fail', 'run_dir': '/evidence'}]},
+                        'verdicts': {verdict: False}, 'failure': {'phase': 'unknown'},
+                        'scenario': {'id': row_id, 'passed': False,
+                                     'assertions': {'deposit_exact_once': True},
+                                     'error': 'TimeoutError: transfer WAL publication deadline expired'}}}
+                    self.assertFalse(ledger._failing_verdict(receipt, 'native-matrix', verdict))
 
 
 if __name__ == "__main__":

@@ -24,6 +24,7 @@ Repo evidence used (never memory):
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -35,7 +36,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from .. import runtime, wire
+from .. import runtime, wire, wal_frame
 
 PORT_MIN = 26100
 PORT_MAX = 26199
@@ -129,6 +130,58 @@ def reserve_matrix_port(exclude: int = -1, port_range=(PORT_MIN, PORT_MAX)) -> P
                 continue
         return PortReservation(port, lock_path, fd)
     raise Blocked(f"no free matrix port in {port_range}")
+
+
+def transfer_publication_proof(
+    journal: Path, container_pos: list[int], player_uuid: str, observed_tick: int, *,
+    expected_item_id: int, deposited_slot: int, container_slot_count: int,
+) -> dict[str, Any] | None:
+    """Proof that one published CRC-valid batch holds the exact confirmed chest transfer."""
+    if not 0 <= deposited_slot < container_slot_count:
+        raise ValueError('deposited slot is outside the chest')
+    for path in sorted(journal.glob('batch-*.bin'), reverse=True):
+        span = wal_frame.span(path.name)
+        if span is None or span[0] > observed_tick:
+            continue
+        try:
+            frame = wal_frame.read(path)
+            entries = frame.entries()
+        except ValueError as error:
+            raise RuntimeError(f'invalid published WAL: {error}') from None
+        chest_ticks = set()
+        for entry in entries:
+            block = entry.get('BlockEntity')
+            if not isinstance(block, dict):
+                continue
+            slots = block.get('slots')
+            tick = block.get('tick')
+            if block.get('pos') != container_pos or not isinstance(tick, int) or tick > observed_tick:
+                continue
+            if not isinstance(slots, list) or len(slots) != container_slot_count \
+                    or not all(isinstance(slot, dict) for slot in slots):
+                continue
+            deposited = slots[deposited_slot]
+            if deposited.get('item_id') != expected_item_id or deposited.get('count') != 1:
+                continue
+            if all(index == deposited_slot or (slot.get('item_id') == 0 and slot.get('count') == 0)
+                   for index, slot in enumerate(slots)):
+                chest_ticks.add(tick)
+        if not chest_ticks:
+            continue
+        for entry in entries:
+            player = entry.get('Player')
+            if not isinstance(player, dict) or player.get('uuid') != player_uuid:
+                continue
+            carried = player.get('carried')
+            inventory = player.get('inventory')
+            if (player.get('tick') in chest_ticks and isinstance(carried, dict)
+                    and carried.get('item_id') == 0 and carried.get('count') == 0
+                    and isinstance(inventory, list)
+                    and all(isinstance(slot, dict) and slot.get('count') == 0 for slot in inventory)):
+                return {'batch': path.name, 'tick': player['tick'],
+                        'container_pos': container_pos, 'player_uuid': player_uuid,
+                        'item_id': expected_item_id, 'deposited_slot': deposited_slot}
+    return None
 
 
 class ProtocolServer:
@@ -474,6 +527,24 @@ seed = {self.seed}
     def __exit__(self, *exc: Any) -> None:
         self.close()
 
+    def wait_for_transfer_publication(
+        self, container_pos: list[int], player_uuid: str, observed_tick: int, *,
+        expected_item_id: int, deposited_slot: int, container_slot_count: int,
+        timeout: float | None = None,
+    ) -> dict[str, Any]:
+        """Wait for the exact transfer in published WAL without triggering a save/checkpoint."""
+        journal = self.world_dir / 'journal'
+        limit = timeout if timeout is not None else self.startup_timeout_seconds
+        def ready() -> tuple[bool, dict[str, Any] | None]:
+            proof = transfer_publication_proof(
+                journal, container_pos, player_uuid, observed_tick,
+                expected_item_id=expected_item_id, deposited_slot=deposited_slot,
+                container_slot_count=container_slot_count)
+            return proof is not None, proof
+        return runtime.wait_for_path_condition(
+            journal / '.transfer-publication', limit, ready, process=self._process,
+        )
+
     def kill9_restart(
         self, timeout: float | None = None, *,
         mutation_tick_bounds: tuple[int, int] | None = None,
@@ -531,6 +602,12 @@ seed = {self.seed}
             "same_config": str(self.config_path),
             "same_binary": str(self.binary),
         }
+        frozen_checkpoint = snapshot / "world" / "native" / "state.redb"
+        if frozen_checkpoint.is_file():
+            with frozen_checkpoint.open("rb") as handle:
+                proof["checkpoint_sha256_before_restart"] = hashlib.file_digest(
+                    handle, "sha256"
+                ).hexdigest()
         proof_path = snapshot / "proof.json"
         proof_path.write_text(json.dumps(proof, indent=2) + "\n")
         self.log_path.parent.mkdir(parents=True, exist_ok=True)

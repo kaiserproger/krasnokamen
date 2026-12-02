@@ -461,6 +461,8 @@ def _profile_command(profile, verdict):
     client, tail = _PROFILE_VERDICT_RUN.get((profile, verdict), ('native', []))
     command = [sys.executable, '-m', 'tools.harness', 'run', profile,
                '--client', client, '--windowed', *_PROFILE_RUN_OPTIONS.get(profile, []), *tail]
+    if profile == 'native-matrix' and verdict != 'all':
+        return [*command, '--only-id', verdict.removeprefix('26.3.')]
     if profile == 'buildings-qa' and verdict != 'all':
         # A blueprint verdict is one blueprint's run: the default `ALL` run builds nine blueprints under one
         # 600 s deadline and can never pass. The select reaches the child through argv, never the caller's
@@ -501,11 +503,29 @@ class VerdictNotMet(RuntimeError):
 
 def _profile_verdict(receipt, profile, verdict):
     details = receipt.get('details', {})
-    if profile == 'native-matrix' and details.get('matrix_full_run') is not True:
-        raise VerdictNotMet(f'{profile}:{verdict} requires the full frozen matrix', None)
     verdicts = details.get('verdicts')
+    value = verdicts.get(verdict) if isinstance(verdicts, dict) else None
+    if profile == 'native-matrix' and details.get('matrix_full_run') is not True:
+        if verdict == 'all':
+            raise VerdictNotMet(f'{profile}:{verdict} requires the full frozen matrix', None)
+        row_id = verdict.removeprefix('26.3.')
+        rows = details.get('matrix', {}).get('rows')
+        selected = (next((row for row in rows if isinstance(row, dict)
+                          and row.get('id') == row_id and bool(row.get('run_dir'))), None)
+                    if isinstance(rows, list) else None)
+        if value is True:
+            if selected is None or selected.get('status') != 'pass':
+                raise VerdictNotMet(
+                    f'{profile}:{verdict} has no selected passing matrix row receipt', None
+                )
+        elif value is False:
+            if selected is None or selected.get('status') != 'fail':
+                raise VerdictNotMet(
+                    f'{profile}:{verdict} has no selected failing matrix row receipt', None
+                )
+        else:
+            raise VerdictNotMet(f'{profile}:{verdict} verdict is {value!r}, not true', None)
     if profile == 'native-matrix' or profile in _BOOLEAN_PROFILE_VERDICTS or verdicts is not None:
-        value = verdicts.get(verdict) if isinstance(verdicts, dict) else None
         if value is not True:
             raise VerdictNotMet(f'{profile}:{verdict} verdict is {value!r}, not true', value)
         return
@@ -659,20 +679,26 @@ def _keep_artifact(ctx, artifact):
 
 
 def _attach_failed_scenario(receipt, artifact):
-    """A failed profile run leaves `details.scenario` out of result.json, but its probe wrote the
-    same report to `<artifact>/<probe>/scenario.json` on the way out. The verdicts recorded before
-    the failing assertion (village-qa writes `miner_deposit` before its aggregate `all_behaviours_pass`)
-    are what name a failed run red for one verdict. The run's own artifact only; nothing is guessed
-    when the probe wrote no single report."""
+    """Attach the failed probe's structured report from its own artifact, never guessed text."""
     details = receipt.get('details')
     if not isinstance(details, dict) or 'scenario' in details:
         return
-    reports = list(Path(artifact).glob('*/scenario.json'))
-    if len(reports) != 1:
+    if receipt.get('profile') == 'native-matrix' and details.get('matrix_full_run') is not True:
+        rows = details.get('matrix', {}).get('rows')
+        if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
+            return
+        run_dir = rows[0].get('run_dir')
+        paths = [Path(run_dir) / 'probe' / 'scenario.json'] if run_dir else []
+        paths = [path for path in paths if path.is_file()]
+        if not paths:
+            paths = list(Path(artifact).glob('matrix-runs/*/*/probe/scenario.json'))
+    else:
+        paths = list(Path(artifact).glob('*/scenario.json'))
+    if len(paths) != 1:
         return
     try:
-        report = json.loads(reports[0].read_text())
-    except ValueError:
+        report = json.loads(paths[0].read_text())
+    except (OSError, ValueError):
         return
     if isinstance(report, dict):
         details['scenario'] = report

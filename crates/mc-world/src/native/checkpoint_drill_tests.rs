@@ -1,7 +1,7 @@
 //! Real subprocess stops and redb backend ENOSPC; no graceful shutdown can commit.
 use super::super::checkpoint_tests::{globals, registries};
 use super::*;
-use crate::native::NativeFile;
+use crate::native::{NativeFile, redb_repairs};
 use redb::StorageBackend;
 use std::cell::Cell;
 use std::sync::{
@@ -134,6 +134,25 @@ fn assert_image(store: &NativeStore, tick: u64) {
 
 #[test]
 fn abrupt_stop_at_every_checkpoint_stage_never_mixes_domains() {
+    const ISOLATED: &str = "KRASNOKAMEN_CHECKPOINT_DRILL_ISOLATED";
+    if std::env::var_os(ISOLATED).is_none() {
+        let name = concat!(
+            module_path!(),
+            "::abrupt_stop_at_every_checkpoint_stage_never_mixes_domains"
+        );
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name.split_once("::").unwrap().1, "--nocapture"])
+            .env(ISOLATED, "1")
+            .output()
+            .unwrap();
+        assert!(
+            child.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&child.stdout),
+            String::from_utf8_lossy(&child.stderr)
+        );
+        return;
+    }
     const CHILD: &str = "KRASNOKAMEN_CHECKPOINT_DRILL_PATH";
     const STAGES: [&str; 5] = ["globals", "chunks", "entities", "players", "committed"];
     if let Some(path) = std::env::var_os(CHILD) {
@@ -154,13 +173,118 @@ fn abrupt_stop_at_every_checkpoint_stage_never_mixes_domains() {
             .args(["--exact", "native::checkpoint::drill_tests::abrupt_stop_at_every_checkpoint_stage_never_mixes_domains", "--nocapture"])
             .env(CHILD, &path).env("KRASNOKAMEN_CHECKPOINT_DRILL_STAGE", stage).status().unwrap();
         assert_eq!(status.code(), Some(39), "stage {stage}");
+        let repairs_before = redb_repairs();
         let store = NativeStore::open(&path, [1; 32]).unwrap();
+        assert_eq!(
+            redb_repairs(),
+            repairs_before,
+            "quick-repair allocator state must survive abrupt stop at {stage}"
+        );
         assert_image(&store, if stage == "committed" { 7 } else { 0 });
         drop(store);
-        assert_image(
-            &NativeStore::open(&path, [1; 32]).unwrap(),
-            if stage == "committed" { 7 } else { 0 },
+        let repairs_before = redb_repairs();
+        let reopened = NativeStore::open(&path, [1; 32]).unwrap();
+        assert_eq!(
+            redb_repairs(),
+            repairs_before,
+            "clean close at {stage} must persist quick-repair allocator state"
         );
+        assert_image(&reopened, if stage == "committed" { 7 } else { 0 });
+    }
+}
+
+#[test]
+fn damaged_primary_must_not_select_an_older_same_tick_commit() {
+    const CHILD: &str = "KRASNOKAMEN_CHECKPOINT_DAMAGED_PRIMARY_CHILD";
+    if let Some(path) = std::env::var_os(CHILD) {
+        let store = NativeStore::open(std::path::Path::new(&path), [1; 32]).unwrap();
+        write_image(&store, 7).unwrap();
+        let (blocks, items) = registries();
+        let base = store
+            .read_chunk(
+                0,
+                ChunkPos { x: 2, z: -3 },
+                &blocks,
+                &items,
+                &ChestLootCatalog::new(),
+            )
+            .unwrap()
+            .unwrap();
+        let mut newer = base.clone();
+        newer
+            .set_block(
+                1,
+                64,
+                1,
+                blocks
+                    .block(&mc_data::Identifier::parse("minecraft:water").unwrap())
+                    .unwrap()
+                    .default,
+            )
+            .unwrap();
+        store
+            .apply_offline_snapshot(0, &base, &mut newer, &blocks, &items)
+            .unwrap();
+        std::process::exit(39);
+    }
+
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("state.redb");
+    let store = NativeStore::create(&path, [1; 32]).unwrap();
+    write_image(&store, 0).unwrap();
+    drop(store);
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "native::checkpoint::drill_tests::damaged_primary_must_not_select_an_older_same_tick_commit", "--nocapture"])
+        .env(CHILD, &path)
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(39));
+
+    let mut bytes = std::fs::read(&path).unwrap();
+    let primary = usize::from(bytes[9] & 1 != 0);
+    let primary_at = 64 + primary * 128;
+    let older_at = 64 + (primary ^ 1) * 128;
+    let transaction_id =
+        |offset: usize| u64::from_le_bytes(bytes[offset + 104..offset + 112].try_into().unwrap());
+    let newer_transaction = transaction_id(primary_at);
+    let older_transaction = transaction_id(older_at);
+    assert!(newer_transaction > older_transaction);
+    // TransactionalMemory::new verifies this slot checksum before any repair
+    // callback. The other slot remains valid and holds the same checkpoint tick.
+    bytes[primary_at + 112] ^= 1;
+    std::fs::write(&path, bytes).unwrap();
+
+    let repairs_before = redb_repairs();
+    let result = NativeStore::open(&path, [1; 32]);
+    if let Ok(store) = &result {
+        let (blocks, items) = registries();
+        let selected = store
+            .read_chunk(
+                0,
+                ChunkPos { x: 2, z: -3 },
+                &blocks,
+                &items,
+                &ChestLootCatalog::new(),
+            )
+            .unwrap()
+            .unwrap();
+        let water = blocks
+            .block(&mc_data::Identifier::parse("minecraft:water").unwrap())
+            .unwrap()
+            .default;
+        eprintln!(
+            "damaged primary selected tick={:?} newer_state={} repairs={}",
+            store.checkpoint_tick().unwrap(),
+            selected.get_block(1, 64, 1) == Some(water),
+            redb_repairs() - repairs_before,
+        );
+    }
+    assert!(
+        result.is_err(),
+        "a damaged primary must not select an older same-tick committed root"
+    );
+    if let Err(error) = result {
+        assert!(error.to_string().contains("2-phase commit"), "{error}");
     }
 }
 

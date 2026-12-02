@@ -757,7 +757,12 @@ def _failing_verdict(receipt, profile, verdict):
         regressions._profile_verdict(receipt, profile, verdict)
     except regressions.VerdictNotMet as error:
         if error.value is not None:
-            return True
+            if profile != 'native-matrix':
+                return True
+            details = receipt.get('details') if isinstance(receipt.get('details'), dict) else {}
+            if details.get('matrix_full_run') is True:
+                return True
+            return _native_matrix_assertion(receipt, verdict) is not None
         if profile != 'buildings-qa':
             return False
         from .backends.buildings_qa import NEGATIVE_CONTROL_STEPS
@@ -793,6 +798,43 @@ def _assertion_failure(receipt):
     if match is None or _CONNECTION_ASSERTION.search(match.group(1)):
         return None
     return match.group(1)
+
+
+_NATIVE_MATRIX_INFRA_ASSERTIONS = frozenset({'grounded', 'server_alive', 'client_alive'})
+
+
+def _native_matrix_assertion(receipt, verdict):
+    """The selected partial matrix cell's structured failing assertion, or None for an infra failure."""
+    details = receipt.get('details') if isinstance(receipt.get('details'), dict) else {}
+    if details.get('matrix_full_run') is True or verdict == 'all':
+        return None
+    verdicts = details.get('verdicts')
+    if not isinstance(verdicts, dict) or verdicts.get(verdict) is not False:
+        return None
+    row_id = verdict.removeprefix('26.3.')
+    rows = details.get('matrix', {}).get('rows')
+    selected = (next((row for row in rows if isinstance(row, dict)
+                      and row.get('id') == row_id and row.get('status') == 'fail'
+                      and bool(row.get('run_dir'))), None)
+                if isinstance(rows, list) else None)
+    report = details.get('scenario')
+    if selected is None or not isinstance(report, dict) or report.get('id') != row_id \
+            or report.get('passed') is not False:
+        return None
+    error = str(report.get('error') or '')
+    if re.search(r'\bTimeoutError:', error):
+        return None
+    name = _assertion_failure({'error': error, 'details': details})
+    if name is None or name in _NATIVE_MATRIX_INFRA_ASSERTIONS \
+            or re.match(r'(?:server|client|tick)_mspt_', name) \
+            or re.search(r'(^|_)(?:timeout|timed_out)(_|$)', name):
+        return None
+    assertions = report.get('assertions')
+    if not isinstance(assertions, dict) or assertions.get(name) is not False:
+        return None
+    if f'{row_id} assertion failed: {name}' not in error:
+        return None
+    return name
 
 
 def _scenario_assertion_failed(receipt, check, artifact=None):
@@ -905,6 +947,9 @@ def _run_harness(ctx, refs, tree):
     for command, group in grouped.items():
         _, profile, check, is_profile = group[0]
         command = list(command)
+        if profile == 'native-matrix':
+            command += ['--server-bin', str(binary),
+                        '--plugins-dir', str(sibling_root('plugins'))]
         if profile == 'loader-live':
             if loader_reason is not None:
                 results.update({ref: (UNRUNNABLE, loader_reason, None, None) for ref, *_ in group})
@@ -923,7 +968,12 @@ def _run_harness(ctx, refs, tree):
                 red = False
                 if error.status == 'failed':
                     if is_profile:
-                        red = _failing_verdict(error.receipt, profile, check)
+                        details = error.receipt.get('details', {})
+                        if profile == 'native-matrix' and details.get('matrix_full_run') is not True:
+                            failed = _native_matrix_assertion(error.receipt, check)
+                            red = failed is not None
+                        else:
+                            red = _failing_verdict(error.receipt, profile, check)
                     else:
                         failed = _scenario_assertion_failed(error.receipt, check, error.path.parent if error.path else None)
                         red = failed is not None
@@ -2175,7 +2225,12 @@ def _client_ref_states(receipt, graphical_refs, proving_assertions=None):
             states[ref] = GREEN
         except regressions.VerdictNotMet as missing:
             # A verdict that was never reported is not a red observation of the bug.
-            states[ref] = RED if missing.value is False else None
+            if profile == 'native-matrix' and details.get('matrix_full_run') is not True:
+                assertion = _native_matrix_assertion(receipt, check)
+                expected = (proving_assertions or {}).get(ref)
+                states[ref] = RED if assertion is not None and (expected is None or assertion == expected) else None
+            else:
+                states[ref] = RED if missing.value is False else None
     return states
 
 
@@ -3498,6 +3553,7 @@ def graphical_control(ident, *, root=REPO_ROOT, receipt=None, control_tree=None,
             raise Refused(f"{ident}: receipt {receipt} ran tree {recorded_tree.get('sha256')!r}, not the "
                           f"promotion's reversed control {recorded_control!r}: only the candidate minus the fix "
                           'patch is that control, and only a run on it proves the reversal')
+        regressions._attach_failed_scenario(data, path.parent)
         server_binary = _server_built_from(root, path.read_text(), recorded_tree)
         client_head = _client_pin_of_receipt(root, data, path)
         states = _client_ref_states(data, pending, proving)

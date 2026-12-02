@@ -191,6 +191,23 @@ pub(crate) fn database_builder(cache_bytes: usize) -> redb::Builder {
     builder
 }
 
+/// Begin a native write with its recovery policy owned here. Every durable
+/// commit persists redb's allocator state through a two-phase quick-repair
+/// commit, so a routine SIGKILL reopen does not rebuild or select another root.
+/// Unpublished conversion batches keep their explicit non-durable policy.
+pub(crate) fn begin_write(
+    database: &Database,
+    durability: Durability,
+) -> Result<redb::WriteTransaction, NativeError> {
+    let quick_repair = !matches!(durability, Durability::None);
+    let mut transaction = db(database.begin_write())?;
+    db(transaction.set_durability(durability))?;
+    if quick_repair {
+        transaction.set_quick_repair(true);
+    }
+    Ok(transaction)
+}
+
 /// A bounded off-thread snapshot, borrowed from the existing world owner.
 /// `base` must come from this world's source resolver, not from the live view.
 pub struct NativeChunkSnapshot<'a> {
@@ -607,8 +624,7 @@ impl NativeStore {
         // Immutable instance identity: random, written once, never derived from
         // the world seed or the build (Books R4-P3).
         let store_uuid = *uuid::Uuid::new_v4().as_bytes();
-        let mut transaction = db(database.begin_write())?;
-        db(transaction.set_durability(Durability::Immediate))?;
+        let transaction = begin_write(&database, Durability::Immediate)?;
         {
             let mut header = db(transaction.open_table(HEADER))?;
             db(header.insert("identity", identity.as_slice()))?;
@@ -765,8 +781,7 @@ impl NativeStore {
         }
         let bytes = codec::baseline(chunk, blocks, items)?;
         let key = chunk_key(dimension, chunk.pos);
-        let mut transaction = db(self.database.begin_write())?;
-        db(transaction.set_durability(durability))?;
+        let transaction = begin_write(&self.database, durability)?;
         checkpoint::check_write_geometry(&transaction, dimension, chunk)?;
         {
             let mut imported = db(transaction.open_table(IMPORTED))?;
@@ -838,8 +853,7 @@ impl NativeStore {
         items: &ItemRegistry,
         mode: SnapshotCommit,
     ) -> Result<usize, NativeError> {
-        let mut transaction = db(self.database.begin_write())?;
-        db(transaction.set_durability(Durability::Immediate))?;
+        let transaction = begin_write(&self.database, Durability::Immediate)?;
         let floor = checkpoint::checkpoint_floor(&transaction)?;
         let written = write_snapshots(&transaction, snapshots, blocks, items, mode, floor, None)?;
         let entities_written = state::write(&transaction, entities, floor)?;
@@ -859,8 +873,7 @@ impl NativeStore {
         blocks: &BlockRegistry,
         items: &ItemRegistry,
     ) -> Result<u64, NativeError> {
-        let mut transaction = db(self.database.begin_write())?;
-        db(transaction.set_durability(Durability::Immediate))?;
+        let transaction = begin_write(&self.database, Durability::Immediate)?;
         let floor = checkpoint::checkpoint_floor(&transaction)?;
         let key = chunk_key(dimension, base.pos);
         let previous = {

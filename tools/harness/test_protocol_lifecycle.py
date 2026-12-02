@@ -18,6 +18,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
+from . import wal_frame
 from .backends import protocol_lifecycle as lifecycle
 from .backends.protocol_lifecycle import Blocked, PortReservation, ProtocolServer
 
@@ -129,6 +130,7 @@ class LifecycleGuardTests(unittest.TestCase):
                     "new_pid": 13,
                     "old_exit": -9,
                     "published_prefix_before_kill": 9,
+                    "checkpoint_sha256_before_restart": "d80b9c7b10fa4c1ac1dd4f77d291901fbb0d7fa9ca20cf0a4187b33455299a6e",
                     "crash_snapshot_dir": str(snapshot),
                     "log_offset_after_kill": len(b"checkpoint committed tick=7\n"),
                     "mutation_tick_bounds": None,
@@ -175,6 +177,92 @@ class LifecycleGuardTests(unittest.TestCase):
                 (Path(receipt["crash_snapshot_dir"]) / "proof.json").read_text(),
             )["mutation_tick_bounds"], [1599, 1642])
             server._close_handles()
+
+
+    def test_transfer_publication_requires_actual_published_postimages(self) -> None:
+        pos = [192, 100, -446]
+        actor = '8d3a9195-2d6d-3e7d-925e-de516db9e30e'
+        identity = (b's' * 16, b'b' * 8, b'p' * 8)
+        def entries(tick: int, *, item_id: int = 1012, carried: int = 0) -> list[dict[str, Any]]:
+            return [
+                {'BlockEntity': {'pos': pos, 'tick': tick, 'slots': [
+                    {'item_id': item_id, 'count': 1}, {'item_id': 0, 'count': 0}]}},
+                {'Player': {'uuid': actor, 'tick': tick,
+                            'carried': {'item_id': 1012 if carried else 0, 'count': carried},
+                            'inventory': [{'item_id': 0, 'count': 0}]}},
+            ]
+        def write(journal: Path, tick: int, rows: list[dict[str, Any]], suffix: str = '') -> Path:
+            payload = b'\n'.join(json.dumps(row).encode() for row in rows) + b'\n'
+            path = journal / (wal_frame.batch_name(tick, tick) + suffix)
+            path.write_bytes(wal_frame.encode(tick, tick, payload, identity))
+            return path
+        def prove(journal: Path, tick: int, *, position: list[int] = pos, uuid: str = actor):
+            return lifecycle.transfer_publication_proof(
+                journal, position, uuid, tick, expected_item_id=1012,
+                deposited_slot=0, container_slot_count=2)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            journal = Path(tmp)
+            # Retained 07:57 shape: tick 198 has both the exact deposit and cursor-clear player.
+            write(journal, 198, entries(198))
+            self.assertEqual(prove(journal, 199), {
+                'batch': wal_frame.batch_name(198, 198), 'tick': 198,
+                'container_pos': pos, 'player_uuid': actor, 'item_id': 1012, 'deposited_slot': 0})
+
+        with tempfile.TemporaryDirectory() as tmp:
+            journal = Path(tmp)
+            # Retained 09:25 shape: published 516 is empty; a real postimage only in .tmp never counts.
+            empty = entries(516)
+            empty[0]['BlockEntity']['slots'] = [{'item_id': 0, 'count': 0}, {'item_id': 0, 'count': 0}]
+            write(journal, 516, empty)
+            write(journal, 530, entries(530), suffix='.tmp')
+            self.assertIsNone(prove(journal, 530))
+
+        wrong_slot = entries(198)
+        wrong_slot[0]['BlockEntity']['slots'] = [
+            {'item_id': 0, 'count': 0}, {'item_id': 1012, 'count': 1}]
+        extra_item = entries(198)
+        extra_item[0]['BlockEntity']['slots'][1] = {'item_id': 1013, 'count': 1}
+        nonempty_inventory = entries(198)
+        nonempty_inventory[1]['Player']['inventory'][0] = {'item_id': 1012, 'count': 1}
+        negatives = [
+            ('wrong-item', entries(198, item_id=1013), {}),
+            ('extra-item', extra_item, {}),
+            ('wrong-slot', wrong_slot, {}),
+            ('wrong-uuid', entries(198), {'uuid': '00000000-0000-0000-0000-000000000000'}),
+            ('wrong-coordinates', entries(198), {'position': [193, 100, -446]}),
+            ('nonempty-inventory', nonempty_inventory, {}),
+            # The Player remains present with a genuinely nonempty cursor.
+            ('nonempty-cursor', entries(198, carried=1), {}),
+            ('chest-without-player', [entries(198)[0]], {}),
+        ]
+        for name, rows, overrides in negatives:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                journal = Path(tmp)
+                write(journal, 198, rows)
+                self.assertIsNone(prove(journal, 199, **overrides))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            journal = Path(tmp)
+            # A postimage after the client's observation cannot retroactively prove that confirmation.
+            write(journal, 197, entries(197))
+            self.assertIsNone(prove(journal, 196))
+
+    def test_transfer_publication_rejects_crc_damage(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            journal = Path(tmp)
+            row = {'BlockEntity': {'pos': [192, 100, -446], 'tick': 198,
+                                   'slots': [{'item_id': 1012, 'count': 1}]}}
+            payload = json.dumps(row).encode() + b'\n'
+            path = journal / wal_frame.batch_name(198, 198)
+            path.write_bytes(wal_frame.encode(198, 198, payload, (b's' * 16, b'b' * 8, b'p' * 8)))
+            damaged = bytearray(path.read_bytes())
+            damaged[-1] ^= 0xff
+            path.write_bytes(damaged)
+            with self.assertRaisesRegex(RuntimeError, 'invalid published WAL'):
+                lifecycle.transfer_publication_proof(
+                    journal, [192, 100, -446], '8d3a9195-2d6d-3e7d-925e-de516db9e30e', 199,
+                    expected_item_id=1012, deposited_slot=0, container_slot_count=1)
 
 
 class PortLeaseTests(unittest.TestCase):

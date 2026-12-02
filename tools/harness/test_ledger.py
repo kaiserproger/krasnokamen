@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 import unittest
@@ -773,6 +774,78 @@ class GraphicalControlBackfillTests(unittest.TestCase):
         updated = ledger.graphical_control('GRAPHICAL-ROW', root=self.root,
                                            control_tree=self.control_tree(), ctx=self.ctx(), runner=runner)
         self.assertEqual(updated['negative_control'][self.REF]['assertion'], 'animated_face')
+
+    def native_matrix_receipt(self, report):
+        row_id = ('tr.dupe.kill9_between_click_and_checkpoint:containers.chest/native_linux/survival/'
+                  'overworld/normal/1/normal/crash_kill9_wal_replay/non_op_0')
+        ref = 'harness:native-matrix:26.3.' + row_id
+        receipt = self.base / 'native-matrix' / 'result.json'
+        receipt.parent.mkdir(exist_ok=True)
+        run_dir = receipt.parent / 'cell'
+        probe = run_dir / 'probe'
+        probe.mkdir(parents=True, exist_ok=True)
+        (probe / 'scenario.json').write_text(json.dumps(report))
+        tree = {'head': self.fix, 'sha256': 'b' * 64}
+        receipt.write_text(json.dumps({
+            'profile': 'native-matrix', 'status': 'failed',
+            'error': 'native matrix incomplete: {"pass": 0, "fail": 1, "blocked": 0, "skipped": 0}',
+            'tree': tree,
+            'details': {
+                'matrix_full_run': False,
+                'matrix': {'rows': [{'id': row_id, 'status': 'fail', 'run_dir': str(run_dir)}]},
+                'verdicts': {'26.3.' + row_id: False, 'all': False},
+                'failed_rows': [{'id': row_id, 'reason': report.get('error')}],
+                'failure': {'phase': 'unknown'},
+            },
+        }))
+        row = ('[[bug]]\nid = "GRAPHICAL-ROW"\ntitle = "t"\narea = "harness"\nrepro = "source"\n'
+               f'severity = "major"\nstatus = "fixed"\nsource = "s"\nfix_commit = "{self.fix}"\n'
+               f'regression = ["{ref}"]\nproving_assertions = {{ "{ref}" = "server_no_error_or_panic" }}\n'
+               'promotion = "docs/bugs/promotions/GRAPHICAL-ROW.json"\n')
+        (self.root / 'docs/bugs/rows/GRAPHICAL-ROW.toml').write_text(row)
+        self.promotion.update(tree_head=self.fix, tree_sha256='a' * 64,
+                              control_tree_sha256=tree['sha256'],
+                              negative_control={ref: {'state': 'unrunnable', 'detail': 'pending'}})
+        self.write_promotion()
+        return ref, receipt
+
+    def test_native_matrix_receipt_requires_structured_proving_assertion(self):
+        row_id = ('tr.dupe.kill9_between_click_and_checkpoint:containers.chest/native_linux/survival/'
+                  'overworld/normal/1/normal/crash_kill9_wal_replay/non_op_0')
+        genuine = {'id': row_id, 'passed': False,
+                   'assertions': {'in_play': True, 'grounded': True, 'server_no_error_or_panic': False},
+                   'error': f'RuntimeError: {row_id} assertion failed: server_no_error_or_panic'}
+        ref, receipt = self.native_matrix_receipt(genuine)
+        with patch.object(ledger, '_server_built_from', return_value='server'), \
+                patch.object(ledger, '_client_pin_of_receipt', return_value='client'):
+            updated = ledger.graphical_control('GRAPHICAL-ROW', root=self.root, receipt=receipt,
+                                               ctx=self.ctx(), dry_run=True)
+        self.assertEqual(updated['negative_control'][ref]['state'], ledger.RED)
+        self.assertEqual(updated['negative_control'][ref]['assertion'], 'server_no_error_or_panic')
+
+        rejected = []
+        for tick in (616408, 62062):
+            rejected.append((f'tick-{tick}', {
+                'id': row_id, 'passed': False, 'assertions': {'in_play': True, 'grounded': True},
+                'error': f'RuntimeError: always_oracle:tick_mspt_at_least_50:354:{tick}'}))
+        timeout = dict(genuine)
+        timeout['error'] = f'TimeoutError: {row_id} assertion failed: server_no_error_or_panic'
+        rejected.append(('timeout', timeout))
+        wrong_scenario = dict(genuine)
+        wrong_scenario['id'] = 'another-scenario'
+        rejected.append(('wrong-scenario', wrong_scenario))
+        wrong_check = dict(genuine)
+        wrong_check['error'] = f'RuntimeError: {row_id} assertion failed: grounded'
+        rejected.append(('wrong-check', wrong_check))
+        for name, report in rejected:
+            with self.subTest(name=name):
+                _, receipt = self.native_matrix_receipt(report)
+                with patch.object(ledger, '_server_built_from', return_value='server'), \
+                        patch.object(ledger, '_client_pin_of_receipt', return_value='client'):
+                    with self.assertRaises(ledger.Refused) as refused:
+                        ledger.graphical_control('GRAPHICAL-ROW', root=self.root, receipt=receipt,
+                                                 ctx=self.ctx(), dry_run=True)
+                self.assertIn('not red on any pending graphical ref', str(refused.exception))
 
     def add_row(self, ident, proving=None, ref=None):
         body = self.ROW.format(fix=self.fix).replace('GRAPHICAL-ROW', ident)
