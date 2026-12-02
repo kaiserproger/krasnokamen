@@ -7,3 +7,52 @@ diff --git a/tools/harness/backends/civilization_seed_qa.py b/tools/harness/back
 +    if village.iron_smelted_by_recipes(furnace.get("recipes_used")):
 +        return "furnace_recipes"
      return None
+diff --git a/tools/harness/backends/civ_remaining_fixtures.py b/tools/harness/backends/civ_remaining_fixtures.py
+index 611bf9393..7993d7719 100644
+--- a/tools/harness/backends/civ_remaining_fixtures.py
++++ b/tools/harness/backends/civ_remaining_fixtures.py
+@@ -264,16 +264,14 @@ def _direct_resident_collection(pos: tuple[int, int, int], before_totals: dict[s
+                   - before_row["inventory"].get("minecraft:iron_ingot", 0))
+         if gained != removed:
+             continue
+-        positions = []
+-        for row in (before_row, after_row):
+-            entity = row["entity"]
+-            point = tuple(float(entity[axis]) for axis in ("x", "y", "z"))
+-            if math.dist(point, centre) > 2.5:
+-                break
+-            positions.append(point)
+-        else:
+-            matches.append({"entity_uuid": uuid, "before": before_row, "after": after_row,
+-                            "iron_removed": removed})
++        # smelting::take checks reach before its atomic container/inventory
++        # mutation; the resident may walk away later in that same tick. The
++        # pre-tick server position is therefore the interaction-position proof.
++        before_point = tuple(float(before_row["entity"][axis]) for axis in ("x", "y", "z"))
++        if math.dist(before_point, centre) > 2.5:
++            continue
++        matches.append({"entity_uuid": uuid, "before": before_row, "after": after_row,
++                        "iron_removed": removed})
+     # Two matching inventory deltas cannot both prove custody of one output.
+     return matches[0] if len(matches) == 1 else None
+ 
+diff --git a/tools/harness/test_civilization_seed_qa.py b/tools/harness/test_civilization_seed_qa.py
+index 0ed6673f4..60f79ba80 100644
+--- a/tools/harness/test_civilization_seed_qa.py
++++ b/tools/harness/test_civilization_seed_qa.py
+@@ -1195,6 +1195,15 @@ class IronEvidenceTests(unittest.TestCase):
+             {"a": resident(0, 0.5), "b": resident(0, 1.5)},
+             {"a": resident(1, 0.5), "b": resident(1, 1.5)}))
+ 
++    def test_resident_custody_uses_reach_before_atomic_take(self) -> None:
++        before = {"a": {"entity": {"x": 0.5, "y": 64.0, "z": 0.5}, "inventory": {}}}
++        after = {"a": {"entity": {"x": 8.0, "y": 64.0, "z": 0.5},
++                       "inventory": {"minecraft:iron_ingot": 1}}}
++        direct = focused._direct_resident_collection(
++            (0, 64, 0), {"minecraft:iron_ingot": 1}, {}, before, after)
++        self.assertIsNotNone(direct)
++        self.assertEqual(direct["after"]["entity"]["x"], 8.0)
++
+     def test_server_position_supports_vanilla_double_nbt(self) -> None:
+         reply = "Villager has the following entity data: [86.38252277752586d, 64.0d, 15.523495450064573d]"
+         self.assertEqual(focused._entity_position(reply),
