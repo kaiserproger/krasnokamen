@@ -4,7 +4,7 @@ title = "Importing a vanilla Anvil entity drops a styled CustomName entirely: th
 area = "gameplay"
 repro = "cargo"
 severity = "minor"
-status = "open"
+status = "fixed"
 source = """A vanilla Anvil entity stores `CustomName` as a text component (compound) whenever the name is
 styled; it stores a plain `Tag::String` only for a bare name. The importer reads the field as a string
 only (crates/mc-core/src/core/capture.rs:118, `appearance_from_vanilla_entity` ->
@@ -32,3 +32,4 @@ fix_commit = "patch:c037b8d75d1690feef68ce4c6804dc3ff7704cac0b2dae1e661fd02fc8bc
 repro_check = """Read a vanilla entity whose CustomName is {text:"Bessie",color:"red"}.
 The string-only reader drops the entire name ("a compound CustomName must be read, not dropped",
 exit 101). The registered check passes with the reader fix. See receipts/StyledNames/LEDGER.md."""
+promotion = "docs/bugs/promotions/ANVIL-IMPORT-STYLED-CUSTOM-NAME-SILENTLY-DROPPED.json"

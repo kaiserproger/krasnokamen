@@ -1,0 +1,59 @@
+{
+  "id": "ANVIL-IMPORT-STYLED-CUSTOM-NAME-SILENTLY-DROPPED",
+  "verdict": "promoted",
+  "fix_commit": "patch:c037b8d75d1690feef68ce4c6804dc3ff7704cac0b2dae1e661fd02fc8bc10e7",
+  "fix_commit_full": "patch:c037b8d75d1690feef68ce4c6804dc3ff7704cac0b2dae1e661fd02fc8bc10e7",
+  "promoted_at": "2026-12-02T23:07:08+00:00",
+  "tree_head": "c5bad76e5b5e6d850554103d0e43a2b830c1754b",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "6335cfcc6cfb51722b7932e25dfda92b90939b3aa2b0595059bbce97b3ab93ab",
+  "control_tree_head": "c5bad76e5b5e6d850554103d0e43a2b830c1754b",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "c037b8d75d1690feef68ce4c6804dc3ff7704cac0b2dae1e661fd02fc8bc10e7",
+  "reversed_files": [
+    "crates/mc-core/src/core/capture.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:core::capture::tests::an_imported_styled_custom_name_is_not_dropped": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/core/capture_tests.rs",
+        "line": 35,
+        "error": "panic",
+        "class": "unknown"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:core::capture::tests::an_imported_styled_custom_name_is_not_dropped": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11154,
+      "after": 11154,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/StyledImportGO/.analysis/validation/20261202T220348-ledger-promote-vqad7_rr"
+}

@@ -3,7 +3,7 @@ id = "ENTITY-STYLED-CUSTOM-NAME-REFUSED"
 title = "Summon refuses styled compound entity CustomName components"
 area = "gameplay"
 severity = "minor"
-status = "open"
+status = "fixed"
 source = """FixBatchB F2 triage: the used CustomName key rejected {text:'NamedCow',color:'red'}
 in crates/mc-core/src/command_summon.rs:651; plain strings and bare {text:string} worked.
 The 2026-11-26 design review returned amend. This candidate uses the shared structured
@@ -17,3 +17,4 @@ repro_check = """Run /summon cow ~ ~ ~ {CustomName:{text:'NamedCow',color:'red'}
 Pre-fix: zero spawns, with "Unsupported CustomName text component" sent to the caller
 (exit 101). With the fix the registered check sees one spawn and the complete component
 in its appearance and checkpoint. See receipts/StyledNames/LEDGER.md."""
+promotion = "docs/bugs/promotions/ENTITY-STYLED-CUSTOM-NAME-REFUSED.json"
