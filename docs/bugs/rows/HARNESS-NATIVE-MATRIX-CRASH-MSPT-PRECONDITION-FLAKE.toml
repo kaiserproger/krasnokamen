@@ -1,0 +1,11 @@
+[[bug]]
+id = "HARNESS-NATIVE-MATRIX-CRASH-MSPT-PRECONDITION-FLAKE"
+title = "The chest SIGKILL crash cell can fail its MSPT always_oracle before the custody boundary, preventing the persistence proof from running"
+area = "harness"
+repro = "client"
+severity = "major"
+status = "open"
+source = "On f32f30fb3e, candidate artifact receipts/PersistenceSigkillRepair/sol-pass-green/20261202T104530-native-matrix-8czwpyka failed always_oracle:tick_mspt_at_least_50:255:225825 after exact WAL publication but before SIGKILL. Canonical control artifact receipts/PersistenceSigkillRepair/final-f32-promote/20261202T120241-native-matrix-ucjhp2c4 failed always_oracle:tick_mspt_at_least_50:290:958136 at the custody boundary. The slow tick was earlier than the exact WAL publication at tick 385; the server log records cleanup SIGTERM, not SIGKILL/restart. Both are unrunnable fixture/performance failures, not proving red."
+failing_first = "reported"
+regression = []
+repro_check = "The same frozen candidate and real-preimage scenario completed sequentially as receipts/PersistenceSigkillRepair/sol-sequential-red/20261202T113338-native-matrix-jqlqm52b and sol-sequential-green/20261202T113623-native-matrix-tyzzjhpi, with exact publication, SIGKILL and the original proving assertion. Do not weaken MSPT or no-ERROR checks to turn the crash cell green. Diagnose the long tick and make the custody-boundary precondition reliable; a rerun remains invalid while always_oracle fires before SIGKILL."
