@@ -210,3 +210,9 @@ pub enum CoreError {
     #[error("ticket over budget: {0}")]
     TicketOverBudget(String),
 }
+
+impl From<mc_block_drops::BlockDropError> for CoreError {
+    fn from(error: mc_block_drops::BlockDropError) -> Self {
+        Self::Storage(error.into_message())
+    }
+}

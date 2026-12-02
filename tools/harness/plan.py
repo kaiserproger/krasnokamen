@@ -120,7 +120,7 @@ CUSTODY_GLOBS = (
     "crates/mc-core/src/plugin_graves*",
     "crates/mc-core/src/command_item_replace.rs",
     "crates/mc-core/src/mob_lanes_trades*",
-    "crates/mc-core/src/block_drops*",
+    "crates/mc-block-drops/src/**",
     "crates/mc-core/src/tick/merge.rs",
     "crates/mc-core/src/tick/containers.rs",
     "crates/mc-core/src/tick/container_access.rs",
@@ -135,6 +135,7 @@ CUSTODY_GLOBS = (
 # Authoritative gameplay and client-visible presentation.
 GAMEPLAY_GLOBS = (
     "crates/mc-core/src/**",
+    "crates/mc-block-drops/src/**",
     "crates/mc-physics/src/**",
     "crates/mc-worldgen/src/**",
     "crates/mc-edge/src/screen*",
@@ -832,8 +833,9 @@ def _expand_protocol_tests(ctx: Context, rule: Rule, hits: list[str]) -> None:
 
 def _expand_custody_tests(ctx: Context, rule: Rule, hits: list[str]) -> None:
     # The core conservation property drives mc-inventory's click rules through the tick.
-    hit_crates = _crates(hits, ("mc-core", "mc-inventory"))
-    paths = tuple(hit_crates.get("mc-core", []) + hit_crates.get("mc-inventory", []))
+    crates = ("mc-core", "mc-inventory", "mc-block-drops")
+    hit_crates = _crates(hits, crates)
+    paths = tuple(path for crate in crates for path in hit_crates.get(crate, ()))
     if paths:
         ctx.plan.add(
             f"python3 -m tools.harness run test -p mc-core --lib {' '.join(CUSTODY_FILTERS)}",

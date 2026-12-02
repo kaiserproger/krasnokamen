@@ -515,8 +515,8 @@ fn drop(state: &mut TickState, pos: BlockPos, block: u32, spawned: &mut Vec<Enti
     if !crate::command_rules::boolean(state, crate::command_rules::BoolRule::ENTITY_DROPS) {
         return;
     }
-    let stacks = match crate::block_drops::block_drops(
-        &crate::block_drops::BlockDropRules {
+    let stacks = match mc_block_drops::block_drops(
+        &mc_block_drops::BlockDropRules {
             blocks: &state.registry.blocks,
             loot: &state.registry.loot,
             mining: &state.registry.mining,
@@ -530,7 +530,7 @@ fn drop(state: &mut TickState, pos: BlockPos, block: u32, spawned: &mut Vec<Enti
     ) {
         Ok(stacks) => stacks,
         Err(error) => {
-            crate::block_drop_context::reject(state, pos, error);
+            crate::block_drop_context::reject(state, pos, error.into());
             return;
         }
     };

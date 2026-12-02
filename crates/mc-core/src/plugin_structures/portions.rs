@@ -369,7 +369,7 @@ fn canonical_tool(
             continue;
         };
         let tool = mc_data::ItemStack::new(id, 1);
-        if crate::block_drops::correct_tool(&items, block, &tool) {
+        if mc_block_drops::correct_tool(&items, block, &tool) {
             return Ok(tool);
         }
     }

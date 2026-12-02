@@ -76,8 +76,8 @@ fn block_table(state: &TickState, id: &Identifier) -> Option<Result<Vec<ItemStac
     .ok()
     .and_then(|block| state.registry.blocks.block(&block))?;
     Some(
-        crate::block_drops::explosion_drops(
-            &crate::block_drops::BlockDropRules {
+        mc_block_drops::explosion_drops(
+            &mc_block_drops::BlockDropRules {
                 blocks: &state.registry.blocks,
                 loot: &state.registry.loot,
                 mining: &state.registry.mining,
@@ -88,7 +88,7 @@ fn block_table(state: &TickState, id: &Identifier) -> Option<Result<Vec<ItemStac
             None,
             None,
         )
-        .map_err(|error| error.to_string()),
+        .map_err(|error| crate::CoreError::from(error).to_string()),
     )
 }
 fn generate(

@@ -23,7 +23,7 @@ subjects:
       - https://minecraft.wiki/w/Breaking
     krasnokamen_sources: &id001
       - core:tick/mining.rs
-      - core:block_drops.rs
+      - crates/mc-block-drops/src/lib.rs
       - core:block_drop_context.rs
       - core:block_tools.rs
     adapter:

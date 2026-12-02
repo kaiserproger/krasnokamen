@@ -38,6 +38,24 @@ pub struct BlockDropRules<'a> {
     pub mining: &'a BlockMiningTable,
 }
 
+/// A block loot evaluation failure, without a host-specific error category.
+#[derive(Debug)]
+pub struct BlockDropError(String);
+
+impl BlockDropError {
+    pub fn into_message(self) -> String {
+        self.0
+    }
+}
+
+impl std::fmt::Display for BlockDropError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for BlockDropError {}
+
 /// Stacks dropped by a block break with `tool` (empty for a bare hand).
 /// `this_entity` distinguishes an acting player/NPC from environmental removal.
 pub fn block_drops(
@@ -48,7 +66,7 @@ pub fn block_drops(
     seed: u64,
     block_entity: Option<&mc_nbt::Tag>,
     this_entity: bool,
-) -> Result<Vec<ItemStack>, crate::CoreError> {
+) -> Result<Vec<ItemStack>, BlockDropError> {
     let Some(block_state) = drops.blocks.by_id(BlockStateId(state)) else {
         return Ok(Vec::new());
     };
@@ -76,14 +94,14 @@ pub fn block_drops(
     )
 }
 
-pub(crate) fn explosion_drops(
+pub fn explosion_drops(
     drops: &BlockDropRules<'_>,
     items: &impl BlockDropItems,
     state: u32,
     seed: u64,
     block_entity: Option<&mc_nbt::Tag>,
     radius: Option<f32>,
-) -> Result<Vec<ItemStack>, crate::CoreError> {
+) -> Result<Vec<ItemStack>, BlockDropError> {
     evaluate(
         drops,
         items,
@@ -109,7 +127,7 @@ fn evaluate(
     seed: u64,
     block_entity: Option<&mc_nbt::Tag>,
     source: DropSource,
-) -> Result<Vec<ItemStack>, crate::CoreError> {
+) -> Result<Vec<ItemStack>, BlockDropError> {
     let Some(block_state) = drops.blocks.by_id(BlockStateId(state)) else {
         return Ok(Vec::new());
     };
@@ -131,13 +149,13 @@ fn evaluate(
         DropSource::Environment => context,
         DropSource::Explosion(radius) => context.with_explosion(
             mc_data::loot::LootExplosion::try_new(radius)
-                .map_err(|error| crate::CoreError::Storage(error.to_string()))?,
+                .map_err(|error| BlockDropError(error.to_string()))?,
         ),
     };
     let rolled = match drops.loot.evaluate_block(&context) {
         Ok(Some(rolled)) => rolled,
         Err(error @ mc_data::loot::BlockLootEvaluationError::InvalidBlockEntity { .. }) => {
-            return Err(crate::CoreError::Storage(error.to_string()));
+            return Err(BlockDropError(error.to_string()));
         }
         _ => return Ok(Vec::new()),
     };
@@ -170,13 +188,11 @@ fn evaluate(
                 ],
             )
             .map_err(|error| {
-                crate::CoreError::Storage(format!(
+                BlockDropError(format!(
                     "block loot: invalid copied item components: {error}"
                 ))
             })?
-            .ok_or_else(|| {
-                crate::CoreError::Storage("block loot: copied item is missing its id".into())
-            })?
+            .ok_or_else(|| BlockDropError("block loot: copied item is missing its id".into()))?
         } else {
             ItemStack::new(id, count)
         };
@@ -186,7 +202,7 @@ fn evaluate(
 }
 
 /// Vanilla block-break experience, suppressed by silk touch and tool gating.
-pub(crate) fn block_experience(
+pub fn block_experience(
     drops: &BlockDropRules<'_>,
     items: &impl BlockDropItems,
     state: u32,
@@ -253,7 +269,7 @@ fn loot_tool(items: &impl BlockDropItems, tool: &ItemStack) -> Option<LootContex
 
 /// Vanilla `Tool.isCorrectForDrops`: the first rule that matches the block
 /// and states `correct_for_drops` decides.
-pub(crate) fn correct_tool(items: &impl BlockDropItems, block: &Block, tool: &ItemStack) -> bool {
+pub fn correct_tool(items: &impl BlockDropItems, block: &Block, tool: &ItemStack) -> bool {
     let Some(facts) = (!tool.is_empty())
         .then(|| items.facts().facts_for_stack(tool, items.items()))
         .flatten()
