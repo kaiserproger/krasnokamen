@@ -1,0 +1,172 @@
+{
+  "id": "CIV-SEED24-STORAGE-WORKSITE-UNREACHED",
+  "verdict": "promoted",
+  "fix_commit": "patch:2192574824cb4bb5884949f37368bfb52088c9386021cf68b3e407bbc37b42d9",
+  "fix_commit_full": "patch:2192574824cb4bb5884949f37368bfb52088c9386021cf68b3e407bbc37b42d9",
+  "promoted_at": "2026-12-02T00:06:19+00:00",
+  "tree_head": "5cb3ae81cfb1932ce31c2243c8cc843ee13f35bb",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "a0c81d87f4eedf9d1a5ecc82b37788db98b116bd9a7a9d3e23dbfbf87e778cf2",
+  "control_tree_head": "5cb3ae81cfb1932ce31c2243c8cc843ee13f35bb",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "2192574824cb4bb5884949f37368bfb52088c9386021cf68b3e407bbc37b42d9",
+  "reversed_files": [
+    "crates/mc-core/src/settlements/construction.rs",
+    "crates/mc-core/src/villager/building.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:settlements::construction::stall_tests::eighth_project_waits_twenty_eight_ticks_for_its_own_admission": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/construction_stall_tests.rs",
+        "line": 547,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "cargo:mc-core:settlements::construction::stall_tests::recovery_only_admission_does_not_consume_pending_work_attempt": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/construction_stall_tests.rs",
+        "line": 394,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "cargo:mc-core:settlements::construction::stall_tests::alternating_panic_and_partial_return_preserves_stall_idle_timing": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/construction_stall_tests.rs",
+        "line": 894,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "cargo:mc-core:settlements::construction::stall_tests::panic_route_progress_does_not_defer_builder_stall_recovery": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::stall_tests::lost_ready_incumbent_invalidates_pending_admission": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/construction_stall_tests.rs",
+        "line": 744,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "cargo:mc-core:settlements::construction::stall_tests::supply_arrival_gets_its_fetch_before_stall_recovery": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/construction_stall_tests.rs",
+        "line": 666,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "cargo:mc-core:settlements::construction::stall_tests::route_progress_defers_builder_stall_recovery_until_movement_stops": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/construction_stall_tests.rs",
+        "line": 181,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "cargo:mc-core:settlements::construction::stall_tests::arrived_builder_gets_its_placement_attempt_before_stall_release": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/construction_stall_tests.rs",
+        "line": 290,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "harness:civilization-seed-qa:storage_worksite_replay": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run civilization-seed-qa --client native --windowed --timeout-seconds 7200 -- --scenario storage_worksite_replay exited 1; see /run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/StorageWorksiteAccept/.analysis/validation/20261201T234435-ledger-promote-c64c84td/regressions-client-6.log",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/StorageWorksiteAccept/.analysis/validation/20261201T234435-ledger-promote-c64c84td/client-artifacts/20261201T235809-civilization-seed-qa-8z_2gm45/result.json"
+    }
+  },
+  "restored": {
+    "cargo:mc-core:settlements::construction::stall_tests::eighth_project_waits_twenty_eight_ticks_for_its_own_admission": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::stall_tests::recovery_only_admission_does_not_consume_pending_work_attempt": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::stall_tests::alternating_panic_and_partial_return_preserves_stall_idle_timing": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::stall_tests::panic_route_progress_does_not_defer_builder_stall_recovery": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::stall_tests::lost_ready_incumbent_invalidates_pending_admission": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::stall_tests::supply_arrival_gets_its_fetch_before_stall_recovery": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::stall_tests::route_progress_defers_builder_stall_recovery_until_movement_stops": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::stall_tests::arrived_builder_gets_its_placement_attempt_before_stall_release": {
+      "state": "green",
+      "detail": ""
+    },
+    "harness:civilization-seed-qa:storage_worksite_replay": {
+      "state": "green",
+      "detail": "",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/StorageWorksiteAccept/.analysis/validation/20261201T234435-ledger-promote-c64c84td/client-artifacts/20261202T000423-civilization-seed-qa-v9326k0h/result.json"
+    }
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/StorageWorksiteAccept/.analysis/validation/20261201T234230-civilization-seed-qa-u0gllhvs/result.json",
+    "tree_head": "5cb3ae81cfb1932ce31c2243c8cc843ee13f35bb",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "c50932c8ec65d1f78e53de8ee81f8f193b403a8437acadab92662b240e3c76d1",
+    "covers": [
+      "harness:civilization-seed-qa:storage_worksite_replay"
+    ],
+    "profile": "civilization-seed-qa"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11154,
+      "after": 11154,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/StorageWorksiteAccept/.analysis/validation/20261201T234435-ledger-promote-c64c84td"
+}

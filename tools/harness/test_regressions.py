@@ -65,6 +65,15 @@ class RegressionLedgerTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, name):
                     regressions._profile_command('civilization-seed-qa', 'new_house')
 
+    def test_storage_worksite_replay_uses_focused_scenario_and_boolean(self):
+        command = regressions._profile_command('civilization-seed-qa', 'storage_worksite_replay')
+        self.assertEqual(command[-3:], ['--', '--scenario', 'storage_worksite_replay'])
+        receipt = {'details': {'verdicts': {'storage_worksite_replay': False}}}
+        with self.assertRaisesRegex(RuntimeError, 'storage_worksite_replay'):
+            regressions._profile_verdict(receipt, 'civilization-seed-qa', 'storage_worksite_replay')
+        receipt['details']['verdicts']['storage_worksite_replay'] = True
+        regressions._profile_verdict(receipt, 'civilization-seed-qa', 'storage_worksite_replay')
+
     def test_building_verdict_is_keyed_by_blueprint(self):
         command = regressions._profile_command('buildings-qa', 'wall.L1_built')
         # Only the wall is built and checked; the other blueprints neither run nor decide this verdict.
