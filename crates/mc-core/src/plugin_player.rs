@@ -531,7 +531,7 @@ fn grant_loader_block_item(
         .carrier_blocks
         .for_id(request.block_id())
         .ok_or(Failure::NotOwned)?;
-    let mut stack = crate::carrier_blocks::custom_stack(
+    let mut stack = mc_inventory::custom_stack(
         &state.registry.item_facts,
         &state.registry.items,
         &block.drop_item,

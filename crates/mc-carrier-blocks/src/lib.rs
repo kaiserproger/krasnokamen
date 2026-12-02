@@ -15,7 +15,19 @@ use mc_data::{Identifier, ItemStack};
 use mc_loader::CarrierBlockDeclaration;
 use mc_world::BlockRegistry;
 
-use crate::config::CoreError;
+use mc_inventory::custom_stack;
+
+/// Admission failure with the same registry message used by the host.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdmissionError(String);
+
+impl std::fmt::Display for AdmissionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for AdmissionError {}
 
 /// Explicitly reservable full cubes with horizontal facing and no block entity.
 /// Outside known 26.3 structure placements; imported matching states still alias.
@@ -27,31 +39,31 @@ const RESERVED_CARRIERS: [&str; 3] = [
 const HORIZONTAL_FACINGS: [&str; 4] = ["east", "north", "south", "west"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct CarrierBlock {
+pub struct CarrierBlock {
     pub id: Identifier,
-    pub name: String,
-    pub carrier: Identifier,
+    name: String,
+    carrier: Identifier,
     pub drop_item: Identifier,
     states: Vec<u32>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct CarrierBlocks {
+pub struct CarrierBlocks {
     blocks: Vec<CarrierBlock>,
 }
 
 impl CarrierBlocks {
     /// Validate the declarations against the block registry and the installed
     /// custom items. Call after custom items are installed.
-    pub(crate) fn admit(
+    pub fn admit(
         declarations: &[CarrierBlockDeclaration],
         blocks: &BlockRegistry,
         facts: &ItemFactsTable,
-    ) -> Result<Self, CoreError> {
+    ) -> Result<Self, AdmissionError> {
         let mut admitted: Vec<CarrierBlock> = Vec::with_capacity(declarations.len());
         for declaration in declarations {
             let fail = |reason: &str| {
-                CoreError::Registry(format!(
+                AdmissionError(format!(
                     "carrier block {} is unsupported: {reason}",
                     declaration.id
                 ))
@@ -103,25 +115,25 @@ impl CarrierBlocks {
         Ok(Self { blocks: admitted })
     }
 
-    pub(crate) fn for_id(&self, id: &str) -> Option<&CarrierBlock> {
+    pub fn for_id(&self, id: &str) -> Option<&CarrierBlock> {
         self.blocks.iter().find(|block| block.id.as_str() == id)
     }
 
-    pub(crate) fn for_state(&self, state: u32) -> Option<&CarrierBlock> {
+    pub fn for_state(&self, state: u32) -> Option<&CarrierBlock> {
         self.blocks
             .iter()
             .find(|block| block.states.contains(&state))
     }
 
     /// Whether `block` stores a custom block and so may only be placed by its own item.
-    pub(crate) fn reserves(&self, block: &Identifier) -> bool {
+    pub fn reserves(&self, block: &Identifier) -> bool {
         self.blocks
             .iter()
             .any(|reserved| reserved.carrier == *block)
     }
 
     /// The custom item a broken carrier state drops.
-    pub(crate) fn drop_for_state(
+    pub fn drop_for_state(
         &self,
         state: u32,
         facts: &ItemFactsTable,
@@ -131,12 +143,12 @@ impl CarrierBlocks {
     }
 
     /// Whether `item` is the custom item of a carrier block.
-    pub(crate) fn is_block_item(&self, item: &Identifier) -> bool {
+    pub fn is_block_item(&self, item: &Identifier) -> bool {
         self.blocks.iter().any(|block| block.drop_item == *item)
     }
 
     /// Stable identity text for the world identity.
-    pub(crate) fn identity(&self) -> Vec<String> {
+    pub fn identity(&self) -> Vec<String> {
         let mut identity = self
             .blocks
             .iter()
@@ -150,18 +162,4 @@ impl CarrierBlocks {
         identity.sort_unstable();
         identity
     }
-}
-
-/// One stack of an installed custom item on its vanilla carrier.
-pub(crate) fn custom_stack(
-    facts: &ItemFactsTable,
-    items: &ItemRegistry,
-    id: &Identifier,
-) -> Option<ItemStack> {
-    let custom = facts.custom(id)?;
-    Some(
-        ItemStack::new(items.id_of(&custom.carrier)?, 1)
-            .with_item_model(custom.id.clone())
-            .with_custom_name(&custom.name),
-    )
 }

@@ -32,7 +32,6 @@ pub mod boundary;
 mod brewing;
 pub mod build_precommit;
 mod campfire;
-pub(crate) mod carrier_blocks;
 #[cfg(test)]
 mod carrier_blocks_tests;
 mod cat;

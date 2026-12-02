@@ -94,11 +94,12 @@ pub fn apply(
         .filter_map(|bundle| mc_loader::declared_carrier_block(bundle).transpose())
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| CoreError::Registry(error.to_string()))?;
-    registry.carrier_blocks = crate::carrier_blocks::CarrierBlocks::admit(
+    registry.carrier_blocks = mc_carrier_blocks::CarrierBlocks::admit(
         &declarations,
         &registry.blocks,
         &registry.item_facts,
-    )?;
+    )
+    .map_err(|error| CoreError::Registry(error.to_string()))?;
     let native_recipes: Vec<mc_data::recipes::work::WorkRecipe> =
         mc_plugin_host::convert_native_work_recipes(
             crate::settlements::startup::OWNER,

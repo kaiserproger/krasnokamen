@@ -58,8 +58,7 @@ impl ItemArgument {
     /// carrier stack (item model + name), so `give` can hand out plugin items.
     pub fn stack_with(&self, rules: &ItemRules<'_>) -> Result<ItemStack, String> {
         if self.components.is_empty()
-            && let Some(stack) =
-                crate::carrier_blocks::custom_stack(rules.facts, rules.items, &self.item)
+            && let Some(stack) = mc_inventory::custom_stack(rules.facts, rules.items, &self.item)
         {
             return Ok(stack);
         }

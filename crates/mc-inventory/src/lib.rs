@@ -36,12 +36,26 @@ mod test_data;
 
 pub use click::ClickOutcome;
 
-use mc_data::ItemStack;
 use mc_data::item_components::ItemFactsTable;
 use mc_data::item_semantics_26_1_2::max_stack_for_stack;
 use mc_data::items::ItemRegistry;
 use mc_data::recipes::{CookingKind, Recipe};
 use mc_data::tags::TagsData;
+use mc_data::{Identifier, ItemStack};
+
+/// One stack of an installed custom item on its vanilla carrier.
+pub fn custom_stack(
+    facts: &ItemFactsTable,
+    items: &ItemRegistry,
+    id: &Identifier,
+) -> Option<ItemStack> {
+    let custom = facts.custom(id)?;
+    Some(
+        ItemStack::new(items.id_of(&custom.carrier)?, 1)
+            .with_item_model(custom.id.clone())
+            .with_custom_name(&custom.name),
+    )
+}
 
 /// Vanilla default container slot limit (`Container.getMaxStackSize`).
 const CONTAINER_MAX_STACK: i32 = 99;
