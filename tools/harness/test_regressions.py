@@ -1967,6 +1967,32 @@ class LedgerToolTests(unittest.TestCase):
         with self.assertRaisesRegex(ledger.Refused, 'does not pass any'):
             self.promote(root, controlled, client_receipt=candidate_receipt, dry_run=True)
 
+    def test_reused_candidate_receipt_requires_native_client_identity(self):
+        root = self.scratch(area='client', ref='harness:entities:native-v2-craft-drag')
+        now = ledger.tree_fingerprint(root)
+        registry = root / '.analysis/ledger-builds'
+        registry.mkdir(parents=True, exist_ok=True)
+        (registry / 'abc.json').write_text(json.dumps({'sha256': 'abc', 'tree': {
+            'head': now['head'], 'sha256': now['sha256']}}))
+        candidate_receipt = root / '.analysis/validation/candidate/result.json'
+        candidate_receipt.parent.mkdir(parents=True, exist_ok=True)
+        candidate_receipt.write_text(json.dumps({
+            'status': 'passed', 'profile': 'entities', 'client': 'native', 'client_binary': {}, 'tree': now,
+            'details': {'named_scenario': {'id': 'native-v2-craft-drag'}, 'server_binary_sha256': 'abc'}}))
+        control_receipt = root / '.analysis/validation/control/result.json'
+        control_receipt.parent.mkdir(parents=True, exist_ok=True)
+        control_receipt.write_text(json.dumps({
+            'client': 'native', 'client_binary': {'sha256': 'control-client'}}))
+        runner = self.runner()
+        def controlled(ctx, refs, tree, client):
+            results = runner(ctx, refs, tree, client)
+            for entry in results.values():
+                if entry['state'] == ledger.RED:
+                    entry['receipt'] = str(control_receipt)
+            return results
+        with self.assertRaisesRegex(ledger.Refused, 'missing native client_binary.sha256'):
+            self.promote(root, controlled, client_receipt=candidate_receipt, dry_run=True)
+
     def test_multiple_candidate_receipts_cover_their_own_graphical_refs(self):
         refs = ['harness:entities:native-v2-craft-drag', 'harness:entities:native-v2-summon-nbt']
         root = self.scratch(area='client', ref=refs[0])
