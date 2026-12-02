@@ -148,15 +148,41 @@ non-merge commits appears exactly once:
 
 | source commit | family | state |
 |---|---|---|
-| `d5123e2e1`, `cccc408d56`, `83e97e4e8` | F1 territory terrain | ported on `wt/SpainD7Re` `187775ced`; committee-sol says **changes**; amending on `wt/SpainF1Fix` |
+| `d5123e2e1`, `ccc408d56`, `83e97e4e8` | F1 territory terrain | ported on `wt/SpainD7Re` `187775ced`; committee-sol says **changes**; amending on `wt/SpainF1Fix` |
 | `7e9ad6c24`, `2195981eb`, `98eab23e3`, `a0ae2b282` | F2 founding outposts | ported on `wt/SpainF2` `04911e5570`; committee-sol says **changes**; amending on `wt/SpainF2Fix` |
 | `2e2213ce7`, `1fd4bc9f6`, `ed0697168`, `6fb805771` | F3 construction supply | ported on `wt/SpainD7Re` (`2ae829c13`, `3aaa431fd`, `bb0d35c7b`, `fa677430d`); no separate lane needed |
 | `0cd64cdbe`, `e1d84f9c5` | F4 builder shun | lane `SpainF4` on `wt/SpainF4`; production hunks confirmed absent from `af9094c23` by `git show` |
 | `18ea1a5c3`, `33554901a` | F5 released carry | ported on `wt/SpainF5` `cefaf35e2`; review `receipts/SpainF5/REVIEW.md` says **changes**; amending |
 | `702bb6e41`, `d8f9990f6`, `696379ab6`, `d46fe2af6` | F6 perimeter route + harness | lane `SpainF6` on `wt/SpainF6` |
-| `a2ec37ac2` | F7 planner/courtship diagnostics | lane `SpainF7` on `wt/SpainF7` |
+| `a2ec37ac2`, `720176338` | F7 planner/courtship diagnostics | landed; row fixed |
 | `ece50bfc5` | style only | dropped (rustfmt call, D142) |
 
 No commit is unassigned and none is merged wholesale; the tracking row
 `SPAININTEG-REPORT-UNPORTED-WORK` closes when the family rows close, and it names this
 table as its record.
+
+## Current execution record (2026-12-03, Main `1dcd1b306d`)
+
+The D142 decision recorded by `2f4d802c0` remains final: retain the parked branch
+as source history and port by family; never merge it wholesale. Git accounting is
+26 commits = 22 non-merges + four merges. The table above now includes both F7
+commits and uses the correct F1 `ccc408d56` identifier. F3 and F7 are fixed. F1,
+F2, F4, F5 and F6 have their behaviours in Main, but remain open until their own
+current-tree controls and required live checks pass. `SpainF4F6Batch` owns the
+next related proof batch.
+
+Merge-resolution audit: `03bc5b514` is represented in current
+`construction_storage.rs` by free storage plus builder receiving slots.
+`b8333768b` is represented with a deliberate precedence difference: current Main
+checks storehouse capacity before planning or debiting terrain. Keep that order;
+an unstoreable site must not acquire terrain work or a debit merely to report the
+second refusal. F1's closing evidence must include a dual-failure lot proving
+capacity-first refusal and zero terrain debit. This records equivalence of the
+retained checks without claiming identical refusal ordering.
+
+The tracking row has no independent product patch or regression and is not
+promotable as a docs-only row. After F1/F2/F4/F5/F6 close, Main will add an
+explicit dependency-aware closure audit of their promotion receipts; it will not
+invent a synthetic control for this tracker or leave the 26-commit decision
+implicit.
+

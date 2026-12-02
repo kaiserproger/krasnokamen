@@ -1,0 +1,11 @@
+[[bug]]
+id = "HARNESS-MEM-RUN-PRE-MIGRATION-TARGETS"
+title = "Runtime pin-release selects the pre-migration target pool unless KRASNOKAMEN_SLOT_TARGETS is explicit"
+area = "harness"
+repro = "script"
+severity = "major"
+status = "open"
+source = "ClientRenderingBatch on 2026-12-03 used runtime/solaris/tools/dev/pin-release after the wtlib Git-common root fix. wtlib.TARGETS resolved to <runtime>/targets, but slot-select.sh:57 and mem-run.sh:231 defaulted the actual build to /run/media/kaiserroman/games/solaris-work/targets/slot-a; pin-release then refused the binary as outside its pooled target slot."
+failing_first = "reported"
+regression = []
+repro_check = "An ordinary runtime pin-release must select and verify the same <runtime>/targets pool without a process environment override. KRASNOKAMEN_SLOT_TARGETS=<runtime>/targets is a temporary per-lane workaround, not the fix. Do not edit the shared runner while active lanes depend on it; after they drain, derive the default from the runtime Git root or pass wtlib.TARGETS through the entry point, and add a linked-worktree pin-release/slot-select regression that checks the actual child target path."
