@@ -1,0 +1,82 @@
+{
+  "id": "WINDOWS-CLIENT-BUILD-BROKEN",
+  "verdict": "promoted",
+  "fix_commit": "client:1ecc7e9060832d3d995ef20ea9e7aa017cff90e0",
+  "fix_commit_full": "1ecc7e9060832d3d995ef20ea9e7aa017cff90e0",
+  "promoted_at": "2026-12-02T05:43:42+00:00",
+  "tree_head": "afb9b5cc4237798a661eb7cf08f93149f9df72c6",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "client_fix": true,
+  "control_tree": "client",
+  "control": "client_build_reversal",
+  "negative_control": {
+    "client-build:x86_64-pc-windows-gnu:krasnokamen-client:lib": {
+      "state": "red",
+      "diagnostic": "error[E0609]: no field `Anonymous` on type `PROPVARIANT` (src/computer/loopback.rs:115)",
+      "command": "cargo check --locked --target x86_64-pc-windows-gnu -p krasnokamen-client --lib",
+      "log": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/WindowsClientRuntimeGateRevert/windows-check-reverse.log",
+      "log_sha256": "799a02f81681209c565dfed80b39d105574c5b19dfe8559ff9aeb132b71da3d6",
+      "exit": 101,
+      "patch": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/WindowsClientRuntimeGateRevert/reverse-fix.patch",
+      "patch_sha256": "7171b1e68cc7e98c55dc9d2112517637ba499faf3adb82a0fba3206b002eb2b4",
+      "fix_patch_id": "1c86b8c7d8aa1b6ead90bc0b9b7a3fe201574f48",
+      "reversed_files": [
+        "src/computer/loopback.rs"
+      ],
+      "client_head": "ac52d28526ee42ef9c3426101d80b8a48bd0e7ab"
+    }
+  },
+  "restored": {
+    "client-build:x86_64-pc-windows-gnu:krasnokamen-client:lib": {
+      "state": "green",
+      "target": "x86_64-pc-windows-gnu",
+      "package": "krasnokamen-client",
+      "client_head": "ac52d28526ee42ef9c3426101d80b8a48bd0e7ab",
+      "binary_sha256": "7323d99aca924c79088cd33116ae197b2e772954d6c6d962d92fcaaf27aaf839",
+      "manifest": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/pins/ac52d28526ee-client-x86_64-pc-windows-gnu-incr/manifest.json",
+      "log": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/WindowsClientRuntimeGateClient/pin-client-windows.log",
+      "log_sha256": "687eb954ad3d519eee52d85bb6ae170e56c1accefebf00484d648db6176adf99"
+    }
+  },
+  "client_receipt": {
+    "gates": [
+      "break",
+      "clean_disconnect",
+      "join_local_and_enter_play",
+      "keepalive",
+      "place",
+      "title",
+      "walk"
+    ],
+    "connection": 6,
+    "joined": "2026-12-02T03:31:46.455651+00:00",
+    "disconnected": "2026-12-02T04:23:59.118372+00:00",
+    "duration_seconds": 3132.662721,
+    "artifacts": {
+      "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/WindowsClientRuntimeGateClient/actions.jsonl": "24448c124e3dc574ef71ccb88a93bbb1d95ff001c2b4f5666dfaf19fa2e062b6",
+      "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/WindowsClientRuntimeGateClient/screenshots/53-client-title-check.png": "153013b22c6fe2d036af774a9482db36fe8d153659f0da188677407f3f845683",
+      "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/WindowsClientRuntimeGateClient/screenshots/95-lowres-title.png": "0e5e41cc6ff7cd38f7bb6732d7586457ed9754084190a66b27d5c32219cad1a5",
+      "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/WindowsClientRuntimeGateClient/screenshots/63-world-ready-later.png": "80556de6553673f6c56a89a553ecd964a9bd255a3716f6da4d78e788d7aa6614",
+      "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/WindowsClientRuntimeGateClient/screenshots/99-lowres-world.png": "5cca3ebd482326de3ea56fabae6df5c0e969227117dd794c0e6b54a5d44d914d",
+      "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/WindowsClientRuntimeGateClient/screenshots/115-join-final-lowres.png": "b9f2db47490d2cf9215b32fce72b23fbe68099f46c3e52af7f184d2aef66e26e",
+      "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/WindowsClientRuntimeGateClient/screenshots/100-lowres-break.png": "0e274b22f96bde817ccfa0d2d903effe2f44e0326b02465bb9765e6f14e12ad4",
+      "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/WindowsClientRuntimeGateClient/screenshots/171-downward-place-ready.png": "fb1692d6317a99b74ca1b919c642a17ab349f1f7c07a6f8385869f86b05039dd",
+      "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/WindowsClientRuntimeGateClient/screenshots/172-final-pause.png": "cc89f32d728354e3b2b7ce5b730ec841df05201174d66dac35d58b5c58dac9d2",
+      "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/WindowsClientRuntimeGateClient/screenshots/174-final-title-settled.png": "901ab16015c92d28e01bb63421968c465e34d6f78bc794da8419d984244b97cb",
+      "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/WindowsClientRuntimeGateCore/local-server/runtime-connection-evidence.log": "0a7c6da2e29353e902bbdb6de89b5f932997d760631d6a633724deb905eedbea",
+      "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/WindowsClientRuntimeGateClient/screenshots/51-extracted-client-hash-settled.png": "44409797dfa03f3e97a961919d35b877d0c57fedc1ca20bb1421b573e80338f4",
+      "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/WindowsClientRuntimeGateClient/package/krasnokamen-client-ac52d285-windows-x86_64-qa.zip": "23ebcc6dc328aca165caf4bc95c6b38409746c736a797b882be82997cee8a811",
+      "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/WindowsClientRuntimeGateCore/local-server/runtime-walk-evidence.jsonl": "23cfcac18e25c29db2401b963e198aaa3e23b5ec2e1ae19d8534e273bc2809e1",
+      "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/WindowsClientRuntimeGateCore/local-server/runtime-input-evidence.jsonl": "299cf93232ce43479ea23cd4b9b19cf95f35e13f318d513f47a6e2213e1572c4",
+      "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/WindowsClientRuntimeGateCore/local-server/placement-rcon.log": "bde4cc6ac9c9a2e45470e0e59e21354d4d0498e96e09dac9682bc260cd90fe51",
+      "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/WindowsClientRuntimeGateCore/local-server/server.log": "1ec8ceb0a48eb9340b14ab1c78bd10a371938651d89231411d075d4dd9138c11"
+    },
+    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/WindowsClientRuntimeGateClient/runtime-result.yaml",
+    "sha256": "285ae875ef60287134dcf3e05dbe29abece5c72dbf24b4bb1858ce82dd637ca3",
+    "server_head": "2feed3a3172750eb4a14de387bbc254d5d36a8c3",
+    "server_manifest": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/pins/2feed3a31727-server-x86_64-unknown-linux-gnu-incr/manifest.json",
+    "server_binary_sha256": "87a34afdcf734e8f8845b2677986c58e36905217bf8cf290b8c358be154299cf"
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/WindowsCanonicalPromote/.analysis/validation/20261202T054341-ledger-promote-3lo3vnvz"
+}
