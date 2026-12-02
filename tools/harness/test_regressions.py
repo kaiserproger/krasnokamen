@@ -106,7 +106,8 @@ class RegressionLedgerTests(unittest.TestCase):
     def test_native_matrix_rejects_unknown_verdict(self):
         from tools.harness.backends.native_matrix import frozen_native_rows, verdict_key
         rows = frozen_native_rows()
-        regressions._profile_command('native-matrix', verdict_key(rows[0]['id']))
+        command = regressions._profile_command('native-matrix', verdict_key(rows[0]['id']))
+        self.assertEqual(command[-2:], ['--only-id', rows[0]['id']])
         with self.assertRaises(ValueError):
             regressions._profile_command('native-matrix', '26.3.not-a-frozen-scenario')
 
@@ -116,16 +117,23 @@ class RegressionLedgerTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, name):
                     regressions._profile_command('native-matrix', 'all')
 
-    def test_native_matrix_rejects_true_partial_verdict(self):
+    def test_native_matrix_requires_selected_row_evidence_for_partial_verdict(self):
         receipt = {'status': 'passed', 'details': {
             'matrix_full_run': False, 'verdicts': {'26.3.example': True}}}
-        with self.assertRaisesRegex(regressions.VerdictNotMet, 'full frozen matrix'):
+        with self.assertRaisesRegex(regressions.VerdictNotMet, 'selected passing matrix row'):
             regressions._profile_verdict(receipt, 'native-matrix', '26.3.example')
-        receipt['details']['matrix_full_run'] = True
+        receipt['details']['matrix'] = {
+            'rows': [{'id': 'example', 'status': 'pass', 'run_dir': '/evidence/example'}]
+        }
         regressions._profile_verdict(receipt, 'native-matrix', '26.3.example')
-        del receipt['details']['verdicts']
-        with self.assertRaises(regressions.VerdictNotMet):
+        receipt['details']['matrix']['rows'][0]['status'] = 'fail'
+        with self.assertRaisesRegex(regressions.VerdictNotMet, 'selected passing matrix row'):
+            regressions._profile_verdict(receipt, 'native-matrix', '26.3.example')
+        with self.assertRaisesRegex(regressions.VerdictNotMet, 'full frozen matrix'):
             regressions._profile_verdict(receipt, 'native-matrix', 'all')
+        receipt['details']['matrix_full_run'] = True
+        receipt['details']['verdicts']['all'] = True
+        regressions._profile_verdict(receipt, 'native-matrix', 'all')
 
     def test_native_matrix_true_verdict_still_requires_passing_receipt(self):
         with tempfile.TemporaryDirectory() as directory:

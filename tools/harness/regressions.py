@@ -421,6 +421,8 @@ def _profile_command(profile, verdict):
     client, tail = _PROFILE_VERDICT_RUN.get((profile, verdict), ('native', []))
     command = [sys.executable, '-m', 'tools.harness', 'run', profile,
                '--client', client, '--windowed', *_PROFILE_RUN_OPTIONS.get(profile, []), *tail]
+    if profile == 'native-matrix' and verdict != 'all':
+        return [*command, '--only-id', verdict.removeprefix('26.3.')]
     if profile == 'buildings-qa' and verdict != 'all':
         # A blueprint verdict is one blueprint's run: the default `ALL` run builds nine blueprints under one
         # 600 s deadline and can never pass. The select reaches the child through argv, never the caller's
@@ -462,7 +464,19 @@ class VerdictNotMet(RuntimeError):
 def _profile_verdict(receipt, profile, verdict):
     details = receipt.get('details', {})
     if profile == 'native-matrix' and details.get('matrix_full_run') is not True:
-        raise VerdictNotMet(f'{profile}:{verdict} requires the full frozen matrix', None)
+        if verdict == 'all':
+            raise VerdictNotMet(f'{profile}:{verdict} requires the full frozen matrix', None)
+        row_id = verdict.removeprefix('26.3.')
+        rows = details.get('matrix', {}).get('rows')
+        selected_pass = isinstance(rows, list) and any(
+            isinstance(row, dict) and row.get('id') == row_id
+            and row.get('status') == 'pass' and bool(row.get('run_dir'))
+            for row in rows
+        )
+        if not selected_pass:
+            raise VerdictNotMet(
+                f'{profile}:{verdict} has no selected passing matrix row receipt', None
+            )
     verdicts = details.get('verdicts')
     if profile == 'native-matrix' or profile in _BOOLEAN_PROFILE_VERDICTS or verdicts is not None:
         value = verdicts.get(verdict) if isinstance(verdicts, dict) else None
