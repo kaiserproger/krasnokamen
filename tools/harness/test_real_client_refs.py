@@ -25,7 +25,7 @@ class RealClientRefTests(unittest.TestCase):
                 (root / "java-battle.json").write_text(json.dumps({"functional_passed": True, "checks": {"late_camera_capture": True}}))
                 self.assertTrue(profiles.run_java_battle(ctx)["checks"]["late_camera_capture"])
 
-    def test_failed_battle_driver_reports_only_the_end_camera_assertion(self):
+    def test_failed_battle_driver_reports_only_named_camera_or_setup_assertions(self):
         from tools.harness import __main__ as harness, preflight
         from tools.harness.runtime import ChildExited
 
@@ -45,6 +45,11 @@ class RealClientRefTests(unittest.TestCase):
                 for report, expected in (
                     ({"functional_passed": False,
                       "error": f"RuntimeError: {scenario} assertion failed: {assertion}"}, assertion),
+                    ({"functional_passed": False, "checks": {"pre_capture_setup": False},
+                      "error": f"RuntimeError: {scenario} assertion failed: pre_capture_setup (PovRed died before capture)"},
+                     "pre_capture_setup"),
+                    ({"functional_passed": False, "checks": {"pre_capture_setup": False},
+                      "error": "RuntimeError: client left Play"}, None),
                     ({"functional_passed": True, "checks": {"late_camera_capture": True}}, None),
                     ({"functional_passed": False, "error": "RuntimeError: client left Play"}, None),
                 ):
