@@ -23,9 +23,9 @@ from ..matrix_api import MatrixContext, MissingCapability, load_adapter
 from ..matrix_execution import copy_plugins, plugin_set_fingerprint, prepare_access, run_subject, select_plugin_profile
 from .protocol_lifecycle import Blocked, PortReservation, ProtocolServer, reserve_matrix_port
 
+PURE_JAVA_KINDS = frozenset({"fabric_svc_pure", "fabric_distant_horizons_pure"})
 JAVA_KINDS = frozenset({"vanilla_java_26_1_2", "fabric_krasnokamen_loader", "fabric_svc",
-                        "fabric_distant_horizons", "fabric_svc_pure", "fabric_distant_horizons_pure",
-                        "neoforge_krasnokamen_loader", "forge_krasnokamen_loader"})
+                        "fabric_distant_horizons", "neoforge_krasnokamen_loader", "forge_krasnokamen_loader"}) | PURE_JAVA_KINDS
 JAVA_CLIENT_LAUNCH = {"vanilla_java_26_1_2": (None, "vanilla"),
             "fabric_krasnokamen_loader": ("fabric", "loader"),
             "fabric_svc": (None, "svc"), "fabric_distant_horizons": (None, "dh"),
@@ -195,6 +195,8 @@ def run(ctx: Any) -> dict[str, Any]:
     parser.add_argument("--exclude-plugin", action="append", default=[])
     parser.add_argument("--client-kind", action="append", choices=sorted(JAVA_KINDS))
     args = parser.parse_args(ctx.extra_args)
+    if not args.capabilities and PURE_JAVA_KINDS.intersection(args.client_kind or ()):
+        raise ValueError("pure-target --client-kind requires --capabilities; no matrix cells are defined")
     if ctx.server_bin is None or ctx.plugins_dir is None:
         raise ValueError("java-matrix requires --server-bin and --plugins-dir")
     if ctx.client != "java" or ctx.platform is not None:

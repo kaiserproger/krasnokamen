@@ -196,6 +196,16 @@ class JavaClientsTests(unittest.TestCase):
                 self.assertEqual(kwargs["client_profile"], profile)
                 self.assertNotIn("platform", kwargs)
 
+    def test_pure_matrix_kinds_require_capabilities_before_any_selection(self) -> None:
+        for kind in sorted(java_matrix.PURE_JAVA_KINDS):
+            with self.subTest(kind=kind):
+                ctx = SimpleNamespace(extra_args=[
+                    "--matrix", "matrix.yaml", "--ledger", "ledger.jsonl", "--data-dir", "data",
+                    "--client-kind", kind,
+                ])
+                with self.assertRaisesRegex(ValueError, "requires --capabilities"):
+                    java_matrix.run(ctx)
+
     def test_group_uses_distinct_identities_dirs_ports_tokens(self) -> None:
         self._start_patches()
         address = "127.0.0.1:25567"
