@@ -1,0 +1,79 @@
+{
+  "id": "LOADER-ZOMBIE-SHIELD-MIXIN",
+  "verdict": "promoted",
+  "fix_commit": "loader:635e415",
+  "fix_commit_full": "635e4150e96d8729cf5df7b650e2c15663bf6837",
+  "promoted_at": "2026-12-02T01:08:16+00:00",
+  "tree_head": "2feed3a3172750eb4a14de387bbc254d5d36a8c3",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "loader_fix": true,
+  "control": "loader_reversal",
+  "control_tree": "loader_head",
+  "fix_patch_sha256": "88af84b14edcd7bd44ea389ab8ac2b5923b5081f75a23a1eb83712d0b811e011",
+  "reversed_files": [
+    "loader-platform-common/src/main/java/dev/krasnokamen/loader/minecraft/mixin/ZombieShieldPoseMixin.java"
+  ],
+  "kept_test_files": [
+    "loader-fabric/src/test/java/dev/krasnokamen/loader/fabric/MixinTargetTest.java"
+  ],
+  "loader_checkout": {
+    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/LoaderZombieShieldCandidate",
+    "head": "36c8d22d7b99fec39129e0efaf4e8beff9bf0ef0",
+    "untracked": []
+  },
+  "negative_control": {
+    "loader:gradle:loader-fabric:dev.krasnokamen.loader.fabric.MixinTargetTest": {
+      "state": "red",
+      "detail": "everyShippedMixinSelectorExistsInTheGameJar() AssertionError",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-loader-control-p1/loader-fabric/src/test/java/dev/krasnokamen/loader/fabric/MixinTargetTest.java",
+        "line": 111,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "loader:gradle:loader-fabric:dev.krasnokamen.loader.fabric.MixinTargetTest": {
+      "state": "green",
+      "detail": ""
+    },
+    "harness:loader-live:loader-fabric-screen-admission": {
+      "state": "green",
+      "detail": "passed real-client receipt",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/LoaderZombieShieldCore/.analysis/LoaderZombieShieldGate/20261202T010630-loader-fabric-screen-admission-7i16avwa/result.json",
+      "assertion": [
+        "fabric_screen_service_admitted",
+        "grounded",
+        "in_play"
+      ]
+    }
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/LoaderZombieShieldCore/.analysis/LoaderZombieShieldGate/20261202T010630-loader-fabric-screen-admission-7i16avwa/result.json",
+    "tree_head": "2feed3a3172750eb4a14de387bbc254d5d36a8c3",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "8763829785ce5f03ba716d58b02ed9dfada5df4b0190ff34cfd151b3990e8785",
+    "covers": [
+      "harness:loader-live:loader-fabric-screen-admission"
+    ],
+    "profile": "loader-live",
+    "loader_head": "36c8d22d7b99fec39129e0efaf4e8beff9bf0ef0",
+    "graphical_assertions": {
+      "harness:loader-live:loader-fabric-screen-admission": [
+        "fabric_screen_service_admitted",
+        "grounded",
+        "in_play"
+      ]
+    }
+  },
+  "graphical_assertions": {
+    "harness:loader-live:loader-fabric-screen-admission": [
+      "fabric_screen_service_admitted",
+      "grounded",
+      "in_play"
+    ]
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/LoaderZombieShieldCore/.analysis/validation/20261202T010753-ledger-promote-x4x4v_8j"
+}
