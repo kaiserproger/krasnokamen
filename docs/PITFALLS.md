@@ -250,6 +250,8 @@ worktree paths in every command and file tool. Check: `git -C <main> status`
 shows none of your files; to investigate, look for successful relative edits in
 the agent transcript ([creating a worktree](development/worktrees-and-integration.md#creating-a-worktree)).
 
+**A path-derived work root broke linked worktrees.** Replacing the hardcoded owner-host root with `Path(__file__).resolve().parents[3]` worked from Main but resolved a linked checkout to `<runtime>/wt`, so `check_host()` looked for `<runtime>/wt/solaris` and a promotion had to be cancelled (2026-12-02). Derive the shared root from `git rev-parse --path-format=absolute --git-common-dir`: its parent is the core checkout for both Main and linked worktrees. Check: `tools.dev.test_wtlib` creates a real temporary Git worktree, imports the helper from both checkouts and calls `check_host()`; also run the check in the actual linked promotion worktree.
+
 **Directories were deleted by age, and some were not caches.** A cleanup
 (2026-11-16) removed 54 directories under `targets/` because they were idle for
 two hours and not on the keep list; they included fixture inputs that are now
