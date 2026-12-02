@@ -13,6 +13,7 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
+from . import client_build
 from .ledger_base_fixed import BASE_FIXED
 from tools.dev.wtlib import PINS
 from .runtime import REPO_ROOT
@@ -127,6 +128,21 @@ def _promotion_errors(ident, bug):
     # A receipt without `control` is the ordinary reversed-fix-hunk promotion; only a test-only row
     # may carry `test_hunks`, and its control must be the defect patch the row recorded.
     control = receipt.get('control', 'reversed_fix_hunks')
+    if client_build.has_ref(bug):
+        ref = bug['regression'][0]
+        negative, restored, runtime = (receipt.get(key) for key in ('negative_control', 'restored', 'client_receipt'))
+        red = negative.get(ref) if isinstance(negative, dict) else None
+        green = restored.get(ref) if isinstance(restored, dict) else None
+        assertions = bug.get('proving_assertions')
+        if (control != client_build.CONTROL
+                or not all(isinstance(item, dict) for item in (red, green, runtime, assertions))
+                or red.get('state') != 'red' or red.get('diagnostic') != assertions.get(ref)
+                or green.get('state') != 'green' or not runtime.get('path') or not runtime.get('gates')
+                or not runtime.get('artifacts') or not runtime.get('duration_seconds')
+                or 'connection' not in runtime):
+            return [f'{ident}: client-build promotion must record the proving diagnostic, green pin and runtime proof']
+    elif control == client_build.CONTROL:
+        return [f'{ident}: client_build_reversal requires a client-build ref']
     client_test = isinstance(fix_commit, str) and fix_commit.startswith('client-test:')
     if client_test:
         if control != 'client_test_reversal':
@@ -706,6 +722,9 @@ def _parse_ref(ref):
     if (len(parts) == 3 and parts[0] == 'client'
             and re.fullmatch(r'[A-Za-z0-9_-]+', parts[1]) and re.fullmatch(r'[A-Za-z0-9_:]+', parts[2])):
         return tuple(parts)
+    if ref.startswith(client_build.PREFIX):
+        client_build.check_spec(ref)
+        return tuple(parts)
     # A strict client-repository gate (a whole-repository lint command) is registered beside the
     # rows in tools/harness/client_gates.py: `client-gate:<id>`. It runs in the client checkout and
     # is a client-tier ref (regressions --include-regression-client), never part of the default L2.
@@ -772,6 +791,7 @@ def run(ctx, *, cargo_junit: Path | None = None):
     python_refs = defaultdict(set)
     client_tests = defaultdict(set)
     client_gates = defaultdict(set)
+    client_builds = defaultdict(set)
     loader_tests = defaultdict(set)
     loader_gradle = defaultdict(set)
     errors = []
@@ -846,6 +866,9 @@ def run(ctx, *, cargo_junit: Path | None = None):
         if not isinstance(refs, list) or any(not isinstance(ref, str) for ref in refs):
             errors.append(f'{ident}: regression must be a list of check refs')
             continue
+        build_error = client_build.row_error(bug)
+        if build_error:
+            errors.append(f'{ident}: {build_error}')
         script_error = _script_proof_error(bug, require_checks=bug.get('status') == 'fixed')
         if script_error:
             errors.append(f'{ident}: {script_error}')
@@ -869,13 +892,15 @@ def run(ctx, *, cargo_junit: Path | None = None):
                 client_tests[(first, second)].add(ident)
             elif kind == 'client-gate':
                 client_gates[first].add(ident)
+            elif kind == 'client-build':
+                client_builds[ref].add(ident)
             elif kind == 'loader':
                 location, _, selector = second.partition(':')
                 (loader_tests if first == 'python' else loader_gradle)[(location, selector)].add(ident)
             else:
                 clients[ref].add(ident)
         if (bug.get('status') == 'fixed' and needs_real_client(bug)
-                and not any(is_graphical_ref(ref) for ref in refs)):
+                and not any(is_graphical_ref(ref) for ref in refs) and not client_build.has_ref(bug)):
             if str(bug.get('fix_commit', '')).startswith('client-test:'):
                 if not isinstance(bug.get('client_test_reason'), str) or len(bug['client_test_reason'].strip()) < 20:
                     errors.append(f'{ident}: a client-test:<sha> fix registers no graphical ref, so it needs '
@@ -919,6 +944,7 @@ def run(ctx, *, cargo_junit: Path | None = None):
     failures = []
     for refs, execute in ((python_refs, ledger_tool._run_python),
                           (client_tests if ctx.include_regression_client else {}, ledger_tool._run_client),
+                          (client_builds if ctx.include_regression_client else {}, ledger_tool._run_client_builds),
                           (loader_tests if ctx.include_regression_client else {}, ledger_tool._run_loader),
                           (loader_gradle if ctx.include_regression_client else {}, ledger_tool._run_loader_gradle)):
         if refs:

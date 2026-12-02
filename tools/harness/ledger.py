@@ -22,6 +22,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -30,7 +31,7 @@ import threading
 import time
 import tomllib
 
-from . import regressions
+from . import client_build, regressions
 from .quirk_parity import guard as oracle_guard
 from .runtime import REPO_ROOT, main_checkout, sibling_root
 
@@ -615,7 +616,7 @@ _GATE_DIAGNOSTIC = re.compile(
     r'\s*-->\s+(?P<file>[^\s:]+):(?P<line>\d+):(?P<column>\d+)')
 
 
-def _gate_diagnostic(text, repo):
+def _gate_diagnostic(text, repo, *, errors_only=False):
     """The first workspace-source diagnostic (message and location) a gate log carries, else None.
 
     Only a lint in the checkout's own source counts: clippy/rustc print `error: <lint> ...` (or
@@ -624,6 +625,8 @@ def _gate_diagnostic(text, repo):
     and a cargo-level failure (`error: could not compile`, a download error) has no location block, so
     neither is evidence about this row."""
     for match in _GATE_DIAGNOSTIC.finditer(text):
+        if errors_only and not match[1].startswith('error'):
+            continue
         path = Path(match.group('file'))
         if not path.is_absolute():
             path = Path(repo) / path
@@ -691,6 +694,29 @@ def _run_client_gates(ctx, gates, root, repo=None, pinned=True):
         else:
             results[gate] = (UNRUNNABLE, f'{description} did not reach the compiler with a diagnostic '
                                          '(see log)', None)
+    return results
+
+
+def _run_client_builds(ctx, refs, root):
+    """Run registered Cargo checks without requiring a server or a graphical client."""
+    repo = client_repo(root)
+    results = {}
+    for ref in sorted(refs):
+        if not (repo / 'Cargo.toml').is_file():
+            results[ref] = (UNRUNNABLE, f'no client Cargo checkout at {repo} (set KRASNOKAMEN_CLIENT_ROOT)', None)
+            continue
+        argv = client_build.check_command(*client_build.check_spec(ref))
+        build_argv, env = regressions.tree_build_command(repo, argv)
+        env['CARGO_TERM_COLOR'] = 'never'
+        ok, text = _exec(ctx, build_argv, 'client-build', repo, env)
+        if ok:
+            results[ref] = (GREEN, '', None)
+            continue
+        diagnostic = _gate_diagnostic(text, repo, errors_only=True)
+        if diagnostic:
+            results[ref] = (RED, f"{diagnostic['message']} ({diagnostic['file']}:{diagnostic['line']})", diagnostic)
+        else:
+            results[ref] = (UNRUNNABLE, f'{shlex.join(argv)} failed without a workspace compiler error (see log)', None)
     return results
 
 
@@ -925,6 +951,7 @@ def run_refs(ctx, refs, tree, client):
     without a negative verdict is unrunnable: it is not evidence about the check."""
     out, cargo, harness, python, client_tests, client_gate_ids = {}, set(), [], set(), set(), set()
     loader_python, loader_gradle = set(), set()
+    client_builds = set()
     for ref in refs:
         try:
             kind, first, second = regressions._parse_ref(ref)
@@ -939,6 +966,11 @@ def run_refs(ctx, refs, tree, client):
             client_tests.add((first, second))
         elif kind == 'client-gate':
             client_gate_ids.add(first)
+        elif kind == 'client-build':
+            if client:
+                client_builds.add(ref)
+            else:
+                out[ref] = {'state': NEEDS_CLIENT, 'detail': 'client build check; pass --client to run it'}
         elif kind == 'loader':
             (loader_python if first == 'python' else loader_gradle).add(ref)
         elif client:
@@ -982,6 +1014,10 @@ def run_refs(ctx, refs, tree, client):
                 assertion = entry[2] if len(entry) > 2 else None
                 out[f'{CLIENT_GATE_PREFIX}{gate}'] = {'state': entry[0], 'detail': entry[1],
                                                       **({'assertion': assertion} if assertion else {})}
+        if client_builds:
+            for ref, (state, detail, diagnostic) in _run_client_builds(ctx, client_builds, tree).items():
+                out[ref] = {'state': state, 'detail': detail,
+                            **({'assertion': diagnostic} if diagnostic else {})}
     return out
 
 
@@ -2294,18 +2330,20 @@ def check_client_restore_receipt(root, receipt_path, graphical_refs, fix_full, t
             'tree_dirty': bool(recorded.get('dirty')), 'tree_sha256': recorded['sha256']}
 
 
+def _verbatim_patch_id(repo, patch):
+    if not patch:
+        return None
+    code, output = _git(repo, 'patch-id', '--verbatim', stdin=patch.encode(errors='surrogateescape'), check=False)
+    return output.split()[0] if code == 0 and output.split() else None
+
+
 def _check_client_control_delta(root, control_head, restore_head, fix_full):
     """Require the control-to-restore production patch to be exactly the fix's production patch."""
     repo = client_repo(root)
     fix_patch, fix_paths, _ = non_test_patch(repo, fix_full)
     _, delta = _git(repo, 'diff', '--no-renames', '--no-color', control_head, restore_head)
     actual, actual_paths, _ = _split_non_test(delta, lambda path: _git(repo, 'show', f'{restore_head}:{path}')[1])
-    def patch_id(patch):
-        if not patch:
-            return None
-        code, output = _git(repo, 'patch-id', '--verbatim', stdin=patch.encode(errors='surrogateescape'), check=False)
-        return output.split()[0] if code == 0 and output.split() else None
-    expected_id, actual_id = patch_id(fix_patch), patch_id(actual)
+    expected_id, actual_id = (_verbatim_patch_id(repo, patch) for patch in (fix_patch, actual))
     if expected_id is None or expected_id != actual_id:
         extra = sorted(set(actual_paths) - set(fix_paths))
         changed = sorted(set(actual_paths) | set(fix_paths))
@@ -2342,6 +2380,28 @@ def _record_promotion(root, ident, receipt):
     except Exception:
         path.write_text(original, encoding='utf-8')
         raise
+
+
+def _promote_client_build(ident, *, row, fix, root, tree_now, dry_run, ctx, client_receipt):
+    ref, = row['regression']
+    regressions._parse_ref(ref)
+    if not client_receipt:
+        raise Refused(f'{ident}: client-build needs --client-receipt with a retained compile and runtime result')
+    fix_full = client_fix_commit(fix, root)
+    control, restored, runtime = client_build.verify(root, tree_now, row, fix_full, Path(client_receipt).resolve())
+    _require_candidate_frozen(ident, root, tree_now)
+    receipt = {
+        'id': ident, 'verdict': 'promoted', 'fix_commit': fix, 'fix_commit_full': fix_full,
+        'promoted_at': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'),
+        'tree_head': tree_now['head'], 'tree_dirty': tree_now['dirty'], 'tree_sha256': tree_now['sha256'],
+        'client_fix': True, 'control_tree': 'client', 'control': client_build.CONTROL,
+        'negative_control': {ref: control}, 'restored': {ref: restored}, 'client_receipt': runtime,
+        'artifact_dir': str(ctx.artifact_dir),
+    }
+    (ctx.artifact_dir / 'promote.json').write_text(json.dumps(receipt, indent=2) + '\n')
+    if not dry_run:
+        _record_promotion(root, ident, receipt)
+    return receipt
 
 
 def _promote_client_fix(ident, *, row, fix, root, tree_now, dry_run, ctx, client_receipt, client_control_receipt, runner):
@@ -3035,6 +3095,14 @@ def promote(ident, *, root=REPO_ROOT, client_receipt=None, client_control_receip
     if fix.startswith('client:') and row.get('test_only_fix') is True:
         raise Refused(f'{ident}: test_only_fix is for a committed core test fix; a client:<sha> fix is proved '
                       'by real-client receipts, never by a reversed test oracle')
+    build_error = client_build.row_error(row)
+    if build_error:
+        raise Refused(f'{ident}: {build_error}')
+    if client_build.has_ref(row):
+        if client_control_receipt or fix_patch:
+            raise Refused(f'{ident}: the client-build control is carried in --client-receipt')
+        return _promote_client_build(ident, row=row, fix=fix, root=root, tree_now=tree_now, dry_run=dry_run,
+                                     ctx=ctx, client_receipt=client_receipt)
     if fix.startswith(LOADER_FIX_PREFIX):
         if row.get('test_only_fix') is True:
             raise Refused(f'{ident}: test_only_fix is for a committed core test oracle, not a loader fix')
@@ -3492,11 +3560,12 @@ def main(argv):
     probe_parser = sub.add_parser('probe', help='run rows\' registered checks on this tree; print one line per row')
     probe_parser.add_argument('ids', nargs='*')
     probe_parser.add_argument('--open', action='store_true', help='every open row')
-    probe_parser.add_argument('--client', action='store_true', help='also run real-client refs (default: needs-real-client)')
+    probe_parser.add_argument('--client', action='store_true', help='also run graphical and client-build refs')
     probe_parser.add_argument('--out', type=Path, default=None, help='write the full result as JSON (valid YAML) here')
     promote_parser = sub.add_parser('promote', help='the only way a row becomes fixed')
     promote_parser.add_argument('id')
-    promote_parser.add_argument('--client-receipt', type=Path, default=None, help='passed real-client result.json from a tree containing fix_commit')
+    promote_parser.add_argument('--client-receipt', type=Path, default=None,
+                                help='passed graphical result.json, or retained compile and runtime result for client-build')
     promote_parser.add_argument('--client-control-receipt', type=Path, default=None,
                                 help='negative control for fix_commit client:<sha>: a real-client result.json of the pre-fix client with the row\'s ref red')
     promote_parser.add_argument('--fix-patch', type=Path, default=None,

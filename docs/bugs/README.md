@@ -557,6 +557,33 @@ first row promoted this way. A bulk commit whose hunks straddle a `#[cfg(test)]`
 split, so such a row names the latest lint-fix commit that reverses cleanly as its pair and says so in
 `repro_check`.
 
+### Client compile failures (`client-build:<target>:<package>:<selector>`)
+
+For a client row whose original `source` repro is a compile failure, the
+reversed build cannot produce a client that can run a graphical check. Register
+one `client-build:<target>:<package>:lib` or `client-build:<target>:<package>:bin=<name>`
+ref and name its compiler error and `(file:line)` in `proving_assertions`.
+Keep `fix_commit = "client:<sha>"`. `ledger probe --client` and
+`regressions --include-regression-client` run that Cargo check on the client
+checkout; default L2 does not need the cross-target toolchain.
+Pass the retained `runtime-result.yaml` with `--client-receipt` and point
+`KRASNOKAMEN_CLIENT_BINARY` and `KRASNOKAMEN_SERVER_BINARY` at the clean pins
+from that run. The receipt points to the reversal patch, its checkout metadata
+(`wt.json`), the target-specific check log and exit, the green release build
+log, and the recorded runtime gates. Supply the captured `actions.jsonl` and
+the package, PNG screenshots and server logs that the receipt cites.
+
+Promotion checks that the reversal differs only by the fix's production patch,
+that the error comes from a reversed line, and that the green release pin
+built the same target and package. The packaged executable must hash to the
+pin. Promotion matches the recorded launch, decoded PNGs and server events
+to the fixed-client run, including a Play session and clean disconnect. For this
+build-only defect the server is a fixture: its pinned revision may be an
+ancestor of the promoted core revision, not evidence that the new core was
+tested. The check consumes the retained evidence without repeating the build
+or runtime run. Ordinary client behaviour rows still need their graphical
+red/green pair.
+
 ### Loader fixes (`loader:<sha>`)
 
 The Loader (`../solaris-loader`, `KRASNOKAMEN_LOADER_ROOT`) is its own repository with its own python
