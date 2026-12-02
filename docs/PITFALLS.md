@@ -194,8 +194,11 @@ known citation) and see the check fail.
 "96/96 green" for a driver that number never described and an 8/8 helper count
 for the failed script, both passed along from other agents' reports. Never
 forward an agent's or advisor's claim as fact: read the receipt or the
-`file:line` yourself. Check: every number in a report names the receipt it
-came from.
+`file:line` yourself. A 2026-12-02 queue report also counted blockers on
+`ledger list`'s area column and announced zero despite four open blockers; its
+columns are id, area, status, severity, so an open-blocker count filters `$3 ==
+"open" && $4 == "blocker"` and lists the matching ids. Check: every number in
+a report names the receipt it came from.
 
 **Release notes claimed more than the receipts showed.** RC4's Windows note
 rested on three runs of which only two used fresh profiles, and three of the four
