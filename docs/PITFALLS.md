@@ -11,6 +11,8 @@ in [RULES.md](RULES.md).
 **A lane's "N tests passed" did not include the Rust lib tests, and the squash-land broke the build.**
 The native-health lane reported "31 unit tests passed" and asked Main to squash-land its tree; those were the Python harness tests, while the Rust lib tests did not compile — a new `tick_health` field on `TickChannels` was never added to the crash-test initializer (E0063), and it is `#[cfg(unix)]`-only so the bare initializer would also break Windows. Main's `cargo test -p mc-core --lib` caught it after the squash. A reported test count is not a compile proof for the whole tree: before landing a core change, build the Rust lib tests on the landing tree, and when a struct gains a field check every initializer plus its `cfg` gates (a Linux build cannot catch a Windows-only break).
 
+A wrong module-path filter produced two `running 0 tests` passes during the 2026-12-02 test-only integrations; compilation succeeded, but neither named test ran. Treat a zero-test filtered run as no test evidence: list the matching tests, use the actual module path, and require a positive executed-test count. Check: the log names the intended test and reports at least one passed, not merely exit status 0.
+
 **A fix patch's "before" side was invented, so its control proved nothing.**
 In the D123 promotions (2026-11-24) several stored patches carried a synthetic
 a/-side: a stub written for the control instead of the real pre-fix code, and
