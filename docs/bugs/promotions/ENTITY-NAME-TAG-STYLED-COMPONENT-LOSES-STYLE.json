@@ -1,0 +1,59 @@
+{
+  "id": "ENTITY-NAME-TAG-STYLED-COMPONENT-LOSES-STYLE",
+  "verdict": "promoted",
+  "fix_commit": "patch:4ba2195aca372d3a97354d63d9a666ea25a23cb55c326de202e376d3b117cd15",
+  "fix_commit_full": "patch:4ba2195aca372d3a97354d63d9a666ea25a23cb55c326de202e376d3b117cd15",
+  "promoted_at": "2026-12-03T00:15:23+00:00",
+  "tree_head": "c5bad76e5b5e6d850554103d0e43a2b830c1754b",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "dc84670c4b8b29bfc04aad17145049aad63bf38e905df55eb63e040f14ad6eea",
+  "control_tree_head": "c5bad76e5b5e6d850554103d0e43a2b830c1754b",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "4ba2195aca372d3a97354d63d9a666ea25a23cb55c326de202e376d3b117cd15",
+  "reversed_files": [
+    "crates/mc-core/src/leash.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:leash::tests::a_styled_name_tag_keeps_its_style_on_the_named_entity": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/leash_tests.rs",
+        "line": 212,
+        "error": "panic",
+        "class": "assertion"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:leash::tests::a_styled_name_tag_keeps_its_style_on_the_named_entity": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11154,
+      "after": 11154,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/StyledTagGO/.analysis/validation/20261202T231253-ledger-promote-24w3wphe"
+}

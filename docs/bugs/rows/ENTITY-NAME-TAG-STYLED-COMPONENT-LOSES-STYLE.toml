@@ -4,7 +4,7 @@ title = "A name tag whose custom name is a styled text component gives the entit
 area = "gameplay"
 repro = "cargo"
 severity = "minor"
-status = "open"
+status = "fixed"
 source = """The item retained the component, but use-on-entity (crates/mc-core/src/leash.rs:52)
 copied only the ItemStack's text projection (crates/mc-data/src/item_nbt.rs:226). The entity
 checkpoint stored a literal string (crates/mc-core/src/core/capture.rs:550); armor stand drops
@@ -18,3 +18,4 @@ repro_check = """Apply a name tag carrying {text:"Bessie",color:"red"} to a cow.
 The old action names the cow but loses the color ("the tag's style reaches the entity", exit 101).
 The registered check passes with the full component in the live entity and its checkpoint.
 See receipts/StyledNames/LEDGER.md."""
+promotion = "docs/bugs/promotions/ENTITY-NAME-TAG-STYLED-COMPONENT-LOSES-STYLE.json"
