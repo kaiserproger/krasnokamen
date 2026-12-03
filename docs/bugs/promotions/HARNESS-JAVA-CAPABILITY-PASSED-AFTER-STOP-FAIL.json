@@ -1,0 +1,56 @@
+{
+  "id": "HARNESS-JAVA-CAPABILITY-PASSED-AFTER-STOP-FAIL",
+  "verdict": "promoted",
+  "fix_commit": "patch:c009af98aea195dceb575d656f1a17e85c71227cdd1620d13a1cc8f05f256600",
+  "fix_commit_full": "patch:c009af98aea195dceb575d656f1a17e85c71227cdd1620d13a1cc8f05f256600",
+  "promoted_at": "2026-12-03T04:41:53+00:00",
+  "tree_head": "5975ab36e290dbfc2673b9f473742983232092f0",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "3ebebe9da30ea1bdd721d8f204e8a908c1c8b8da7f1df749d1fc0250f240f2d5",
+  "control_tree_head": "5975ab36e290dbfc2673b9f473742983232092f0",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "c009af98aea195dceb575d656f1a17e85c71227cdd1620d13a1cc8f05f256600",
+  "reversed_files": [
+    "tools/harness/backends/java_matrix.py"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "python:tools.harness.test_java_clients:JavaClientsTests.test_capability_teardown_failure_clears_passed": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p2-candidate/tools/harness/test_java_clients.py",
+        "line": 232,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.harness.test_java_clients:JavaClientsTests.test_capability_teardown_failure_clears_passed": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19776,
+      "after": 19776,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainPureTargetIntegration/.analysis/validation/20261203T042103-ledger-promote-mcrzecty"
+}
