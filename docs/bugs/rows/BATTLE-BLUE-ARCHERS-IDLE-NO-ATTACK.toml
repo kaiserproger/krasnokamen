@@ -8,7 +8,6 @@ source = "Owner-confirmed second case in the 2026-12-03 experimental Horizon mir
 repro = "manual"
 regression = [
   "cargo:mc-core:battle::weapons::tests::spent_archers_draw_swords_and_advance_only_after_the_regiment_runs_dry",
-  "cargo:mc-core:battle::weapons::tests::spent_archers_ignore_wounded_or_routing_bows_but_do_not_convert_a_mixed_hold",
   "cargo:mc-core:battle::weapons::tests::spent_archers_hold_when_combat_wounds_the_last_fighter_after_roster_sampling",
 ]
 failing_first = "reported"
