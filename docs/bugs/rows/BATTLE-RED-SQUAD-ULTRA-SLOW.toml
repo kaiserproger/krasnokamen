@@ -1,0 +1,11 @@
+[[bug]]
+id = "BATTLE-RED-SQUAD-ULTRA-SLOW"
+title = "One red squad moved ultra-slowly in the owner's live mirror battle"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "Owner feedback after the 2026-12-03 experimental Horizon mirror live battle: one separate red squad moved ultra-slowly while the owner checked the surcoat team colours. The same take had high host load before heavy agent jobs were paused, so host starvation and product movement are not yet separated."
+repro = "manual"
+regression = []
+failing_first = "reported"
+repro_check = "10919 is investigating the retained OwnerSurcoatBattle/Client/Warmup run read-only. Establish the roster/regiment identity, simulated-tick span and actual displacement before naming a cause; compare host load and other red squads in the same window. Do not modify or stop the owner processes, infer a product fix from the observation alone, or resume heavy agent work before the owner releases the pause."

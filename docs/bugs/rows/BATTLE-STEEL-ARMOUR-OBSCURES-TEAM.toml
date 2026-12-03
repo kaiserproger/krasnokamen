@@ -18,4 +18,5 @@ Red and blue iron, chainmail and Holy chest tabards were readable in 12/12 match
 Chest tabards were the reliable team cue; some blue helmets still showed red crests or trim, and shield-face colors were not verified.
 These were agent-run matched poses before combat, not owner-played, stock-client or official-release acceptance.
 The row stays open pending owner-path acceptance in the ordinary live battle view.""",
+    "2026-12-03 owner live experimental mirror battle: team colours were generally readable, but the hand/armour overlay partly covered textures in places. This is not stock/official-client acceptance and does not close or promote the row. In the same take the owner separately saw one red squad moving ultra-slowly; that movement report is tracked independently while load and entity motion are investigated read-only.",
 ]
