@@ -19,6 +19,7 @@ import struct
 import subprocess
 import sys
 import time
+from types import SimpleNamespace
 import uuid
 import zipfile
 
@@ -35,6 +36,19 @@ NUMBER = r'[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?'
 COMBAT_PHASES = ('pack', 'pack-timeout', 'stab', 'archer', 'cavalry', 'wal')
 PACK_HOLD_SECONDS = 12
 SERVER_ERROR = re.compile(r'Battle error:|Unknown command|Found no elements matching|No entity was found')
+OWNER_SCENES = {
+    'owner-battle-pack-timeout': 'required_pack_survives_slow_download',
+    'owner-battle-surcoats': 'standard_composite_chest_accent',
+    'owner-battle-archer': 'spent_archers_advance',
+    'owner-battle-cavalry': 'rallied_cavalry_advances',
+}
+SURCOAT_PREIMAGE_REVISION = 'a74d19ec3ff26bbc6c7a40ff4b515a84a513dad4'
+OWNER_INPUTS = (
+    'SERVER_BINARY', 'HORIZON_CLIENT', 'HORIZON_CTL', 'CLIENT_ASSET_ROOT', 'RESOURCE_ROOT',
+    'WORLD_SOURCE', 'VANILLA_DATA', 'HORIZON_PREIMAGE', 'ARCHER_PREIMAGE', 'CAVALRY_PREIMAGE',
+    'BATTLE_STATE_DECODER', 'STOPPED_BATTLE_SOURCE', 'STOPPED_BATTLE_NOTE', 'WAL_CENSUS',
+    'PACK_PREIMAGE', 'SURCOAT_PREIMAGE',
+)
 
 
 def require(condition, message):
@@ -65,7 +79,7 @@ def load_scene(path):
     require(b.keys() == {'wall_seconds', 'grounding_server_ticks', 'stab_battle_ticks', 'archer_battle_ticks',
                          'cavalry_battle_ticks', 'wal_warmup_ticks', 'wal_measured_ticks'} and
             all(type(n) is int and 0 < n <= 2400 for n in b.values()) and
-            b['stab_battle_ticks'] > 130 and b['archer_battle_ticks'] > 80 and
+            b['stab_battle_ticks'] >= 157 and b['archer_battle_ticks'] > 90 and
             (b['wal_warmup_ticks'], b['wal_measured_ticks']) == (200, 200), 'invalid scene budgets')
     return scene
 
@@ -194,7 +208,9 @@ class Horizon:
         with log.open('x') as out:
             self.process = subprocess.Popen(args, cwd=self.game, env=self.env, stdout=out,
                                             stderr=subprocess.STDOUT, start_new_session=True)
-        self.evidence = leg.result.setdefault('clients', {})[role] = {'argv': args, 'pid': self.process.pid}
+        self.evidence = leg.result.setdefault('clients', {})[role] = {
+            'argv': args, 'pid': self.process.pid, 'cwd': str(self.game), 'log': str(log),
+        }
         stack.callback(self.stop)
         runtime._wait_for_file(Path(self.socket), leg.run.remaining(100), self.process)
         self.ctl('hello')
@@ -213,11 +229,7 @@ class Horizon:
             print(json.dumps({'argv': argv, 'start_monotonic_ns': started, 'end_monotonic_ns': time.monotonic_ns(),
                               'exit': result.returncode, 'stdout': result.stdout, 'stderr': result.stderr}), file=trace)
         value = json.loads(result.stdout)
-        studio_status = (args == ('studio', 'record', 'status') and isinstance(value, dict) and
-                         value.get('ok') is True and value.get('error') is None and
-                         isinstance(value.get('active'), bool))
-        require(result.returncode == 0 or studio_status,
-                f'{self.name} {args}: {result.stderr or result.stdout}')
+        require(result.returncode == 0, f'{self.name} {args}: {result.stderr or result.stdout}')
         require(isinstance(value, dict) and value.get('error') is None, f'{self.name} {args}: {value}')
         return value
 
@@ -292,7 +304,7 @@ class Horizon:
 
 
 class Leg:
-    def __init__(self, run, root, world, result, stack, server, *, stopped, recorders=()):
+    def __init__(self, run, root, world, result, stack, server, *, stopped):
         self.run, self.scene, self.root, self.result = run, run.scene, root, result
         self.stopped = stopped
         root.mkdir()
@@ -333,11 +345,9 @@ checkpoint_every_ticks = 1000000
 url = {quote(run.pack.url)}
 sha1 = {quote(run.pack.sha1)}
 required = true
-[recorder]
-players = {quote(list(recorders))}
 ''')
         argv = [str(server), '--config', str(cfg), '--start-frozen']
-        result['server'] = {'argv': argv, 'sha256': digest(server), 'config_sha256': digest(cfg)}
+        result['server'] = {'argv': argv, 'cwd': str(root), 'sha256': digest(server), 'config_sha256': digest(cfg)}
         check_disk(root)
         self.process = runtime.start_server(argv, cwd=root, env=env, stdin=subprocess.PIPE,
                                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -458,8 +468,36 @@ players = {quote(list(recorders))}
             camera.ctl('wait', min(10, ticks - delta))
 
 
-def capture_surcoats(leg, camera, roster):
+def chest_pixels(path, side):
+    from PIL import Image
+
+    # The center ray is the UUID-matched chest. Sample a narrow torso strip
+    # below it; do not count the helmet, weapon tip or background colors.
+    with Image.open(path) as source:
+        w, h = source.size
+        box = (w // 2 - round(h * 30 / 1080), h // 2 - round(h * 5 / 1080),
+               w // 2 + round(h * 30 / 1080), h // 2 + round(h * 52 / 1080))
+        crop = source.crop(box).convert('RGB')
+    accent = neutral = 0
+    for y in range(crop.height):
+        for x in range(crop.width):
+            r, g, b = crop.getpixel((x, y))
+            if side == 'red':
+                accent += r - max(g, b) > 23 and r > 1.36 * g and r > 1.32 * b
+            else:
+                accent += b - max(r, g) > 18 and b > 1.29 * r and b > 1.30 * g
+            neutral += min(r, g, b) >= 35 and max(r, g, b) - min(r, g, b) <= 26
+    area = crop.width * crop.height
+    return {'box': box, 'faction_fraction': accent / area, 'neutral_fraction': neutral / area}
+
+
+def capture_surcoats(leg, camera, roster, *, visual=False, historical=False):
     captures = leg.result['pairs'] = {}
+    if visual:
+        leg.result['chest_pixel_rule'] = {
+            'composite_min_faction_fraction': {'front': .075, 'rear': .40},
+            'legacy_max_faction_fraction': .035, 'legacy_min_rear_neutral_fraction': .45,
+        }
     for side, row in leg.scene['formation'].items():
         faction, z, heading = row['faction'], row['front_z'], row['heading']
         for base, flank in leg.scene['surcoat_flanks'].items():
@@ -477,12 +515,17 @@ def capture_surcoats(leg, camera, roster):
                 if identity not in roster:
                     continue
                 chest = leg.data(identity, 'equipment.chest', optional=True)
-                if chest is None or f'"{asset}"' not in chest:
+                old_asset = f'{NS}:holy' if base == 'holy' else f'minecraft:{base}'
+                legacy = (visual and chest is not None and '"minecraft:custom_data"' in chest and
+                          f'"{NS}:surcoat"' in chest and f'"{NS}:{side}_surcoat"' in chest and
+                          f'asset_id: "{old_asset}"' in chest)
+                if not legacy and (historical or chest is None or f'"{asset}"' not in chest):
                     continue
                 carrier = 'chainmail' if base == 'chainmail' else 'iron'
-                require(re.search(rf'"minecraft:equippable":\s*\{{[^}}]*asset_id: "{asset}"[^}}]*slot: "chest"', chest)
-                        and re.search(rf'\bcount: 1\b.*\bid: "minecraft:{carrier}_chestplate"', chest)
-                        and 'custom_data' not in chest, f'{identity}: nonstandard chest stack: {chest}')
+                standard = re.search(rf'"minecraft:equippable":\s*\{{[^}}]*asset_id: "{asset}"[^}}]*slot: "chest"', chest)
+                require((legacy or standard and 'custom_data' not in chest) and
+                        re.search(rf'\bcount: 1\b.*\bid: "minecraft:{carrier}_chestplate"', chest),
+                        f'{identity}: unexpected chest stack: {chest}')
                 require(int(leg.data(identity, '"krasnokamen:Faction"')) == faction, f'{identity}: faction mismatch')
                 pos = tuple(map(float, re.findall(NUMBER, leg.data(identity, 'Pos'))))
                 require(math.dist(pos, entity['pos']) < .12, f'{identity}: server/client position mismatch')
@@ -502,15 +545,33 @@ def capture_surcoats(leg, camera, roster):
                             break
                         views[label] = {'pose': state['player'], 'ray': ray,
                                         **camera.shot(leg.root / f'{key}-{label}.png')}
+                        if visual:
+                            views[label]['pixels'] = chest_pixels(leg.root / f'{key}-{label}.png', side)
                     if len(views) == 2:
-                        captures[key] = {'uuid': identity, 'entity_id': entity['id'], 'faction': faction,
-                                         'position': pos, 'rotation': [yaw, pitch], 'chest': chest, 'views': views}
+                        pair = {'uuid': identity, 'entity_id': entity['id'], 'faction': faction,
+                                'position': pos, 'rotation': [yaw, pitch], 'chest': chest, 'views': views}
+                        if visual:
+                            front, rear = (views[label]['pixels'] for label in ('front', 'rear'))
+                            samples = leg.result.setdefault('pixel_samples', [])
+                            samples.append({'case': key, 'uuid': identity, 'legacy': bool(legacy),
+                                            'front': front, 'rear': rear})
+                            if legacy:
+                                # The rear must actually show the armor, not an occluding shield.
+                                if (max(front['faction_fraction'], rear['faction_fraction']) <= .035 and
+                                        rear['neutral_fraction'] >= .45):
+                                    leg.result['legacy_no_accent'] = {'case': key, **pair}
+                                    return False
+                                continue
+                            if front['faction_fraction'] < .075 or rear['faction_fraction'] < .40:
+                                continue
+                        captures[key] = pair
                         write_json(leg.root / 'evidence.json', leg.result)
                         break
                 if key in captures:
                     break
     require(len(captures) == 6 and len({pair['uuid'] for pair in captures.values()}) == 6,
             f'expected six distinct matched actual roster UUIDs; captured {sorted(captures)}')
+    return True
 
 
 def check_disk(root):
@@ -519,14 +580,22 @@ def check_disk(root):
 
 
 class Run:
-    def __init__(self, args, scene):
+    def __init__(self, args, scene, *, server_pin=None, timeout=None):
         self.args, self.scene = args, scene
         self.out = args.output.resolve()
         self.out.mkdir(parents=True, exist_ok=False)
-        self.deadline = time.monotonic() + scene['budgets']['wall_seconds']
+        budget = scene['budgets']['wall_seconds']
+        self.deadline = time.monotonic() + (budget if timeout is None else min(budget, timeout))
+        self.server_pin = server_pin
         self.result = {'status': 'incomplete', 'scene': scene, 'scope': 'private offscreen owner-route evidence; no FPS claim',
                        'phases': {}, 'inputs': {}}
         self.worlds, self.world_receipts = {}, {}
+        self.assertions = self.result['assertions'] = {}
+
+    def assertion(self, name, passed, detail):
+        self.assertions[name] = bool(passed)
+        if not passed:
+            raise ValueError(f'assertion failed: {name}: {detail}')
 
     def remaining(self, cap):
         seconds = min(cap, self.deadline - time.monotonic())
@@ -566,6 +635,8 @@ class Run:
         inputs = self.result['inputs']
         pins = pin_path(args.build_pins, 'BUILD_PINS')
         self.pins = json.loads(pins.read_text())
+        if self.server_pin is not None:
+            self.pins['SERVER_BINARY'] = self.server_pin
         inputs['build-pins'] = {'path': str(pins), 'sha256': digest(pins)}
         self.server = self.binary('SERVER_BINARY')
         self.client = self.binary('HORIZON_CLIENT')
@@ -591,13 +662,13 @@ class Run:
             inputs[file.name] = {'path': str(file.resolve()), 'sha256': digest(file)}
 
     @contextmanager
-    def leg(self, name, *, stopped_world=None, server=None, recorders=()):
+    def leg(self, name, *, stopped_world=None, server=None):
         root = self.out / name
         leg_result = self.result['phases'][name] = {}
         try:
             with ExitStack() as stack:
                 leg = Leg(self, root, stopped_world or self.world, leg_result, stack, server or self.server,
-                          stopped=stopped_world is not None, recorders=recorders)
+                          stopped=stopped_world is not None)
                 yield leg
             require(leg_result['server']['stop']['graceful'], f'{name}: server did not stop cleanly')
             require(all(c['stop']['graceful'] for c in leg_result.get('clients', {}).values()),
@@ -613,17 +684,26 @@ class Run:
             capture_surcoats(leg, camera, leg.stage(camera))
         return {'status': 'captured_pending_pixel_review', 'pairs': 6}
 
-    def delayed_pack_leg(self, name, server, *, expect_timeout=False):
+    def delayed_pack_leg(self, name, server, *, expect_timeout=False, detect_timeout=False):
         with self.leg(name, server=server) as leg:
             leg.terrain()
             client = leg.launch_client('horizon', 'CamSpec', self.client)
             with self.pack.delay_next_get(PACK_HOLD_SECONDS) as held:
                 try:
                     mark = client.begin_admission()
-                    if expect_timeout:
-                        error = leg.wait(r'read timed out in Configuration\b', mark, 30)
+                    play_pattern = r'Battle player online: CamSpec entity=\d+'
+                    timeout_pattern = (r'connection closed[^\n]*stage="configuration"[^\n]*'
+                                       r'name=CamSpec[^\n]*read timed out in Configuration\b')
+                    if detect_timeout:
+                        event = leg.wait(rf'(?:{timeout_pattern})|(?:{play_pattern})', mark, 60)
+                        timed_out = event.group().startswith('connection closed')
+                    else:
+                        timed_out = expect_timeout
+                        if timed_out:
+                            event = leg.wait(r'read timed out in Configuration\b', mark, 30)
+                    if timed_out:
                         observed = time.monotonic_ns()
-                        leg.result['admission'] = {'admitted_to_play': False, 'timeout_log': error.group(),
+                        leg.result['admission'] = {'admitted_to_play': False, 'timeout_log': event.group(),
                                                    'timeout_observed_monotonic_ns': observed}
                     else:
                         client.finish_admission(mark)
@@ -635,10 +715,10 @@ class Run:
                     require(response['exact_gets'] == 1 and response['response_status'] == 200 and
                             response['observed_delay_seconds'] >= PACK_HOLD_SECONDS,
                             f'expected one real GET held for at least {PACK_HOLD_SECONDS} s: {response}')
-                    if expect_timeout:
+                    if timed_out:
                         require(response['request_received_monotonic_ns'] < observed <
                                 response['response_started_monotonic_ns'] and
-                                leg.console.count(r'Battle player online: CamSpec entity=\d+', mark) == 0,
+                                leg.console.count(play_pattern, mark) == 0,
                                 'preimage did not time out during the held GET without entering Play')
                     else:
                         require(response['response_bytes_written'] == (self.out / 'battle-pack.zip').stat().st_size and
@@ -647,16 +727,118 @@ class Run:
                                 'candidate did not enter Play after a complete held canonical ZIP response')
                 finally:
                     leg.result['held_http'] = {**held.evidence(), 'canonical_zip_sha256': self.result['pack']['sha256']}
-        return leg.result['held_http']['observed_delay_seconds']
+        return leg.result['held_http']['observed_delay_seconds'], not timed_out
 
     def pack_timeout_phase(self, control):
-        observed = self.delayed_pack_leg('pack-timeout', self.server)
+        observed, _ = self.delayed_pack_leg('pack-timeout', self.server)
         result = {'status': 'passed', 'requested_delay_seconds': PACK_HOLD_SECONDS,
                   'observed_delay_seconds': observed, 'preimage': 'not supplied'}
         if control is not None:
-            elapsed = self.delayed_pack_leg('pack-timeout-preimage', control, expect_timeout=True)
+            elapsed, _ = self.delayed_pack_leg('pack-timeout-preimage', control, expect_timeout=True)
             result['preimage'] = {'timed_out_while_get_held': True, 'observed_delay_seconds': elapsed}
         return result
+
+    def surcoat_scene(self, assertion):
+        with self.leg('surcoats') as leg:
+            leg.terrain()
+            camera = leg.client('horizon', 'CamSpec', self.client)
+            standard = capture_surcoats(leg, camera, leg.stage(camera), visual=True)
+        if not standard:
+            self.assertion(assertion, False, 'legacy custom_data chest has no faction accent on matched PNGs')
+
+        control = pin_path(self.args.surcoat_preimage, 'SURCOAT_PREIMAGE')
+        manifest = control.with_name('manifest.json')
+        pin = json.loads(manifest.read_text())
+        require(pin.get('head') == SURCOAT_PREIMAGE_REVISION and pin.get('dirty') is False and
+                pin.get('repo') == 'core' and pin.get('kind') == 'server' and
+                Path(pin['binary']).resolve() == control and os.access(control, os.X_OK) and
+                pin.get('binary_sha256') == digest(control) != self.result['inputs']['SERVER_BINARY']['sha256'],
+                'SURCOAT_PREIMAGE must have a clean, distinct a74d19ec3 server manifest and matching binary')
+        self.result['inputs']['SURCOAT_PREIMAGE'] = {
+            'path': str(control), 'sha256': pin['binary_sha256'], 'revision': pin['head'], 'manifest': str(manifest),
+        }
+        with self.leg('surcoats-a74-control', server=control) as leg:
+            leg.terrain()
+            camera = leg.client('horizon', 'CamSpec', self.client)
+            legacy_missing = not capture_surcoats(leg, camera, leg.stage(camera), visual=True, historical=True)
+        require(legacy_missing, 'historical server did not reproduce the private chest path without an accent')
+        control_receipt = {
+            'status': 'failed',
+            'assertions': {assertion: False},
+            'error': f'assertion failed: {assertion}: legacy custom_data chest has no faction accent',
+            'tree': {'head': pin['head'], 'dirty': pin['dirty']},
+            'server_binary': self.result['inputs']['SURCOAT_PREIMAGE'],
+            'client_binary': self.result['inputs']['HORIZON_CLIENT'],
+            'pack_sha256': self.result['pack']['sha256'], 'evidence': 'evidence.json',
+        }
+        write_json(leg.root / 'result.json', control_receipt)
+        self.assertion(assertion, True, None)
+        return {'status': 'passed', 'pairs': 6, 'visual_control': str(leg.root / 'result.json')}
+
+
+def preflight_scene(ctx):
+    require(os.environ.get('OWNER_BATTLE_GO') == '1', 'owner battle scene requires Main GO (OWNER_BATTLE_GO=1)')
+    require(ctx.client == 'native' and ctx.windowed and ctx.plugins_dir is None,
+            'owner battle scene requires --client native --windowed and uses no plugins')
+    require(shutil.which('Xvfb'), 'Xvfb is missing for the private offscreen Horizon client')
+    check_disk(ctx.artifact_dir)
+    return frozenset({'xvfb'})
+
+
+def run_scene(ctx):
+    """Run the registered assertion on the exact ledger-selected server, never on an old substitute."""
+    from . import battle_owner_witness as witness, profiles, regressions
+
+    name = ctx.scenario_id
+    assertion = OWNER_SCENES[name]
+    server = regressions._release_server(ctx, profiles)
+    registered = ctx.client_evidence['regressions_server']
+    manifest = json.loads(Path(registered['manifest']).read_text())
+    pin = {'sha256': registered['sha256'], 'revision': registered['tree']['head'],
+           'source_sha256': manifest['inputs_sha256'], 'manifest': registered['manifest']}
+    ctx.client_evidence.update(server_binary_path=str(server), server_binary_sha256=pin['sha256'])
+    args = SimpleNamespace(**{item.lower(): os.environ.get(item) for item in OWNER_INPUTS},
+                           output=ctx.artifact_dir / 'owner-battle', scene=SCENE,
+                           build_pins=os.environ.get('BUILD_PINS'))
+    args.server_binary = str(server)
+    run = Run(args, load_scene(SCENE), server_pin=pin, timeout=ctx.timeout_seconds)
+    receipt = run.out / 'result.json'
+    report = {'id': name, 'assertions': run.assertions, 'evidence': str(receipt)}
+    ctx.failure_scenario = report
+    run.result.update(scenario_id=name, tree=registered['tree'])
+    try:
+        with ExitStack() as stack:
+            run.prepare(stack)
+            actual = run.result['inputs']['HORIZON_CLIENT']
+            ctx.client_binary = {**actual, 'head': actual['revision'], 'engine': 'Horizon'}
+            ctx.client_evidence.update(binary_path=actual['path'], binary_sha256=actual['sha256'])
+            if name == 'owner-battle-pack-timeout':
+                elapsed, survived = run.delayed_pack_leg('pack-timeout', run.server, detect_timeout=True)
+                run.assertion(assertion, survived, 'Configuration timed out during the held canonical GET')
+                verdict = {'status': 'passed', 'observed_delay_seconds': elapsed}
+            elif name == 'owner-battle-surcoats':
+                verdict = run.surcoat_scene(assertion)
+            elif name == 'owner-battle-archer':
+                verdict = witness.archer(run, assertion=assertion)
+            else:
+                verdict = witness.cavalry(run, assertion=assertion)
+        run.result['status'] = 'passed'
+        report.update(verdict)
+        return {'scenario': report}
+    except Exception as exc:
+        run.result.update(status='failed', error=str(exc))
+        raise
+    finally:
+        for phase, leg in run.result['phases'].items():
+            if 'server' in leg:
+                processes = [(leg['server'], run.out / phase / 'server.log')]
+                processes.extend((client, Path(client['log'])) for client in leg.get('clients', {}).values())
+                for record, log in processes:
+                    ctx.commands.append(record['argv'])
+                    ctx.cwds.append(record['cwd'])
+                    ctx.exits.append(record.get('stop', {}).get('exit'))
+                    ctx.logs.append(str(log))
+        write_json(receipt, run.result)
 
 
 def env_arg(parser, name, help=None):
@@ -672,9 +854,7 @@ def main():
     go.add_argument('--go', action='store_true', help='acknowledge Main GO; there is no automatic launch')
     go.add_argument('--output', type=Path, required=True, help='new retained receipt directory')
     go.add_argument('--phase', choices=COMBAT_PHASES, action='append', help='repeat to select phases; default all')
-    for name in ('SERVER_BINARY', 'HORIZON_CLIENT', 'HORIZON_CTL', 'CLIENT_ASSET_ROOT', 'RESOURCE_ROOT',
-                 'WORLD_SOURCE', 'VANILLA_DATA', 'HORIZON_PREIMAGE', 'ARCHER_PREIMAGE', 'CAVALRY_PREIMAGE',
-                 'BATTLE_STATE_DECODER', 'STOPPED_BATTLE_SOURCE', 'STOPPED_BATTLE_NOTE', 'WAL_CENSUS', 'PACK_PREIMAGE'):
+    for name in OWNER_INPUTS:
         env_arg(go, name)
     env_arg(go, 'BUILD_PINS', 'JSON by executable env name: sha256, source_sha256, revision; '
             'controls also reversal_sha256 and preimage_of_sha256 (the candidate executable SHA-256)')

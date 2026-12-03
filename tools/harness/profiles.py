@@ -53,6 +53,8 @@ class ProfileContext:
     client: str = "java"
     include_regression_client: bool = False
     client_evidence: dict[str, Any] = field(default_factory=dict)
+    # A backend that owns a different native client can supply its actual pin.
+    client_binary: dict[str, Any] | None = None
     plugins_dir: Path | None = None
     windowed: bool = False
     # loader-live can exercise an immutable v2 candidate without building it.
@@ -692,6 +694,10 @@ def run_village_owner_order_qa(ctx: ProfileContext) -> dict[str, Any]:
 
 
 def run_scene_shot(ctx: ProfileContext) -> dict[str, Any]:
+    from . import battle_owner_acceptance
+
+    if ctx.scenario_id in battle_owner_acceptance.OWNER_SCENES:
+        return battle_owner_acceptance.run_scene(ctx)
     from .backends import scene_shot
 
     return scene_shot.run(ctx)

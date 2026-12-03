@@ -115,6 +115,10 @@ def check(profile: str, ctx, spec: dict) -> frozenset[str]:
     from .profiles import prerequisites
     needs = prerequisites(spec, ctx)
     if profile == 'scene-shot':
+        from . import battle_owner_acceptance
+
+        if ctx.scenario_id in battle_owner_acceptance.OWNER_SCENES:
+            return battle_owner_acceptance.preflight_scene(ctx)
         from .backends import scene_shot
         scenario = scene_shot.validate_scenario(ctx)[0]
     elif profile == 'settlement-map-qa':

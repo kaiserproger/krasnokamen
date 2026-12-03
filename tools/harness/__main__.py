@@ -364,6 +364,9 @@ def cmd_run(argv: list[str]) -> int:
     # their own launch logs, not by an unrelated KRASNOKAMEN_CLIENT_BINARY.
     client_binary = None
     if client == "native":
+        from .battle_owner_acceptance import OWNER_SCENES
+
+    if client == "native" and (scenario is None or scenario.scenario_id not in OWNER_SCENES):
         try:
             from . import ledger
 
@@ -457,7 +460,7 @@ def cmd_run(argv: list[str]) -> int:
             "duration_seconds": round(time.time() - start_epoch, 3),
             "details": details,
             "tree": run_tree,
-            "client_binary": client_binary,
+            "client_binary": evidence.client_binary if evidence and evidence.client_binary else client_binary,
             "error": error,
         }
         (artifact_dir / "result.json").write_text(

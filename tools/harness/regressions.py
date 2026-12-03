@@ -648,6 +648,9 @@ def _client_env(binary):
     # A mutation control must never replace the binary in a ledger gate.
     env.pop('KRASNOKAMEN_FIRST_START_RECOVERY_BINARY', None)
     env['KRASNOKAMEN_SERVER_BINARY'] = str(binary)
+    # A named scene that selects an exact registered pin again in a child
+    # worktree must use the same registry as its parent.
+    env.setdefault('KRASNOKAMEN_LEDGER_ROOT', str(REPO_ROOT))
     return env
 
 
