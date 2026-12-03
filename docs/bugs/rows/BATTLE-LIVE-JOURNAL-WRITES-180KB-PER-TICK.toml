@@ -1,0 +1,14 @@
+[[bug]]
+id = "BATTLE-LIVE-JOURNAL-WRITES-180KB-PER-TICK"
+title = "The retained 3,000-fighter live battle journal wrote about 180–190 KB every tick and forced an evidence stop"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "Owner battle evidence run OwnerSurcoatPlay-07YjSj, 2026-12-03: 10919 observed world/journal writing approximately 180–190 KB on every tick and about 2,390 new batch files in roughly two minutes. At 20 TPS the observed size is about 3.6 MB/s or 13 GB/h; this is an estimate dependent on actual TPS, not a sustained-rate benchmark. Disk was about 70 GiB and the test server was coordinated for graceful stop after live evidence extraction."
+repro = "manual"
+regression = []
+failing_first = "reported"
+repro_check = [
+  "Preserve the stopped world and journal; do not delete evidence. Measure exact batch count/bytes over a bounded server-tick interval and identify the mutated persisted fields/entities. Distinguish ordinary battle motion from redundant full images or unchanged per-tick fields, then check current main separately from old pin e19e374a+STOP. No cause is assigned yet. This is distinct from WAL ordering/backpressure rows: the observed symptom is journal volume threatening disk exhaustion.",
+  "Mistral read-only load analysis measured 6,376 in-flight batch files and 1.2 GB over ticks 49005–55381: about 194 KB/tick and 3.8 MB/s at 20 TPS. Checkpoints pruned the journal; graceful shutdown at 56661 left it empty and state.redb was 75.9 MB. Server tick rate held about 20 TPS, so this volume did not imply a tick stall. The retained server and warmup both exited 0; world-analysis-56661 is a reflink stopped-world copy.",
+]
