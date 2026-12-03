@@ -389,7 +389,8 @@ required = true
     def client(self, role, name, binary):
         client = self.launch_client(role, name, binary)
         client.finish_admission(client.begin_admission())
-        self.cmd(f'gamemode spectator {name}', r'spectator|Spectator')
+        if self.data(name, 'playerGameType') != '3':
+            self.cmd(f'gamemode spectator {name}', r'spectator|Spectator')
         client.ctl('key', 'f1', 'tap')
         return client
 

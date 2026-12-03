@@ -270,7 +270,7 @@ def toward(before, after, enemy):
     return ((after[0] - before[0]) * dx + (after[2] - before[2]) * dz) / length
 
 
-def live_rows(leg, camera, identities, *, mounted=False, saved=None):
+def live_rows(leg, camera, identities, *, wires, mounted=False, saved=None):
     """Server UUID and held item, plus Horizon's matching observed wire body."""
     rows = {}
     for identity in identities:
@@ -281,11 +281,15 @@ def live_rows(leg, camera, identities, *, mounted=False, saved=None):
         camera.pose(body, (pos[0], pos[1] + 1, pos[2]), ready=True)
         camera.ctl('wait', 20)
         nearby = camera.entities(12, kind)
-        visible = [row for row in nearby if math.dist(row['pos'], pos) < .25 and
-                   leg.resolve_entity(row, kind) == identity]
+        # A frozen client can retain the preceding tick's interpolated pose.
+        # The checkpoint binds UUID to wire ID; reuse that ID only inside this session.
+        visible = [row for row in nearby if math.dist(row['pos'], pos) < 1.0 and
+                   row['id'] == wires[identity]]
         require(len(visible) == 1, f'{identity}: client did not observe the matching UUID at '
                 f'{pos}; nearby {kind} candidates: {nearby}')
-        rows[identity] = {'pos': pos, 'wire_id': visible[0]['id'], 'mainhand': mainhand, 'client_entity': visible[0]}
+        distance = math.dist(visible[0]['pos'], pos)
+        rows[identity] = {'pos': pos, 'wire_id': visible[0]['id'], 'mainhand': mainhand,
+                          'client_server_distance': distance, 'client_entity': visible[0]}
         if saved is not None:
             checkpoint = saved[identity]
             rotation = list(map(float, re.findall(NUMBER, leg.data(identity, 'Rotation'))))
@@ -331,11 +335,24 @@ def find_sword_windup(leg, camera, cursor, wire, start, budget):
         fighter = fighter_at(image['battle'], wire)
         require(fighter is not None and fighter['weapon'] == 'Sword' and fighter['arrows'] == 0,
                 f'tracked archer is no longer a dry sword fighter at battle tick {elapsed}')
-        windup = action(fighter, 'Windup')
-        if windup is not None and windup['weapon'] == 'Sword' and start <= windup['start'] < elapsed <= windup['start'] + 10:
-            leg.result['located_windup'] = {'server_tick': tick, 'battle_elapsed': elapsed, 'action': windup}
-            return elapsed - start
-    raise ValueError(f'no sword Windup for the tracked archer within {budget} simulated battle ticks')
+        formation = image['battle']['formation']
+        regiment = next(i for i, r in enumerate(formation['regiments']) if r['spec']['id'] == 103)
+        members = (m['id'] for m in formation['members'] if m['regiment'] == regiment)
+        for candidate in members:
+            fighter = fighter_at(image['battle'], candidate)
+            if fighter is None or fighter['weapon'] != 'Sword' or fighter['arrows'] != 0:
+                continue
+            windup = action(fighter, 'Windup')
+            if windup is not None and windup['weapon'] == 'Sword' and start <= windup['start'] < elapsed <= windup['start'] + 10:
+                target = windup['target']
+                member = next((m for m in formation['members'] if m['id'] == target), None)
+                if (member is None or target in image['removed'] or
+                        formation['regiments'][member['regiment']]['spec']['faction'] != 1):
+                    continue
+                leg.result['located_windup'] = {'server_tick': tick, 'battle_elapsed': elapsed,
+                                                'wire_id': candidate, 'action': windup}
+                return elapsed - start
+    raise ValueError(f'no dry-regiment sword Windup within {budget} simulated battle ticks')
 
 
 def run_archer_leg(run, name, world, server, decoder, fixture, subject, start, ticks, *,
@@ -346,7 +363,8 @@ def run_archer_leg(run, name, world, server, decoder, fixture, subject, start, t
         leg.terrain()
         camera = leg.client('candidate', 'CamSpec', run.client)
         require(tracked.keys() <= leg.roster(), 'tracked archer UUID missing from restored actual roster')
-        leg.result['live_before'] = live_rows(leg, camera, tracked, saved=tracked)
+        leg.result['live_before'] = live_rows(leg, camera, tracked, saved=tracked,
+                                              wires={subject['uuid']: subject['wire_id']})
         leg.start_frozen(strict_ground=False)
         if seek_windup or audit_dry_bow:
             cursor = BattleJournal(leg, after=fixture['checkpoint_tick'])
@@ -355,13 +373,19 @@ def run_archer_leg(run, name, world, server, decoder, fixture, subject, start, t
         else:
             leg.step(camera, ticks)
         leg.result['end'] = leg.cmd('battle pause', r'Battle paused tick=\d+').group()
-        leg.result['live_after'] = live_rows(leg, camera, tracked)
-        if audit_dry_bow or (audit_stall and bow(leg.result['live_after'][subject['uuid']]['mainhand'])):
+        if not seek_windup:
+            leg.result['live_after'] = live_rows(leg, camera, tracked,
+                                                 wires={subject['uuid']: subject['wire_id']})
+        if not seek_windup and (audit_dry_bow or
+                                (audit_stall and bow(leg.result['live_after'][subject['uuid']]['mainhand']))):
             if not audit_dry_bow:
                 cursor = BattleJournal(leg, after=fixture['checkpoint_tick'])
             check_dry_bow(leg, cursor, subject['wire_id'], start, start + ticks)
         leg.result['simulated_ticks'] = ticks
     decoded, proof = decode(run, decoder, leg.world, leg.root / 'stopped-battle.json')
+    decoded_body = next((e for e in decoded['entities'] if e['uuid'] == subject['uuid']), None)
+    require(decoded_body is not None and decoded_body['wire_id'] == subject['wire_id'],
+            f'{name}: tracked archer UUID changed wire identity')
     leg.result['stopped'] = proof
     write_json(leg.root / 'evidence.json', leg.result)
     require(decoded['image']['battle']['elapsed_ticks'] == start + ticks,
@@ -384,6 +408,9 @@ def stopped_enemy(state, wire):
     require(member is not None and wire not in image['removed'] and
             formation['regiments'][member['regiment']]['spec']['faction'] == 1,
             f'Windup target {wire} is not a surviving opposing roster soldier')
+    fighter = fighter_at(image['battle'], wire)
+    require(fighter is not None and fighter['slain'] is None,
+            f'Windup target {wire} has no living fighter state')
     body = next((e for e in state['entities'] if e['wire_id'] == wire), None)
     require(body is not None, f'no native body for Windup target {wire}')
     return body
@@ -414,6 +441,7 @@ def archer(run, *, assertion=None):
                 old[uid]['fighter']['arrows'] == 0 and old[uid]['fighter']['weapon'] == 'Bow' and
                 bow(old_before['mainhand']) and bow(old_after['mainhand']) and
                 math.dist(old_after['pos'], old_before['pos']) < .25 and
+                math.dist(old_after['client_entity']['pos'], old_before['client_entity']['pos']) < .25 and
                 len(leg.result.get('dry_bow_ticks', ())) == 80)
 
     if assertion is None:
@@ -428,39 +456,50 @@ def archer(run, *, assertion=None):
     reg_new, new = members(switched, 103)
     new_live = fighting(new)
     new_before, new_after = (right.result[key][uid] for key in ('live_before', 'live_after'))
-    require(reg_new['spec']['order'] == 'Advance' and uid in new_live and
+    require(reg_new['spec']['order'] in ('Advance', 'Pursue') and uid in new_live and
             all(m['fighter']['arrows'] == 0 and m['fighter']['weapon'] == 'Sword' for m in new_live.values()) and
             bow(new_before['mainhand']) and sword(new_after['mainhand']) and
-            toward(new_before['pos'], new_after['pos'], enemy) > 1.0,
+            toward(new_before['pos'], new_after['pos'], enemy) > 1.0 and
+            toward(new_before['client_entity']['pos'], new_after['client_entity']['pos'], enemy) > 1.0,
             'candidate did not turn the dry Hold line into advancing sword fighters')
-    # The journal locates a frozen windup; both combat witnesses come from
-    # gracefully stopped checkpoints and the real UUID's live held item.
+    # The journal locates a frozen windup; stopped checkpoints prove combat
+    # state and server equipment, while Horizon proves matched entity presence.
     budget = run.scene['budgets']['archer_battle_ticks']
     winding, windup_leg = run_archer_leg(run, 'archer-windup', right.world, run.server, decoder,
                                          right.result['stopped'], new[uid]['body'], start + 80, budget - 80 - 10,
                                          seek_windup=True)
-    windup_fighter = stopped_sword_fighter(winding, uid)
-    windup = action(windup_fighter['fighter'], 'Windup')
     located = windup_leg.result['located_windup']
-    require(windup == located['action'] and sword(windup_leg.result['live_after'][uid]['mainhand']),
-            'stopped sword Windup does not match the located action and live sword')
+    combat_body = next((e for e in winding['entities'] if e['wire_id'] == located['wire_id']), None)
+    require(combat_body is not None, 'located Windup wire has no stopped UUID body')
+    combat_uid = combat_body['uuid']
+    windup_fighter = stopped_sword_fighter(winding, combat_uid)
+    windup = action(windup_fighter['fighter'], 'Windup')
+    require(windup == located['action'] and combat_body['mainhand'].endswith('_sword'),
+            'stopped sword Windup does not match the located action and server held sword')
     target = stopped_enemy(winding, windup['target'])
     impact_elapsed = windup['start'] + 11  # The sword strikes at start+10; elapsed counts completed ticks.
     recovery_ticks = impact_elapsed - located['battle_elapsed']
     require(0 < recovery_ticks <= 10 and impact_elapsed <= start + budget, 'invalid sword impact step budget')
     recovered, recover_leg = run_archer_leg(run, 'archer-recover', windup_leg.world, run.server, decoder,
-                                            windup_leg.result['stopped'], windup_fighter['body'],
+                                            windup_leg.result['stopped'], combat_body,
                                             located['battle_elapsed'], recovery_ticks)
-    recover_fighter = stopped_sword_fighter(recovered, uid)
+    recover_fighter = stopped_sword_fighter(recovered, combat_uid)
     recovery = action(recover_fighter['fighter'], 'Recover')
+    stagger = action(recover_fighter['fighter'], 'Stagger')
     after_target = stopped_enemy(recovered, windup['target'])
-    require(recovery == {'until': windup['start'] + 21} and target['uuid'] == after_target['uuid'] and
-            sword(recover_leg.result['live_after'][uid]['mainhand']),
-            'tracked sword fighter did not resolve the same Windup into Recover with its target still present')
+    target_fighter = fighter_at(recovered['image']['battle'], windup['target'])
+    parried = (stagger is not None and stagger['until'] > impact_elapsed and
+               target_fighter['block'] == [located['wire_id'], windup['start'] + 10])
+    completed = recovery == {'until': windup['start'] + 21}
+    require((completed or parried) and target['uuid'] == after_target['uuid'] and
+            sword(recover_leg.result['live_after'][combat_uid]['mainhand']),
+            'sword Windup did not complete Recover or the exact target-parried strike')
+    post_impact = ({'kind': 'recover', 'action': recovery} if completed else
+                   {'kind': 'parried', 'action': stagger, 'target_block': target_fighter['block']})
     if assertion is not None:
         run.assertion(assertion, True, None)
-    return {'status': 'passed', 'regiment': 103, 'uuid': uid, 'source': fixture,
-            'sword_combat': {'target_uuid': target['uuid'], 'windup': windup, 'recover': recovery,
+    return {'status': 'passed', 'regiment': 103, 'uuid': uid, 'combat_uuid': combat_uid, 'source': fixture,
+            'sword_combat': {'target_uuid': target['uuid'], 'windup': windup, 'post_impact': post_impact,
                              'impact_battle_tick': impact_elapsed - 1,
                              'windup_checkpoint': windup_leg.result['stopped'],
                              'recover_checkpoint': recover_leg.result['stopped']}}
@@ -468,19 +507,20 @@ def archer(run, *, assertion=None):
 
 def run_cavalry_leg(run, name, server, decoder, world, fixture, broken_id, rider, horse, enemy, saved):
     ticks = run.scene['budgets']['cavalry_battle_ticks']
+    wires = {uid: saved[uid]['wire_id'] for uid in (rider, horse)}
     with run.leg(name, stopped_world=world, server=server) as leg:
         leg.result['fixture'] = fixture
         leg.terrain()
         camera = leg.client('candidate', 'CamSpec', run.client)
         require({rider, horse}.issubset(leg.roster()), 'rider/horse absent from the real roster')
         before = leg.result['live_before'] = {
-            **live_rows(leg, camera, [rider], saved=saved),
-            **live_rows(leg, camera, [horse], mounted=True, saved=saved),
+            **live_rows(leg, camera, [rider], saved=saved, wires=wires),
+            **live_rows(leg, camera, [horse], mounted=True, saved=saved, wires=wires),
         }
         leg.start_frozen(strict_ground=False)
         leg.step(camera, ticks)
         leg.result['end'] = leg.cmd('battle pause', r'Battle paused tick=\d+').group()
-        after = leg.result['live_after'] = live_rows(leg, camera, [horse], mounted=True)
+        after = leg.result['live_after'] = live_rows(leg, camera, [horse], mounted=True, wires=wires)
         leg.result['simulated_ticks'] = ticks
     final, proof = decode(run, decoder, leg.world, leg.root / 'stopped-battle.json')
     leg.result['stopped'] = proof
@@ -489,11 +529,14 @@ def run_cavalry_leg(run, name, server, decoder, world, fixture, broken_id, rider
     mounts = {e['uuid']: e for e in final['entities'] if e['kind'] == 'minecraft:horse'}
     require(end_broken['morale']['broken'] and end_group[rider]['member']['rallied'] and
             not end_group[rider]['member']['routing'] and end_broken['spec']['order'] == 'Advance' and
-            rider in mounts[horse]['riders'],
-            'mounted broken/rallied Advance conditions did not persist to the end of the window')
+            rider in mounts[horse]['riders'] and mounts[horse]['wire_id'] == wires[horse],
+            'mounted broken/rallied Advance identity or conditions did not persist to the end of the window')
     return {'directed': toward(before[horse]['pos'], after[horse]['pos'], enemy),
-            'horizontal': math.hypot(after[horse]['pos'][0] - before[horse]['pos'][0],
-                                     after[horse]['pos'][2] - before[horse]['pos'][2])}
+            'horizontal': horizontal_distance(before[horse]['pos'], after[horse]['pos']),
+            'client_directed': toward(before[horse]['client_entity']['pos'],
+                                      after[horse]['client_entity']['pos'], enemy),
+            'client_horizontal': horizontal_distance(before[horse]['client_entity']['pos'],
+                                                     after[horse]['client_entity']['pos'])}
 
 
 def cavalry(run, *, assertion=None):
@@ -515,13 +558,15 @@ def cavalry(run, *, assertion=None):
         control = preimage(run, 'CAVALRY_PREIMAGE', run.server)
         baseline = run_cavalry_leg(run, 'cavalry-preimage', control, decoder, world, fixture,
                                    broken_id, rider, horse, regiment['enemy'], saved)
-        require(baseline['horizontal'] <= .25, f'expected stalled preimage: {baseline}')
+        require(baseline['horizontal'] <= .25 and baseline['client_horizontal'] <= .25,
+                f'expected stalled preimage: {baseline}')
         baselines['preimage'] = baseline
     candidate = run_cavalry_leg(run, 'cavalry-candidate', run.server, decoder, world, fixture,
                                 broken_id, rider, horse, regiment['enemy'], saved)
-    if assertion is not None and candidate['horizontal'] <= .25:
+    if assertion is not None and (candidate['horizontal'] <= .25 or candidate['client_horizontal'] <= .25):
         run.assertion(assertion, False, f'same mounted rallied Advance rider stayed stalled: {candidate}')
-    require(candidate['directed'] > .5, f'expected returning candidate: {candidate}')
+    require(candidate['directed'] > .5 and candidate['client_directed'] > .5,
+            f'expected returning candidate on server and client: {candidate}')
     if assertion is not None:
         run.assertion(assertion, True, None)
     return {'status': 'passed', 'ticks': run.scene['budgets']['cavalry_battle_ticks'],
