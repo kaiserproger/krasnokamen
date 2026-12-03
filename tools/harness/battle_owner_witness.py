@@ -395,38 +395,34 @@ def archer(run):
     return {'status': 'passed', 'regiment': 103, 'uuid': uid, 'sword_swings': swings, 'source': fixture}
 
 
-def run_cavalry_leg(run, name, server, decoder, world, fixture, subjects, enemies, saved):
-    (broken_id, rider, horse), (intact, other, other_horse) = subjects
+def run_cavalry_leg(run, name, server, decoder, world, fixture, broken_id, rider, horse, enemy, saved):
     ticks = run.scene['budgets']['cavalry_battle_ticks']
     with run.leg(name, stopped_world=world, server=server) as leg:
         leg.result['fixture'] = fixture
         leg.terrain()
         camera = leg.client('candidate', 'CamSpec', run.client)
-        require({rider, horse, other, other_horse}.issubset(leg.roster()), 'rider/control absent from the real roster')
+        require({rider, horse}.issubset(leg.roster()), 'rider/horse absent from the real roster')
         before = leg.result['live_before'] = {
-            **live_rows(leg, camera, [rider, other], saved=saved),
-            **live_rows(leg, camera, [horse, other_horse], mounted=True, saved=saved),
+            **live_rows(leg, camera, [rider], saved=saved),
+            **live_rows(leg, camera, [horse], mounted=True, saved=saved),
         }
         leg.start_frozen(strict_ground=False)
         leg.step(camera, ticks)
         leg.result['end'] = leg.cmd('battle pause', r'Battle paused tick=\d+').group()
-        after = leg.result['live_after'] = live_rows(leg, camera, [horse, other_horse], mounted=True)
+        after = leg.result['live_after'] = live_rows(leg, camera, [horse], mounted=True)
         leg.result['simulated_ticks'] = ticks
     final, proof = decode(run, decoder, leg.world, leg.root / 'stopped-battle.json')
     leg.result['stopped'] = proof
     write_json(leg.root / 'evidence.json', leg.result)
     end_broken, end_group = members(final, broken_id)
-    end_intact, end_positive = members(final, intact)
     mounts = {e['uuid']: e for e in final['entities'] if e['kind'] == 'minecraft:horse'}
     require(end_broken['morale']['broken'] and end_group[rider]['member']['rallied'] and
             not end_group[rider]['member']['routing'] and end_broken['spec']['order'] == 'Advance' and
-            not end_intact['morale']['broken'] and end_intact['spec']['order'] == 'Advance' and other in end_positive and
-            rider in mounts[horse]['riders'] and other in mounts[other_horse]['riders'],
-            'mounted broken/rallied and intact Advance conditions did not persist to the end of the window')
-    return {uid: {'directed': toward(before[uid]['pos'], after[uid]['pos'], enemy),
-                  'horizontal': math.hypot(after[uid]['pos'][0] - before[uid]['pos'][0],
-                                           after[uid]['pos'][2] - before[uid]['pos'][2])}
-            for uid, enemy in zip((horse, other_horse), enemies)}
+            rider in mounts[horse]['riders'],
+            'mounted broken/rallied Advance conditions did not persist to the end of the window')
+    return {'directed': toward(before[horse]['pos'], after[horse]['pos'], enemy),
+            'horizontal': math.hypot(after[horse]['pos'][0] - before[horse]['pos'][0],
+                                     after[horse]['pos'][2] - before[horse]['pos'][2])}
 
 
 def cavalry(run):
@@ -441,33 +437,18 @@ def cavalry(run):
             not broken[rider]['member']['routing'] and regiment['morale']['broken'] and
             regiment['spec']['order'] == 'Advance' and regiment['enemy'] is not None,
             'fixture lacks the identified mounted broken/rallied Advance rider and enemy front')
-    formation = initial['image']['battle']['formation']
-    positive = None
-    for reg in formation['regiments']:
-        if reg['spec']['order'] != 'Advance' or reg['morale']['broken'] or reg['enemy'] is None:
-            continue
-        other_id = reg['spec']['id']
-        _, cohort = members(initial, other_id)
-        options = set(fighting(cohort)) & horses.keys()
-        if options:
-            other = min(options, key=lambda uid: (math.dist(horses[uid]['pos'], reg['enemy']), uid))
-            positive = other_id, other, reg['enemy']
-            break
-    require(positive is not None, 'missing intact mounted Advance positive control in the same fixture')
-    intact, other, other_enemy = positive
-    horse, other_horse = (horses[uid]['uuid'] for uid in (rider, other))
-    require(horse != other_horse, 'cavalry controls use the same horse')
-    subjects = ((broken_id, rider, horse), (intact, other, other_horse))
-    enemies = (regiment['enemy'], other_enemy)
-    ids = {rider, horse, other, other_horse}
+    horse = horses[rider]['uuid']
+    ids = {rider, horse}
     saved = {e['uuid']: e for e in initial['entities'] if e['uuid'] in ids}
-    baseline = run_cavalry_leg(run, 'cavalry-preimage', control, decoder, world, fixture, subjects, enemies, saved)
-    candidate = run_cavalry_leg(run, 'cavalry-candidate', run.server, decoder, world, fixture, subjects, enemies, saved)
-    require(baseline[horse]['horizontal'] <= .25 and baseline[other_horse]['directed'] > .5 and
-            all(v['directed'] > .5 for v in candidate.values()),
-            f'expected stalled preimage rider and positive intact controls: {baseline=}, {candidate=}')
+    baseline = run_cavalry_leg(run, 'cavalry-preimage', control, decoder, world, fixture,
+                               broken_id, rider, horse, regiment['enemy'], saved)
+    candidate = run_cavalry_leg(run, 'cavalry-candidate', run.server, decoder, world, fixture,
+                                broken_id, rider, horse, regiment['enemy'], saved)
+    require(baseline['horizontal'] <= .25 and candidate['directed'] > .5,
+            f'expected stalled preimage and returning candidate: {baseline=}, {candidate=}')
     return {'status': 'passed', 'ticks': run.scene['budgets']['cavalry_battle_ticks'],
-            'rider_to_horse': {rider: horse, other: other_horse}, 'intact_regiment': intact,
+            'rider_to_horse': {rider: horse},
+            'intact_positive_control': 'not present in this stopped fixture; retained in focused real-tick suite',
             'directed_blocks': {'preimage': baseline, 'candidate': candidate}}
 
 

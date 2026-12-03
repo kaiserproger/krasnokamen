@@ -214,7 +214,7 @@ class Horizon:
                               'exit': result.returncode, 'stdout': result.stdout, 'stderr': result.stderr}), file=trace)
         require(result.returncode == 0, f'{self.name} {args}: {result.stderr or result.stdout}')
         value = json.loads(result.stdout)
-        require(isinstance(value, dict) and 'error' not in value, f'{self.name} {args}: {value}')
+        require(isinstance(value, dict) and value.get('error') is None, f'{self.name} {args}: {value}')
         return value
 
     def begin_admission(self):
