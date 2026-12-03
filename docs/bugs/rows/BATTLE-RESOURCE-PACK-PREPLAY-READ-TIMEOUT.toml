@@ -8,6 +8,9 @@ source = "OwnerSurcoatPlay-07YjSj: three headless/visible Horizon admissions fai
 repro = "client"
 regression = [
   "cargo:mc-edge:resource_pack::tests::required_pack_accepts_status_after_ordinary_read_timeout",
+  "harness:scene-shot:owner-battle-pack-timeout",
 ]
+fix_commit = "73a5536cb"
+proving_assertions = { "harness:scene-shot:owner-battle-pack-timeout" = "required_pack_survives_slow_download" }
 failing_first = "reported"
 repro_check = "Mistral's retained-log analysis measured server ticks at about 20 TPS through the load window, so these admission failures are distinct from the movement symptoms. Current-main relevance, a bounded fix using the existing pack-negotiation budget, and delayed-pack versus ordinary-handshake timeout tests are required. Do not add blanket retries or call the owner's observed 120 FPS a benchmark. See receipts/OwnerSurcoatPlay-07YjSj/MISTRAL-LOAD-ANALYSIS.md. Current-main real-delay A/B: the candidate accepts the terminal status after a real 11-second delay (1/1), while the authentic preimage fails at the old 10-second read timeout (1/1). The ordinary-handshake and absolute-120-second guards pass on the candidate; the private real-GET/Play A/B remains required."

@@ -11,7 +11,10 @@ regression = [
   "cargo:mc-core:battle::cavalry::tests::rallied_rider_returns_when_closing_foot_has_only_archers_ahead",
   "cargo:mc-core:battle::cavalry::tests::dismounted_sweep_exposure_ends_when_plan_becomes_return",
   "cargo:mc-core:battle::cavalry::tests::rallied_rider_chases_a_real_fugitive_not_an_empty_centroid",
+  "harness:scene-shot:owner-battle-cavalry",
 ]
+fix_commit = "3a9f5c001"
+proving_assertions = { "harness:scene-shot:owner-battle-cavalry" = "rallied_cavalry_advances" }
 failing_first = "reported"
 repro_check = [
   "10919 investigated the OwnerSurcoatBattle/Client/Warmup run read-only and captured roster, mount and position evidence before coordinated graceful shutdown. Host load did not explain movement: the retained server held about 20 TPS through the observed windows. The stopped checkpoint supplies regiment/order state and motivated the current-main behavior repro.",
