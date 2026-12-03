@@ -1,0 +1,21 @@
+diff --git a/tools/harness/backends/java_matrix.py b/tools/harness/backends/java_matrix.py
+index 7c85b4023..1748f4044 100644
+--- a/tools/harness/backends/java_matrix.py
++++ b/tools/harness/backends/java_matrix.py
+@@ -110,10 +110,12 @@ def server_instance(args: argparse.Namespace, directory: Path, count: int,
+         yield server
+     finally:
+         process = server._process
+-        if server.running:
+-            server.stop()
+-        server.close()  # release the port leases at instance teardown
+-        args.context.exits[index] = process.returncode if process is not None else None
++        try:
++            if server.running:
++                server.stop()
++        finally:
++            server.close()  # release the port leases at instance teardown
++            args.context.exits[index] = process.returncode if process is not None else None
+ 
+ 
+ def group(args: argparse.Namespace, directory: Path, count: int, server: ProtocolServer, kind: str):

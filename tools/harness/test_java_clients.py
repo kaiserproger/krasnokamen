@@ -206,6 +206,28 @@ class JavaClientsTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "requires --capabilities"):
                     java_matrix.run(ctx)
 
+    def test_server_stop_failure_still_closes_instance(self) -> None:
+        args = SimpleNamespace(
+            plugins_dir=self.artifact / "plugin-source", data_dir=self.artifact / "data",
+            server_bin=Path("/test/server"), timeout_seconds=20,
+            context=SimpleNamespace(commands=[], cwds=[], exits=[], logs=[]),
+        )
+        server = mock.Mock()
+        server.running = True
+        server._process = SimpleNamespace(returncode=-15)
+        server.config_path = Path("server.toml")
+        server.log_path = Path("server.log")
+        server.stop.side_effect = RuntimeError("server stop failed")
+        with mock.patch.object(java_matrix, "copy_plugins", return_value=[]), \
+                mock.patch.object(java_matrix, "prepare_access"), \
+                mock.patch.object(java_matrix, "reserve_matrix_port", side_effect=[26001, 26002]), \
+                mock.patch.object(java_matrix, "ProtocolServer", return_value=server):
+            with self.assertRaisesRegex(RuntimeError, "server stop failed"):
+                with java_matrix.server_instance(args, self.artifact, 1):
+                    pass
+        server.close.assert_called_once_with()
+        self.assertEqual(args.context.exits, [-15])
+
     def test_capability_teardown_failure_clears_passed(self) -> None:
         from contextlib import contextmanager
 

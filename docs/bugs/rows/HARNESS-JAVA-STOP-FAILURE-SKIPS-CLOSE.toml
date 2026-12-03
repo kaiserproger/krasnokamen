@@ -1,0 +1,12 @@
+[[bug]]
+id = "HARNESS-JAVA-STOP-FAILURE-SKIPS-CLOSE"
+title = "Java matrix server stop failure skips final close and leaks process handles and port leases"
+area = "harness"
+severity = "major"
+status = "open"
+source = "tools/harness/backends/java_matrix.py server_instance finally calls server.stop() before server.close(); the PureTarget capability run observed stop timeout RuntimeError. protocol_lifecycle.py documents that port leases survive stop/restarts and are released only by final close(), so the exception bypasses both handle cleanup and flock release."
+repro = "source"
+regression = ["python:tools.harness.test_java_clients:JavaClientsTests.test_server_stop_failure_still_closes_instance"]
+failing_first = "not recorded"
+fix_commit = "patch:82c2fb02ae45bed86c528d93ca6b672bf4a0889bc52fa2f1f198060fe14cb743"
+repro_check = "Drive server_instance with a running fake ProtocolServer whose stop raises. The original RuntimeError must propagate, close must still run exactly once, and the recorded process exit must be retained. Reversing only the nested finally hunk must fail the close assertion."
