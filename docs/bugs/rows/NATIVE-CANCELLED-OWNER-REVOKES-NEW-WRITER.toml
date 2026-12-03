@@ -4,7 +4,7 @@ title = "A cancelled native action revokes a replacement controller"
 area = "client"
 repro = "client"
 severity = "major"
-status = "open"
+status = "fixed"
 source = "Independent native WriterLifetimeQA reproduced 2/2 on original client f1 and server befd: cancel session A's active input, then admit session B; B receives controller_lease_revoked while A returns cancelled. The late owner-error path revokes the current lease without checking its admitted identity. The SourceNext correction uses the existing identity-fenced revoke operation; 24 lifecycle tests and three native 4f/befd cases pass. These are not the assigned Core5e pair. Later exact 4f/Core5e attempts keep B's controller active but reveal the separate NATIVE-REPLACEMENT-INPUT-CLEARED symptom in one of three attempts. The correction and late_cancelled_owner_result_cannot_revoke_replacement_writer are in solaris-client commit 895c63f3444e81087913d363c4dfc3feed09a4da, included in client base 5d3868fa. Both rows remain open; no general handoff acceptance or promotion."
 regression = ["harness:entities:native-v2-lease-navigation", "client:krasnokamen-client:automation::tests::late_cancelled_owner_result_cannot_revoke_replacement_writer"]
 proving_assertions = { "harness:entities:native-v2-lease-navigation" = "replacement_writer_retained" }
@@ -12,3 +12,4 @@ failing_first = "reported"
 proving_refs = ["harness:entities:native-v2-lease-navigation"]
 fix_commit = "client:01a8d66919c4a9da8c392612b9f5f98cd4439a1f"
 repro_check = "PROMOTION ATTEMPT 2026-11-29 on core d3b459f55: committed reversal pair client:208e4725 (child of main; the owner-error revoke back to core.revoke with the pre-image !readonly guard) then client:01a8d669 (re-land; delta patch-id cefce332ad2c408d61792bbc824d66d2d4c37d19 equals non_test_patch(01a8d669)); pins 208e4725c7e6 and 01a8d66919c4. Restore: native-v2-lease-navigation green (20261128T190121-native-v2-lease-navigation-nlqwibu5) and the row unit ref green. Control: the scene stayed GREEN (20261128T190601-native-v2-lease-navigation-146m7ylt: replacement_writer_retained true, replacement_input_retained true); only the unit ref went red. The scene cannot produce the interleaving - it cancels A and admits B only after A frees the writer slot, so the late owner-error revoke lands before B is admitted. No promotion resulted. The clean candidate binary is client:1b4b0fdf91 and carries the exact re-land delta client:01a8d669; the earlier scene could not exercise the required ordering."
+promotion = "docs/bugs/promotions/NATIVE-CANCELLED-OWNER-REVOKES-NEW-WRITER.json"
