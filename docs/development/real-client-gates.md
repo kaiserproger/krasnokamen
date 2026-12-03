@@ -123,6 +123,11 @@ main checkout, also from worktrees.
   per run and filled the disk, and a shared root leaks `client-settings.json`
   between gates (an FOV assertion broke that way). Without it the client looks
   under `~/.local/share/krasnokamen-client` and exits before MCP is ready.
+- Shared native probes allow 120 seconds for initial startup, capped by the
+  total `--timeout-seconds`. A slow fresh world can opt into a larger budget
+  with `KRASNOKAMEN_NATIVE_STARTUP_TIMEOUT_SECONDS=300`; the value must be
+  finite and positive and remains capped by the total probe timeout. It does
+  not extend that total timeout.
 - One wrong path (an item properties file under the wrong repository) leaves the
   client on a white "loading content" screen forever without naming the file:
   diff the env against the last green gate line by line.
