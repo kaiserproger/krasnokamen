@@ -8,4 +8,7 @@ source = "Owner feedback after the 2026-12-03 experimental Horizon mirror live b
 repro = "manual"
 regression = []
 failing_first = "reported"
-repro_check = "10919 is investigating the retained OwnerSurcoatBattle/Client/Warmup run read-only. Establish the roster/regiment identity, simulated-tick span and actual displacement before naming a cause; compare host load and other red squads in the same window. Do not modify or stop the owner processes, infer a product fix from the observation alone, or resume heavy agent work before the owner releases the pause."
+repro_check = [
+  "10919 is investigating the retained OwnerSurcoatBattle/Client/Warmup run read-only. Establish the roster/regiment identity, simulated-tick span and actual displacement before naming a cause; compare host load and other red squads in the same window. Do not modify or stop the owner processes, infer a product fix from the observation alone, or resume heavy agent work before the owner releases the pause.",
+  "Read-only client snapshots over requested 60 client ticks (actual tick counter 4974 to 5064): red cavalry with infantry within radius 18 of x=-169,z=199 tracked 24 entities (12 horse plus 12 husk); every displacement was below 0.25 block, median 0.016 and p90 0.020. The owner confirmed the mixed cavalry/infantry group. These are live symptoms, not an established cause.",
+]

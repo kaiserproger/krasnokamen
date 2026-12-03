@@ -1,0 +1,11 @@
+[[bug]]
+id = "BATTLE-BLUE-ARCHERS-IDLE-NO-ATTACK"
+title = "Owner-observed blue archers were idle within a mixed stationary group in the live mirror battle"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "Owner-confirmed second case in the 2026-12-03 experimental Horizon mirror live battle: blue archers in the group around x=-154,z=260 did not shoot or attack. The tracked group is mixed, not 193 archers. Read-only client snapshots separated by requested 60 client ticks (actual tick counter 4974 to 5064) tracked 193 entities (190 husk plus 3 horse): every displacement was below 0.25 block, median 0.000 and p90 0.000."
+repro = "manual"
+regression = []
+failing_first = "reported"
+repro_check = "10919 is investigating the running owner battle read-only. A point server data get near (-155,92,263) found faction=2 and weapon iron_flanged_mace, with UUID recorded in OwnerSurcoatPlay-07YjSj/server.log; this directly proves the stationary group is mixed. Preserve the owner's archer inactivity complaint without applying it to every sampled entity. Keep this distinct from BATTLE-RED-SQUAD-ULTRA-SLOW until roster/orders/target evidence shows a shared cause. Establish regiment and member identities, per-member weapons, current orders and targets, simulated ticks and host load for the same window. These measurements are symptoms, not a cause. Source inspection of the exact running server pin e19e374a found Fighter::default arrows=60 and volley cadence 220 ticks, with firing refused at arrows=0, no target, or an invalid state; the battle had lived more than 28,000 server ticks, so ammunition exhaustion is one hypothesis only. No runtime arrow count or target state for these archers has been read, and it must not be named as the cause. Do not alter or stop OwnerSurcoatBattle/Client/Warmup and do not resume heavy agent work before the owner releases the pause."
