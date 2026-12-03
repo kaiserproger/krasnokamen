@@ -166,6 +166,23 @@ fn live_centre(r: &Regiment) -> [f64; 3] {
     }
 }
 
+/// A scattered rout's centroid may be empty, even directly on a rider. Broken
+/// cavalry needs a real fugitive to return to, rather than an empty average.
+fn nearest_fugitive(battle: &BattleState, own: &Regiment, enemy: &Regiment) -> [f64; 3] {
+    let from = live_centre(own);
+    battle.formation.members[enemy.start..enemy.start + enemy.len]
+        .iter()
+        .filter(|member| member.alive)
+        .min_by(|a, b| {
+            let distance = |member: &super::formation::Member| {
+                mth::length2(member.pos[0] - from[0], member.pos[2] - from[2])
+            };
+            distance(a).total_cmp(&distance(b)).then(a.id.cmp(&b.id))
+        })
+        .expect("a regiment with live soldiers has a live member")
+        .pos
+}
+
 fn flank_round(own: &Regiment, e: &Regiment) -> Flank {
     let (from, origin) = (live_centre(own), live_centre(e));
     let right = [e.spec.facing[1], -e.spec.facing[0]];
@@ -193,7 +210,11 @@ fn plan_sweeps(battle: &BattleState, plans: &mut Vec<Option<Sweep>>) {
         let plan = if own.spec.frontage <= 1.0 {
             None
         } else if let Some(fugitives) = nearest_enemy_foot(battle, own, true) {
-            Some(Sweep::Chase(fugitives.spec.origin))
+            Some(Sweep::Chase(if own.morale.broken {
+                nearest_fugitive(battle, own, fugitives)
+            } else {
+                fugitives.spec.origin
+            }))
         } else if regiments.iter().any(|r| {
             super::relation(r.spec.faction, own.spec.faction) == super::Relation::Same
                 && foot_closing(r)
@@ -347,7 +368,21 @@ fn sweep_drives(frame: &Frame<'_>, battle: &mut BattleState, combat: &mut Combat
                 pos[1],
                 pos[2] - (slot[2] - r.spec.origin[2]),
             ];
-            let heading = plan.heading(leader, &mut fighter.charge.rear_entry);
+            let heading = if r.morale.broken && m.rallied {
+                if let Sweep::Chase(at) = plan {
+                    let angle = bi as f64 * ATTACK_ANGLE;
+                    let ring = 1.2 + 0.8 * (bi % 4) as f64;
+                    fighter.charge.rear_entry = None;
+                    [
+                        at[0] + f64::from(mth::cos(angle)) * ring - pos[0],
+                        at[2] + f64::from(mth::sin(angle)) * ring - pos[2],
+                    ]
+                } else {
+                    plan.heading(leader, &mut fighter.charge.rear_entry)
+                }
+            } else {
+                plan.heading(leader, &mut fighter.charge.rear_entry)
+            };
             battle.columns.drive[bi] = [heading[0], 0.0, heading[1]];
         }
     }

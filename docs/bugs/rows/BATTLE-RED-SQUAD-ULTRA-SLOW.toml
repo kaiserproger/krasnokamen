@@ -10,6 +10,7 @@ regression = [
   "cargo:mc-core:battle::cavalry::tests::rallied_rider_of_broken_advance_regiment_returns_to_enemy",
   "cargo:mc-core:battle::cavalry::tests::rallied_rider_returns_when_closing_foot_has_only_archers_ahead",
   "cargo:mc-core:battle::cavalry::tests::dismounted_sweep_exposure_ends_when_plan_becomes_return",
+  "cargo:mc-core:battle::cavalry::tests::rallied_rider_chases_a_real_fugitive_not_an_empty_centroid",
 ]
 failing_first = "reported"
 repro_check = [

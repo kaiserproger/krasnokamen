@@ -521,6 +521,87 @@ fn rallied_rider_of_broken_advance_regiment_returns_to_enemy() {
 }
 
 #[test]
+fn rallied_rider_chases_a_real_fugitive_not_an_empty_centroid() {
+    use super::super::formation::{Order, RegimentSpec};
+
+    let (mut state, player, pos) = fixture();
+    let player_slot = slot(&state, player);
+    state
+        .entities
+        .set_pos(player_slot, [pos[0] + 8.0, pos[1], pos[2]]);
+    for x in pos[0] as i32 - 8..=pos[0] as i32 + 8 {
+        for z in pos[2] as i32 - 20..=pos[2] as i32 + 28 {
+            state
+                .world
+                .set_block(x, pos[1] as i32 - 1, z, state.registry.states.stone);
+            for dy in 0..4 {
+                state
+                    .world
+                    .set_block(x, pos[1] as i32 + dy, z, state.registry.states.air);
+            }
+        }
+    }
+    state.world.fold_overlay();
+    let horse = spawn(&mut state, "horse", pos);
+    let rider = spawn(&mut state, "husk", pos);
+    state.entities.set_faction(slot(&state, rider), 1);
+    mount(&mut state, rider, horse).unwrap();
+    let mut riders: Vec<_> = (0..75).map(|n| EntityId(-1000 - n)).collect();
+    // Snapshot member 3398: file 8, rank 2, in a 20-file mounted regiment.
+    riders[48] = rider;
+    let mut fugitives = Vec::new();
+    for dz in [-16.0, 24.0] {
+        let id = spawn(&mut state, "husk", [pos[0] + 3.0, pos[1], pos[2] + dz]);
+        let enemy_slot = slot(&state, id);
+        state.entities.set_faction(enemy_slot, 2);
+        state.entities.row_mut(enemy_slot).controls.no_ai = true;
+        fugitives.push(id);
+    }
+    let battle = &mut state.hostile.battle;
+    for (id, faction, origin, files, frontage, members) in [
+        (0, 1, pos, 20, 2.0, riders.as_slice()),
+        (
+            101,
+            2,
+            [pos[0] + 3.0, pos[1], pos[2] + 4.0],
+            2,
+            1.0,
+            fugitives.as_slice(),
+        ),
+    ] {
+        battle
+            .formation
+            .add_regiment(
+                RegimentSpec {
+                    id,
+                    faction,
+                    origin,
+                    facing: [0.0, 1.0],
+                    files,
+                    frontage,
+                    order: Order::Advance,
+                },
+                members,
+            )
+            .unwrap();
+    }
+    battle.formation.regiments[0].morale.broken = true;
+    battle.formation.regiments[0].morale.value = 0.0;
+    battle.formation.regiments[1].morale.broken = true;
+    battle.formation.members[48].rallied = true;
+    battle.running = true;
+    for _ in 0..40 {
+        crate::tick::run_tick(&mut state, &[]);
+    }
+    assert_pair(&state, rider, horse);
+    let after = state.entities.pos(slot(&state, horse));
+    assert!(
+        after[2] < pos[2] - 0.5,
+        "rallied horse remained at empty chase slot: before={pos:?}, after={after:?}"
+    );
+}
+
+#[test]
 fn flank_heading_swings_wide_then_behind_then_into_the_rear() {
     // Enemy front centred at the origin facing +z, 46 files, 11 ranks.
     let flank = Flank {
