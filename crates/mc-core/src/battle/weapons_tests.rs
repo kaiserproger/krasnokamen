@@ -1,6 +1,6 @@
 use super::*;
 use crate::battle::combat::tests::{fixture, index, prepare};
-use crate::battle::formation::{Order, RegimentSpec};
+use crate::battle::formation::{Order, RegimentSpec, slot_position};
 use crate::mounts::tests::{slot, spawn};
 use mc_nbt::Tag;
 
@@ -291,6 +291,209 @@ fn archer_draws_the_sword_when_an_enemy_closes_and_the_bow_when_he_is_far() {
     let bi = index(&state, &battle, archer);
     assert_eq!(battle.combat.fighters[bi].weapon, Weapon::Bow);
     assert!(battle.columns.ranged[bi]);
+}
+
+#[test]
+fn spent_archers_draw_swords_and_advance_only_after_the_regiment_runs_dry() {
+    let (mut state, _, pos) = fixture();
+    let mut battle = BattleState::default();
+    let archers = RegimentSpec {
+        id: 0,
+        faction: 1,
+        origin: [pos[0] - 4.0, pos[1], pos[2] + 2.5],
+        facing: [1.0, 0.0],
+        files: 2,
+        frontage: 1.0,
+        order: Order::Hold,
+    };
+    let [spent, reserve] = std::array::from_fn(|file| {
+        let id = spawn(&mut state, "husk", slot_position(&archers, file));
+        let s = slot(&state, id);
+        state.entities.set_faction(s, archers.faction);
+        state.entities.row_mut(s).attack_reach = STAGED_ARCHER_REACH;
+        state.entities.row_mut(s).persistent = true;
+        arm(&mut state, &mut battle, id, BOW, SWORD, Pair::BowSword);
+        id
+    });
+    let enemy_pos = [pos[0] + 4.0, pos[1], pos[2] + 3.0];
+    let enemy = dummy(&mut state, enemy_pos);
+    state.entities.row_mut(slot(&state, enemy)).persistent = true;
+    battle
+        .formation
+        .add_regiment(archers, &[spent, reserve])
+        .unwrap();
+    battle
+        .formation
+        .add_regiment(
+            RegimentSpec {
+                id: 1,
+                faction: 2,
+                origin: enemy_pos,
+                facing: [-1.0, 0.0],
+                files: 1,
+                ..archers
+            },
+            &[enemy],
+        )
+        .unwrap();
+    prepare(&state, &mut battle, 0);
+    let spent_bi = index(&state, &battle, spent);
+    battle.combat.fighters[spent_bi].arrows = 0;
+    let chunk = state.entities.chunk_of(slot(&state, spent));
+    state
+        .tickets
+        .insert(crate::battle::staging::OWNER.into(), (chunk, 1));
+    battle.running = true;
+    state.hostile.battle = battle;
+
+    for _ in 0..20 {
+        crate::tick::run_tick(&mut state, &[]);
+    }
+    let battle = &state.hostile.battle;
+    let reserve_bi = index(&state, battle, reserve);
+    assert_eq!(battle.formation.regiments[0].spec.order, Order::Hold);
+    assert_eq!(held(&state, reserve), BOW.0);
+    assert!(
+        battle.columns.targets[reserve_bi]
+            .is_some_and(|target| target.id == enemy && target.distance > ARCHER_SWORD)
+    );
+    assert_eq!(held(&state, spent), SWORD.0, "empty bow at range");
+    let spent_slot = slot(&state, spent);
+    let held_at = state.entities.pos(spent_slot);
+
+    state.hostile.battle.combat.fighters[reserve_bi].arrows = 0;
+    for _ in 0..30 {
+        crate::tick::run_tick(&mut state, &[]);
+    }
+    assert_eq!(
+        state.hostile.battle.formation.regiments[0].spec.order,
+        Order::Advance
+    );
+    assert_eq!(held(&state, reserve), SWORD.0);
+    assert!(
+        state.entities.pos(spent_slot)[0] > held_at[0] + 1.0,
+        "the spent line must walk toward the enemy"
+    );
+
+    let melee_swing = (0..300).any(|_| {
+        let (output, _, _) = crate::tick::run_tick(&mut state, &[]);
+        output.changes.entity_events.iter().any(|event| {
+            matches!(
+                event,
+                EntityEvent::Swing { entity, duration_ticks, .. }
+                    if *entity == spent && *duration_ticks == i32::from(Weapon::Sword.cycle())
+            )
+        })
+    });
+    assert!(melee_swing, "the spent archer must reach sword combat");
+    let battle = &state.hostile.battle;
+    for id in [spent, reserve] {
+        assert_eq!(battle.combat.fighters[index(&state, battle, id)].arrows, 0);
+        assert_eq!(held(&state, id), SWORD.0);
+    }
+}
+
+#[test]
+fn spent_archers_ignore_wounded_or_routing_bows_but_do_not_convert_a_mixed_hold() {
+    for (pair, wounded, routing, expected) in [
+        (Pair::BowSword, true, false, Order::Advance),
+        (Pair::BowSword, false, true, Order::Advance),
+        (Pair::SpearSword, false, false, Order::Hold),
+    ] {
+        let (mut state, mut battle, spent, enemy) = duel(BOW, SWORD, Pair::BowSword, 8.0);
+        let s = slot(&state, spent);
+        state.entities.row_mut(s).attack_reach = STAGED_ARCHER_REACH;
+        let own = RegimentSpec {
+            id: 0,
+            faction: 1,
+            origin: state.entities.pos(s),
+            facing: [1.0, 0.0],
+            files: 1,
+            frontage: 1.0,
+            order: Order::Hold,
+        };
+        let rear = spawn(&mut state, "husk", slot_position(&own, 1));
+        let rear_slot = slot(&state, rear);
+        state.entities.set_faction(rear_slot, 1);
+        let main = if pair == Pair::BowSword { BOW } else { SPEAR };
+        arm(&mut state, &mut battle, rear, main, SWORD, pair);
+        battle.formation.add_regiment(own, &[spent, rear]).unwrap();
+        battle
+            .formation
+            .add_regiment(
+                RegimentSpec {
+                    id: 1,
+                    faction: 2,
+                    origin: state.entities.pos(slot(&state, enemy)),
+                    facing: [-1.0, 0.0],
+                    ..own
+                },
+                &[enemy],
+            )
+            .unwrap();
+        run(&mut state, &mut battle, 0);
+        let spent_bi = index(&state, &battle, spent);
+        let rear_bi = index(&state, &battle, rear);
+        battle.combat.fighters[spent_bi].arrows = 0;
+        if wounded {
+            battle.formation.mark_wounded(rear);
+            battle.combat.fighters[rear_bi].action = Action::Wounded;
+        }
+        battle.formation.members[rear_bi].routing = routing;
+        if pair == Pair::SpearSword {
+            // A melee fighter's unused arrow field must not classify his kit.
+            battle.combat.fighters[rear_bi].arrows = 0;
+        }
+        run(&mut state, &mut battle, 10);
+        crate::battle::staging::advance_spent_archers(&mut battle);
+        assert_eq!(
+            battle.formation.regiments[0].spec.order, expected,
+            "{pair:?}, wounded={wounded}, routing={routing}"
+        );
+    }
+}
+
+#[test]
+fn spent_archers_hold_when_combat_wounds_the_last_fighter_after_roster_sampling() {
+    let (mut state, mut battle, spent, enemy) = duel(BOW, SWORD, Pair::BowSword, 8.0);
+    let s = slot(&state, spent);
+    state.entities.row_mut(s).attack_reach = STAGED_ARCHER_REACH;
+    let own = RegimentSpec {
+        id: 0,
+        faction: 1,
+        origin: state.entities.pos(s),
+        facing: [1.0, 0.0],
+        files: 1,
+        frontage: 1.0,
+        order: Order::Hold,
+    };
+    battle.formation.add_regiment(own, &[spent]).unwrap();
+    battle
+        .formation
+        .add_regiment(
+            RegimentSpec {
+                id: 1,
+                faction: 2,
+                origin: state.entities.pos(slot(&state, enemy)),
+                facing: [-1.0, 0.0],
+                ..own
+            },
+            &[enemy],
+        )
+        .unwrap();
+    run(&mut state, &mut battle, 0);
+    let spent_bi = index(&state, &battle, spent);
+    battle.combat.fighters[spent_bi].arrows = 0;
+
+    // Combat wounds after formation sampling but before order conversion.
+    battle.formation.mark_wounded(spent);
+    battle.combat.fighters[spent_bi].action = Action::Wounded;
+    crate::battle::staging::advance_spent_archers(&mut battle);
+    assert_eq!(
+        battle.formation.regiments[0].spec.order,
+        Order::Hold,
+        "a regiment with no fighting bows left must not advance"
+    );
 }
 
 #[test]

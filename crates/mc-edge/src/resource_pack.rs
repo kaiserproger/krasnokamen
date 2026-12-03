@@ -107,9 +107,13 @@ pub(crate) async fn negotiate(
     let result = tokio::time::timeout(std::time::Duration::from_secs(120), async {
         let mut packets = 0;
         loop {
-            let frame = conn
-                .read_frame_in(mc_protocol::State::Configuration)
-                .await?;
+            let frame = if pack.required {
+                conn.read_frame_in_untimed(mc_protocol::State::Configuration)
+                    .await?
+            } else {
+                conn.read_frame_in(mc_protocol::State::Configuration)
+                    .await?
+            };
             packets += 1;
             anyhow::ensure!(
                 packets <= 32,

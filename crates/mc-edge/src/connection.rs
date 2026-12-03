@@ -268,10 +268,10 @@ impl Connection {
             .await
     }
 
-    /// Like [`Connection::read_frame_in`] without the per-read deadline, for a caller
-    /// that bounds the wait itself (Loader negotiation: one total deadline plus
-    /// keepalives). Cancel-safe: partial frames stay in the connection's buffer, so a
-    /// caller may drop this future (for example in a `select!`) and read again.
+    /// Like [`Connection::read_frame_in`] without the per-read deadline, for callers
+    /// that bound the wait themselves, such as Loader and required-pack negotiation.
+    /// Cancel-safe: partial frames stay in the connection's buffer, so a caller may
+    /// drop this future (for example in a `select!`) and read again.
     pub(crate) async fn read_frame_in_untimed(&mut self, state: State) -> anyhow::Result<RawFrame> {
         self.read_pre_play_frame(None, state).await
     }

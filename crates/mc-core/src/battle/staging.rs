@@ -1,5 +1,5 @@
 //! Operator-owned deterministic battle staging. No scenario file is read on the tick.
-use crate::battle::formation::{MESH_INTERVAL, Order, RegimentSpec, slot_position};
+use crate::battle::formation::{DECISION_TICKS, MESH_INTERVAL, Order, RegimentSpec, slot_position};
 use crate::battle::ground::{self, Placement};
 use crate::battle::ids::{EntityType, KitItem};
 use crate::battle::live_players;
@@ -383,6 +383,39 @@ pub(super) fn update_orders(formation: &mut crate::battle::formation::FormationR
     }
 }
 
+/// An intact archer regiment holds until its last fighting bow runs dry.
+/// Then it joins the ordinary melee orders against its cached live opponent.
+pub(super) fn advance_spent_archers(battle: &mut super::BattleState) {
+    let formation = &mut battle.formation;
+    for index in 0..formation.regiments.len() {
+        let regiment = &formation.regiments[index];
+        if regiment.spec.order != Order::Hold
+            || regiment.morale.broken
+            || formation.tick % DECISION_TICKS != u64::from(regiment.spec.id) % DECISION_TICKS
+            || !regiment
+                .enemy_regiment
+                .is_some_and(|enemy| !formation.regiments[enemy].live_members.is_empty())
+        {
+            continue;
+        }
+        // The roster excludes wounds seen during preparation. Check the member
+        // again because combat can wound the last fighter after that sampling.
+        // A routing or wounded archer no longer shoots; his remaining arrows
+        // must not hold the line back.
+        let mut has_fighters = false;
+        let spent = regiment.live_members.iter().all(|&bi| {
+            let member = &formation.members[bi];
+            let fighting = !member.routing && !member.wounded;
+            has_fighters |= fighting;
+            let fighter = &battle.combat.fighters[bi];
+            (!fighting || fighter.arrows == 0) && fighter.arms.pair() == Some(Pair::BowSword)
+        });
+        if spent && has_fighters {
+            formation.set_order(regiment.spec.id, Order::Advance);
+        }
+    }
+}
+
 fn tag_bytes() -> Vec<u8> {
     let mut bytes = Vec::new();
     let tag = Tag::Compound(vec![(
@@ -493,26 +526,33 @@ fn equipment_slots(unit: Option<&Loadout>, side: u16) -> Vec<StagedEquipment> {
                             Tag::Int(if red { RED_PLUME } else { BLUE_PLUME }),
                         ),
                     ],
-                    "chest" => match unit.torso {
-                        Torso::Steel | Torso::Holy => {
-                            let armour = match (unit.torso, item) {
-                                (Torso::Holy, _) => "krasnokamen_battle:holy",
-                                (_, KitItem::Chain) => "minecraft:chainmail",
-                                _ => "minecraft:iron",
-                            };
-                            vec![
-                                worn("chest", armour),
-                                (
-                                    "minecraft:custom_data".into(),
-                                    Tag::Compound(vec![(
-                                        "krasnokamen_battle:surcoat".into(),
-                                        Tag::String(surcoat.into()),
-                                    )]),
-                                ),
-                            ]
+                    "chest" => match (unit.torso, item) {
+                        // The pack's equipment asset layers faction cloth over the metal.
+                        (Torso::Holy, _) => vec![worn(
+                            "chest",
+                            coloured(
+                                "krasnokamen_battle:red_holy_surcoat",
+                                "krasnokamen_battle:blue_holy_surcoat",
+                            ),
+                        )],
+                        (Torso::Steel, KitItem::Chain) => vec![worn(
+                            "chest",
+                            coloured(
+                                "krasnokamen_battle:red_chainmail_surcoat",
+                                "krasnokamen_battle:blue_chainmail_surcoat",
+                            ),
+                        )],
+                        (Torso::Steel, _) => vec![worn(
+                            "chest",
+                            coloured(
+                                "krasnokamen_battle:red_iron_surcoat",
+                                "krasnokamen_battle:blue_iron_surcoat",
+                            ),
+                        )],
+                        (Torso::Surcoat, _) => vec![worn("chest", surcoat)],
+                        (Torso::Leather, _) => {
+                            vec![worn("chest", "minecraft:leather"), dyed.clone()]
                         }
-                        Torso::Surcoat => vec![worn("chest", surcoat)],
-                        Torso::Leather => vec![worn("chest", "minecraft:leather"), dyed.clone()],
                     },
                     _ => unreachable!("battle equipment table contains an unknown slot"),
                 };

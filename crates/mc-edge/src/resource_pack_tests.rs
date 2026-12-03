@@ -61,6 +61,115 @@ async fn serverops_pack_accept_decline_failure_and_identity() {
     assert!(!exchange(true, ResourcePackAction::SuccessfullyLoaded, true).await);
 }
 
+async fn required_pack_session() -> (
+    Connection,
+    tokio::task::JoinHandle<anyhow::Result<()>>,
+    uuid::Uuid,
+) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let stream = tokio::net::TcpStream::connect(listener.local_addr().unwrap())
+        .await
+        .unwrap();
+    let (other, _) = listener.accept().await.unwrap();
+    let mut client = Connection::new(stream);
+    let mut server = Connection::new(other);
+    let task = tokio::spawn(async move {
+        let pack = ResourcePackSection {
+            url: "https://example.org/pack.zip".into(),
+            required: true,
+            ..Default::default()
+        };
+        negotiate(&mut server, &pack, &mut ClientPrefs::default()).await
+    });
+    let mut frame = client
+        .read_frame_in_untimed(mc_protocol::State::Configuration)
+        .await
+        .unwrap();
+    assert_eq!(frame.id, ResourcePackPush::ID);
+    let id = ResourcePackPush::decode(&mut frame.body).unwrap().id;
+    (client, task, id)
+}
+
+#[tokio::test]
+async fn required_pack_accepts_status_after_ordinary_read_timeout() {
+    let (mut client, task, id) = required_pack_session().await;
+    // The delayed peer is the behavior under test. Real time avoids Tokio's
+    // paused-clock auto-advance racing loopback I/O to the outer 120 s deadline.
+    tokio::time::sleep(std::time::Duration::from_secs(11)).await;
+    assert!(
+        !task.is_finished(),
+        "required pack used the 10 s read timeout"
+    );
+    client
+        .send_packet(&ServerboundResourcePack {
+            status: ResourcePackStatus {
+                id,
+                action: ResourcePackAction::SuccessfullyLoaded,
+            },
+        })
+        .await
+        .unwrap();
+    let result = task.await.unwrap();
+    assert!(result.is_ok(), "delayed required-pack status: {result:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn required_pack_deadline_is_absolute() {
+    let (mut client, task, id) = required_pack_session().await;
+    let start = tokio::time::Instant::now();
+    tokio::time::advance(std::time::Duration::from_secs(119)).await;
+    assert!(!task.is_finished());
+    client
+        .send_packet(&ServerboundResourcePack {
+            status: ResourcePackStatus {
+                id,
+                action: ResourcePackAction::Accepted,
+            },
+        })
+        .await
+        .unwrap();
+    tokio::task::yield_now().await;
+    tokio::time::advance(std::time::Duration::from_secs(1)).await;
+    let error = task.await.unwrap().unwrap_err();
+    assert_eq!(
+        tokio::time::Instant::now() - start,
+        std::time::Duration::from_secs(120)
+    );
+    assert!(
+        error
+            .to_string()
+            .contains("resource pack negotiation timed out")
+    );
+    let frame = client
+        .read_frame_in_untimed(mc_protocol::State::Configuration)
+        .await
+        .unwrap();
+    assert_eq!(frame.id, ConfigurationDisconnect::ID);
+}
+
+#[tokio::test(start_paused = true)]
+async fn ordinary_handshake_still_times_out() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let _client = tokio::net::TcpStream::connect(listener.local_addr().unwrap())
+        .await
+        .unwrap();
+    let (stream, _) = listener.accept().await.unwrap();
+    let mut server = Connection::new(stream);
+    let start = tokio::time::Instant::now();
+    let task =
+        tokio::spawn(async move { server.read_frame_in(mc_protocol::State::Handshake).await });
+    tokio::task::yield_now().await;
+    tokio::time::advance(std::time::Duration::from_secs(9)).await;
+    assert!(!task.is_finished());
+    tokio::time::advance(std::time::Duration::from_secs(1)).await;
+    let error = task.await.unwrap().unwrap_err();
+    assert_eq!(
+        tokio::time::Instant::now() - start,
+        std::time::Duration::from_secs(10)
+    );
+    assert!(error.to_string().contains("read timed out in Handshake"));
+}
+
 #[test]
 fn serverops_pack_wire_matches_local_oracle_layout() {
     let packet = ResourcePackPush {

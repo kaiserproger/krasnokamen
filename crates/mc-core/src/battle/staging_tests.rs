@@ -418,24 +418,13 @@ fn dyed(components: &[(String, Tag)]) -> Option<i32> {
     }
 }
 
-fn outer_surcoat(components: &[(String, Tag)]) -> Option<&str> {
-    let Some(Tag::Compound(data)) = mc_data::item_nbt::field(components, "minecraft:custom_data")
-    else {
-        return None;
-    };
-    match mc_data::item_nbt::field(data, "krasnokamen_battle:surcoat") {
-        Some(Tag::String(asset)) => Some(asset),
-        _ => None,
-    }
-}
-
 /// A coloured shield is not sufficient: the chest must identify the side from
 /// behind, too. An iron or chainmail carrier must still render its steel.
 fn chest_shows_side_colour(chest: &[(String, Tag)], carrier: &str, side: u16) -> bool {
-    let (surcoat, shades) = if side == 1 {
-        ("krasnokamen_battle:red_surcoat", RED_SHADES)
+    let (prefix, shades) = if side == 1 {
+        ("krasnokamen_battle:red_", RED_SHADES)
     } else {
-        ("krasnokamen_battle:blue_surcoat", BLUE_SHADES)
+        ("krasnokamen_battle:blue_", BLUE_SHADES)
     };
     let Some((slot, asset)) = worn_asset(chest) else {
         return false;
@@ -443,20 +432,12 @@ fn chest_shows_side_colour(chest: &[(String, Tag)], carrier: &str, side: u16) ->
     if slot != "chest" {
         return false;
     }
-    match carrier {
-        "minecraft:iron_chestplate" | "minecraft:chainmail_chestplate" => {
-            let steel = if carrier == "minecraft:iron_chestplate" {
-                "minecraft:iron"
-            } else {
-                "minecraft:chainmail"
-            };
-            (asset == steel || asset == "krasnokamen_battle:holy")
-                && outer_surcoat(chest) == Some(surcoat)
-        }
-        "minecraft:leather_chestplate" => {
-            asset == surcoat
-                || (asset == "minecraft:leather"
-                    && dyed(chest).is_some_and(|rgb| shades.contains(&rgb)))
+    match (carrier, asset.strip_prefix(prefix)) {
+        ("minecraft:iron_chestplate", Some("iron_surcoat" | "holy_surcoat"))
+        | ("minecraft:chainmail_chestplate", Some("chainmail_surcoat" | "holy_surcoat"))
+        | ("minecraft:leather_chestplate", Some("surcoat")) => true,
+        ("minecraft:leather_chestplate", _) => {
+            asset == "minecraft:leather" && dyed(chest).is_some_and(|rgb| shades.contains(&rgb))
         }
         _ => false,
     }
@@ -483,8 +464,7 @@ fn only_own_side(pieces: &[Vec<(String, Tag)>], head: Option<&[(String, Tag)]>, 
             mc_data::item_nbt::field(components, "minecraft:item_model"),
             Some(Tag::String(model)) if model.starts_with(foreign)
         );
-        let asset = worn_asset(components).is_some_and(|(_, asset)| asset.starts_with(foreign))
-            || outer_surcoat(components).is_some_and(|asset| asset.starts_with(foreign));
+        let asset = worn_asset(components).is_some_and(|(_, asset)| asset.starts_with(foreign));
         let dye = dyed(components).is_some_and(|rgb| !palette.contains(&rgb));
         !model && !asset && !dye
     }) && head.is_none_or(|head| dyed(head) == Some(plume))
@@ -518,7 +498,12 @@ fn staged_equipment_varies_appearance_only_and_shows_side_colour_on_every_fighte
         };
         let chest = row.appearance.equipment[4].as_ref().unwrap();
         let chest_name = name(&state, chest);
+        assert_eq!(chest.count, 1);
         let chest = components(&state, chest);
+        assert!(
+            mc_data::item_nbt::field(&chest, "minecraft:custom_data").is_none(),
+            "fighter {id:?} has private chest appearance data: {chest:?}"
+        );
         assert!(
             chest_shows_side_colour(&chest, &chest_name, side),
             "fighter {id:?} hides side {side}"
@@ -641,9 +626,12 @@ fn staged_equipment_varies_appearance_only_and_shows_side_colour_on_every_fighte
         ("torso", "krasnokamen_battle:red_surcoat"),
         ("torso", "krasnokamen_battle:blue_surcoat"),
         ("torso", "minecraft:leather"),
-        ("torso", "krasnokamen_battle:holy"),
-        ("torso", "minecraft:iron"),
-        ("torso", "minecraft:chainmail"),
+        ("torso", "krasnokamen_battle:red_iron_surcoat"),
+        ("torso", "krasnokamen_battle:blue_iron_surcoat"),
+        ("torso", "krasnokamen_battle:red_chainmail_surcoat"),
+        ("torso", "krasnokamen_battle:blue_chainmail_surcoat"),
+        ("torso", "krasnokamen_battle:red_holy_surcoat"),
+        ("torso", "krasnokamen_battle:blue_holy_surcoat"),
         ("legs", "bare"),
         ("legs", "minecraft:leather"),
         ("legs", "krasnokamen_battle:holy"),

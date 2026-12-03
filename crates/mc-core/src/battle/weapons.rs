@@ -3,7 +3,7 @@
 //! spear on the approach and while his enemy is beyond the spear's near bound;
 //! the sword once his enemy is inside it, where the spear cannot strike (in
 //! every rank, against horsemen too); the bow at a distance and the sword once
-//! an enemy closes.
+//! an enemy closes or the archer runs out of arrows.
 //!
 //! Mobs have no inventory: the weapon not in hand stays in the fighter's durable
 //! battle state, alongside its swap clock. The weapon in hand remains native
@@ -117,6 +117,10 @@ impl Default for Arms {
 }
 
 impl Arms {
+    pub(super) fn pair(&self) -> Option<Pair> {
+        self.stowed.as_deref().map(|&(_, pair)| pair)
+    }
+
     pub(super) fn validate_items(
         &self,
         registry: &crate::registry::CoreRegistry,
@@ -211,7 +215,7 @@ pub(super) fn step(
                 fighter.arms.stowed = Some(Box::new((stack, pair)));
             }
         }
-        let Some(pair) = fighter.arms.stowed.as_deref().map(|&(_, pair)| pair) else {
+        let Some(pair) = fighter.arms.pair() else {
             continue;
         };
         if fighter.arms.swapping(frame.tick) || !matches!(fighter.action, Action::Guard { .. }) {
@@ -275,7 +279,12 @@ pub(super) fn step(
                     });
                 wants != holding_sword
             }
-            // The nearest-enemy grid query runs on the retarget phase only.
+            // Use the same stagger for spent archers, but skip the grid query:
+            // there is no reason to keep or draw a bow that cannot shoot.
+            Pair::BowSword if fighter.arrows == 0 => {
+                fighter.weapon == Weapon::Bow && super::retarget_due(id, frame.tick)
+            }
+            // With arrows left, switch weapons by the nearest enemy's distance.
             Pair::BowSword if super::retarget_due(id, frame.tick) => {
                 let holding_bow = fighter.weapon == Weapon::Bow;
                 let enemy_near = battle

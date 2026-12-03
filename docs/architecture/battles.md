@@ -138,6 +138,12 @@ choices based on
 per-swing probabilities. Volleys use 220 ticks sustained and 60 arrows per
 archer; about one arrow in seventy finds an armour gap and kills, the rest are
 one-HP hurts.
+An archer with no arrows draws his sword even if the enemy is still at range
+and does not redraw the empty bow. A staged archer regiment holds while any
+fighting member has arrows; wounded or routing archers do not count. Once the
+remaining archers are spent and the regiment has a live enemy formation, it
+advances under the ordinary melee orders. Mixed lines with live, unwounded
+melee fighters do not leave Hold under this rule.
 Each regiment has an absolute staggered phase, including after wavering/rejoin;
 the soldiers within that regiment still draw and release together. The staged
 battle uses sustained cadence; there is no unused opening-burst control.

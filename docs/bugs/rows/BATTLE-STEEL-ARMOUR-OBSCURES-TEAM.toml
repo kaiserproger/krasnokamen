@@ -6,7 +6,11 @@ severity = "blocker"
 status = "open"
 source = "Owner-played A1 GO-17c-A live Horizon take: the player avatar is visibly red, but neighbouring steel-armoured soldiers of opposing sides blend together in both views. Verify recognizable team accents on the actual red and blue soldiers' armour from the front and rear in the ordinary live battle view, not just on the player avatar or a replay overlay."
 repro = "manual"
-regression = []
+regression = [
+  "cargo:mc-core:battle::staging::tests::staged_equipment_varies_appearance_only_and_shows_side_colour_on_every_fighter",
+  "cargo:horizon-client-lib:mobs::render::tests::a_husk_stab_pitches_only_the_swinging_arm",
+  "cargo:horizon-client-lib:mobs::render::tests::a_husk_whack_keeps_the_default_main_arm_for_either_packet_hand",
+]
 failing_first = "reported"
 repro_check = [
     "D123BattleD source survey, 2026-11-24: no team-colour lever exists to switch on. The client draws the armour item and its texture; there is no per-faction tint, dyed armour or team marker in mc-core/mc-data/mc-edge (no `team_colour`/`tint` on the entity view; the battle tables carry faction ids only). Making steel armour read as red vs blue therefore needs a rendering decision (faction-tinted armour item or an overlay/marker), an owner call on which accent, a client change, and the live front/rear gate from the source line — so it stays open for the client sweep and cannot be closed by a source-only change.",
@@ -19,5 +23,6 @@ Chest tabards were the reliable team cue; some blue helmets still showed red cre
 These were agent-run matched poses before combat, not owner-played, stock-client or official-release acceptance.
 The row stays open pending owner-path acceptance in the ordinary live battle view.""",
     "2026-12-03 owner live experimental mirror battle: team colours were generally readable, but the hand/armour overlay partly covered textures in places. This is not stock/official-client acceptance and does not close or promote the row. In the same take the owner separately saw one red squad moving ultra-slowly; that movement report is tracked independently while load and entity motion are investigated read-only.",
-    "Horizon source diagnosis found mobs/anim.rs discarding packet swing kind/arm for zombie-family mobs: body and armour used default WHACK while the held item used STAB, producing a large erroneous arm pose mismatch. Java 26.3 confirms the zombie humanoid STAB path. An isolated two-field propagation patch exists but has no build, moving graphical A/B or negative control yet; static matched poses remain reference only and genuine foreground occlusion/tabard coverage limits stay open.",
+    "Current-main core candidate passes staged equipment and resolved-kit compatibility (1/1 each); the authentic staging preimage fails the private chest custom_data assertion (1/1). The six standard equippable asset IDs carry appearance only; matched live pixels remain separate evidence.",
+    "Horizon source diagnosis found mobs/anim.rs discarding packet swing kind/arm for zombie-family mobs: body and armour used default WHACK while the held item used STAB, producing a large erroneous arm pose mismatch. Java 26.3 confirms the zombie humanoid STAB path. Candidate commit 7d26ac027294b5dba2d5ea84a9ef35583fe2e664 passes the exact main/off-hand STAB pose test (1/1), while the authentic preimage fails it (1/1); WHACK poses pass on both trees (1/1 each) as a preservation check. Moving graphical A/B, independent pixel review and stock/official-client acceptance remain required.",
 ]

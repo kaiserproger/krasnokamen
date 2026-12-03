@@ -448,7 +448,8 @@ pub(crate) fn step(state: &mut TickState) -> Vec<Intent> {
         world: &state.world,
         tick: battle.elapsed_ticks,
     };
-    if state.tickets.contains_key(staging::OWNER) {
+    let staged = state.tickets.contains_key(staging::OWNER);
+    if staged {
         staging::update_orders(&mut battle.formation);
     }
     battle.columns.prepare(
@@ -470,6 +471,9 @@ pub(crate) fn step(state: &mut TickState) -> Vec<Intent> {
     steering::step(&frame, &mut battle, &mut output);
     timings.steering_us = phase_us(&mut mark);
     combat::step(&frame, &mut battle, &mut output);
+    if staged {
+        staging::advance_spent_archers(&mut battle);
+    }
     timings.combat_us = phase_us(&mut mark);
     morale::step(&frame, &mut battle, &mut output);
     timings.morale_us = phase_us(&mut mark);
