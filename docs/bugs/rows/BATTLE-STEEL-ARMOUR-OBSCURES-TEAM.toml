@@ -8,8 +8,6 @@ source = "Owner-played A1 GO-17c-A live Horizon take: the player avatar is visib
 repro = "manual"
 regression = [
   "cargo:mc-core:battle::staging::tests::staged_equipment_varies_appearance_only_and_shows_side_colour_on_every_fighter",
-  "cargo:horizon-client-lib:mobs::render::tests::a_husk_stab_pitches_only_the_swinging_arm",
-  "cargo:horizon-client-lib:mobs::render::tests::a_husk_whack_keeps_the_default_main_arm_for_either_packet_hand",
 ]
 failing_first = "reported"
 repro_check = [
