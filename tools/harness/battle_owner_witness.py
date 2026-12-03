@@ -465,7 +465,7 @@ def recorded_battle_tick(frame):
         for entry in entries:
             if 'Dimension' in entry:
                 row = entry['Dimension']
-                if row['dimension'] == 'Overworld':
+                if row['dimension'] in ('Overworld', 'minecraft:overworld'):
                     yield from rows(row['entries'])
             if 'Battle' in entry:
                 yield json.loads(entry['Battle']['value'])
@@ -505,7 +505,7 @@ def wal(run):
     for path in sorted(directory.glob('batch-*.bin'), reverse=True):
         frame = wal_frame.read(path)
         tick = recorded_battle_tick(frame)
-        if tick is not None and tick != 0 and (not candidates or tick != candidates[-1][3]):
+        if tick is not None and (not candidates or tick != candidates[-1][3]):
             candidates.append((frame.identity, frame.lo, frame.hi, tick, path))
             if len(candidates) == 400:
                 break

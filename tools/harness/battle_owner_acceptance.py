@@ -212,8 +212,12 @@ class Horizon:
         with (self.root / 'ctl.jsonl').open('a') as trace:
             print(json.dumps({'argv': argv, 'start_monotonic_ns': started, 'end_monotonic_ns': time.monotonic_ns(),
                               'exit': result.returncode, 'stdout': result.stdout, 'stderr': result.stderr}), file=trace)
-        require(result.returncode == 0, f'{self.name} {args}: {result.stderr or result.stdout}')
         value = json.loads(result.stdout)
+        studio_status = (args == ('studio', 'record', 'status') and isinstance(value, dict) and
+                         value.get('ok') is True and value.get('error') is None and
+                         isinstance(value.get('active'), bool))
+        require(result.returncode == 0 or studio_status,
+                f'{self.name} {args}: {result.stderr or result.stdout}')
         require(isinstance(value, dict) and value.get('error') is None, f'{self.name} {args}: {value}')
         return value
 
@@ -239,6 +243,7 @@ class Horizon:
                 'battle_remained_paused': True, 'world_ticks': 1,
                 'gametime_before': before, 'gametime_after': after,
             }
+            self.leg.result['restored_frozen_game_time'] = after
         else:
             play = self.leg.wait(rf'Battle player online: {self.name} entity=\d+', mark, 25)
         observed = time.monotonic_ns()
