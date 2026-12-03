@@ -367,7 +367,10 @@ build-input hash. The restore ran in the clean tree but cited the sorted-first
 control manifest. Check the manifest's HEAD and `diff_sha256` separately from
 the ledger fingerprint; the two hashes represent untracked files differently.
 For promotions sharing a frozen candidate, finish all promotions before making
-a commit in that worktree: even a docs-only commit changes HEAD. If one
+a commit in that worktree: even a docs-only commit changes HEAD. On 2026-12-03
+the NativeLease writer receipt commit moved its shared core while the input
+scene was queued; the branch retained the commit and the checkout was detached
+back to the candidate before admission. If one
 promotion has already been committed, use a new branch at the recorded
 candidate HEAD for the next one; keep the first commit intact. If another lane
 is still running probes, promote from a separate checkout at the same candidate
