@@ -449,6 +449,78 @@ fn mounted_battle_horse_moves_toward_enemy_during_real_ticks() {
 }
 
 #[test]
+fn rallied_rider_of_broken_advance_regiment_returns_to_enemy() {
+    use super::super::formation::{Order, RegimentSpec};
+
+    // The intact case exercises the same terrain and enemy as a fixture control.
+    for broken in [false, true] {
+        let (mut state, player, pos) = fixture();
+        let player_slot = slot(&state, player);
+        state
+            .entities
+            .set_pos(player_slot, [pos[0], pos[1], pos[2] + 6.0]);
+        for x in pos[0] as i32 - 2..=pos[0] as i32 + 32 {
+            for z in pos[2] as i32 - 2..=pos[2] as i32 + 2 {
+                state
+                    .world
+                    .set_block(x, pos[1] as i32 - 1, z, state.registry.states.stone);
+                for dy in 0..4 {
+                    state
+                        .world
+                        .set_block(x, pos[1] as i32 + dy, z, state.registry.states.air);
+                }
+            }
+        }
+        state.world.fold_overlay();
+        let horse = spawn(&mut state, "horse", pos);
+        let rider = spawn(&mut state, "husk", pos);
+        state.entities.set_faction(slot(&state, rider), 1);
+        mount(&mut state, rider, horse).unwrap();
+        let enemy_pos = [pos[0] + 30.0, pos[1], pos[2]];
+        let enemy = spawn(&mut state, "husk", enemy_pos);
+        state.entities.set_faction(slot(&state, enemy), 2);
+        for (id, faction, origin, facing, frontage, order, soldier) in [
+            (1, 1, pos, [1.0, 0.0], 2.0, Order::Advance, rider),
+            (2, 2, enemy_pos, [-1.0, 0.0], 1.0, Order::Hold, enemy),
+        ] {
+            state
+                .hostile
+                .battle
+                .formation
+                .add_regiment(
+                    RegimentSpec {
+                        id,
+                        faction,
+                        origin,
+                        facing,
+                        files: 1,
+                        frontage,
+                        order,
+                    },
+                    &[soldier],
+                )
+                .unwrap();
+        }
+        let battle = &mut state.hostile.battle;
+        if broken {
+            battle.formation.regiments[0].morale.broken = true;
+            battle.formation.regiments[0].morale.value = 0.0;
+            battle.formation.members[0].rallied = true;
+        }
+        battle.running = true;
+        for _ in 0..40 {
+            crate::tick::run_tick(&mut state, &[]);
+        }
+        assert_pair(&state, rider, horse);
+        let after = state.entities.pos(slot(&state, horse));
+        assert!(
+            after[0] > pos[0] + 0.5,
+            "rallied rider must return toward the enemy: broken={broken}, before={pos:?}, after={after:?}"
+        );
+    }
+}
+
+#[test]
 fn flank_heading_swings_wide_then_behind_then_into_the_rear() {
     // Enemy front centred at the origin facing +z, 46 files, 11 ranks.
     let flank = Flank {

@@ -6,7 +6,10 @@ severity = "major"
 status = "open"
 source = "Owner feedback after the 2026-12-03 experimental Horizon mirror live battle: one separate red squad moved ultra-slowly while the owner checked the surcoat team colours. The same take had high host load before heavy agent jobs were paused, so host starvation and product movement are not yet separated."
 repro = "manual"
-regression = []
+regression = [
+  "cargo:mc-core:battle::cavalry::tests::rallied_rider_of_broken_advance_regiment_returns_to_enemy",
+  "cargo:mc-core:battle::cavalry::tests::mounted_battle_horse_moves_toward_enemy_during_real_ticks",
+]
 failing_first = "reported"
 repro_check = [
   "10919 investigated the OwnerSurcoatBattle/Client/Warmup run read-only and captured roster, mount and position evidence before coordinated graceful shutdown. Host load did not explain movement: the retained server held about 20 TPS through the observed windows. The stopped checkpoint supplies regiment/order state; current-main behavior still needs its own repro.",

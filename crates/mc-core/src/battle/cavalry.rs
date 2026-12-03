@@ -97,12 +97,14 @@ pub(super) enum Sweep {
     Chase([f64; 3]),
     /// Swing round an unbroken foot regiment into its rear.
     Flank(Flank),
+    /// A rallied rider returns to the nearest enemy when its regiment is broken.
+    Return([f64; 3]),
 }
 
 impl Sweep {
     fn heading(&self, pos: [f64; 3], rear_entry: &mut Option<FlankRoute>) -> [f64; 2] {
         match self {
-            Self::Chase(at) => {
+            Self::Chase(at) | Self::Return(at) => {
                 *rear_entry = None;
                 [at[0] - pos[0], at[2] - pos[2]]
             }
@@ -197,6 +199,10 @@ fn plan_sweeps(battle: &BattleState, plans: &mut Vec<Option<Sweep>>) {
                 && foot_closing(r)
         }) {
             nearest_enemy_foot(battle, own, false).map(|e| Sweep::Flank(flank_round(own, e)))
+        } else if own.morale.broken
+            && own.spec.order == super::formation::Order::Advance
+        {
+            own.enemy.map(Sweep::Return)
         } else {
             None
         };
@@ -300,10 +306,11 @@ fn sweep_drives(frame: &Frame<'_>, battle: &mut BattleState, combat: &mut Combat
         for bi in r.start..r.start + r.len {
             let m = &battle.formation.members[bi];
             let fighter = &mut combat.fighters[bi];
-            let Some(plan) = plan.filter(|_| {
+            let Some(plan) = plan.filter(|plan| {
                 m.alive
                     && !m.wounded
                     && !m.routing
+                    && (!matches!(plan, Sweep::Return(_)) || m.rallied)
                     && battle.columns.active[bi]
                     && battle.columns.targets[bi].is_none()
                     && !matches!(fighter.action, Action::Wounded)
@@ -320,6 +327,7 @@ fn sweep_drives(frame: &Frame<'_>, battle: &mut BattleState, combat: &mut Combat
                 let kind = match plan {
                     Sweep::Chase(_) => Plan::Chase,
                     Sweep::Flank(_) => Plan::Flank,
+                    Sweep::Return(_) => continue,
                 };
                 battle.exposure.exposed(m.id, bi, pos, kind);
                 continue;
@@ -543,7 +551,11 @@ pub(super) fn step(frame: &Frame<'_>, battle: &mut BattleState, combat: &mut Com
                     && !combat
                         .sweeps
                         .get(member.regiment)
-                        .is_some_and(Option::is_some)
+                        .is_some_and(|plan| {
+                            plan.is_some_and(|plan| {
+                                !matches!(plan, Sweep::Return(_)) || member.rallied
+                            })
+                        })
                 {
                     let (slot, _) = formation.destination(bi);
                     let away = mth::length2(slot[0] - position[0], slot[2] - position[2]);
