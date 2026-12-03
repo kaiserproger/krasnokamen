@@ -59,7 +59,7 @@ fn entity(payload: &Tag, ids: &BTreeSet<i64>, uuid: Uuid) -> Option<Value> {
                 };
                 let words: [i32; 4] = words.as_slice().try_into().ok()?;
                 let mut bytes = [0; 16];
-                for (chunk, word) in bytes.chunks_exact_mut(4).zip(words) {
+                for (chunk, word) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(words) {
                     chunk.copy_from_slice(&word.to_be_bytes());
                 }
                 Some(Uuid::from_bytes(bytes))
