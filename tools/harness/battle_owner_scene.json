@@ -1,0 +1,62 @@
+{
+  "world_seed": 935,
+  "battle_seed": 42,
+  "preset": "field-10k",
+  "per_side": 1500,
+  "spawn": [
+    -152,
+    98,
+    144
+  ],
+  "screen": [
+    1920,
+    1080
+  ],
+  "formation": {
+    "red": {
+      "faction": 1,
+      "front_z": 108.5,
+      "heading": 1
+    },
+    "blue": {
+      "faction": 2,
+      "front_z": 180.5,
+      "heading": -1
+    }
+  },
+  "surcoat_flanks": {
+    "iron": {
+      "x": -194.2,
+      "outward": -1
+    },
+    "holy": {
+      "x": -194.2,
+      "outward": -1
+    },
+    "chainmail": {
+      "x": -109.8,
+      "outward": 1
+    }
+  },
+  "stab_camera": {
+    "body": [
+      -105.5,
+      94.0,
+      144.0
+    ],
+    "target": [
+      -110.0,
+      94.0,
+      144.0
+    ]
+  },
+  "budgets": {
+    "wall_seconds": 1800,
+    "grounding_server_ticks": 900,
+    "stab_battle_ticks": 400,
+    "archer_battle_ticks": 2400,
+    "cavalry_battle_ticks": 40,
+    "wal_warmup_ticks": 200,
+    "wal_measured_ticks": 200
+  }
+}
