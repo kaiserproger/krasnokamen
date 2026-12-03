@@ -4,7 +4,7 @@ title = "A replacement native controller keeps its lease but loses accepted held
 area = "client"
 repro = "client"
 severity = "major"
-status = "open"
+status = "fixed"
 source = "WriterLifetimeQA exact client 4f96c55b and Core5e: cancel A's held sneak, then B successfully holds forward; B's controller remains active but the next observation has no held inputs. One failure in three fresh attempts; a confirmation did not reproduce. Both observations are healthy and playable without a screen transition. Session::input(ReleaseAll) clears gameplay input synchronously but UiState::release_all leaves a pending release that the next UI synchronization can replay over B's input. The SourceNext correction consumes that already-applied release: 30 focused regressions pass, the same consumer regression fails with the original release owner in an isolated tree, and native candidate 99f28571/Core5e passes three fresh cancellation cases plus manual preemption. Main read all four receipts; evidence is retained in receipts/NativeControlLease/replacement-input-cleanup.json. The correction and synchronous_release_does_not_clear_replacement_input_on_ui_sync are in solaris-client commit 895c63f3444e81087913d363c4dfc3feed09a4da, included in client base 5d3868fa. Broader acceptance and formal promotion remain pending."
 regression = ["harness:entities:native-v2-lease-navigation", "client:krasnokamen-client:session::observation::debug_tests::synchronous_release_does_not_clear_replacement_input_on_ui_sync"]
 proving_assertions = { "harness:entities:native-v2-lease-navigation" = "replacement_input_retained" }
@@ -12,3 +12,4 @@ failing_first = "reported"
 proving_refs = ["harness:entities:native-v2-lease-navigation"]
 fix_commit = "client:2635fc2ac5"
 repro_check = "Committed reversal pair client:365939accb (reverses 895c63f3 src/session/actions.rs, the commit own three added lines) then client:2635fc2ac5 (re-land, the row fix_commit); git diff 365939accb 2635fc2ac5 is exactly the fix patch (patch-id 85a41c27706bb941). RE-CONFIRMED 2026-11-29 on core d3b459f55: the row own control 365939accbb2 again PASSED native-v2-lease-navigation (20261128T191232-native-v2-lease-navigation-2c6o0say) and the identity-fenced-revoke control 208e4725 also PASSED (20261128T190601-native-v2-lease-navigation-146m7ylt); the restore 2635fc2ac53a PASSED. Only the unit ref session::observation::debug_tests::synchronous_release_does_not_clear_replacement_input_on_ui_sync flips, so the real-client pair still does not exist. The missing piece is a scene step that runs a UI synchronisation without changing the screen (an open/close releases input on both clients by design, measured 20261124T131141)."
+promotion = "docs/bugs/promotions/NATIVE-REPLACEMENT-INPUT-CLEARED.json"
