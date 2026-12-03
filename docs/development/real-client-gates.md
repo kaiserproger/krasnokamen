@@ -115,19 +115,19 @@ main checkout, also from worktrees.
   nonempty asset index with objects. Missing or incomplete paths fail before
   launch. Native profiles not on the allow-list are rejected
   ([harness entrypoint](../AGENT_TOOLING.md#harness-entrypoint)).
-- Native profiles, and every client run of `ledger probe`, `ledger promote` and
-  `run regressions`, create a temporary private XDG root whose
+- Headless native runs, and every client run of `ledger probe`, `ledger promote`
+  and `run regressions`, create a temporary private XDG root whose
   `krasnokamen-client/` links (never copies) the template's content (`facts`,
   `assets`, `data`, `resources`, `mojang`), with no settings or caches, and
   remove it afterwards. Do the same by hand for ad-hoc runs: copying cost 650 MB
   per run and filled the disk, and a shared root leaks `client-settings.json`
   between gates (an FOV assertion broke that way). Without it the client looks
   under `~/.local/share/krasnokamen-client` and exits before MCP is ready.
-- Shared native probes allow 120 seconds for initial startup, capped by the
-  total `--timeout-seconds`. A slow fresh world can opt into a larger budget
-  with `KRASNOKAMEN_NATIVE_STARTUP_TIMEOUT_SECONDS=300`; the value must be
-  finite and positive and remains capped by the total probe timeout. It does
-  not extend that total timeout.
+- The shared MCP probe backend defaults to 120 seconds per startup wait,
+  capped by `--timeout-seconds`. For a slow fresh world, set
+  `KRASNOKAMEN_NATIVE_STARTUP_TIMEOUT_SECONDS=300` to override that default.
+  The value must be finite and positive, remains capped by `--timeout-seconds`,
+  and does not change the separate scenario budget.
 - One wrong path (an item properties file under the wrong repository) leaves the
   client on a white "loading content" screen forever without naming the file:
   diff the env against the last green gate line by line.
