@@ -828,10 +828,10 @@ SCENARIOS: dict[str, Scenario] = {
         owner="core:harness", evidence="graphical", profile="entities", scenario_id="native-v2-lease-navigation",
         requires=("xvfb",),
         sources=("tools/harness/backends/native_v2.py", "tools/harness/backends/native_lease_navigation.py",
-                 "tools/harness/backends/client_probes.py"),
-        fixture="private operator platform, airborne stand, two MCP sessions, support edge and open-door corridor",
+                 "tools/harness/backends/native_client.py", "tools/harness/backends/client_probes.py"),
+        fixture="private operator platform, airborne stand, two MCP sessions with a client handoff timing seam, support edge and open-door corridor",
         proves="bounded 120-second action retains writer; cancelled old writer leaves replacement and its held input; grounded edge and open-door routes arrive",
-        limits="single Linux native fixture; cancellation scheduling is nondeterministic",
+        limits="single Linux native fixture; private opt-in orders the real cancellation cleanup, replacement input and late owner reply",
     ),
     "native-v2-end-restart": _entry(
         id="native-v2-end-restart", summary="Live peaceful End dragon survives clean checkpoint and graphical reconnect",

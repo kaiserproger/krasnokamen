@@ -49,6 +49,76 @@ def _approach_hold(client) -> float:
     raise RuntimeError("approach_entity declares no timeout range")
 
 
+def _handoff(steps: ProbeSteps, b: McpClient) -> tuple[bool, bool]:
+    a = steps.client
+    request_id = a.request_id + 1
+    result = {}
+
+    def old_action():
+        try:
+            result["reply"] = a.call_tool_once("minecraft_press_inputs", {"keys": ["sneak"], "ticks": 255})
+        except Exception as error:
+            result["transport_error"] = str(error)
+
+    worker = threading.Thread(target=old_action)
+    worker.start()
+    try:
+        observer = ProbeSteps(b, steps.artifact_dir, 35, "replacement-observer")
+        before = observer.wait(lambda state: "sneak" in state["inputs"]["held"], "old_writer_sneak",
+                               timeout_seconds=20, record=False)
+        steps.check("old_action_in_flight", worker.is_alive()
+                    and _controller(b).get("controller") == a.session_id)
+        a._post({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {
+            "requestId": request_id, "reason": "handoff regression"}}, expect_json=False)
+        parked = b._request("harness/lease_handoff", {"step": "wait"})
+        if parked != {"owner_result": "cancelled", "owner_reply_parked": True} or not worker.is_alive():
+            raise RuntimeError("missing real cancelled owner reply at handoff barrier")
+        evidence = steps.report["handoff"] = {"parked": parked, "old_request_id": request_id}
+
+        # One ordinary press applies forward, then F1. The opted-in owner runs the actual
+        # cancellation ReleaseAll immediately before this press, in the same owner turn.
+        keys = ["forward", "key.keyboard.f1"]
+        press = b.call_tool_once("minecraft_press_inputs", {"keys": keys, "ticks": 1, "hold": True})
+        if press.get("isError") or (press.get("structuredContent") or {}).get("held") is not True:
+            raise RuntimeError(f"replacement press was not accepted: {press}")
+        replacement = _controller(b)
+        if replacement.get("active") is not True or replacement.get("controller") != b.session_id:
+            raise RuntimeError("replacement MCP session did not acquire its own writer")
+        synced = b.call_tool("minecraft_observe")
+        evidence.update(replacement_admitted=True, screen_before=before["screen"],
+                        screen_after_f1=synced["screen"], held_after_f1=synced["inputs"]["held"])
+        steps.check("replacement_ui_screen_unchanged",
+                    synced["in_play"] is True and synced["screen"] == before["screen"]
+                    and synced["screen"]["open"] is False)
+        input_retained = "forward" in synced["inputs"]["held"]
+
+        if not worker.is_alive():
+            raise RuntimeError("old MCP request completed before the replacement snapshot")
+        resumed = b._request("harness/lease_handoff", {"step": "resume"})
+        evidence["resumed"] = resumed
+        if resumed != {"replacement_owner_turn": ["ReleaseAll", *keys], "owner_reply_resumed": True}:
+            raise RuntimeError("missing replacement owner-turn witness")
+        worker.join(timeout=20)
+        if worker.is_alive() or "transport_error" in result:
+            raise RuntimeError(f"old MCP request did not return its owner result: {result}")
+        reply = result["reply"]
+        owner_error = (reply.get("structuredContent") or {}).get("code")
+        evidence["old_reply_code"] = owner_error
+        steps.check("old_action_cancelled", reply.get("isError") is True and owner_error == "cancelled")
+        current = _controller(b)
+        writer_retained = current.get("active") is True and current.get("controller") == b.session_id
+        evidence.update(replacement_active_after_reply=current.get("active"),
+                        replacement_same_controller_after_reply=writer_retained,
+                        last_release_reason=current.get("last_release_reason"))
+        if writer_retained:
+            b.call_tool("minecraft_press_inputs", {"keys": keys, "ticks": 1, "hold": False})
+        elif current.get("active") is not False or current.get("last_release_reason") != "owner_error":
+            raise RuntimeError("replacement writer lost for a reason other than the late owner error")
+        return writer_retained, input_retained
+    finally:
+        worker.join(timeout=35)
+
+
 def run(steps: ProbeSteps, origin: tuple[int, int, int]) -> None:
     a = steps.client
     b = McpClient(a.endpoint, a.token, 140)
@@ -133,49 +203,7 @@ def run(steps: ProbeSteps, origin: tuple[int, int, int]) -> None:
                     and controller_now.get("active") is True)
         steps.check("long_action_completed", completed)
         steps.check("long_action_released_input", not b.call_tool("minecraft_observe")["inputs"]["held"])
-        result.clear()
-        def old_action():
-            try:
-                result["old"] = a.call_tool("minecraft_press_inputs", {"keys": ["sneak"], "ticks": 255})
-            except Exception as error:
-                result["old_error"] = str(error)
-        worker = threading.Thread(target=old_action)
-        worker.start()
-        observer = ProbeSteps(b, steps.artifact_dir, 35, "replacement-observer")
-        observer.wait(lambda state: "sneak" in state["inputs"]["held"], "old_writer_sneak", timeout_seconds=20)
-        steps.check("old_action_in_flight", worker.is_alive())
-        a._post({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {
-            "requestId": a.request_id, "reason": "handoff regression"}}, expect_json=False)
-        # The cancelled writer unwinds asynchronously; a press that arrives while the client still
-        # reports writer_action_busy is a harness race, not the row. Retry on the client's own state
-        # (bounded), and record the last error so a permanent busy writer is still visible.
-        press_error = None
-        for _attempt in range(25):
-            try:
-                b.call_tool("minecraft_press_inputs", {"keys": ["forward"], "ticks": 1, "hold": True})
-                press_error = None
-                break
-            except RuntimeError as error:
-                press_error = str(error)
-                if "writer_action_busy" not in press_error:
-                    break
-                b.call_tool("minecraft_observe")
-        if press_error is not None:
-            steps.report.setdefault("replacement_press_errors", []).append(press_error)
-        replacement = _controller(b)
-        worker.join(timeout=20)
-        steps.check("old_action_cancelled", not worker.is_alive() and "cancel" in result.get("old_error", ""))
-        current = _controller(b)
-        steps.check("replacement_writer_retained", current.get("active") is True
-                    and current.get("controller") == replacement.get("controller"))
-        screen_before = b.call_tool("minecraft_observe").get("screen")
-        # F1 executes an ordinary UI intent without opening or closing a screen.
-        b.call_tool("minecraft_press_inputs", {"keys": ["key.keyboard.f1"], "ticks": 1, "hold": True})
-        b.call_tool("minecraft_press_inputs", {"keys": ["key.keyboard.f1"], "ticks": 1, "hold": False})
-        synced = b.call_tool("minecraft_observe")
-        steps.check("replacement_ui_screen_unchanged", synced.get("screen") == screen_before)
-        steps.check("replacement_input_retained", "forward" in synced["inputs"]["held"])
-        b.call_tool("minecraft_press_inputs", {"keys": ["forward"], "ticks": 1, "hold": False})
+        writer_retained, input_retained = _handoff(steps, b)
     finally:
         b.close()
         if worker is not None:
@@ -210,4 +238,9 @@ def run(steps: ProbeSteps, origin: tuple[int, int, int]) -> None:
     door_after = steps.observe()["player"]
     steps.check("door_grounded_crossing", door_after["on_ground"] and door_after["z"] < z - 2)
     _echo(steps, "lease_navigation_complete")
+    # Report both independent observations, only after all the scenario setup and routes passed.
+    steps.report["assertions"].update(replacement_writer_retained=writer_retained,
+                                      replacement_input_retained=input_retained)
+    steps.check("replacement_writer_retained", writer_retained)
+    steps.check("replacement_input_retained", input_retained)
     steps.report["scope"] = "private fixture, native MCP writer and observed navigation; not general input or route coverage"

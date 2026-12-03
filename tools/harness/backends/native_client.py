@@ -318,6 +318,10 @@ def start(
         log_path = ctx.artifact_dir / "native-client.log"
         env = launch_environment(os.environ, windowed=ctx.windowed, display=display,
                                  run_dir=run_dir, settings=settings)
+        # Only the private lease-navigation scene may opt in to its client timing seam.
+        env.pop("KRASNOKAMEN_TEST_LEASE_HANDOFF", None)
+        if ctx.scenario_id == "native-v2-lease-navigation":
+            env["KRASNOKAMEN_TEST_LEASE_HANDOFF"] = "1"
         resource_names = (
             ("KRASNOKAMEN_CLIENT_DATA_DIR", "KRASNOKAMEN_CLIENT_RESOURCE_ROOT",
              "KRASNOKAMEN_CLIENT_ASSET_ROOT", "KRASNOKAMEN_CLIENT_ASSET_INDEX")
