@@ -206,6 +206,37 @@ class JavaClientsTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "requires --capabilities"):
                     java_matrix.run(ctx)
 
+    def test_capability_teardown_failure_clears_passed(self) -> None:
+        from contextlib import contextmanager
+
+        server = SimpleNamespace(port=25567, enabled_plugins=[])
+        session = mock.Mock()
+        session.call_tool.return_value = {"in_play": True, "state_version": 1}
+
+        @contextmanager
+        def failing_server(*_args):
+            yield server
+            raise RuntimeError("server stop failed")
+
+        @contextmanager
+        def ready_group(*_args):
+            yield [session]
+
+        args = SimpleNamespace(client_kind=["fabric_svc_pure"], clients=1, timeout_seconds=20,
+                               server_bin=Path("/test/server"))
+        with mock.patch.object(java_matrix, "server_instance", failing_server), \
+                mock.patch.object(java_matrix, "group", ready_group), \
+                mock.patch.object(java_matrix, "fingerprint", return_value="server-sha"):
+            capabilities = java_matrix.run_capabilities(args, self.artifact)
+        result = capabilities["fabric_svc_pure"]
+        self.assertFalse(result["passed"])
+        self.assertEqual(result["status"], "fail")
+        self.assertEqual(result["simultaneous_in_play"], 1)
+        self.assertEqual(result["observations"], [{"in_play": True, "state_version": 1}])
+        self.assertIn("server stop failed", result["error"])
+        receipt = json.loads((self.artifact / "capability-fabric_svc_pure" / "result.json").read_text())
+        self.assertFalse(receipt["passed"])
+
     def test_group_uses_distinct_identities_dirs_ports_tokens(self) -> None:
         self._start_patches()
         address = "127.0.0.1:25567"

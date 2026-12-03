@@ -141,7 +141,7 @@ def run_capabilities(args: argparse.Namespace, root: Path) -> dict[str, Any]:
         except (MissingCapability, Blocked, FileNotFoundError) as error:
             result["error"] = f"{type(error).__name__}: {error}"
         except Exception as error:
-            result.update(status="fail", error=f"{type(error).__name__}: {error}")
+            result.update(passed=False, status="fail", error=f"{type(error).__name__}: {error}")
         (directory / "result.json").write_text(json.dumps(result, indent=2) + "\n")
         results[kind] = result
     return results

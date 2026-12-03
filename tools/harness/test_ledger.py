@@ -1069,6 +1069,7 @@ class LoaderFixTests(unittest.TestCase):
         path = self.base / 'result.json'
         path.write_text(json.dumps({
             'status': status,
+            'profile': 'loader-live',
             'tree': {'head': tree['head'], 'sha256': tree['sha256'], 'dirty': False},
             'server_binary_sha256': server_sha,
             'details': {'named_scenario': named},
