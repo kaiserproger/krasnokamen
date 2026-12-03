@@ -37,6 +37,7 @@ def recording_start(camera):
     camera.ctl('studio', 'record', 'start', 'owner-battle')
     status = camera.ctl('studio', 'record', 'status')
     require(status.get('active') and not status.get('error'), 'Horizon studio recording did not start')
+    camera.ctl('wait', 20)
 
 
 def recording_stop(camera):
@@ -55,7 +56,7 @@ def recorded_step(leg, camera, ticks):
     # Horizon's bounded recorder queue before a tick marker can be published.
     for _ in range(ticks):
         leg.step(camera, 1)
-        camera.ctl('wait', 1)
+        camera.ctl('wait', 10)
 
 
 def packets(run):
@@ -171,12 +172,12 @@ def stab(run):
     with run.leg('stab', recorders=('CamFix', 'CamOld')) as leg:
         leg.terrain()
         cameras = [leg.client('candidate', 'CamFix', run.client), leg.client('preimage', 'CamOld', control)]
-        for camera in cameras:
-            recording_start(camera)
         roster = leg.stage(cameras[0])
         pose = leg.scene['stab_camera']
         for camera in cameras:
             camera.pose(pose['body'], pose['target'], ready=True)
+        for camera in cameras:
+            recording_start(camera)
         leg.start_frozen()
         # First observe the approach. The remaining bounded interval covers
         # contact with both cameras in the same location on the same server.

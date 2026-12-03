@@ -435,7 +435,7 @@ players = {quote(list(recorders))}
         return str(uuid.UUID(bytes=struct.pack('>iiii', *map(int, words))))
 
     def gametime(self):
-        return int(self.cmd('time query gametime', r'The time is (\d+)')[1])
+        return int(self.cmd('time query gametime', r'The time is (\d+)', 60)[1])
 
     def start_frozen(self, *, strict_ground=True):
         self.cmd('tick freeze', r'[Gg]ame is frozen')
