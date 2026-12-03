@@ -1,7 +1,8 @@
 """Release-pin target/kind and pooled-copy regressions; no Cargo builds."""
 from __future__ import annotations
 
-from contextlib import ExitStack, redirect_stdout
+from contextlib import ExitStack, nullcontext, redirect_stdout
+import fcntl
 import importlib.machinery
 import importlib.util
 import io
@@ -127,11 +128,8 @@ class PinReleaseTests(unittest.TestCase):
 
     def test_cli_namespaces_targets_and_kinds_and_keeps_in_use_mark(self):
         pins = self.root / "pins"
-        locks = self.root / "locks"
-        locks.mkdir()
         tree = self.root / "Tree"
         tree.mkdir()
-        (self.slot / ".krasnokamen-tree").write_text(str(tree))
         host_build = self.slot / "release/build/zstd-sys-0/output"  # a build script of the host profile dir
         host_build.parent.mkdir(parents=True)
         host_build.write_text("cargo:rerun-if-env-changed=ZSTD_SYS_USE_PKG_CONFIG\n")
@@ -151,7 +149,7 @@ class PinReleaseTests(unittest.TestCase):
             with ExitStack() as stack:
                 stack.enter_context(patch.object(pin.w, "PINS", pins))
                 stack.enter_context(patch.object(pin.w, "TARGETS", self.targets))
-                stack.enter_context(patch.object(pin, "SLOT_LOCKS", locks))
+                stack.enter_context(patch.object(pin, "target_lease", return_value=nullcontext(self.slot)))
                 stack.enter_context(patch.object(pin.w, "check_host"))
                 stack.enter_context(patch.object(pin.w, "git", return_value=str(tree)))
                 stack.enter_context(patch.object(pin, "check_tree"))
@@ -164,8 +162,7 @@ class PinReleaseTests(unittest.TestCase):
                 with redirect_stdout(output):
                     pin.main()
                     pin.main()
-                self.assertEqual(build.call_count, 2, "reuse must not rebuild; initial copy does a locked second build")
-                self.assertEqual([call.args[3] for call in build.call_args_list], [incremental] * 2)
+                build.assert_called_once_with(tree, kind, target, incremental, self.slot)
                 directory = pins / f"{provenance['id']}-{kind}-{target}{'-incr' if incremental else ''}"
                 final = directory / name
                 mark.assert_called_with(directory, tree.name, "pin")
@@ -221,33 +218,70 @@ class RuntimeTargetPoolTests(unittest.TestCase):
         self.locks = self.root / "locks"
         self.bin = self.root / "bin"
         self.bin.mkdir()
-        self.env = os.environ | {"PATH": f"{self.bin}:{os.environ['PATH']}", "PIN_TEST_LOCKS": str(self.locks)}
+        self.cargo_calls = self.root / "cargo-calls"
+        self.env = os.environ | {
+            "PATH": f"{self.bin}:{os.environ['PATH']}",
+            "PIN_TEST_LOCKS": str(self.locks),
+            "PIN_TEST_CARGO_CALLS": str(self.cargo_calls),
+        }
         self.env.pop("KRASNOKAMEN_SLOT_TARGETS", None)
         self.env.pop("CARGO_TARGET_DIR", None)
+        self.env.pop("PIN_TEST_BUILD", None)
         for name in ("wtlib.py", "release-build-policy.sh", "slot-lock.py"):
             shutil.copy2(HERE / name, self.tools)
+        # Observe the actual copy's digest after the fake mem-run has exited.
+        # A new owner/GC must still be unable to take either lock at that point.
+        wtlib = self.tools / "wtlib.py"
+        with wtlib.open("a") as fixture:
+            fixture.write("""
+
+_real_sha256_file = sha256_file
+
+def sha256_file(path):
+    if path.parent.name.startswith(".tmp-"):
+        for name in ("a", "a.use"):
+            with (Path(os.environ["PIN_TEST_LOCKS"]) / name).open("rb") as lock:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    continue
+                raise ToolError(f"lost target lease {name} before hashing the staged binary")
+    return _real_sha256_file(path)
+""")
         (self.tools / "slot-select.sh").write_text(self.relocate_outer_default("slot-select.sh"))
         self.write_script(self.tools / "pin-release", (HERE / "pin-release").read_text().replace(
             'Path("/tmp/solaris-mem-slots")', 'Path(os.environ["PIN_TEST_LOCKS"])'))
-        # Only bypass scope/admission here. Run the actual selector and let pin-release
-        # execute its ordinary Cargo argv (including the explicit locked rebuild).
+        # Only bypass scope/admission. As in the real runner, retain the locks
+        # in the wrapper, not the Cargo child.
         self.write_script(self.tools / "mem-run.sh", """#!/bin/bash
 set -euo pipefail
 shift 2
 dir=$PIN_TEST_LOCKS
+source "$(dirname "$0")/release-build-policy.sh"
+release_build_guard "$@"
 source "$(dirname "$0")/slot-select.sh"
 select_slot "$@"
-exec "$@"
+"$@" 7>&- 8>&-
 """)
         self.write_script(self.bin / "rustc", f"#!/bin/sh\nprintf '%s\\n' 'host: {LINUX}'\n")
         self.write_script(self.bin / "cargo", """#!/usr/bin/env python3
-import json, os
+import json, os, sys
 from pathlib import Path
-artifact = Path(os.environ["CARGO_TARGET_DIR"]) / "release/krasnokamen"
+with open(os.environ["PIN_TEST_CARGO_CALLS"], "a") as calls:
+    print(Path.cwd(), file=calls)
+case = os.environ.get("PIN_TEST_BUILD")
+slot = Path(os.environ["CARGO_TARGET_DIR"])
+if case == "wrong-slot":
+    slot = slot.with_name("slot-b")
+artifact = slot / "release/krasnokamen"
 artifact.parent.mkdir(parents=True, exist_ok=True)
 artifact.write_text(str(Path.cwd()))
 print(json.dumps({"reason": "compiler-artifact", "target": {"name": "krasnokamen", "kind": ["bin"]},
                   "executable": str(artifact)}))
+if case == "fail":
+    sys.exit(42)
+if case == "change-tree":
+    Path("crates/mc-edge/Cargo.toml").write_text("# changed during Cargo\\n")
 """)
         self.init_project(self.main)
         self.linked = self.runtime / "wt/linked"
@@ -278,17 +312,57 @@ print(json.dumps({"reason": "compiler-artifact", "target": {"name": "krasnokamen
         git(tree, "add", ".")
         git(tree, "commit", "-qm", "synthetic server")
 
+    def run_pin(self, entry, tree, **extra_env):
+        return subprocess.run(
+            [sys.executable, "-B", str(entry / "tools/dev/pin-release"), str(tree)],
+            env=self.env | extra_env, capture_output=True, text=True, timeout=10,
+        )
+
     def test_pin_release_accepts_runtime_pool_artifacts_from_main_and_worktrees(self):
+        built = []
         for entry, tree in ((self.main, self.main), (self.linked, self.linked), (self.main, self.legacy)):
             with self.subTest(tree=tree):
-                done = subprocess.run([sys.executable, "-B", str(entry / "tools/dev/pin-release"), str(tree)],
-                                      env=self.env, capture_output=True, text=True, timeout=10)
+                done = self.run_pin(entry, tree)
                 self.assertEqual(done.returncode, 0, done.stderr)
                 final = Path(done.stdout.strip().removeprefix("KRASNOKAMEN_SERVER_BINARY="))
                 self.assertEqual(final.parent.parent, self.runtime / "pins")
                 artifact = self.targets / "slot-a/release/krasnokamen"
                 self.assertEqual(artifact.read_text(), str(tree))
                 self.assertEqual(final.read_bytes(), artifact.read_bytes())
+                manifest = json.loads((final.parent / "manifest.json").read_text())
+                self.assertEqual(manifest["binary_sha256"], pin.w.sha256_file(final))
+                built.append(str(tree))
+                self.assertEqual(self.cargo_calls.read_text().splitlines(), built)
+
+    def test_one_build_is_captured_before_release_and_reuse_never_builds(self):
+        first = self.run_pin(self.main, self.linked)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        final = Path(first.stdout.strip().removeprefix("KRASNOKAMEN_SERVER_BINARY="))
+        # The next slot owner can overwrite the pooled path, but never the pin.
+        with ExitStack() as stack:
+            for name in ("a", "a.use"):
+                lock = stack.enter_context((self.locks / name).open("rb"))
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            artifact = self.targets / "slot-a/release/krasnokamen"
+            artifact.write_bytes(b"other owner's executable")
+
+        reused = self.run_pin(self.main, self.linked)
+        self.assertEqual(reused.returncode, 0, reused.stderr)
+        self.assertEqual(reused.stdout, first.stdout)
+        self.assertEqual(final.read_text(), str(self.linked))
+        self.assertEqual(self.cargo_calls.read_text().splitlines(), [str(self.linked)])
+
+    def test_failed_build_wrong_slot_or_changed_tree_never_publishes_a_pin(self):
+        cases = (("fail", "build failed (exit 42)"), ("wrong-slot", "outside its leased target"),
+                 ("change-tree", "tree changed during the build"))
+        for count, (case, error) in enumerate(cases, start=1):
+            with self.subTest(case=case):
+                done = self.run_pin(self.main, self.linked, PIN_TEST_BUILD=case)
+                self.assertEqual(done.returncode, 1, done.stderr)
+                self.assertIn(error, done.stderr)
+                self.assertEqual(done.stdout, "")
+                self.assertEqual(self.cargo_calls.read_text().splitlines(), [str(self.linked)] * count)
+                self.assertFalse(any(path.is_dir() for path in (self.runtime / "pins").iterdir()))
 
     def test_explicit_slot_pool_override_reaches_the_child(self):
         override = self.root / "override pool"
@@ -556,9 +630,8 @@ class ReuseTests(unittest.TestCase):
             def __exit__(self, *_):
                 return False
 
-        with patch.object(pin.subprocess, "Popen", Fake), \
-                patch.object(pin, "artifact_slot", return_value=self.root / "targets" / "slot-a"):
-            cmd, built = pin.build(self.top, "core-tests", None, False)
+        with patch.object(pin.subprocess, "Popen", Fake):
+            cmd, built = pin.build(self.top, "core-tests", None, False, slot.parent)
         self.assertEqual(built, artifact)
         self.assertEqual(cmd[cmd.index("test"):cmd.index("test") + 6],
                          ["test", "--release", "--locked", "--no-run", "-p", "mc-core"])
@@ -566,6 +639,7 @@ class ReuseTests(unittest.TestCase):
         self.assertNotIn("--bin", cmd)
         # the mc-core lib test build OOM-killed a 6G pin (exit 143): core-tests gets 12G
         self.assertEqual(cmd[cmd.index("-m") + 1], "12G")
+        self.assertIn("CARGO_INCREMENTAL=0", cmd)
         self.assertIn("--message-format=json-render-diagnostics", cmd)
 
     def test_existing_pin_with_other_or_missing_build_inputs_is_refused_not_returned(self):
@@ -595,11 +669,11 @@ class ReuseTests(unittest.TestCase):
             stack.enter_context(patch.object(pin.subprocess, "check_output", return_value="rustc 1.99.0\n"))
             stack.enter_context(patch.object(pin.w, "in_use_add"))
             stack.enter_context(patch.object(sys, "argv", ["pin-release", str(top)]))
-            build = stack.enter_context(patch.object(pin, "build"))
+            lease = stack.enter_context(patch.object(pin, "target_lease"))
             with patch.dict(os.environ, {"RUSTFLAGS": "-C target-cpu=native"}):
                 with self.assertRaisesRegex(pin.w.ToolError, "other build inputs"):
                     pin.main()
-            build.assert_not_called()
+            lease.assert_not_called()
 
     def test_cli_reuses_instead_of_building_and_new_builds_record_the_inputs(self):
         directory, binary = self.source_pin()
@@ -613,12 +687,12 @@ class ReuseTests(unittest.TestCase):
             stack.enter_context(patch.object(pin, "host_target", return_value=LINUX))
             stack.enter_context(patch.object(pin, "provenance", return_value=provenance))
             stack.enter_context(patch.object(pin, "inputs_sha256", return_value="K"))
-            build = stack.enter_context(patch.object(pin, "build"))
+            lease = stack.enter_context(patch.object(pin, "target_lease"))
             mark = stack.enter_context(patch.object(pin.w, "in_use_add"))
             stack.enter_context(patch.object(sys, "argv", ["pin-release", str(self.top)]))
             with redirect_stdout(output):
                 pin.main()
-        build.assert_not_called()
+        lease.assert_not_called()
         new = self.pins / f"{provenance['id']}-server-{LINUX}-incr"
         mark.assert_called_with(new, self.top.name, "pin")
         self.assertEqual(output.getvalue().strip(), f"KRASNOKAMEN_SERVER_BINARY={new / 'krasnokamen'}")

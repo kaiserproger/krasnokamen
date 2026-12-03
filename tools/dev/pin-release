@@ -16,9 +16,12 @@ import os
 import re
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
@@ -307,16 +310,54 @@ def existing_pin(pin_dir: Path, kind: str, rust_target: str, incremental: bool,
     return binary
 
 
-def build(top: Path, kind: str, rust_target: str | None, incremental: bool,
-          target: Path | None = None) -> tuple[list[str], Path]:
+@contextmanager
+def target_lease(top: Path, incremental: bool) -> Iterator[Path]:
+    """Keep the selector's original pool/use locks in this process through capture."""
+    # Use Main's selector, just as mem-run does. Pass the open lock descriptions
+    # back, not the lock paths: reopening them would leave an ownership gap.
+    select = """
+source "$1"
+dir=$2
+exec {channel}>&"$4"
+select_slot
+exec "$3" -c '
+import os, socket, sys
+with socket.socket(fileno=int(sys.argv[1])) as channel:
+    socket.send_fds(channel, [os.fsencode(os.environ["CARGO_TARGET_DIR"])], [7, 8])
+' "$channel"
+"""
+    receiver, sender = socket.socketpair(type=socket.SOCK_SEQPACKET)
+    with receiver, sender:
+        result = subprocess.run(
+            ["bash", "-ec", select, "pin-release-slot", str(w.MEM_RUN.with_name("slot-select.sh")), str(SLOT_LOCKS),
+             sys.executable, str(sender.fileno())],
+            cwd=top, env=build_env(incremental), pass_fds=(sender.fileno(),),
+        )
+        if result.returncode != 0:
+            raise w.ToolError(f"target slot selection failed (exit {result.returncode}); nothing pinned")
+        sender.close()
+        path, locks, flags, _ = socket.recv_fds(receiver, 4096, 2)
+    try:
+        if not path or len(locks) != 2 or flags & (socket.MSG_TRUNC | socket.MSG_CTRUNC):
+            raise w.ToolError("target slot selector did not transfer its lease; nothing pinned")
+        for fd in locks:
+            os.set_inheritable(fd, False)
+        yield Path(os.fsdecode(path)).resolve()
+    finally:
+        for fd in reversed(locks):
+            os.close(fd)
+
+
+def build(top: Path, kind: str, rust_target: str | None, incremental: bool, target: Path) -> tuple[list[str], Path]:
     """One runner build; None uses Cargo's native artifact layout, explicit targets keep their own layout.
 
     CARGO_INCREMENTAL is set explicitly (the runner's own default would also be on in its normal
     lane) so the manifest records exactly what was built."""
     spec = KINDS[kind]
-    cmd = [str(w.MEM_RUN), "-m", spec.get("mem", "6G"), "env", f"CARGO_INCREMENTAL={int(incremental)}"]
-    if target is not None:
-        cmd.append(f"CARGO_TARGET_DIR={target}")
+    # Pass plain Cargo argv to mem-run to retain normal scope/jobserver/watchdog
+    # handling. Its explicit-target path shares our same-tree slot.
+    cmd = [str(w.MEM_RUN), "-m", spec.get("mem", "6G"), "env",
+           f"CARGO_INCREMENTAL={int(incremental)}", f"CARGO_TARGET_DIR={target}"]
     if spec.get("test"):
         # `--no-run` builds the lib test executable and runs nothing; its path comes from
         # cargo's JSON report (`profile.test` plus `executable`), named `mc_core-<hash>`.
@@ -461,8 +502,7 @@ def main() -> None:
     top = Path(str(w.git(args.tree, "rev-parse", "--show-toplevel")))
     check_tree(top, kind)
     rust_target = args.target or host_target(top)
-    # A test executable's file name is cargo's (`mc_core-<hash>`), known only after the build.
-    binary_name = "" if spec.get("test") else spec["bin"] + (".exe" if "windows" in rust_target.split("-") else "")
+    binary_name = spec["bin"] + (".exe" if "windows" in rust_target.split("-") else "")
     before = provenance(top)
     incremental = not args.no_incremental
     pin_id = f"{before['id']}-{kind}-{rust_target}" + ("-incr" if incremental else "")
@@ -491,50 +531,35 @@ def main() -> None:
                 return done(reused, "same build inputs as "
                             + json.loads((pin_dir / "manifest.json").read_text())["reused_from"] + ", reused its binary without building")
 
-        cmd, artifact = build(top, kind, args.target, incremental)
-        # The runner releases the slot when the build exits, and another tree may
-        # then replace the artifact. Take the slot's pool lock ourselves, make sure
-        # the slot holds this tree's build (rebuild under the lock: usually a no-op),
-        # and copy while still holding it.
-        slot = artifact_slot(artifact)
         stage = w.PINS / f".tmp-{pin_id}-{os.getpid()}"
-        with open(SLOT_LOCKS / slot.name.removeprefix("slot-"), "w") as slot_lock:
-            fcntl.flock(slot_lock, fcntl.LOCK_EX)  # no new owner can take the slot now
-            marker = slot / ".krasnokamen-tree"
-            if (marker.read_text().strip() if marker.is_file() else "") != str(top):
-                # Another tree used the slot since: wait for its remaining commands (they
-                # hold the use lock shared), then make cargo see this tree's sources as
-                # newer, exactly as the runner does on a tree switch (slot-select.sh).
-                with open(SLOT_LOCKS / f"{slot.name.removeprefix('slot-')}.use", "a") as use_lock:
-                    fcntl.flock(use_lock, fcntl.LOCK_EX)
-                    subprocess.run("git ls-files -z | xargs -0 -r touch -c --", shell=True, cwd=top, check=True)
-                    marker.write_text(f"{top}\n")
-            cmd, artifact = build(top, kind, args.target, incremental, target=slot)
-            env_deps = (build_env_deps(build_env_names(artifact, slot), build_env(incremental))
-                        if inputs else None)
-            after = provenance(top)
-            if after["tree"] != before["tree"]:
-                raise w.ToolError("the tree changed during the build; the binary does not match any single provenance, nothing pinned")
-            try:
+        try:
+            with target_lease(top, incremental) as slot:
+                cmd, artifact = build(top, kind, args.target, incremental, slot)
+                if artifact_slot(artifact).resolve() != slot:
+                    raise w.ToolError(f"Cargo produced {artifact} outside its leased target {slot}; nothing pinned")
+                env_deps = (build_env_deps(build_env_names(artifact, slot), build_env(incremental))
+                            if inputs else None)
                 stage.mkdir()
-                staged = stage / (artifact.name if spec.get("test") else binary_name)
-                binary_name = staged.name
                 if spec.get("test"):
-                    # A test executable is hundreds of MB: a hard link pins this inode at no
-                    # disk cost (cargo replaces outputs with new files, never in place).
+                    binary_name = artifact.name
+                staged = stage / binary_name
+                linked = False
+                if spec.get("test"):
+                    # These executables are hundreds of MB. Cargo replaces the inode on
+                    # rebuild; linking avoids a copy and must leave its mode unchanged.
                     try:
                         os.link(artifact, staged)
+                        linked = True
                     except OSError:
-                        shutil.copyfile(artifact, staged)
-                else:
+                        pass
+                if not linked:
                     shutil.copyfile(artifact, staged)
-            except BaseException:
-                shutil.rmtree(stage, ignore_errors=True)
-                raise
-        try:
-            if not spec.get("test"):
-                staged.chmod(0o555)  # a shared inode: never make the slot's artifact read-only
-            binary_sha = w.sha256_file(staged)
+                    staged.chmod(0o555)
+                binary_sha = w.sha256_file(staged)
+                if not linked and binary_sha != w.sha256_file(artifact):
+                    raise w.ToolError(f"captured binary does not match {artifact}; nothing pinned")
+                if provenance(top) != before:
+                    raise w.ToolError("the tree changed during the build; the binary does not match any single provenance, nothing pinned")
             final_binary = pin_dir / binary_name
             manifest = {
                 "repo": spec["repo"], "head": before["head"], "diff_sha256": before["diff_sha256"],
