@@ -228,7 +228,20 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
             probe.wait(lambda s: any("frozen" in l.lower() for l in _chat(s)), "tick_freeze_feedback")
             held = game_time("gametime_frozen_a")
             # Freeze stops the server world, not the client's input/render loop.
-            client_ticks(60, "local_client_ticks_while_world_frozen")
+            frozen_label = "local_client_ticks_while_world_frozen"
+            frozen_start = probe.observe()["client_tick"]
+            # A live MCP session with a stalled clock is an assertion failure,
+            # not a profile timeout. Keep the full 60-tick check after progress.
+            try:
+                first = probe.wait(lambda s: s["client_tick"] > frozen_start, "frozen_local_tick_observed",
+                                   timeout_seconds=5, record=False)
+            except TimeoutError:
+                first = probe.observe()
+            if first["client_tick"] <= frozen_start:
+                probe.report["frozen_client_ticks"] = [frozen_start, first["client_tick"]]
+                probe.check(frozen_label, False)
+            after = probe.wait(lambda s: s["client_tick"] >= frozen_start + 60, frozen_label)
+            probe.report["frozen_client_ticks"] = [frozen_start, after["client_tick"]]
             held_after = game_time("gametime_frozen_b")
             probe.check("frozen_game_time_does_not_advance", held_after == held)
             probe.fixture("tick step 5")
