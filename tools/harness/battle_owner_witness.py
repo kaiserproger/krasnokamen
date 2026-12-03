@@ -325,7 +325,7 @@ def check_dry_bow(leg, cursor, wire, start, elapsed):
     require(len(rows) == elapsed - start, 'preimage did not record every bounded battle step')
 
 
-def find_sword_windup(leg, camera, cursor, wire, start, budget):
+def find_sword_windup(leg, camera, cursor, wire, start, budget, ignore):
     elapsed = start
     while elapsed - start < budget:
         step = min(5, budget - (elapsed - start))
@@ -339,6 +339,8 @@ def find_sword_windup(leg, camera, cursor, wire, start, budget):
         regiment = next(i for i, r in enumerate(formation['regiments']) if r['spec']['id'] == 103)
         members = (m['id'] for m in formation['members'] if m['regiment'] == regiment)
         for candidate in members:
+            if candidate in ignore:
+                continue
             fighter = fighter_at(image['battle'], candidate)
             if fighter is None or fighter['weapon'] != 'Sword' or fighter['arrows'] != 0:
                 continue
@@ -356,7 +358,7 @@ def find_sword_windup(leg, camera, cursor, wire, start, budget):
 
 
 def run_archer_leg(run, name, world, server, decoder, fixture, subject, start, ticks, *,
-                   audit_dry_bow=False, seek_windup=False, audit_stall=False):
+                   audit_dry_bow=False, seek_windup=False, audit_stall=False, ignore_windups=frozenset()):
     tracked = {subject['uuid']: subject}
     with run.leg(name, stopped_world=world, server=server) as leg:
         leg.result['fixture'] = fixture
@@ -369,7 +371,7 @@ def run_archer_leg(run, name, world, server, decoder, fixture, subject, start, t
         if seek_windup or audit_dry_bow:
             cursor = BattleJournal(leg, after=fixture['checkpoint_tick'])
         if seek_windup:
-            ticks = find_sword_windup(leg, camera, cursor, subject['wire_id'], start, ticks)
+            ticks = find_sword_windup(leg, camera, cursor, subject['wire_id'], start, ticks, ignore_windups)
         else:
             leg.step(camera, ticks)
         leg.result['end'] = leg.cmd('battle pause', r'Battle paused tick=\d+').group()
@@ -465,41 +467,51 @@ def archer(run, *, assertion=None):
     # The journal locates a frozen windup; stopped checkpoints prove combat
     # state and server equipment, while Horizon proves matched entity presence.
     budget = run.scene['budgets']['archer_battle_ticks']
-    winding, windup_leg = run_archer_leg(run, 'archer-windup', right.world, run.server, decoder,
-                                         right.result['stopped'], new[uid]['body'], start + 80, budget - 80 - 10,
-                                         seek_windup=True)
-    located = windup_leg.result['located_windup']
-    combat_body = next((e for e in winding['entities'] if e['wire_id'] == located['wire_id']), None)
-    require(combat_body is not None, 'located Windup wire has no stopped UUID body')
-    combat_uid = combat_body['uuid']
-    windup_fighter = stopped_sword_fighter(winding, combat_uid)
-    windup = action(windup_fighter['fighter'], 'Windup')
-    require(windup == located['action'] and combat_body['mainhand'].endswith('_sword'),
-            'stopped sword Windup does not match the located action and server held sword')
-    target = stopped_enemy(winding, windup['target'])
-    impact_elapsed = windup['start'] + 11  # The sword strikes at start+10; elapsed counts completed ticks.
-    recovery_ticks = impact_elapsed - located['battle_elapsed']
-    require(0 < recovery_ticks <= 10 and impact_elapsed <= start + budget, 'invalid sword impact step budget')
-    recovered, recover_leg = run_archer_leg(run, 'archer-recover', windup_leg.world, run.server, decoder,
-                                            windup_leg.result['stopped'], combat_body,
-                                            located['battle_elapsed'], recovery_ticks)
-    recover_fighter = stopped_sword_fighter(recovered, combat_uid)
-    recovery = action(recover_fighter['fighter'], 'Recover')
-    stagger = action(recover_fighter['fighter'], 'Stagger')
-    after_target = stopped_enemy(recovered, windup['target'])
-    target_fighter = fighter_at(recovered['image']['battle'], windup['target'])
-    parried = (stagger is not None and stagger['until'] > impact_elapsed and
-               target_fighter['block'] == [located['wire_id'], windup['start'] + 10])
-    completed = recovery == {'until': windup['start'] + 21}
-    require((completed or parried) and target['uuid'] == after_target['uuid'] and
-            sword(recover_leg.result['live_after'][combat_uid]['mainhand']),
-            'sword Windup did not complete Recover or the exact target-parried strike')
-    post_impact = ({'kind': 'recover', 'action': recovery} if completed else
-                   {'kind': 'parried', 'action': stagger, 'target_block': target_fighter['block']})
+    incomplete = []
+    for attempt in range(4):
+        suffix = '' if attempt == 0 else f'-{attempt + 1}'
+        winding, windup_leg = run_archer_leg(
+            run, f'archer-windup{suffix}', right.world, run.server, decoder,
+            right.result['stopped'], new[uid]['body'], start + 80, budget - 80 - 10,
+            seek_windup=True, ignore_windups={row['wire_id'] for row in incomplete})
+        located = windup_leg.result['located_windup']
+        combat_body = next((e for e in winding['entities'] if e['wire_id'] == located['wire_id']), None)
+        require(combat_body is not None, 'located Windup wire has no stopped UUID body')
+        combat_uid = combat_body['uuid']
+        windup_fighter = stopped_sword_fighter(winding, combat_uid)
+        windup = action(windup_fighter['fighter'], 'Windup')
+        require(windup == located['action'] and combat_body['mainhand'].endswith('_sword'),
+                'stopped sword Windup does not match the located action and server held sword')
+        target = stopped_enemy(winding, windup['target'])
+        impact_elapsed = windup['start'] + 11  # The sword strikes at start+10; elapsed counts completed ticks.
+        recovery_ticks = impact_elapsed - located['battle_elapsed']
+        require(0 < recovery_ticks <= 10 and impact_elapsed <= start + budget, 'invalid sword impact step budget')
+        recovered, recover_leg = run_archer_leg(
+            run, f'archer-recover{suffix}', windup_leg.world, run.server, decoder,
+            windup_leg.result['stopped'], combat_body, located['battle_elapsed'], recovery_ticks)
+        recover_fighter = stopped_sword_fighter(recovered, combat_uid)
+        recovery = action(recover_fighter['fighter'], 'Recover')
+        after_target = stopped_enemy(recovered, windup['target'])
+        target_fighter = fighter_at(recovered['image']['battle'], windup['target'])
+        completed = recovery == {'until': windup['start'] + 21}
+        matched = (target['uuid'] == after_target['uuid'] and
+                   sword(recover_leg.result['live_after'][combat_uid]['mainhand']))
+        if completed and matched:
+            break
+        stagger = action(recover_fighter['fighter'], 'Stagger')
+        require(matched and stagger is not None and
+                target_fighter['block'] == [located['wire_id'], windup['start'] + 10],
+                f'unexpected post-Windup state: {recover_fighter["fighter"]["action"]}')
+        incomplete.append({'wire_id': located['wire_id'], 'uuid': combat_uid,
+                           'target_uuid': after_target['uuid'], 'target_block': target_fighter['block'],
+                           'post_impact': recover_fighter['fighter']['action']})
+    else:
+        require(False, f'no located sword Windup completed the expected Recover: {incomplete}')
     if assertion is not None:
         run.assertion(assertion, True, None)
     return {'status': 'passed', 'regiment': 103, 'uuid': uid, 'combat_uuid': combat_uid, 'source': fixture,
-            'sword_combat': {'target_uuid': target['uuid'], 'windup': windup, 'post_impact': post_impact,
+            'incomplete_windups': incomplete,
+            'sword_combat': {'target_uuid': target['uuid'], 'windup': windup, 'recover': recovery,
                              'impact_battle_tick': impact_elapsed - 1,
                              'windup_checkpoint': windup_leg.result['stopped'],
                              'recover_checkpoint': recover_leg.result['stopped']}}

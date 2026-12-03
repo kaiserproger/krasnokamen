@@ -1587,8 +1587,8 @@ SCENARIOS: dict[str, Scenario] = {
         owner="core:harness", evidence="graphical", profile="scene-shot", client="native",
         scenario_id="owner-battle-archer", requires=("xvfb",),
         sources=("tools/harness/battle_owner_scene.json", "tools/harness/battle_owner_witness.py"),
-        proves="one stopped dry Hold regiment advances with swords and a tracked archer attacks a real opponent",
-        limits="checkpoint, WAL and matched Horizon entity observations; no renderer-phase or FPS claim",
+        proves="one stopped dry Hold regiment advances on server and matched client; a dry fighter completes Windup/Recover against a live opponent",
+        limits="attack transition may miss; checkpoint, WAL, server equipment and matched Horizon presence/movement; no hit, damage, client-rendered weapon, renderer-phase or FPS claim",
     ),
     "owner-battle-cavalry": _entry(
         id="owner-battle-cavalry", summary="A rallied rider advances with its horse",
