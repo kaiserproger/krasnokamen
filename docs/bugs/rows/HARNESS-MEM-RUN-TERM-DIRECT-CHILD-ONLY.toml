@@ -20,5 +20,5 @@ proving_refs = [
   "python:tools.dev.test_reserve_cpus:MemRunReservationTests.test_a_non_numeric_cancel_grace_is_named_before_the_scope_starts",
 ]
 failing_first = "not recorded"
-fix_commit = "patch:a905c7fa8af01bb29a914deb9daa373693ab44a4ebfd23f7bbaad6e5743297bf"
+fix_commit = "patch:3098a6cf21fc128cf132364631909f8095952096db1a36916d0550dc06530ec7"
 promotion = "docs/bugs/promotions/HARNESS-MEM-RUN-TERM-DIRECT-CHILD-ONLY.json"

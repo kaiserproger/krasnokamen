@@ -1,18 +1,18 @@
 {
   "id": "HARNESS-MEM-RUN-TERM-DIRECT-CHILD-ONLY",
   "verdict": "promoted",
-  "fix_commit": "patch:a905c7fa8af01bb29a914deb9daa373693ab44a4ebfd23f7bbaad6e5743297bf",
-  "fix_commit_full": "patch:a905c7fa8af01bb29a914deb9daa373693ab44a4ebfd23f7bbaad6e5743297bf",
-  "promoted_at": "2026-12-03T04:54:28+00:00",
-  "tree_head": "59a47eac6a0551d05f6defd8cdc85d1e4081bc03",
+  "fix_commit": "patch:3098a6cf21fc128cf132364631909f8095952096db1a36916d0550dc06530ec7",
+  "fix_commit_full": "patch:3098a6cf21fc128cf132364631909f8095952096db1a36916d0550dc06530ec7",
+  "promoted_at": "2026-12-03T08:52:30+00:00",
+  "tree_head": "22e191579189bc3bf9ec0307d82968d1723ccff8",
   "tree_dirty": false,
   "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
   "control_tree": "head",
-  "control_tree_sha256": "188a271a083483268ba3d73c912b6b0fe7e7271edf7042e4db8b9f12961af5a9",
-  "control_tree_head": "59a47eac6a0551d05f6defd8cdc85d1e4081bc03",
+  "control_tree_sha256": "7bb80ef0da530f95641eb671c1a5efa433c8c1798b8031a3511c1bdabe771057",
+  "control_tree_head": "22e191579189bc3bf9ec0307d82968d1723ccff8",
   "control": "reversed_fix_hunks",
   "control_b": null,
-  "fix_patch_sha256": "a905c7fa8af01bb29a914deb9daa373693ab44a4ebfd23f7bbaad6e5743297bf",
+  "fix_patch_sha256": "3098a6cf21fc128cf132364631909f8095952096db1a36916d0550dc06530ec7",
   "reversed_files": [
     "tools/dev/mem-run.sh"
   ],
@@ -54,7 +54,7 @@
       "detail": "test assertion failed",
       "assertion": {
         "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/dev/test_reserve_cpus.py",
-        "line": 251,
+        "line": 252,
         "error": "AssertionError"
       }
     }
@@ -99,5 +99,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainMemRunRefPromote/.analysis/validation/20261203T043138-ledger-promote-cqmvnrb6"
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainMemRunRefPromote/.analysis/validation/20261203T081110-ledger-promote-vm12s2mo"
 }
