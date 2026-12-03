@@ -113,7 +113,14 @@ def run(ctx: ProfileContext, kind: str) -> dict[str, Any]:
     timeout = ctx.timeout_seconds if ctx.timeout_seconds is not None else default_timeout
     if not math.isfinite(timeout) or timeout <= 0:
         raise ValueError("probe --timeout-seconds must be finite and positive")
-    startup_timeout = min(timeout, 120.0)
+    startup_raw = os.environ.get("KRASNOKAMEN_NATIVE_STARTUP_TIMEOUT_SECONDS")
+    try:
+        startup_value = 120.0 if startup_raw is None else float(startup_raw)
+    except ValueError:
+        raise ValueError("KRASNOKAMEN_NATIVE_STARTUP_TIMEOUT_SECONDS must be finite and positive") from None
+    if not math.isfinite(startup_value) or startup_value <= 0:
+        raise ValueError("KRASNOKAMEN_NATIVE_STARTUP_TIMEOUT_SECONDS must be finite and positive")
+    startup_timeout = min(timeout, startup_value)
     required = {"inventory": compatibility.INVENTORY_TOOLS,
                 "entities": entities_probe.REQUIRED_TOOLS,
                 "core-client": CORE_TOOLS,

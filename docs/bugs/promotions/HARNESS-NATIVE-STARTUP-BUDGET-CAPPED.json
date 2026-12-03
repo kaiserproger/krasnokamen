@@ -1,0 +1,56 @@
+{
+  "id": "HARNESS-NATIVE-STARTUP-BUDGET-CAPPED",
+  "verdict": "promoted",
+  "fix_commit": "patch:534cf7c1debbd16213b9b67013a5b198165d6c36c09a4d077e074c0d3240aad8",
+  "fix_commit_full": "patch:534cf7c1debbd16213b9b67013a5b198165d6c36c09a4d077e074c0d3240aad8",
+  "promoted_at": "2026-12-03T02:26:02+00:00",
+  "tree_head": "05c7efd84bb62512fa6953e7e6c8df6d634f2d78",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "043e797816c594a1990deb2e93bc6d19223f21c1eb78a67007b0ad1604491c4d",
+  "control_tree_head": "05c7efd84bb62512fa6953e7e6c8df6d634f2d78",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "534cf7c1debbd16213b9b67013a5b198165d6c36c09a4d077e074c0d3240aad8",
+  "reversed_files": [
+    "tools/harness/backends/client_probes.py"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "python:tools.harness.test_native_v2:NativeV2ProbeTests.test_native_startup_timeout_override_reaches_server_wait": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_native_v2.py",
+        "line": 83,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.harness.test_native_v2:NativeV2ProbeTests.test_native_startup_timeout_override_reaches_server_wait": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19776,
+      "after": 19776,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainStartupBudgetPromote/.analysis/validation/20261203T021159-ledger-promote-dl3wk2je"
+}

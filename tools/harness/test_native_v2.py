@@ -37,10 +37,58 @@ class NativeV2ProbeTests(unittest.TestCase):
         self.assertIn("tools/harness/backends/native_custody.py", entry.sources)
 
     def test_new_core_blocker_scenarios_are_runnable_catalog_entries(self) -> None:
-        for name in ("native-v2-destroyed-chest-race", "native-v2-duplicate-login",
+        for name in ("native-v2-destroyed-chest", "native-v2-duplicate-login",
                      "native-v2-corrupt-block-entities", "native-v2-corrupt-chunk-near-camera"):
             self.assertIn(name, native_v2.RUNNERS)
             self.assertEqual(scenarios.SCENARIOS[name].evidence, "graphical")
+
+    def test_native_startup_timeout_override_reaches_server_wait(self) -> None:
+        from types import SimpleNamespace
+        from .backends import client_probes
+
+        class StopStartup(Exception):
+            pass
+
+        with tempfile.TemporaryDirectory() as temporary:
+            artifact = Path(temporary)
+            binary = artifact / "server"
+            binary.write_bytes(b"pinned-server")
+            plugins = artifact / "plugins"
+            plugins.mkdir()
+            budgets = []
+
+            def stop_at_port(_port, budget, _server, **_kwargs):
+                budgets.append(budget)
+                raise StopStartup
+
+            def context():
+                return SimpleNamespace(
+                    scenario_id="native-v2-duplicate-login", client="native", extra_args=[],
+                    platform=None, windowed=True, timeout_seconds=300.0, artifact_dir=artifact,
+                    client_evidence={}, logs=[])
+
+            patches = (
+                mock.patch.object(client_probes, "plugin_directory", return_value=plugins),
+                mock.patch.object(client_probes, "_server_binary", return_value=binary),
+                mock.patch.object(client_probes, "prepare_operator_fixture"),
+                mock.patch.object(client_probes.runtime, "reserve_port", return_value=12345),
+                mock.patch.object(client_probes.subprocess, "Popen", return_value=mock.MagicMock()),
+                mock.patch.object(client_probes.runtime, "wait_port", side_effect=stop_at_port),
+                mock.patch.object(client_probes.runtime, "stop_process"),
+            )
+            with mock.patch.dict(os.environ, {"KRASNOKAMEN_NATIVE_STARTUP_TIMEOUT_SECONDS": "300"}):
+                with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6]:
+                    with self.assertRaises(StopStartup):
+                        client_probes.run(context(), "entities")
+            self.assertEqual(budgets, [300.0])
+
+            for invalid in ("nan", "inf", "0", "-1", "invalid"):
+                with self.subTest(invalid=invalid):
+                    with mock.patch.dict(os.environ,
+                                         {"KRASNOKAMEN_NATIVE_STARTUP_TIMEOUT_SECONDS": invalid}):
+                        with self.assertRaisesRegex(
+                                ValueError, "KRASNOKAMEN_NATIVE_STARTUP_TIMEOUT_SECONDS.*finite and positive"):
+                            client_probes.run(context(), "entities")
 
     def test_lifecycle_difficulty_uses_only_fresh_fenced_responses(self) -> None:
         from .backends.native_lifecycle import _difficulty_from_interval
