@@ -8,11 +8,12 @@ source = "Owner feedback after the 2026-12-03 experimental Horizon mirror live b
 repro = "manual"
 regression = [
   "cargo:mc-core:battle::cavalry::tests::rallied_rider_of_broken_advance_regiment_returns_to_enemy",
-  "cargo:mc-core:battle::cavalry::tests::mounted_battle_horse_moves_toward_enemy_during_real_ticks",
+  "cargo:mc-core:battle::cavalry::tests::rallied_rider_returns_when_closing_foot_has_only_archers_ahead",
+  "cargo:mc-core:battle::cavalry::tests::dismounted_sweep_exposure_ends_when_plan_becomes_return",
 ]
 failing_first = "reported"
 repro_check = [
-  "10919 investigated the OwnerSurcoatBattle/Client/Warmup run read-only and captured roster, mount and position evidence before coordinated graceful shutdown. Host load did not explain movement: the retained server held about 20 TPS through the observed windows. The stopped checkpoint supplies regiment/order state; current-main behavior still needs its own repro.",
+  "10919 investigated the OwnerSurcoatBattle/Client/Warmup run read-only and captured roster, mount and position evidence before coordinated graceful shutdown. Host load did not explain movement: the retained server held about 20 TPS through the observed windows. The stopped checkpoint supplies regiment/order state and motivated the current-main behavior repro.",
   "Read-only client snapshots over requested 60 client ticks (actual tick counter 4974 to 5064): red cavalry with infantry within radius 18 of x=-169,z=199 tracked 24 entities (12 horse plus 12 husk); every displacement was below 0.25 block, median 0.016 and p90 0.020. The owner confirmed the mixed cavalry/infantry group. These are live symptoms, not an established cause.",
-  "Graceful-stop checkpoint 56661 later showed horse e5f00d49-8312-4568-95b3-a27a87da25cc carrying rider 51f2fd12-d5e3-48ae-aeb7-790d5a08ba11. That rider and separate husk 014513e9-aa29-4cd9-82e8-e504b434c862 belonged to red regiment 0: order Advance, speed 0, morale 0/broken, while both soldiers were rallied, not routing and had no target. Static current-main inspection found broken leader speed forced to zero and no cavalry sweep without a qualifying chase/flank condition. This is a testable hypothesis, not proof of the original symptom; an unrun 80-real-tick current-main regression and negative control remain required.",
+  "Graceful-stop checkpoint 56661 showed horse e5f00d49-8312-4568-95b3-a27a87da25cc carrying rider 51f2fd12-d5e3-48ae-aeb7-790d5a08ba11. That rider and separate husk 014513e9-aa29-4cd9-82e8-e504b434c862 belonged to red regiment 0: order Advance, speed 0, morale 0/broken, while both soldiers were rallied, not routing and had no target. Static current-main inspection found broken leader speed forced to zero and no cavalry sweep without a qualifying chase/flank condition. The 40-real-tick current-main regression reproduced zero movement on the authentic preimage and passed on the candidate; `mounted_battle_horse_moves_toward_enemy_during_real_ticks` remains the intact-regiment positive guard, not a negative-control ref. The stopped-world real-client A/B remains required, and this focused fixture alone does not establish the original live cause.",
 ]

@@ -536,9 +536,12 @@ fn member_state(
         routing: member.routing,
         active: columns.active.get(bi).copied().unwrap_or(false),
         targeted: columns.targets.get(bi).is_some_and(Option::is_some),
-        planned: plans
-            .get(member.regiment)
-            .is_some_and(|plan| plan.is_some()),
+        planned: plans.get(member.regiment).is_some_and(|plan| {
+            matches!(
+                plan,
+                Some(super::cavalry::Sweep::Chase(_) | super::cavalry::Sweep::Flank(_))
+            )
+        }),
     })
 }
 

@@ -199,13 +199,19 @@ fn plan_sweeps(battle: &BattleState, plans: &mut Vec<Option<Sweep>>) {
                 && foot_closing(r)
         }) {
             nearest_enemy_foot(battle, own, false).map(|e| Sweep::Flank(flank_round(own, e)))
-        } else if own.morale.broken
-            && own.spec.order == super::formation::Order::Advance
-        {
-            own.enemy.map(Sweep::Return)
         } else {
             None
         };
+        let plan = plan.or_else(|| {
+            if own.spec.frontage > 1.0
+                && own.morale.broken
+                && own.spec.order == super::formation::Order::Advance
+            {
+                own.enemy.map(Sweep::Return)
+            } else {
+                None
+            }
+        });
         plans.push(plan);
     }
 }
@@ -548,14 +554,9 @@ pub(super) fn step(frame: &Frame<'_>, battle: &mut BattleState, combat: &mut Com
                 if let Some(member) = formation.members.get(bi)
                     && !wounded
                     && !routing
-                    && !combat
-                        .sweeps
-                        .get(member.regiment)
-                        .is_some_and(|plan| {
-                            plan.is_some_and(|plan| {
-                                !matches!(plan, Sweep::Return(_)) || member.rallied
-                            })
-                        })
+                    && !combat.sweeps.get(member.regiment).is_some_and(|plan| {
+                        plan.is_some_and(|plan| !matches!(plan, Sweep::Return(_)) || member.rallied)
+                    })
                 {
                     let (slot, _) = formation.destination(bi);
                     let away = mth::length2(slot[0] - position[0], slot[2] - position[2]);

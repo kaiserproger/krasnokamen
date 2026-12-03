@@ -843,6 +843,174 @@ fn a_chase_ends_when_the_fugitives_reach_the_edge() {
     assert_eq!(plans[2], Some(Sweep::Flank(plan)));
 }
 
+#[test]
+fn rallied_rider_returns_when_closing_foot_has_only_archers_ahead() {
+    use super::super::formation::{Order, RegimentSpec};
+
+    let (mut state, _, pos) = fixture();
+    for x in pos[0] as i32 - 3..=pos[0] as i32 + 3 {
+        for z in pos[2] as i32 - 3..=pos[2] as i32 + 3 {
+            state
+                .world
+                .set_block(x, pos[1] as i32 - 1, z, state.registry.states.stone);
+            for dy in 0..4 {
+                state
+                    .world
+                    .set_block(x, pos[1] as i32 + dy, z, state.registry.states.air);
+            }
+        }
+    }
+    state.world.fold_overlay();
+    let mut battle = BattleState::default();
+    let mut soldiers = Vec::new();
+    for (id, faction, dx, frontage) in [(1, 1, 5.0, 1.0), (2, 2, 30.0, 1.0)] {
+        let at = [pos[0] + dx, pos[1], pos[2]];
+        let soldier = spawn(&mut state, "husk", at);
+        state.entities.set_faction(slot(&state, soldier), faction);
+        battle
+            .formation
+            .add_regiment(
+                RegimentSpec {
+                    id,
+                    faction,
+                    origin: at,
+                    facing: [1.0, 0.0],
+                    files: 1,
+                    frontage,
+                    order: Order::Advance,
+                },
+                &[soldier],
+            )
+            .unwrap();
+        soldiers.push(soldier);
+    }
+    let horse = spawn(&mut state, "horse", pos);
+    let rider = spawn(&mut state, "husk", pos);
+    state.entities.set_faction(slot(&state, rider), 1);
+    mount(&mut state, rider, horse).unwrap();
+    battle
+        .formation
+        .add_regiment(
+            RegimentSpec {
+                id: 3,
+                faction: 1,
+                origin: pos,
+                facing: [1.0, 0.0],
+                files: 1,
+                frontage: 2.0,
+                order: Order::Advance,
+            },
+            &[rider],
+        )
+        .unwrap();
+    prepare(&state, &mut battle, 0);
+    let enemy_pos = state.entities.pos(slot(&state, soldiers[1]));
+    battle.columns.ranged[1] = true;
+    battle.formation.regiments[0].enemy = Some(enemy_pos);
+    battle.formation.regiments[0].gap = 4.0;
+    battle.formation.regiments[2].enemy = Some(enemy_pos);
+    battle.formation.regiments[2].morale.broken = true;
+    let rider_bi = index(&state, &battle, rider);
+    let horse_bi = index(&state, &battle, horse);
+    battle.formation.members[rider_bi].rallied = true;
+    let frame = Frame {
+        entities: &state.entities,
+        registry: &state.registry,
+        world: &state.world,
+        tick: 0,
+    };
+    let mut combat = CombatRuntime::default();
+    combat.prepare(&battle.columns.ids);
+    step(&frame, &mut battle, &mut combat);
+    assert!(
+        battle.columns.drive[horse_bi][0] > 0.5,
+        "rallied rider did not return toward the archers: {:?}",
+        battle.columns.drive[horse_bi]
+    );
+}
+
+#[test]
+fn dismounted_sweep_exposure_ends_when_plan_becomes_return() {
+    use super::super::formation::{Order, RegimentSpec};
+
+    for flank in [false, true] {
+        let (mut state, _, pos) = fixture();
+        let mut battle = BattleState::default();
+        for (id, faction, dx) in [(1, 1, 5.0), (2, 2, 30.0)] {
+            let at = [pos[0] + dx, pos[1], pos[2]];
+            let soldier = spawn(&mut state, "husk", at);
+            state.entities.set_faction(slot(&state, soldier), faction);
+            battle
+                .formation
+                .add_regiment(
+                    RegimentSpec {
+                        id,
+                        faction,
+                        origin: at,
+                        facing: [1.0, 0.0],
+                        files: 1,
+                        frontage: 1.0,
+                        order: Order::Advance,
+                    },
+                    &[soldier],
+                )
+                .unwrap();
+        }
+        let rider = spawn(&mut state, "husk", pos);
+        state.entities.set_faction(slot(&state, rider), 1);
+        battle
+            .formation
+            .add_regiment(
+                RegimentSpec {
+                    id: 3,
+                    faction: 1,
+                    origin: pos,
+                    facing: [1.0, 0.0],
+                    files: 1,
+                    frontage: 2.0,
+                    order: Order::Advance,
+                },
+                &[rider],
+            )
+            .unwrap();
+        prepare(&state, &mut battle, 0);
+        let enemy_pos = [pos[0] + 30.0, pos[1], pos[2]];
+        battle.formation.regiments[0].enemy = Some(enemy_pos);
+        battle.formation.regiments[0].gap = if flank { 4.0 } else { 100.0 };
+        battle.formation.regiments[1].morale.broken = !flank;
+        let rider_bi = index(&state, &battle, rider);
+        battle.formation.members[rider_bi].rallied = true;
+        let frame = Frame {
+            entities: &state.entities,
+            registry: &state.registry,
+            world: &state.world,
+            tick: 0,
+        };
+        let mut combat = CombatRuntime::default();
+        combat.prepare(&battle.columns.ids);
+        battle.exposure.begin(100);
+        sweep_drives(&frame, &mut battle, &mut combat);
+        assert!(battle.exposure.is_exposed(rider), "flank={flank}");
+
+        battle.formation.regiments[0].gap = 100.0;
+        battle.formation.regiments[1].morale.broken = false;
+        battle.formation.regiments[2].morale.broken = true;
+        battle.formation.regiments[2].enemy = Some(enemy_pos);
+        battle.exposure.begin(101);
+        sweep_drives(&frame, &mut battle, &mut combat);
+        assert!(!battle.exposure.is_exposed(rider), "flank={flank}");
+        assert!(
+            battle
+                .exposure
+                .lines()
+                .iter()
+                .any(|line| line.ends_with("outcome=plan_end")),
+            "flank={flank}: {:?}",
+            battle.exposure.lines()
+        );
+    }
+}
+
 /// Eight riders (4 files x 2 ranks) swing round an enemy foot block: their
 /// own foot is 20 blocks from the enemy's front, so it is closing, and the
 /// flank point (-1, 28) lies past a U of stone walls open toward the riders
