@@ -3,7 +3,8 @@ id = "BATTLE-RESTART-FIRST-TICK-TARGET-LOSS"
 title = "On resume, 94-95% of per-unit target slots empty on the first recovered tick because targeting clears a cold-chunk actor's persisted target"
 area = "gameplay"
 severity = "major"
-status = "open" # Reopened 2026-11-30 per SUPERVISION-A11-QA: promotion red/green and 3/3 continuations stand (receipts preserved), but QA_AGENT_PROTOCOL:33-35 requires an independent breaker on the integrated fix before accepting this player-visible row; A11FinalBreaker targeted b06399a7e (different fixes, verdict blocked) and is not eligible. Breaker scheduled on the integrated fix.
+status = "open"
+# Reopened 2026-11-30 per SUPERVISION-A11-QA: promotion red/green and 3/3 continuations stand (receipts preserved), but QA_AGENT_PROTOCOL:33-35 requires an independent breaker on the integrated fix before accepting this player-visible row; A11FinalBreaker targeted b06399a7e (different fixes, verdict blocked) and is not eligible. Breaker scheduled on the integrated fix.
 source = "A11 restart-custody evidence (receipts/A11BattleResume/FINDING.md): 3/3 SIGKILL/restart rounds on 47330cbbc; custody, formations, identities, positions and windups carried through, but only 4.6-4.9% of actor->target pairs stayed the same on the first recovered tick. Integrated nonincremental release 5453b2976 passed the registered SIGKILL continuation with live holder and spectator rejoin in all three repeats (98.8-99.2% retained); raw receipts: <work>/receipts/A11Repeats2/continuation-{1,2,3}/."
 repro = "command"
 regression = [

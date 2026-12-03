@@ -81,7 +81,9 @@ VIEW_DISTANCE = 18
 # Vanilla item entity lifetime: an item at this age is despawned.
 ITEM_LIFETIME_TICKS = 6000
 STRIKE_TICK_LIMIT = 12000
+STRIKE_IDLE_TIMEOUT = 120
 RESUMED_STRIKE_TICK_LIMIT = 2000
+MIN_CUT_TARGET_PAIRS = 1000
 
 COMMON_INPUTS = {
     "world": "KRASNOKAMEN_BATTLE_WORLD",
@@ -1299,9 +1301,16 @@ class RunnerSession:
     def first_strike(self, dashboard: int | None = None, limit: int = STRIKE_TICK_LIMIT,
                      need_fighting: bool = True) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         after, rows_seen = None, []
+        idle_since = time.monotonic()
         while True:
             text = self.battle.telemetry_get(dashboard or self.dashboard, after, 1)
             rows = [json.loads(line) for line in text.splitlines() if line]
+            if not rows:
+                # The dashboard's long poll can expire before another tick is fanned out.
+                if time.monotonic() - idle_since >= STRIKE_IDLE_TIMEOUT:
+                    raise Incomplete(f"battle telemetry stalled for {STRIKE_IDLE_TIMEOUT}s after tick {after}")
+                continue
+            idle_since = time.monotonic()
             rows_seen.extend(rows)
             after = rows[-1]["tick"]
             hits = [row for row in rows if row.get("battle", {}).get("strikes", 0) > 0
@@ -1855,6 +1864,8 @@ def _target_pairs(image: dict[str, Any]) -> set[tuple[int, int]]:
 
 def first_tick_target_retention(ctx: ProfileContext, inputs: dict[str, Any],
                                 report: dict[str, Any], display: str) -> None:
+    from .battle_fixture import PublishedBattle
+
     root = ctx.artifact_dir / "battle"
     session = RunnerSession(ctx, inputs, root, display)
     try:
@@ -1867,6 +1878,19 @@ def first_tick_target_retention(ctx: ProfileContext, inputs: dict[str, Any],
         log.wait(rf"Battle spectator placed: {VIEWER} target={HOLDER}")
         pre = [client.capture("before-cut") for client in session.clients]
         roles(report, "roles_before_cut", *pre, _holder_entity(log))
+        # First strike and roster readiness are not proof that the lines are
+        # sufficiently engaged. On another seed-935 site the first strike
+        # can occur with only the archers carrying target pairs.
+        observer = PublishedBattle(root / "wal-archive")
+        def engaged(archive):
+            image = archive.image
+            if image is not None and image["battle"]["running"]:
+                count = sum(target is not None for _, target, _ in image["columns"])
+                if count >= MIN_CUT_TARGET_PAIRS:
+                    return {"tick": archive.tick, "pairs": count}
+            return None
+        readiness = observer.wait(engaged, timeout=300, process=session.runner)
+        (root / "target-cut-readiness.json").write_text(json.dumps(readiness) + "\n")
         session.sigkill(report, "crash_handoff_preserved")
         pre_batches = read_batches([root / "crash-copy" / "wal-archive"])
 
@@ -1890,8 +1914,9 @@ def first_tick_target_retention(ctx: ProfileContext, inputs: dict[str, Any],
 
         ordinary, recovered, last = first_tick_target_samples(
             pre_batches, read_batches([root / "wal-archive-recovery"]))
-        if not all(ordinary) or len(ordinary[-1]) < 1000:
-            raise Incomplete(f"target retention: expected at least 1000 in-contact pairs at cut, got {len(ordinary[-1])}")
+        if not all(ordinary) or len(ordinary[-1]) < MIN_CUT_TARGET_PAIRS:
+            raise Incomplete(f"target retention: expected at least {MIN_CUT_TARGET_PAIRS} "
+                             f"in-contact pairs at cut, got {len(ordinary[-1])}")
         uninterrupted = [len(a & b) / len(a) for a, b in zip(ordinary[:-1], ordinary[1:], strict=True)]
         retained = len(ordinary[-1] & recovered)
         fraction = retained / len(ordinary[-1])

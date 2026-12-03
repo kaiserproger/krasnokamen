@@ -867,6 +867,14 @@ fn battle_resume_sigkill_during_dying_body_keeps_tombstone_authority() {
 /// Kill the real tick/WAL owner at the disputed capture boundary, before any
 /// following battle pass can drain transient observations or staging decisions.
 fn capture_boundary_sigkill(test: &str, scenario: fn(&mut Drill)) {
+    capture_boundary_sigkill_with_recovered(test, scenario, |_| {});
+}
+
+fn capture_boundary_sigkill_with_recovered(
+    test: &str,
+    scenario: fn(&mut Drill),
+    first_recovered_tick: fn(&mut Drill),
+) {
     use std::io::{BufRead, BufReader};
     use std::os::unix::process::ExitStatusExt;
     const CHILD: &str = "KRASNOKAMEN_BATTLE_CAPTURE_DRILL_PATH";
@@ -937,6 +945,7 @@ fn capture_boundary_sigkill(test: &str, scenario: fn(&mut Drill)) {
         serde_json::to_value(pose(&recovered.state)).unwrap(),
         expected["pose"]
     );
+    first_recovered_tick(&mut recovered);
     if recovered.state.hostile.battle.running {
         continues(&mut recovered);
     }
@@ -971,6 +980,149 @@ fn append_capture_tick(drill: &mut Drill, output: &crate::boundary::TickOutput) 
         entries: journal_entries_for_tick(&mut drill.state, output).unwrap(),
     };
     drill.append(&batch).unwrap();
+}
+
+fn battle_identities(state: &TickState) -> BTreeMap<i32, (uuid::Uuid, u16)> {
+    state
+        .entities
+        .battle_slots()
+        .filter_map(|slot| {
+            let body = state.entities.body(slot);
+            body.alive
+                .then(|| (body.id.0, (state.entities.row(slot).uuid, body.faction)))
+        })
+        .collect()
+}
+
+fn battle_targets(image: &serde_json::Value) -> BTreeMap<i32, i32> {
+    image["columns"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| !row[1].is_null())
+        .map(|row| {
+            (
+                row[0].as_i64().unwrap() as i32,
+                row[1]["id"].as_i64().unwrap() as i32,
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn battle_resume_first_tick_discards_only_the_refactioned_target() {
+    capture_boundary_sigkill_with_recovered(
+        "battle_resume_first_tick_discards_only_the_refactioned_target",
+        |drill| {
+            // A staged regiment's allegiance is part of the durable formation.
+            // Use an ordinary affiliated extra, not an inconsistent regiment member.
+            let state = &mut drill.state;
+            let anchor = fresh_soldier(state, 1);
+            let [x, y, z] = state.entities.pos(anchor);
+            let victim = state.spawn_mob(
+                state.registry.entity_type_id("minecraft:husk").unwrap(),
+                [x + 0.25, y, z],
+                1000.0,
+            );
+            let slot = state.entities.slot_of(victim).unwrap();
+            state.entities.set_faction(slot, 2);
+            state.entities.set_ground(slot, true);
+            let row = state.entities.row_mut(slot);
+            row.persistent = true;
+            row.controls.no_ai = true;
+            // Let normal staggered targeting acquire him; never seed a target
+            // column or patch an encoded WAL record to manufacture the pair.
+            for _ in 0..20 {
+                let (output, _, _) = crate::tick::run_tick(&mut drill.state, &[]);
+                let pairs = battle_targets(&image(&drill.state));
+                if pairs.values().any(|target| *target == victim.0)
+                    && pairs.iter().any(|(a, b)| *a != victim.0 && *b != victim.0)
+                {
+                    let before = battle_identities(&drill.state);
+                    let slot = drill.state.entities.slot_of(victim).unwrap();
+                    assert_eq!(before[&victim.0].1, 2);
+                    drill.state.entities.set_faction(slot, 1);
+                    let after = battle_identities(&drill.state);
+                    let mut expected = before;
+                    expected.get_mut(&victim.0).unwrap().1 = 1;
+                    assert_eq!(after, expected, "the fixture changed more than allegiance");
+                    append_capture_tick(drill, &output);
+                    std::fs::write(
+                        drill.config.world_dir.join("faction-cut.json"),
+                        serde_json::to_vec(&(victim.0, after)).unwrap(),
+                    )
+                    .unwrap();
+                    return;
+                }
+                append_capture_tick(drill, &output);
+            }
+            panic!("ordinary targeting never acquired both the extra and other enemies");
+        },
+        |recovered| {
+            let (victim, census): (i32, BTreeMap<i32, (uuid::Uuid, u16)>) = serde_json::from_slice(
+                &std::fs::read(recovered.config.world_dir.join("faction-cut.json")).unwrap(),
+            )
+            .unwrap();
+            let before = battle_targets(&image(&recovered.state));
+            assert_eq!(
+                battle_identities(&recovered.state),
+                census,
+                "reopened census"
+            );
+            assert_eq!(census[&victim].1, 1);
+            assert!(
+                before
+                    .iter()
+                    .any(|(actor, target)| *target == victim && census[actor].1 == 1)
+            );
+            let tick = recovered.state.tick;
+            recovered.run(&[]).unwrap();
+            let journal = recovered.config.world_dir.join("journal");
+            let identity = drill_identity(&recovered.config, &recovered.state);
+            let batches =
+                crate::journal::read_complete_batches_after(&journal, tick, identity).unwrap();
+            let [(lo, hi, entries)] = batches.as_slice() else {
+                panic!("expected exactly one recovered WAL batch after {tick}");
+            };
+            assert_eq!((*lo, *hi), (tick + 1, tick + 1));
+            let record: serde_json::Value = serde_json::from_str(
+                &first_battle_record(entries).expect("recovered battle record"),
+            )
+            .unwrap();
+            let first_image = serde_json::from_str(
+                record["Battle"]["value"]
+                    .as_str()
+                    .expect("first recovered WAL tick must publish a full battle image"),
+            )
+            .unwrap();
+            let after = battle_targets(&first_image);
+            assert!(
+                !after.iter().any(|(actor, target)| *target == victim
+                    && census.get(actor).is_some_and(|(_, faction)| *faction == 1)),
+                "first recovered WAL must drop every old friendly pair"
+            );
+            assert_eq!(
+                battle_identities(&recovered.state),
+                census,
+                "first recovered tick census"
+            );
+            let retained = before
+                .iter()
+                .filter(|(actor, target)| {
+                    **actor != victim && **target != victim && after.get(actor) == Some(target)
+                })
+                .count();
+            assert!(
+                retained > 0,
+                "first recovered WAL discarded all unchanged hostile pairs"
+            );
+            eprintln!(
+                "same-identity faction flip: victim={victim} tick={tick}->{} census={} retained={retained}",
+                tick + 1,
+                census.len()
+            );
+        },
+    );
 }
 
 #[test]

@@ -52,6 +52,27 @@ def batch(directory: Path, low: int, high: int, lines: list[dict], *, corrupt: b
     return path
 
 
+class FirstStrikeTests(unittest.TestCase):
+    def test_empty_long_poll_keeps_waiting_at_the_last_observed_tick(self):
+        waiting = {"tick": 41, "battle": {"strikes": 0, "fighting": 0}}
+        hit = {"tick": 42, "battle": {"strikes": 1, "fighting": 1}}
+        session = mock.Mock(dashboard=1234)
+        read = session.battle.telemetry_get
+        read.side_effect = [json.dumps(waiting), "", json.dumps(hit)]
+
+        strike, rows = br.RunnerSession.first_strike(session)
+
+        self.assertEqual((strike, rows), (hit, [waiting, hit]))
+        self.assertEqual([call.args[1] for call in read.call_args_list], [None, 41, 41])
+
+    def test_permanently_empty_feed_has_a_bounded_incomplete_verdict(self):
+        session = mock.Mock(dashboard=1234)
+        session.battle.telemetry_get.return_value = ""
+        with mock.patch.object(br.time, "monotonic", side_effect=[0, 1, br.STRIKE_IDLE_TIMEOUT]):
+            with self.assertRaisesRegex(br.Incomplete, "battle telemetry stalled"):
+                br.RunnerSession.first_strike(session)
+
+
 class CleanupFailureTests(unittest.TestCase):
     def test_primary_traceback_survives_broken_control_pipe_and_cleanup_continues(self):
         with tempfile.TemporaryDirectory() as directory:
