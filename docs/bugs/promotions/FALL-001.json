@@ -1,0 +1,90 @@
+{
+  "id": "FALL-001",
+  "verdict": "promoted",
+  "fix_commit": "patch:007f538d4b7f3e2b96c6b88ccb3f89b47d709403af4f11609775efec400c13f3",
+  "fix_commit_full": "patch:007f538d4b7f3e2b96c6b88ccb3f89b47d709403af4f11609775efec400c13f3",
+  "promoted_at": "2026-12-03T02:12:17+00:00",
+  "tree_head": "1dcd1b306d0ce0888da8b041b393dad4db0b6a12",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "e82b5817595f34417c96ef0415bf21e04086c001d6a84884cc8a9aacd0994d5d",
+  "control_tree_head": "1dcd1b306d0ce0888da8b041b393dad4db0b6a12",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "007f538d4b7f3e2b96c6b88ccb3f89b47d709403af4f11609775efec400c13f3",
+  "reversed_files": [
+    "crates/mc-core/src/tick/input/interact.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:interact_parity_tests::interact_parity_dragon_egg_use_teleports": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/interact_parity_tests.rs",
+        "line": 79,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "cargo:mc-core:interact_parity_tests::interact_parity_dragon_egg_conserves_block_before_falling": {
+      "state": "green",
+      "detail": ""
+    },
+    "harness:entities:native-v2-ledger-dragon-egg": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-v2-ledger-dragon-egg --client native --windowed exited 1; see /run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/InteractionParityPromote/.analysis/validation/20261203T010830-ledger-promote-flbhaild/regressions-client-6.log",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/InteractionParityPromote/.analysis/validation/20261203T010830-ledger-promote-flbhaild/client-artifacts/20261203T015129-native-v2-ledger-dragon-egg-zny44d73/result.json",
+      "assertion": {
+        "name": "egg_left_original_cell"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:interact_parity_tests::interact_parity_dragon_egg_use_teleports": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:interact_parity_tests::interact_parity_dragon_egg_conserves_block_before_falling": {
+      "state": "green",
+      "detail": ""
+    },
+    "harness:entities:native-v2-ledger-dragon-egg": {
+      "state": "green",
+      "detail": "",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/InteractionParityPromote/.analysis/validation/20261203T010830-ledger-promote-flbhaild/client-artifacts/20261203T020942-native-v2-ledger-dragon-egg-av6nvl6d/result.json"
+    }
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/InteractionParityBatch/.analysis/validation/20261202T185306-native-v2-ledger-dragon-egg-6e0mwz92/result.json",
+    "tree_head": "1dcd1b306d0ce0888da8b041b393dad4db0b6a12",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "f568604902e3286c30b587926c42d5496a2413a4da28fa28326fbde2ea2d72bc",
+    "covers": [
+      "harness:entities:native-v2-ledger-dragon-egg"
+    ],
+    "profile": "entities"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11154,
+      "after": 11154,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/InteractionParityPromote/.analysis/validation/20261203T010830-ledger-promote-flbhaild"
+}

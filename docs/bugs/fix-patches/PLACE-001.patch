@@ -1,0 +1,44 @@
+diff --git a/crates/mc-core/src/tick/build.rs b/crates/mc-core/src/tick/build.rs
+index b5a35afaaa4f43026ae1c95979fb4653837843b5..9eb2b0fbf8ba636a1336770db662d055b31c85ec 100644
+--- a/crates/mc-core/src/tick/build.rs
++++ b/crates/mc-core/src/tick/build.rs
+@@ -440,6 +440,7 @@ pub(crate) fn client_build_refused(
+             position, action, ..
+         } if *action != DigAction::Cancel => {
+             !within_block_reach(state, entity, *position)
++                || crate::spawn_protection::protected(state, entity, *position)
+                 || !crate::plugin_player::allows_block(state, entity, *position)
+                 || crate::plugin_inventories::has_reservations_for_block(state, *position)
+                 || (*action == DigAction::Finish
+@@ -452,6 +453,9 @@ pub(crate) fn client_build_refused(
+                         }))
+         }
+         PlayerInput::UseItemOn { position, face, .. } => {
++            if crate::spawn_protection::protected(state, entity, *position) {
++                return true;
++            }
+             // A zone's public-use flag lets a non-member flip a door-like block;
+             // the click then never places, so only that block is checked.
+             if crate::plugin_player::public_use_override(state, entity, *position) {
+@@ -464,6 +468,7 @@ pub(crate) fn client_build_refused(
+                 z: position.z.saturating_add(step[2]),
+             };
+             !within_block_reach(state, entity, *position)
++                || crate::spawn_protection::protected(state, entity, adjacent)
+                 || !crate::plugin_player::allows_block(state, entity, *position)
+                 || !crate::plugin_player::allows_block(state, entity, adjacent)
+         }
+diff --git a/crates/mc-core/src/tick/input/interact.rs b/crates/mc-core/src/tick/input/interact.rs
+index 8f64871d85dab57e5bf539322d5552640c82e30c..4a4586347cb1c8ecacc7988c67cd8e6f79de4639 100644
+--- a/crates/mc-core/src/tick/input/interact.rs
++++ b/crates/mc-core/src/tick/input/interact.rs
+@@ -59,7 +59,8 @@ pub(in crate::tick) fn dig(
+             y: position.y,
+             z: position.z,
+         },
+-    ) || crate::plugin_inventories::has_reservations_for_block(state, *position)
++    ) || crate::spawn_protection::protected(state, entity, *position)
++        || crate::plugin_inventories::has_reservations_for_block(state, *position)
+     {
+         changes.blocks.push(crate::boundary::BlockChange {
+             position: *position,

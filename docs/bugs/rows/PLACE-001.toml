@@ -4,8 +4,10 @@ title = "No spawn protection."
 area = "gameplay"
 repro = "manual"
 severity = "major"
-status = "open"
+status = "fixed"
 source = "/run/media/kaiserroman/games/solaris-work/BUGS.md#PLACE-001"
 regression = ["cargo:mc-core:interact_parity_tests::interact_parity_spawn_protection_with_operator", "harness:entities:native-v2-ledger-spawn-protection"]
-fix_commit = "35308579c9"
-repro_check = "Product verified 2026-11-24: spawn_protection::protected returns true for a non-operator inside the radius (diagnostic: sp=16, ops=1, spawn on the pad, target inside radius) and the refused break leaves stone. The gate was red because the console `deop @s` never matched, the seed-81 world spawn was far from the pad, and the check depended on a client exception; fixed in e560a87189, green at 20261124T012645. No product fix to promote: POL-2 in receipts/D123/OWNER-DECISIONS-NEEDED.md. REVERSAL WITHDRAWN (Main, 2026-11-28): the rebuilt patch's minus side does not exist in `git show 35308579c9^:crates/mc-core/src/spawn_protection.rs` (checked line by line), so it was written for the control rather than taken from the pre-image, which PITFALLS forbids; the patch is deleted and fix_commit is back to the real commit. A promotable reversal needs a pre-image that actually contains the removed lines."
+fix_commit = "patch:36b1e249e75bd9235dab7e92bbb1c0c6ea6e0535dcd76520db571e40dd6e83d3"
+proving_assertions = { "harness:entities:native-v2-ledger-spawn-protection" = "nonop_break_refused_inside_spawn_radius" }
+repro_check = "The product fix in 35308579c9 refuses a non-operator's break or placement inside the spawn radius. The control restores the native dig and build admission paths from its Git parent. e560a87189 corrected the live fixture to move spawn onto the pad, deop the connected player by name, and read the block after prediction settles; the withdrawn helper stub is not a control."
+promotion = "docs/bugs/promotions/PLACE-001.json"

@@ -1,0 +1,83 @@
+{
+  "id": "PLACE-001",
+  "verdict": "promoted",
+  "fix_commit": "patch:36b1e249e75bd9235dab7e92bbb1c0c6ea6e0535dcd76520db571e40dd6e83d3",
+  "fix_commit_full": "patch:36b1e249e75bd9235dab7e92bbb1c0c6ea6e0535dcd76520db571e40dd6e83d3",
+  "promoted_at": "2026-12-03T03:39:40+00:00",
+  "tree_head": "1dcd1b306d0ce0888da8b041b393dad4db0b6a12",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "7ab09a7956361ff41946c7415ddb08a62c6709bb895ecfb03e17f35f1a5868cc",
+  "control_tree_head": "1dcd1b306d0ce0888da8b041b393dad4db0b6a12",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "36b1e249e75bd9235dab7e92bbb1c0c6ea6e0535dcd76520db571e40dd6e83d3",
+  "reversed_files": [
+    "crates/mc-core/src/tick/build.rs",
+    "crates/mc-core/src/tick/input/interact.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:interact_parity_tests::interact_parity_spawn_protection_with_operator": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/interact_parity_tests.rs",
+        "line": 516,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "harness:entities:native-v2-ledger-spawn-protection": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-v2-ledger-spawn-protection --client native --windowed exited 1; see /run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/InteractionParityPromote/.analysis/validation/20261203T024823-ledger-promote-olk_j8k1/regressions-client-6.log",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/InteractionParityPromote/.analysis/validation/20261203T024823-ledger-promote-olk_j8k1/client-artifacts/20261203T031836-native-v2-ledger-spawn-protection-whv68_a_/result.json",
+      "assertion": {
+        "name": "nonop_break_refused_inside_spawn_radius"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:interact_parity_tests::interact_parity_spawn_protection_with_operator": {
+      "state": "green",
+      "detail": ""
+    },
+    "harness:entities:native-v2-ledger-spawn-protection": {
+      "state": "green",
+      "detail": "",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/InteractionParityPromote/.analysis/validation/20261203T024823-ledger-promote-olk_j8k1/client-artifacts/20261203T033806-native-v2-ledger-spawn-protection-vg36inss/result.json"
+    }
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/InteractionParityBatch/.analysis/validation/20261202T221224-native-v2-ledger-spawn-protection-irivjsup/result.json",
+    "tree_head": "1dcd1b306d0ce0888da8b041b393dad4db0b6a12",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "f568604902e3286c30b587926c42d5496a2413a4da28fa28326fbde2ea2d72bc",
+    "covers": [
+      "harness:entities:native-v2-ledger-spawn-protection"
+    ],
+    "profile": "entities"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11154,
+      "after": 11154,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/InteractionParityPromote/.analysis/validation/20261203T024823-ledger-promote-olk_j8k1"
+}
