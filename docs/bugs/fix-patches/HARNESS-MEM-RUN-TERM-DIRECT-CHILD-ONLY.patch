@@ -5,15 +5,15 @@ diff --git a/tools/dev/mem-run.sh b/tools/dev/mem-run.sh
  if [ "${cmd[0]:-}" = nice ]; then
    if [ "${cmd[1]:-}" = -n ]; then cmd=("${cmd[@]:3}"); else cmd=("${cmd[@]:1}"); fi
  fi
-+# A bad cancel grace must fail in a second, not after a token wait or an -x freeze (N12).
++# A bad cancel grace must fail in a second, not after an -x freeze (N12).
 +_grace=${KRASNOKAMEN_MEMRUN_CANCEL_GRACE:-15}
 +if ! awk -v g="$_grace" 'BEGIN { exit !(g ~ /^[0-9]+([.][0-9]+)?$/ && g + 0 > 0 && g + 0 <= 86400) }'; then
 +  echo "mem-run: KRASNOKAMEN_MEMRUN_CANCEL_GRACE must be a finite positive number of seconds no larger than 86400, got '$_grace'" >&2
 +  exit 75
 +fi
- # Build tokens (owner 2026-11-11): at most three compile commands run host-wide.
- # Compile is decided once from argv, after leading env/nice/ionice/timeout words: cargo
- # with any subcommand but fmt/fetch/tree/metadata/clean/update and the like, gradle(w),
+ if [ "${MEMRUN_ADMISSION_PID:-}" != "$$" ]; then
+   # Order: outer scene slot, heavy slot, exclusive/shared window lock, perf
+   # lock. Never wait for capacity while holding the window lock: ordinary
 @@ -373,7 +379,11 @@
  [ "$exclusive" = 1 ] && { niceness=0; cpu_pin=(); preemptible=0; }
  # CPUs held by tools/dev/reserve-cpus (owner 2026-11-16, Spain trials) stay out of every
@@ -45,13 +45,13 @@ diff --git a/tools/dev/mem-run.sh b/tools/dev/mem-run.sh
  # process tree, so a job kill cannot kill it before it tears the scope down.
  guard_dir=$(mktemp -d "${TMPDIR:-/tmp}/solaris-mem-guard.XXXXXXXX")
  unit="krasnokamen-mem-run-${guard_dir##*.}.scope"
-+# The grace was validated next to argument parsing (before any token wait); pass it on unchanged.
++# The grace was validated next to argument parsing; pass it on unchanged.
 +grace=$_grace
  mkfifo "$guard_dir/events" "$guard_dir/ready"
  if ! systemd-run --user --quiet --collect --unit="${unit%.scope}-guard" \
    python3 "$here/mem-run-guard.py" "$guard_dir" "/sys/fs/cgroup$cgroup/$unit" "$$" "$PPID" \
-+  "$grace" \
-   || ! timeout 10 bash -c 'read -r ready < "$1/ready"' _ "$guard_dir"; then
++  "$grace" 3>&- 6>&- 7>&- 8>&- 9>&- \
+   || ! timeout 10 bash -c 'read -r ready < "$1/ready"' _ "$guard_dir" 3>&- 6>&- 7>&- 8>&- 9>&-; then
    rm -rf "$guard_dir"
    echo "mem-run: failed to start scope guardian" >&2
 @@ -458,9 +476,46 @@
@@ -60,7 +60,7 @@ diff --git a/tools/dev/mem-run.sh b/tools/dev/mem-run.sh
  "$@" <&0 3>&- 6>&- 7>&- 8>&- 9>&- & c=$!
 -trap "kill -TERM $c 2>/dev/null" TERM INT HUP
 +# A cancellation must reach the whole scope, not only the direct child: a descendant that ignores
-+# TERM would otherwise hold the wrapper in `wait`, the scope alive and the build token unspent until
++# TERM would otherwise hold the wrapper in `wait` and the scope alive until
 +# a SIGKILL (#G5, CS341). Forward TERM to every process in the scope cgroup and ask the guardian to
 +# escalate to cgroup.kill after its grace, so the wrapper always ends.
 +cancel() {
