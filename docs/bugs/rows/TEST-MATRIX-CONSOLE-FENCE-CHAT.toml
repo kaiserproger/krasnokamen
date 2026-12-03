@@ -4,11 +4,12 @@ title = "Low-severity harness defect, not product: `winqa-8796727.yaml:63-68` re
 area = "harness"
 repro = "client"
 severity = "minor"
-status = "open"
+status = "fixed"
 source = "/run/media/kaiserroman/games/solaris-work/BUGS.md#TEST-MATRIX-CONSOLE-FENCE-CHAT"
 regression = ["python:tools.harness.matrix_domains.test_commands:DomainContractTests.test_console_acknowledgment_is_never_received_player_chat", "harness:scene-shot:java-matrix-console-fence"]
 proving_refs = ["harness:scene-shot:java-matrix-console-fence"]
 proving_assertions = { "harness:scene-shot:java-matrix-console-fence" = "matrix_console_fence_stays_out_of_player_chat" }
 repro_check = "The original MatrixConsoleFenceNNNNNNNN marker was emitted by the harness as a broadcast say command. ef67d139e switched the fence to a console-only scoreboard query; a195a9b05 added only the reply-filter test, which receives a synthetic leaked marker. The Java scene uses the actual matrix console producer, then inspects received system chat through an ordered public sentinel. Reverse the console producer, not its reply-filter test."
 failing_first = "reported"
-fix_commit = "patch:28203401b4f52613b57ab4e10a42552fb0fc6eb362349e9b089964489aa003c1"
+fix_commit = "patch:7747c82ecad3d7821366f9d15fc425586f519ddac839cfc41077889609143b7f"
+promotion = "docs/bugs/promotions/TEST-MATRIX-CONSOLE-FENCE-CHAT.json"

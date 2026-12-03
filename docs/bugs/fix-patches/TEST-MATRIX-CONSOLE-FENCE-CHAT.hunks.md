@@ -9,6 +9,8 @@ The patch removes the scoreboard-only matcher and truncation along with the
 query when reversed; leaving that matcher would make the historical broadcast
 command time out before the client assertion. The old raw feedback return is
 again the active return. No client, fixture, or assertion is reversed.
+The current `process=proc` wait argument is unchanged context in both arms;
+the newer process-exit signal is unrelated to which console command is sent.
 
 | `ef67d139e` non-test path (under `tools/harness/`) | Original hunk starts (old file) | Disposition |
 | --- | --- | --- |

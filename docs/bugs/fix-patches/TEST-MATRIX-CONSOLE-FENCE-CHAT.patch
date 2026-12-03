@@ -18,7 +18,7 @@ diff --git a/tools/harness/backends/protocol_lifecycle.py b/tools/harness/backen
 -        return marker in fresh, fresh
 +        return any(line.rstrip('\r\n') == fence for line in fresh.splitlines(keepends=True)), fresh
  
-     fresh = runtime.wait_for_path_condition(log_path, timeout, reached)
+     fresh = runtime.wait_for_path_condition(log_path, timeout, reached, process=proc)
 +    lines = fresh.splitlines(keepends=True)
 +    fence_index = next(i for i, line in enumerate(lines) if line.rstrip('\r\n') == fence)
 +    fresh = ''.join(lines[:fence_index])

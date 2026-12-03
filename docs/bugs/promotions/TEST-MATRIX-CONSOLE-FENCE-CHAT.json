@@ -1,0 +1,69 @@
+{
+  "id": "TEST-MATRIX-CONSOLE-FENCE-CHAT",
+  "verdict": "promoted",
+  "fix_commit": "patch:7747c82ecad3d7821366f9d15fc425586f519ddac839cfc41077889609143b7f",
+  "fix_commit_full": "patch:7747c82ecad3d7821366f9d15fc425586f519ddac839cfc41077889609143b7f",
+  "promoted_at": "2026-12-03T01:26:05+00:00",
+  "tree_head": "c5bad76e5b5e6d850554103d0e43a2b830c1754b",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "b00ea7ea350466444b8b31d38f827f0d69a71051d0af5e166ed8848fa8320161",
+  "control_tree_head": "c5bad76e5b5e6d850554103d0e43a2b830c1754b",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "7747c82ecad3d7821366f9d15fc425586f519ddac839cfc41077889609143b7f",
+  "reversed_files": [
+    "tools/harness/backends/protocol_lifecycle.py"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "harness:scene-shot:java-matrix-console-fence": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario java-matrix-console-fence --client java --windowed exited 1; see /run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/HarnessQuickFencePromote/.analysis/validation/20261203T001819-ledger-promote-w7skfc42/regressions-client-4.log",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/HarnessQuickFencePromote/.analysis/validation/20261203T001819-ledger-promote-w7skfc42/client-artifacts/20261203T012212-java-matrix-console-fence-iy4k66b9/result.json",
+      "assertion": {
+        "name": "matrix_console_fence_stays_out_of_player_chat"
+      }
+    },
+    "python:tools.harness.matrix_domains.test_commands:DomainContractTests.test_console_acknowledgment_is_never_received_player_chat": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "restored": {
+    "python:tools.harness.matrix_domains.test_commands:DomainContractTests.test_console_acknowledgment_is_never_received_player_chat": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/HarnessQuickFencePromote/.analysis/validation/20261203T001717-java-matrix-console-fence-cmxixt6x/result.json",
+    "tree_head": "c5bad76e5b5e6d850554103d0e43a2b830c1754b",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "385946f98150f3865fdaacda44cd1a443b76dcf96791af2b247dba3e38e4b099",
+    "covers": [
+      "harness:scene-shot:java-matrix-console-fence"
+    ],
+    "profile": "scene-shot"
+  },
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19776,
+      "after": 19776,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/HarnessQuickFencePromote/.analysis/validation/20261203T001819-ledger-promote-w7skfc42"
+}
