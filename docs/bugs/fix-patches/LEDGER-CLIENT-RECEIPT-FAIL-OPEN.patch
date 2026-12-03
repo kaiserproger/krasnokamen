@@ -1,0 +1,198 @@
+diff --git a/tools/harness/ledger.py b/tools/harness/ledger.py
+index 2bade06f5..3aab95233 100644
+--- a/tools/harness/ledger.py
++++ b/tools/harness/ledger.py
+@@ -989,7 +989,7 @@ def _run_harness(ctx, refs, tree):
+                     regressions._profile_verdict(receipt, profile, check)
+                 results[ref] = (GREEN, '', str(path), None)
+             except RuntimeError as error:
+-                results[ref] = (RED, str(error), str(path), None)
++                results[ref] = (UNRUNNABLE, str(error), str(path), None)
+     return results
+ 
+ 
+@@ -1548,28 +1548,43 @@ def _require_control_red(ident, control, proving):
+                       'unrunnable run never counts as red)')
+ 
+ 
+-def _client_binary_hash(entry):
+-    """sha256 of the client binary a harness ref's receipt ran (None when the entry has no receipt)."""
++def _client_identity(entry):
++    """(client kind, native binary hash) recorded by a harness ref's receipt."""
+     path = entry.get('receipt') if isinstance(entry, dict) else None
+     if not path:
+-        return None
++        return None, None
+     try:
+-        return (json.loads(Path(path).read_text()).get('client_binary') or {}).get('sha256')
++        receipt = json.loads(Path(path).read_text())
+     except (OSError, ValueError):
+-        return None
++        return None, None
++    binary = receipt.get('client_binary')
++    kind = receipt.get('client')
++    if kind is None and isinstance(binary, dict) and binary:
++        kind = 'native'  # legacy native receipts predate the explicit top-level client field
++    digest = binary.get('sha256') if isinstance(binary, dict) else None
++    return kind, digest
+ 
+ 
+ def _require_same_client_binary(ident, control, restored):
+     """A reversed-fix control and its restore must run the SAME client binary.
+ 
+     Otherwise a red can come from the client rather than the reversed hunks (REVIEW-wave2-14 B1: the
+-    client gained an observation field between the two, so the control was red for a missing field)."""
++    client gained an observation field between the two, so the control was red for a missing field).
++    Java receipts intentionally have no native hash; a native side must always identify its binary."""
+     bad = []
+     for ref in sorted(set(control) & set(restored)):
+         if not ref.startswith('harness:'):
+             continue
+-        before, after = _client_binary_hash(control[ref]), _client_binary_hash(restored[ref])
+-        if before and after and before != after:
++        before_kind, before = _client_identity(control[ref])
++        after_kind, after = _client_identity(restored[ref])
++        if before_kind != 'native' and after_kind != 'native':
++            continue
++        if before_kind != 'native' or after_kind != 'native':
++            bad.append(f'{ref}: client kinds {before_kind!r} and {after_kind!r}')
++        elif not before or not after:
++            bad.append(f'{ref}: missing native client_binary.sha256 '
++                       f'(control={before or "missing"}, restore={after or "missing"})')
++        elif before != after:
+             bad.append(f'{ref}: control {before[:12]}, restore {after[:12]}')
+     if bad:
+         raise Refused(f'{ident}: the control and the restore ran different client binaries ('
+@@ -2210,7 +2225,7 @@ def _client_ref_states(receipt, graphical_refs, proving_assertions=None):
+         _, profile, check = ref.split(':', 2)
+         if check in scenarios.SCENARIOS:
+             named = details.get('named_scenario', {})
+-            if named.get('id') != check:
++            if receipt.get('profile') != profile or named.get('id') != check:
+                 states[ref] = None
+             elif receipt.get('status') == 'passed':
+                 states[ref] = GREEN
+@@ -2221,16 +2236,24 @@ def _client_ref_states(receipt, graphical_refs, proving_assertions=None):
+                                       and _failed_assertion(details, (proving_assertions or {}).get(ref)) is not None) else None
+             continue
+         try:
++            if receipt.get('profile') != profile:
++                states[ref] = None
++                continue
+             regressions._profile_verdict(receipt, profile, check)
+-            states[ref] = GREEN
++            if receipt.get('status') == 'passed':
++                states[ref] = GREEN
++            else:
++                states[ref] = RED if receipt.get('status') == 'failed' and _failing_verdict(
++                    receipt, profile, check) else None
+         except regressions.VerdictNotMet as missing:
+             # A verdict that was never reported is not a red observation of the bug.
+             if profile == 'native-matrix' and details.get('matrix_full_run') is not True:
+                 assertion = _native_matrix_assertion(receipt, check)
+                 expected = (proving_assertions or {}).get(ref)
+-                states[ref] = RED if assertion is not None and (expected is None or assertion == expected) else None
++                states[ref] = RED if receipt.get('status') == 'failed' and assertion is not None \
++                    and (expected is None or assertion == expected) else None
+             else:
+-                states[ref] = RED if missing.value is False else None
++                states[ref] = RED if receipt.get('status') == 'failed' and missing.value is False else None
+     return states
+ 
+ 
+@@ -2348,7 +2371,7 @@ def check_client_receipt(root, receipt_path, graphical_refs, tree):
+     for ref in graphical_refs:
+         _, profile, check = ref.split(':', 2)
+         if check in scenarios.SCENARIOS:
+-            if details.get('named_scenario', {}).get('id') == check:
++            if receipt.get('profile') == profile and details.get('named_scenario', {}).get('id') == check:
+                 covered.append(ref)
+         elif receipt.get('profile') == profile:
+             try:
+@@ -2363,6 +2386,19 @@ def check_client_receipt(root, receipt_path, graphical_refs, tree):
+             'server_binary_sha256': server, 'covers': covered, 'profile': receipt.get('profile')}
+ 
+ 
++def check_client_receipts(root, receipt_paths, graphical_refs, tree):
++    """Validate one or more exact-tree candidate receipts and union the refs they prove.
++
++    Each receipt is independently bound to this candidate and its registered server binary. A receipt
++    that covers no requested ref is rejected by `check_client_receipt`, rather than being used to make
++    an unrelated run look like evidence."""
++    paths = list(receipt_paths) if isinstance(receipt_paths, (list, tuple)) else [receipt_paths]
++    infos = [check_client_receipt(root, path, graphical_refs, tree) for path in paths]
++    if len(infos) == 1:
++        return infos[0]
++    return {'receipts': infos, 'covers': sorted({ref for info in infos for ref in info['covers']})}
++
++
+ def check_client_restore_receipt(root, receipt_path, graphical_refs, fix_full, tree):
+     """Validate the restore of a `client:<sha>` row -> info dict.
+ 
+@@ -3147,6 +3183,12 @@ def promote(ident, *, root=REPO_ROOT, client_receipt=None, client_control_receip
+     fix = row.get('fix_commit')
+     if not fix:
+         raise Refused(f'{ident}: no fix_commit recorded')
++    receipt_paths = list(client_receipt) if isinstance(client_receipt, (list, tuple)) \
++        else ([client_receipt] if client_receipt else [])
++    if len(receipt_paths) > 1 and (client_build.has_ref(row) or row.get('fix_repo') == 'plugins'
++                                   or fix.startswith((CLIENT_TEST_PREFIX, LOADER_FIX_PREFIX, 'client:'))):
++        raise Refused(f'{ident}: repeated --client-receipt is only for core commit and patch promotions')
++    client_receipt = receipt_paths[0] if len(receipt_paths) == 1 else client_receipt
+     if fix.startswith('client:') and row.get('test_only_fix') is True:
+         raise Refused(f'{ident}: test_only_fix is for a committed core test fix; a client:<sha> fix is proved '
+                       'by real-client receipts, never by a reversed test oracle')
+@@ -3223,7 +3265,7 @@ def promote(ident, *, root=REPO_ROOT, client_receipt=None, client_control_receip
+     if regressions.needs_real_client(row) and not client_receipt:
+         raise Refused(f'{ident}: client-surface row needs a passed real-client receipt (--client-receipt <result.json>)')
+     if client_receipt:
+-        receipt_info = check_client_receipt(root, client_receipt, graphical, tree_now)
++        receipt_info = check_client_receipts(root, client_receipt, graphical, tree_now)
+     test_only = row.get('test_only_fix') is True
+     if test_only and patch_mode:
+         raise Refused(f'{ident}: test_only_fix is only for a committed fix_commit, not {fix}')
+@@ -3417,11 +3459,14 @@ def promote(ident, *, root=REPO_ROOT, client_receipt=None, client_control_receip
+                 raise Refused(f"{ident}: the declared proving refs {', '.join(lacking)} are not red on both "
+                               'controls: a test-only row proves the refs that flip in each direction')
+         _materialize(root, candidate, tree_now)
+-        # A ref the supplied receipt already passed on this HEAD is not rerun, unless it carried the red
+-        # control: its restore proves the red was the reversal, not the environment.
+-        covered = set(receipt_info['covers']) - {ref for ref, entry in control.items() if entry['state'] == RED} if receipt_info else set()
++        # The negative control above proves the reversal goes red. A supplied receipt already proves the
++        # same ref green on this exact candidate fingerprint and registered candidate server, including
++        # after a red control; rerunning that restore adds no identity or behavioural evidence.
++        covered = set(receipt_info['covers']) if receipt_info else set()
+         restored = runner(ctx, [ref for ref in refs if ref not in covered], candidate, True) if len(covered) < len(refs) else {}
+-        _require_same_client_binary(ident, control, restored)
++        receipt_infos = receipt_info.get('receipts', [receipt_info]) if receipt_info else []
++        receipt_restored = {ref: {'receipt': info['path']} for info in receipt_infos for ref in info['covers']}
++        _require_same_client_binary(ident, control, {**receipt_restored, **restored})
+         bad = {ref: entry for ref, entry in restored.items() if entry['state'] != GREEN}
+         if bad:
+             raise Refused(f"{ident}: check not green on the tree being promoted ({head[:12]}): "
+@@ -3627,8 +3672,8 @@ def main(argv):
+     probe_parser.add_argument('--out', type=Path, default=None, help='write the full result as JSON (valid YAML) here')
+     promote_parser = sub.add_parser('promote', help='the only way a row becomes fixed')
+     promote_parser.add_argument('id')
+-    promote_parser.add_argument('--client-receipt', type=Path, default=None,
+-                                help='passed graphical result.json, or retained compile and runtime result for client-build')
++    promote_parser.add_argument('--client-receipt', type=Path, action='append', default=None,
++                                help='passed graphical result.json; repeat to combine exact-tree refs, or retained compile and runtime result for client-build')
+     promote_parser.add_argument('--client-control-receipt', type=Path, default=None,
+                                 help='negative control for fix_commit client:<sha>: a real-client result.json of the pre-fix client with the row\'s ref red')
+     promote_parser.add_argument('--fix-patch', type=Path, default=None,
+diff --git a/tools/harness/regressions.py b/tools/harness/regressions.py
+index e40fb56ea..3be7df9f1 100644
+--- a/tools/harness/regressions.py
++++ b/tools/harness/regressions.py
+@@ -505,6 +505,10 @@ def _profile_verdict(receipt, profile, verdict):
+     details = receipt.get('details', {})
+     verdicts = details.get('verdicts')
+     value = verdicts.get(verdict) if isinstance(verdicts, dict) else None
++    if verdict == 'all':
++        named = details.get('named_scenario')
++        if isinstance(named, dict) and named.get('id'):
++            raise VerdictNotMet(f'{profile}:{verdict} requires the full profile, not named scenario {named["id"]}', None)
+     if profile == 'native-matrix' and details.get('matrix_full_run') is not True:
+         if verdict == 'all':
+             raise VerdictNotMet(f'{profile}:{verdict} requires the full frozen matrix', None)

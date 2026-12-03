@@ -1,0 +1,83 @@
+{
+  "id": "LEDGER-CLIENT-RECEIPT-FAIL-OPEN",
+  "verdict": "promoted",
+  "fix_commit": "patch:ddb84d7dfb6cc8c6ff1e094b824da15c87cf466df311776fbe246f6bf7959a7b",
+  "fix_commit_full": "patch:ddb84d7dfb6cc8c6ff1e094b824da15c87cf466df311776fbe246f6bf7959a7b",
+  "promoted_at": "2026-12-03T00:49:06+00:00",
+  "tree_head": "ca6c462420fa84d9b680bb63bf5f4b7017b74914",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "4a8ce6e9fe3e3768d427405a87624aa682ac7efcf910d4fd6d55d939a0aefd97",
+  "control_tree_head": "ca6c462420fa84d9b680bb63bf5f4b7017b74914",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "ddb84d7dfb6cc8c6ff1e094b824da15c87cf466df311776fbe246f6bf7959a7b",
+  "reversed_files": [
+    "tools/harness/ledger.py",
+    "tools/harness/regressions.py"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "python:tools.harness.test_regressions:LedgerToolTests.test_reused_candidate_receipt_requires_native_client_identity": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p2-candidate/tools/harness/test_regressions.py",
+        "line": 1993,
+        "error": "AssertionError"
+      }
+    },
+    "python:tools.harness.test_regressions:RegressionLedgerTests.test_autonomy_profile_uses_named_verdict": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p2-candidate/tools/harness/test_regressions.py",
+        "line": 59,
+        "error": "AssertionError"
+      }
+    },
+    "python:tools.harness.test_regressions:RegressionLedgerTests.test_passed_receipt_with_unmet_verdict_is_unrunnable_not_red": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p2-candidate/tools/harness/test_regressions.py",
+        "line": 322,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.harness.test_regressions:LedgerToolTests.test_reused_candidate_receipt_requires_native_client_identity": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_regressions:RegressionLedgerTests.test_autonomy_profile_uses_named_verdict": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_regressions:RegressionLedgerTests.test_passed_receipt_with_unmet_verdict_is_unrunnable_not_red": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19776,
+      "after": 19776,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/HarnessQuickReceiptAmendedPromote/.analysis/validation/20261202T234953-ledger-promote-vc17arx6"
+}
