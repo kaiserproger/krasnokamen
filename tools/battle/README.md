@@ -124,6 +124,47 @@ its console is on stdin. The crash copy stays untouched. This mode requires a
 stopped `--world` or `--arena` fixture and refuses server wrappers and systemd
 scopes so the published PID is the server PID.
 
+## Offline 400-tick WAL census
+
+Use a disposable battle run with a pinned server, a checkpoint cadence longer
+than setup plus the capture window, and no checkpoint inside the window.
+Start the existing `WalArchive` in `run-battle.py` before warmup, on the same
+filesystem as the world. It retains only published `batch-*.bin` files as
+immutable hard links. The existing runner enables it with `--crash-handoff`
+even on clean exit; a tick-gated driver can use `WalArchive` directly. Use
+the acknowledged `Battle started tick=T` as the boundary: warm up on
+`T+1` through `T+200`, measure `T+201` through `T+400`, and stop the battle
+at the last tick. Wait for the last batch to be published, close the
+archive, require no archive errors, and gracefully stop the server. The
+final checkpoint can empty the original journal even with a long cadence;
+this is expected and does not invalidate a complete detached archive.
+
+After stop, run the read-only example on that archive (or on a stopped world
+or journal that still holds the full range):
+
+```sh
+tools/dev/mem-run.sh -m 6G cargo run --release -p mc-world-conversion \
+  --example battle_wal_census -- "$RUN/wal-archive" "$((T + 1))" > "$RUN/wal-census.json"
+```
+
+It requires one batch per tick, rejects missing/duplicate ticks and malformed
+records, and reports exact serialized bytes: `Dimension` owns only wrapper
+bytes, newlines are separate, and frame bytes include the fixed WAL header.
+Battle list bytes include list syntax; element bytes are the serialized
+values only (on-disk escaped widths for a full `Battle` string). Patch
+element-pair bytes additionally include the index and pair syntax. Entity
+chunk association compares consecutive observed poses from the captured
+window, split by dimension and ID. The first observation is not a crossing,
+and an association is not proof that the crossing caused the writer.
+
+For baseline and candidate, keep the same staged roster, seed and window
+protocol, and retain the pin manifests, tick-boundary/stop evidence, server
+logs, archive errors, original batches and both census JSONs. Compare
+`measured` only, including `frame_bytes`, `by_variant` and `battle` (an absent
+variant has zero records/bytes). Capture exit status separately: output is
+emitted only after the native reader and byte accounting agree for all 400
+ticks. This is journal attribution, not world replay or battle acceptance.
+
 ## Take mode (the recorded shot)
 
 `--take` records a shot, not a measurement ladder. Everything that costs ticks in
