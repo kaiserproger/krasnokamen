@@ -4,10 +4,11 @@ title = "Magma cube eyes are split and sit too low. Confirmed at runtime."
 area = "client"
 repro = "source"
 severity = "major"
-status = "open"
+status = "fixed"
 source = "/run/media/kaiserroman/games/solaris-work/scenarios/terra-armada-20261101/model-audit/model-review-opus-finish-20261102.md:99"
 regression = ["client:krasnokamen-client:entities::asset_model_regression_tests::magma_cube_eyes_stay_on_the_vanilla_one_pixel_layers", "harness:scene-shot:native-magma-eye-geometry"]
 proving_refs = ["harness:scene-shot:native-magma-eye-geometry"]
 proving_assertions = { "harness:scene-shot:native-magma-eye-geometry" = "magma_eye_layers_match" }
 fix_commit = "client:58277e6db4e02a7aba80dba7b1423f6e8728d67e"
 repro_check = "2026-11-29 frozen core 42275d17e: historical client 4092ac53^ and 4092ac53 both stop at magma_eyes_drawn because historical screenshot telemetry lacks entity_extraction.entities. The fixed screenshot visibly has eyes; this is an instrumentation incompatibility, not a rendering-defect verdict. Exact rig-coordinate geometry is not established from these pixels alone. Receipts: wt/ClientSceneFrozen/.analysis/validation/20261129T075930-native-magma-eye-geometry-bi0xdh9e/result.json and 20261129T080044-native-magma-eye-geometry-uj0ghdob/result.json."
+promotion = "docs/bugs/promotions/MODEL-OPUS-N2.json"
