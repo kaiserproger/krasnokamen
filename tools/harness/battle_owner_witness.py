@@ -50,6 +50,14 @@ def recording_stop(camera):
     return path
 
 
+def recorded_step(leg, camera, ticks):
+    # Frozen multi-tick bursts otherwise fill both the server world queue and
+    # Horizon's bounded recorder queue before a tick marker can be published.
+    for _ in range(ticks):
+        leg.step(camera, 1)
+        camera.ctl('wait', 1)
+
+
 def packets(run):
     return json.loads((run.vanilla / 'reports' / 'packets.json').read_text())['play']['clientbound']
 
@@ -172,13 +180,13 @@ def stab(run):
         leg.start_frozen()
         # First observe the approach. The remaining bounded interval covers
         # contact with both cameras in the same location on the same server.
-        leg.step(cameras[0], 130)
+        recorded_step(leg, cameras[0], 130)
         frames = [[], []]
         finished = threading.Event()
         with ThreadPoolExecutor(max_workers=2) as pool:
             jobs = [pool.submit(frame_burst, camera, finished, rows) for camera, rows in zip(cameras, frames)]
             try:
-                leg.step(cameras[0], leg.scene['budgets']['stab_battle_ticks'] - 130)
+                recorded_step(leg, cameras[0], leg.scene['budgets']['stab_battle_ticks'] - 130)
             finally:
                 finished.set()
                 try:
@@ -329,7 +337,10 @@ def run_archer_leg(run, name, world, server, decoder, fixture, subject, ticks, *
         if record:
             recording_start(camera)
         leg.start_frozen(strict_ground=False)
-        leg.step(camera, ticks)
+        if record:
+            recorded_step(leg, camera, ticks)
+        else:
+            leg.step(camera, ticks)
         leg.result['end'] = leg.cmd('battle pause', r'Battle paused tick=\d+').group()
         if record:
             camera.ctl('wait', 4)
