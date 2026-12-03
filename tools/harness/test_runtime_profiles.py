@@ -116,6 +116,7 @@ class ProfileTaskTests(unittest.TestCase):
                 self.assertEqual(command.call_args.kwargs["gradle_home"], root / "gradle")
                 self.assertEqual(command.call_args.kwargs["window_size"], (1280, 720))
                 self.assertEqual(launch.call_args.args[0], ["java", "PureTargetFabric"])
+                self.assertEqual(launch.call_args.kwargs["cwd"], root / "game")
                 self.assertNotIn("--init-script", launch.call_args.args[0])
                 legacy_stage.assert_not_called()
                 initialized.assert_called_once()

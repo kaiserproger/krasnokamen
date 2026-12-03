@@ -1110,7 +1110,7 @@ def start_client(
                 window_size=window_size)
             process = subprocess.Popen(
                 command,
-                cwd=REPO_ROOT,
+                cwd=game_dir,
                 env=env,
                 stdout=log_handle,
                 stderr=subprocess.STDOUT,
