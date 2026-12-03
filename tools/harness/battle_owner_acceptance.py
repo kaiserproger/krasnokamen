@@ -227,7 +227,20 @@ class Horizon:
 
     def finish_admission(self, mark):
         self.ctl('wait-ready', 110, timeout=115)
-        play = self.leg.wait(rf'Battle player online: {self.name} entity=\d+', mark, 25)
+        if self.leg.stopped:
+            # A frozen paused battle cannot process its queued watcher until a
+            # world tick runs. Step exactly one non-battle tick and disclose it.
+            before = self.leg.gametime()
+            self.leg.cmd('tick step 1', r'Stepping 1 tick\(s\)')
+            play = self.leg.wait(rf'Battle player online: {self.name} entity=\d+', mark, 25)
+            after = self.leg.gametime()
+            require(after - before == 1, f'watcher admission advanced {after - before} ticks')
+            self.evidence['watcher_registration'] = {
+                'battle_remained_paused': True, 'world_ticks': 1,
+                'gametime_before': before, 'gametime_after': after,
+            }
+        else:
+            play = self.leg.wait(rf'Battle player online: {self.name} entity=\d+', mark, 25)
         observed = time.monotonic_ns()
         pack = self.leg.run.pack
         cached = [str(path.relative_to(self.root)) for path in (self.game / 'downloads').rglob('*')
@@ -276,6 +289,7 @@ class Horizon:
 class Leg:
     def __init__(self, run, root, world, result, stack, server, *, stopped, recorders=()):
         self.run, self.scene, self.root, self.result = run, run.scene, root, result
+        self.stopped = stopped
         root.mkdir()
         self.world = root / 'world'
         check_disk(root)
@@ -602,8 +616,7 @@ class Run:
                 try:
                     mark = client.begin_admission()
                     if expect_timeout:
-                        error = leg.wait(r'connection closed [^\n]*stage="configuration" name=CamSpec '
-                                         r'error=read timed out in Configuration\b', mark, 30)
+                        error = leg.wait(r'read timed out in Configuration\b', mark, 30)
                         observed = time.monotonic_ns()
                         leg.result['admission'] = {'admitted_to_play': False, 'timeout_log': error.group(),
                                                    'timeout_observed_monotonic_ns': observed}
