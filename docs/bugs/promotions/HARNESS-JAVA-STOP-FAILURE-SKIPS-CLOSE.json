@@ -1,0 +1,56 @@
+{
+  "id": "HARNESS-JAVA-STOP-FAILURE-SKIPS-CLOSE",
+  "verdict": "promoted",
+  "fix_commit": "patch:82c2fb02ae45bed86c528d93ca6b672bf4a0889bc52fa2f1f198060fe14cb743",
+  "fix_commit_full": "patch:82c2fb02ae45bed86c528d93ca6b672bf4a0889bc52fa2f1f198060fe14cb743",
+  "promoted_at": "2026-12-03T08:09:30+00:00",
+  "tree_head": "b339538021887a7866983421b16bdf30443cb430",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "4d0ed26c02863fcec8978208d2ac9a3537eba4abdeb4c7d7f2b4a4ff1cf4d754",
+  "control_tree_head": "b339538021887a7866983421b16bdf30443cb430",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "82c2fb02ae45bed86c528d93ca6b672bf4a0889bc52fa2f1f198060fe14cb743",
+  "reversed_files": [
+    "tools/harness/backends/java_matrix.py"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "python:tools.harness.test_java_clients:JavaClientsTests.test_server_stop_failure_still_closes_instance": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/usr/lib/python3.14/unittest/mock.py",
+        "line": 997,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.harness.test_java_clients:JavaClientsTests.test_server_stop_failure_still_closes_instance": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19776,
+      "after": 19776,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainPureTargetIntegration/.analysis/validation/20261203T070502-ledger-promote-6cz4ee0n"
+}
