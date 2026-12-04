@@ -1,0 +1,12 @@
+[[bug]]
+id = "HARNESS-NESTED-GUARD-EVICTS-ITS-NEXT-TARGET"
+title = "Nested promotion guards evict the Cargo slot they are about to reuse"
+area = "harness"
+severity = "major"
+status = "open"
+repro = "script"
+failing_first = "reported"
+source = "During normal 12 GiB bootstrap-storage promotion on 0be851595, the outer scope held slot A and four nested inventory commands used slot B for the same control checkout. In wt/MainShutdownFence/.analysis/validation/20261204T171743-ledger-promote-0kzynl15/ledger-{1,2,3}-guard-list.log:18,21,23,382, each nested admission evicted 10.0 GiB from B, reselected B, and printed Compiling proc-macro2 and mc-core. All four logs have 365 Compiling lines and stages took 153.7–166.4 s; within each profile pair the Rust source did not change, and the control changed only Python. No physical SSD write volume was measured."
+repro_check = "The isolated test uses the real collector and pool locks: parent A and foreign D stay occupied, nested B is warm, and idle C is reclaimed. Without the pre-reclaim nested lease the actual B sentinel is reclaimed. Restored, B survives, C is removed, GC and payload do not inherit target lock descriptors, and both floor branches (19 GiB before GC, or 21 to 19 GiB after GC) return 75 without starting the nested command. See receipts/MainAutocraftStorage/nested-slot-{preimage,restored}.log. The fixture scripts df readings but uses real locks and actual cleanup; it does not fill a live disk or repeat workspace builds."
+regression = ["python:tools.dev.test_disk_guard:DiskGuard.test_nested_guard_preserves_warm_slot_and_reclaims_other_idle_slots"]
+fix_commit = "patch:b2608f364988fb411bbbebc5277cc7f22c1823a0dbcc987081b8d1ce98474160"

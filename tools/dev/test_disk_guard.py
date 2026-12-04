@@ -1,20 +1,17 @@
 """Disk exhaustion guard in mem-run.sh: python3 tools/dev/test_disk_guard.py
 
-Owner D124 (2026-11-27) replaced the "keep 250 GiB free plus the next run's
-footprint" launch standstill with an exhaustion guard: below
-KRASNOKAMEN_DISK_REFUSE_BELOW_GB (default 60 GiB) a new heavy command is refused
-(exit 75); below KRASNOKAMEN_DISK_GC_BELOW_GB (default 120 GiB) an ordinary command
-first runs slot-gc --delete on idle slots and rechecks. A battle run writes 15-45 GB,
-which is why 60 GiB is the hard margin.
+Owner D127 replaced a launch budget with a 20 GiB exhaustion floor. Ordinary
+admission below the reclaim threshold (default 300 GiB) still runs the collector
+and rechecks free space.
 
-The thresholds are absolute whole GiB, so each case selects a branch on this host's
-real free space (an absurd threshold instead of a fake df). A sandboxed runner copy
-keeps its own state dir, slice and watchdog; `true` proves the allow path and the
-refusal happens before any scope starts.
+Each runner has a private target pool, lock directory, slice and watchdog.
+The nested cases script their two df readings and drive the real collector on
+small, expendable fixture files; they never depend on the host being nearly full.
 """
 
 from __future__ import annotations
 
+import fcntl
 import os
 import shutil
 import subprocess
@@ -50,6 +47,7 @@ class DiskGuard(unittest.TestCase):
         for name in SIBLINGS:
             if (HERE / name).exists():
                 shutil.copy(HERE / name, root)
+        (root / 'wtlib.py').symlink_to(HERE / 'wtlib.py')
         (root / 'targets' / 'slot-a').mkdir(parents=True)
         self.env = os.environ.copy()
         self.env.update(CARGO_TARGET_DIR=str(root / 'targets' / 'slot-a'),
@@ -102,6 +100,108 @@ class DiskGuard(unittest.TestCase):
         self.assertEqual(done.returncode, 75, done.stderr)
         self.assertIn('must be whole GiB', done.stderr)
         self.assertNotIn('mem-run: scope', done.stderr)
+
+    def run_nested(self, before: int, after: int) -> subprocess.CompletedProcess[str]:
+        root = self.root
+        targets = root / 'targets'
+        tree = root / 'control'
+        tree.mkdir()
+        for letter in 'abcd':
+            slot = targets / f'slot-{letter}'
+            slot.mkdir(exist_ok=True)
+            (slot / 'artifact').write_text(letter)
+        (targets / 'slot-b' / '.krasnokamen-tree').write_text(f'{tree}\n')
+
+        bin_dir = root / 'bin'
+        bin_dir.mkdir()
+        df = bin_dir / 'df'
+        df.write_text('''#!/bin/bash
+if [ -f "$GC_TRACE" ]; then free=$FREE_AFTER; else free=$FREE_BEFORE; fi
+printf 'Avail\\n%sG\\n' "$free"
+''')
+        df.chmod(0o755)
+        gc = root / 'slot-gc'
+        gc.rename(root / 'slot-gc-real')
+        gc.write_text('''#!/bin/bash
+set -eu
+if [ -e "/proc/$$/fd/7" ] || [ -e "/proc/$$/fd/8" ]; then
+  echo 'collector inherited target locks' >&2
+  exit 1
+fi
+printf '%s\\n' "$@" > "$GC_TRACE"
+exec "${0%/*}/slot-gc-real" --work "${0%/*}" "$@"
+''')
+        gc.chmod(0o755)
+
+        # A separate runner owns D throughout reclamation. The real parent
+        # runner independently holds A; the nested runner must choose B for
+        # the distinct checkout after dropping the inherited Cargo target.
+        state = root / 'state'
+        state.mkdir()
+        env = self.env | {
+            'PATH': f'{bin_dir}:{self.env["PATH"]}',
+            'FREE_BEFORE': str(before), 'FREE_AFTER': str(after),
+            'GC_TRACE': str(root / 'gc-trace'), 'COMMAND_TRACE': str(root / 'command-trace'),
+        }
+        with (state / 'd').open('a') as foreign:
+            fcntl.flock(foreign, fcntl.LOCK_EX)
+            return subprocess.run(
+                [str(self.runner), '-m', '1G', 'bash', '-ec', '''
+cd "$1"
+exec env -u CARGO_TARGET_DIR KRASNOKAMEN_DISK_GC_BELOW_GB=100000 \\
+  KRASNOKAMEN_DISK_REFUSE_BELOW_GB=20 "$2" -m 1G bash -ec '
+    test ! -e "/proc/$$/fd/7"
+    test ! -e "/proc/$$/fd/8"
+    printf "%s\\n" "$CARGO_TARGET_DIR" > "$COMMAND_TRACE"
+  '
+''', '_', str(tree), str(self.runner)],
+                env=env, capture_output=True, text=True, timeout=30)
+
+    def assert_slot_artifact(self, letter: str) -> None:
+        artifact = self.root / 'targets' / f'slot-{letter}' / 'artifact'
+        self.assertTrue(artifact.is_file(), f'slot-{letter} artifact was reclaimed')
+        self.assertEqual(artifact.read_text(), letter)
+
+    def assert_target_locks_released(self) -> None:
+        for name in ('a', 'a.use', 'b', 'b.use', 'c', 'c.use', 'd'):
+            subprocess.run(['flock', '-w', '5', str(self.root / 'state' / name), 'true'],
+                           check=True, timeout=6)
+
+    def test_nested_guard_preserves_warm_slot_and_reclaims_other_idle_slots(self) -> None:
+        done = self.run_nested(before=21, after=21)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual((self.root / 'command-trace').read_text().strip(),
+                         str(self.root / 'targets' / 'slot-b'))
+        self.assertIn('heavy_slot=nested', done.stderr)
+        for letter in 'abd':
+            self.assert_slot_artifact(letter)
+            self.assertIn(f'slot-{letter}: busy (pool lock held)', done.stderr)
+        self.assertIn('rotation: evicted slot-c everything except tmp/', done.stderr)
+        self.assertFalse((self.root / 'targets' / 'slot-c' / 'artifact').exists())
+        self.assert_target_locks_released()
+
+    def test_nested_guard_refuses_below_floor_before_reclamation(self) -> None:
+        done = self.run_nested(before=19, after=21)
+        self.assertEqual(done.returncode, 75, done.stderr)
+        self.assertIn('below the 20G exhaustion guard (owner D127)', done.stderr)
+        self.assertEqual(done.stderr.count('mem-run: scope '), 1, done.stderr)
+        for name in ('command-trace', 'gc-trace'):
+            self.assertFalse((self.root / name).exists())
+        for letter in 'abcd':
+            self.assert_slot_artifact(letter)
+        self.assert_target_locks_released()
+
+    def test_nested_guard_rechecks_floor_after_reclaiming_other_slots(self) -> None:
+        done = self.run_nested(before=21, after=19)
+        self.assertEqual(done.returncode, 75, done.stderr)
+        self.assertIn('after slot-gc, below the 20G exhaustion guard', done.stderr)
+        self.assertEqual(done.stderr.count('mem-run: scope '), 1, done.stderr)
+        self.assertTrue((self.root / 'gc-trace').is_file())
+        self.assertFalse((self.root / 'command-trace').exists())
+        self.assertFalse((self.root / 'targets' / 'slot-c' / 'artifact').exists())
+        for letter in 'abd':
+            self.assert_slot_artifact(letter)
+        self.assert_target_locks_released()
 
 
 if __name__ == '__main__':

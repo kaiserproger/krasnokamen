@@ -282,10 +282,17 @@ if [ -n "$gc_free" ] && [ "$gc_free" -lt "$refuse_below" ]; then
   echo "mem-run: ${gc_free}G free on $gc_root, below the ${refuse_below}G exhaustion guard (owner D127); refusing to start (world/WAL writes would fail: free space first with slot-gc --delete, or reports cleanup)" >&2
   exit 75
 fi
+slot_selected=0
 if [ -n "$gc_free" ] && [ "$exclusive" = 0 ] && [ "$perf" = 0 ] && [ "$gc_free" -lt "$gc_below" ]; then
+  # A nested caller can reuse the control tree's warm slot. Lease it before
+  # reclaim so the collector still cleans other idle slots, not this target.
+  if [ "$nested" = 1 ]; then
+    select_slot "$@" 3>&- 6>&- 9>&-
+    slot_selected=1
+  fi
   echo "mem-run: ${gc_free}G free, below ${gc_below}G: running slot-gc --delete on idle slots" >&2
   gc_target=$(( gc_below > 10 ? gc_below - 10 : 0 ))
-  if gc_out=$(timeout "${KRASNOKAMEN_SLOT_GC_TIMEOUT:-120}" "$here/slot-gc" --delete --min-free-gb "$gc_target" --targets "$gc_root" --lock-dir "$dir" 3>&- 6>&- 9>&- 2>&1); then
+  if gc_out=$(timeout "${KRASNOKAMEN_SLOT_GC_TIMEOUT:-120}" "$here/slot-gc" --delete --min-free-gb "$gc_target" --targets "$gc_root" --lock-dir "$dir" 3>&- 6>&- 7>&- 8>&- 9>&- 2>&1); then
     printf '%s\n' "$gc_out" | sed 's/^/mem-run: slot-gc: /' >&2
   else
     gc_st=$?
@@ -298,7 +305,9 @@ if [ -n "$gc_free" ] && [ "$exclusive" = 0 ] && [ "$perf" = 0 ] && [ "$gc_free" 
     exit 75
   fi
 fi
-select_slot "$@" 3>&- 6>&- 9>&-
+if [ "$slot_selected" = 0 ]; then
+  select_slot "$@" 3>&- 6>&- 9>&-
+fi
 # Incremental: debug/test builds always; release builds only in the normal lane
 # (a re-pin after a small change should cost less CPU: one uncontrolled 2026-11-11
 # measurement, size unproven; the binary has more codegen units and can run slower,
