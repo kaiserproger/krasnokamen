@@ -1007,7 +1007,8 @@ def load_tests(loader, tests, pattern):
     tests.addTests(loader.loadTestsFromNames([
         "tools.harness.test_protocol_lifecycle.LifecycleGuardTests.test_command_fence_uses_private_read_only_query",
         "tools.harness.test_native_matrix.NativeMatrixTests.test_health_interval_requires_live_complete_below_budget_samples_and_clean_log",
-        "tools.harness.test_native_matrix.NativeMatrixTests.test_health_checks_before_and_after_restart_and_discloses_gap",
+        "tools.harness.test_native_matrix.NativeMatrixTests.test_bad_health_prevents_restart",
+        "tools.harness.test_native_matrix.NativeMatrixTests.test_shared_domain_restarts_require_complete_exit_witness",
         "tools.harness.test_native_matrix.NativeMatrixTests.test_row_verdicts_distinguish_declared_blockers_and_failures",
         "tools.harness.test_protocol_entities.ProtocolEntitiesTests.test_end_restart_spawn_then_removal_is_not_missing_spawn",
         "tools.harness.test_native_matrix.NativeMatrixTests.test_native_missing_content_is_blocked_not_product_failure",
