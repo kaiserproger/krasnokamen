@@ -269,7 +269,9 @@ impl ListPatch {
             let row = elements
                 .get_mut(index)
                 .and_then(Value::as_object_mut)
-                .ok_or_else(|| format!("battle patch {list:?} lacks row {index} for field edits"))?;
+                .ok_or_else(|| {
+                    format!("battle patch {list:?} lacks row {index} for field edits")
+                })?;
             for (name, value) in changes {
                 let field = row.get_mut(&name).ok_or_else(|| {
                     format!("battle patch {list:?} row {index} lacks field {name}")
