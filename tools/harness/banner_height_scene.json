@@ -84,6 +84,15 @@
       "cmd": "setblock 1000 161 1004 minecraft:red_wall_banner[facing=north]"
     },
     {
+      "cmd": "execute if block 1000 161 1004 minecraft:red_wall_banner[facing=north] run say banner_height_wall_ready"
+    },
+    {
+      "wait_chat": "banner_height_wall_ready"
+    },
+    {
+      "wait_ticks": 40
+    },
+    {
       "assert_block": {
         "name": "wall-banner-block",
         "args": {
@@ -93,9 +102,6 @@
         },
         "expect": "minecraft:red_wall_banner"
       }
-    },
-    {
-      "wait_ticks": 40
     },
     {
       "shot": "wall-banner-height"
