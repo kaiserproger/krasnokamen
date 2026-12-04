@@ -1,0 +1,78 @@
+{
+  "id": "BATTLE-RESOURCE-PACK-PREPLAY-READ-TIMEOUT",
+  "verdict": "promoted",
+  "fix_commit": "patch:48de4b25d63b3510d7272227903f530c4135547ff7f7da4367af9b082b61b26c",
+  "fix_commit_full": "patch:48de4b25d63b3510d7272227903f530c4135547ff7f7da4367af9b082b61b26c",
+  "promoted_at": "2026-12-04T01:53:26+00:00",
+  "tree_head": "8d7ddee9825c3e4cd0c9f261ea7c310736e6b9db",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "50810c81eed41f6f5a0e983ab65ecb1d0550ac0a96af1d2d4c03d55283c2c6b2",
+  "control_tree_head": "8d7ddee9825c3e4cd0c9f261ea7c310736e6b9db",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "48de4b25d63b3510d7272227903f530c4135547ff7f7da4367af9b082b61b26c",
+  "reversed_files": [
+    "crates/mc-edge/src/connection.rs",
+    "crates/mc-edge/src/resource_pack.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-edge:resource_pack::tests::required_pack_accepts_status_after_ordinary_read_timeout": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-edge/src/resource_pack_tests.rs",
+        "line": 99,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "harness:scene-shot:owner-battle-pack-timeout": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario owner-battle-pack-timeout --client native --windowed exited 1; see /run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainBattleTimeoutPromote/.analysis/validation/20261204T012904-ledger-promote-x_9unwr7/regressions-client-6.log",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainBattleTimeoutPromote/.analysis/validation/20261204T012904-ledger-promote-x_9unwr7/client-artifacts/20261204T014504-owner-battle-pack-timeout-hqcioyyc/result.json",
+      "assertion": {
+        "name": "required_pack_survives_slow_download"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-edge:resource_pack::tests::required_pack_accepts_status_after_ordinary_read_timeout": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/BattleOwnerAcceptanceLive/final-registered/20261204T012105-owner-battle-pack-timeout-l9u859ma/result.json",
+    "tree_head": "8d7ddee9825c3e4cd0c9f261ea7c310736e6b9db",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "936d43cce54f17f2522cf01fe79ef39a1f6bf41cb8d66f3b1e02263df1529776",
+    "covers": [
+      "harness:scene-shot:owner-battle-pack-timeout"
+    ],
+    "profile": "scene-shot"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-edge"
+    ],
+    "tests": {
+      "baseline": 2162,
+      "after": 2162,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainBattleTimeoutPromote/.analysis/validation/20261204T012904-ledger-promote-x_9unwr7"
+}
