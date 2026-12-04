@@ -3,7 +3,7 @@ id = "BATTLE-STEEL-ARMOUR-OBSCURES-TEAM"
 title = "Steel armour makes friendly and enemy battle soldiers indistinguishable"
 area = "client"
 severity = "blocker"
-status = "open"
+status = "fixed"
 source = "Owner-played A1 GO-17c-A live Horizon take: the player avatar is visibly red, but neighbouring steel-armoured soldiers of opposing sides blend together in both views. Verify recognizable team accents on the actual red and blue soldiers' armour from the front and rear in the ordinary live battle view, not just on the player avatar or a replay overlay."
 repro = "manual"
 regression = [
@@ -11,6 +11,7 @@ regression = [
   "harness:scene-shot:owner-battle-surcoats",
 ]
 fix_commit = "patch:e0b3a859d28900a7902b6c1609e468036f584ecc657ca7c56cda24ca2a139add"
+promotion = "docs/bugs/promotions/BATTLE-STEEL-ARMOUR-OBSCURES-TEAM.json"
 proving_assertions = { "harness:scene-shot:owner-battle-surcoats" = "standard_composite_chest_accent" }
 failing_first = "reported"
 repro_check = [
