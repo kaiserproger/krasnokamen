@@ -77,6 +77,41 @@ class AutocraftReadbackTests(unittest.TestCase):
         tags = {"one": "Павел · безработный · работа", "two": "Павел · картограф · работа"}
         self.assertTrue(autocraft_qa.worker_matches_form(form, "two", tags))
 
+    def test_standard_saddle_uses_trained_cartographer_over_default_recruit(self) -> None:
+        def form(name: str) -> dict:
+            return {"in_play": True, "screen": {"title": "New production order",
+                                                 "class": autocraft_qa.DIALOG},
+                    "ui_nodes": [{"id": "dialog/input/worker", "label": f"Resident: {name}"}]}
+
+        mcp = Mock(token="")
+        mcp.call_tool.side_effect = [None, form("Пётр")]
+        with TemporaryDirectory() as directory:
+            with ProbeSteps(mcp, Path(directory), 1.0, "standard-saddle") as probe:
+                selected = autocraft_qa._select_order_worker(probe, form("Анна"), "Пётр", "saddle")
+                self.assertTrue(autocraft_qa.worker_matches_form(
+                    selected, autocraft_race.PROTECTED, {autocraft_race.PROTECTED: "Пётр · картограф · работа"}))
+                mcp.call_tool.assert_any_call("minecraft_click_screen_button", {
+                    "expected_screen_class": autocraft_qa.DIALOG,
+                    "expected_title": "New production order", "button_label": "Resident: Анна",
+                })
+
+    def test_standard_saddle_protection_is_role_level_and_uuid_not_activity_or_name(self) -> None:
+        def row(uid: str, tag: str, level: int) -> dict:
+            return {"entity_uuid": uid, "received_metadata": {
+                "2": {"value": tag}, "19": {"value": [2, 3, level]},
+            }}
+
+        uid = autocraft_race.PROTECTED
+        before = autocraft_qa._protected_cartographer([row(uid, "Пётр · картограф · прогулка", 2)])
+        self.assertEqual(before, {"uuid": uid, "name": "Пётр", "profession": "картограф",
+                                  "villager_data": [2, 3, 2]})
+        self.assertEqual(autocraft_qa._protected_cartographer([row(uid, "Пётр · картограф · работа", 2)]),
+                         before)
+        for wrong in (row(uid, "Пётр · картограф · работа", 1),
+                      row(uid, "Пётр · строитель · работа", 2),
+                      row(autocraft_race.RECRUIT, "Пётр · картограф · работа", 2)):
+            self.assertIsNone(autocraft_qa._protected_cartographer([wrong]))
+
 
 class AutocraftStartupEvidenceTests(unittest.TestCase):
     def test_wire_handshake_distinguishes_status_from_login(self) -> None:

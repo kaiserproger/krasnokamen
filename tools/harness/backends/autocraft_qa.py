@@ -3,8 +3,8 @@
 Native client, isolated world, server from KRASNOKAMEN_SERVER_BINARY (release build).
 The operator player levels a pad and certifies a storage hut (one chest) and a
 cartographer workshop (cartography table + crafting table; a cartographer never
-bakes or deposits). It binds two summoned villagers so one can take an order
-while the other does temporary street work, and puts 3 hay blocks into the
+bakes or deposits). It binds a trained cartographer for production and an
+unemployed villager the planner can borrow for street work, and puts 3 hay blocks into the
 chest through the chest menu. Then, only through the server-driven
 /settlement menus (Production orders menu -> New order -> recipe icon -> order
 dialog, with the default craft count 8 and "Craft missing ingredients" set ON
@@ -77,7 +77,6 @@ CONTAINER = "net.minecraft.client.gui.screens.inventory.ContainerScreen"
 ACTION_SLOT, RECIPE_SLOTS = 52, 45  # server icon menu layout (ui_menus.rs): New order icon; recipe icons per page
 AUTO_LABEL = "Craft missing ingredients"
 RESIDENTS = 2
-BUILDER_TAG = "строитель"  # presentation.rs: the nametag profession of a Builder
 CANCEL = "qa-cancel"
 CANCEL_COUNT = 4  # carry's 3 wheat + one opened hay block (9) = 12 wheat
 
@@ -134,6 +133,36 @@ def carry_counts(line: str) -> dict[str, int]:
         if slot:
             totals[slot["item"]] = totals.get(slot["item"], 0) + int(slot["stack"]["count"])
     return totals
+
+
+def _protected_cartographer(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
+    for row in rows:
+        if row.get("entity_uuid") != autocraft_race.PROTECTED:
+            continue
+        metadata = row.get("received_metadata") or {}
+        tag = metadata.get("2", {}).get("value") or ""
+        name, _, rest = tag.partition(" · ")
+        profession = rest.partition(" · ")[0]
+        # Villager data is [type, profession, level]; level > 1 locks the
+        # profession against planner retraining. The activity may still change.
+        data = metadata.get("19", {}).get("value")
+        if name and profession == "картограф" and data and data[2] > 1:
+            return {"uuid": row["entity_uuid"], "name": name, "profession": profession,
+                    "villager_data": data}
+    return None
+
+
+def _select_order_worker(probe: ProbeSteps, form: dict[str, Any], name: str,
+                         recipe: str) -> dict[str, Any]:
+    target = f"Resident: {name}"
+    current = next((label for label in _labels(form) if label.startswith("Resident: ")), None)
+    probe.check(f"worker_control_present_{recipe}", current is not None)
+    if current == target:
+        return form
+    # At most two authored residents are offered, so one cycle must find the target.
+    probe.call("minecraft_click_screen_button", {**_screen_args(form), "button_label": current})
+    return probe.wait(lambda state: target in _labels(state), f"protected_worker_selected_{recipe}",
+                      timeout_seconds=12)
 
 
 def worker_matches_form(form: dict[str, Any], worker: str, tags: dict[str, str]) -> bool:
@@ -382,19 +411,18 @@ def _scenario(probe: ProbeSteps, detail: dict[str, Any], ctx: ProfileContext, ar
     detail["chest_before"] = stocked
     probe.check("chest_holds_hay", stocked.get("minecraft:hay_block") == HAY)
 
-    # Two residents leave one available while the planner borrows the other for street work.
+    # Only the unemployed resident can be retrained for street work.
     before = {str(row.get("entity_uuid")) for row in _villagers(probe)}
     player = probe.observe()["player"]
     if race:
         detail["freeze"] = race.command("tick freeze", "The game is frozen")
-        race.residents(probe, player)
-    else:
-        for _ in range(RESIDENTS):
-            probe.fixture(f"summon minecraft:villager {player['x']:.1f} {player['y']:.1f} {player['z']:.1f}")
+    autocraft_race.summon_residents(probe, player)
     _bwait(probe, lambda s: sum(str(row.get("entity_uuid")) not in before
                                 for row in _villagers(probe)) >= RESIDENTS, "villagers_summoned")
     residents = [str(row["entity_uuid"]) for row in _villagers(probe)
                  if str(row.get("entity_uuid")) not in before]
+    probe.check("authored_resident_uuids_observed",
+                set(residents) == {autocraft_race.RECRUIT, autocraft_race.PROTECTED})
     for resident in residents:
         probe.fixture(f"settlement bind {SETTLEMENT} {resident}")
     detail["residents"] = residents
@@ -404,16 +432,6 @@ def _scenario(probe: ProbeSteps, detail: dict[str, Any], ctx: ProfileContext, ar
         return {str(row["entity_uuid"]): str((row.get("received_metadata") or {}).get("2", {}).get("value"))
                 for row in _villagers(probe) if str(row.get("entity_uuid")) in residents}
 
-    # Let the planner take its initial Builder. That employment is temporary:
-    # completing a street can change the next dialog's eligible residents.
-    if not race:
-        try:
-            _bwait(probe, lambda _s: any(BUILDER_TAG in tag for tag in nametags().values()),
-                   "street_builder_assigned", timeout=60.0)
-        except RuntimeError as error:
-            detail["street_builder"] = str(error)
-    detail["nametags_before_order"] = nametags()
-
 
     # --- settlement menus and the order dialog only from here on ---
     def menu(title: str, label: str, probe: ProbeSteps, icon: str) -> dict[str, Any]:
@@ -422,26 +440,10 @@ def _scenario(probe: ProbeSteps, detail: dict[str, Any], ctx: ProfileContext, ar
                       and (not race or any(row.get("name") == icon
                                            for row in s["container"]["slots"])), label)
 
-    def order_form(recipe: str) -> dict[str, Any]:
-        """Production menu -> New order icon -> recipe icon -> the order dialog, box set ON.
-
-        The form refuses with "No free resident" while `production_workers` is
-        empty (ui.rs:1453): it excludes Builder and Nitwit residents, residents
-        occupied by an unfinished job, and wandering traders (ui_menus.rs:317-327,
-        1300-1304). The scenario summons random villagers, so runs whose two are a
-        Builder and a Nitwit refuse the form by design (20261123T232447,
-        20261124T043521: "строитель" + "безработный"/"нитовит"; 20261124T043115
-        passed with an unemployed + a cartographer). Retry, then fail naming the
-        settlement's own view; never widen the product's eligibility rule.
-        """
-        for attempt in range(6):
-            form = _order_form_once(recipe)
-            if form is not None:
-                return form
-            probe.call("minecraft_close_screen", {})
-            probe.call("minecraft_wait_ticks", {"ticks": 40})
-        raise RuntimeError(f"production form for {recipe} never opened: no free resident in the "
-                           f"settlement after 6 attempts; last view {detail.get('residents_before_order')}")
+    def order_form(recipe: str, worker: str) -> dict[str, Any]:
+        form = _order_form_once(recipe)
+        probe.check(f"protected_order_form_opened_{recipe}", form is not None)
+        return _select_order_worker(probe, form, worker, recipe)
 
     def _order_form_once(recipe: str, probe: ProbeSteps = probe) -> dict[str, Any] | None:
         probe.call("minecraft_send_chat", {"message": "settlement menu production", "command": True})
@@ -494,16 +496,7 @@ def _scenario(probe: ProbeSteps, detail: dict[str, Any], ctx: ProfileContext, ar
     def admitted() -> str:
         return _readback(probe, f"settlement production {SETTLEMENT} status", "Production: jobs=")
 
-    # The order form refuses when `production_workers` is empty (ui.rs:1453).
-    # Record the server's own member view before the first order so a refusal
-    # names who the settlement counts instead of only saying "No free resident"
-    # (20261123T232447: two bound villagers, "строитель" + "безработный", and the
-    # saddle form refused).
-    # The order form needs the server's own settler view (ui.rs:1453 refuses with
-    # "No free resident" while `production_workers` is empty). Right after
-    # `settlement bind` that view can still lack the bound villagers, which made
-    # 20261123T232447's saddle form refuse although two villagers were bound. Wait
-    # for the reported membership instead of opening the form into a stale view.
+    # Fence settlement membership before opening the order form.
     info: list[str] = []
     for _ in range(8):
         info = _readback(probe, f"settlement info {SETTLEMENT}", "«").splitlines()
@@ -515,8 +508,6 @@ def _scenario(probe: ProbeSteps, detail: dict[str, Any], ctx: ProfileContext, ar
                 any(f"members={RESIDENTS}" in line for line in info))
 
     if race:
-        probe.check("authored_resident_uuids_observed",
-                    set(residents) == {autocraft_race.RECRUIT, autocraft_race.PROTECTED})
         detail["production_before_forms"] = admitted()
         probe.check("no_production_jobs_before_forms", "jobs=0" in detail["production_before_forms"])
         red.fixture(f"tp @s {player['x']} {player['y']} {player['z']}")
@@ -532,20 +523,30 @@ def _scenario(probe: ProbeSteps, detail: dict[str, Any], ctx: ProfileContext, ar
         probe.check("raw_refusal_admits_nothing", "jobs=0" in detail["production_after_forms"])
         return
 
-    form = order_form("saddle")
+    protected = _protected_cartographer(_villagers(probe))
+    detail["protected_resident"] = protected
+    probe.check("trained_cartographer_available", protected is not None)
+    detail["production_before_saddle"] = admitted()
+    probe.check("no_production_jobs_before_saddle", "jobs=0" in detail["production_before_saddle"])
+    form = order_form("saddle", protected["name"])
     labels = _labels(form)
     probe.check("autocraft_checkbox_on", f"{AUTO_LABEL}: ON" in labels)
     probe.check(f"quantity_defaults_to_{COUNT}", f"Craft count: {COUNT}" in labels)
     shot("form")
+    detail["saddle_worker_before_submit"] = _protected_cartographer(_villagers(probe))
+    probe.check("saddle_worker_protected_before_submit",
+                detail["saddle_worker_before_submit"] == protected)
 
     raw = submit(form)
     detail["refused_raw"] = raw
-    probe.check("raw_material_refused",
-                "Refused: missing 24 minecraft:leather: not in storage and no recipe makes it." in raw)
+    detail["saddle_worker_after_submit"] = _protected_cartographer(_villagers(probe))
+    probe.check("saddle_worker_protected_after_submit",
+                detail["saddle_worker_after_submit"] == protected)
+    probe.check("raw_material_refused", autocraft_race.MISSING_LEATHER in raw)
     _press(probe, "Close")
     probe.check("raw_refusal_admits_nothing", "jobs=0" in admitted())
 
-    cycle = submit(order_form("hay_block"))
+    cycle = submit(order_form("hay_block", protected["name"]))
     detail["refused_cycle"] = cycle
     probe.check("cycle_refused",
                 "missing 5 minecraft:hay_block: its recipes form a cycle "
@@ -554,7 +555,7 @@ def _scenario(probe: ProbeSteps, detail: dict[str, Any], ctx: ProfileContext, ar
     _press(probe, "Close")
     probe.check("cycle_refusal_admits_nothing", "jobs=0" in admitted())
 
-    form = order_form("bread")
+    form = order_form("bread", protected["name"])
     planned = submit(form)
     detail["planned"] = planned
     probe.check("chain_planned", "Order ui-1 planned: open_hay x3 -> bread x8." in planned)
@@ -568,7 +569,8 @@ def _scenario(probe: ProbeSteps, detail: dict[str, Any], ctx: ProfileContext, ar
     detail["worker"] = worker
     tags = nametags()
     detail["resident_nametags"] = tags
-    probe.check("admitted_worker_matches_bread_dialog", worker_matches_form(form, worker, tags))
+    probe.check("admitted_worker_matches_bread_dialog",
+                worker == protected["uuid"] and worker_matches_form(form, worker, tags))
     probe.check("product_gated_on_dependency",
                 first["after"] == "ui-1-1" and first["order"] == "ui-1" and first["done"] == 0)
     dependency = wait_done("ui-1-1", 3, 300.0)

@@ -18,6 +18,15 @@ CONTROL_NAME = "AutoCraftControl"
 MISSING_LEATHER = "Refused: missing 24 minecraft:leather: not in storage and no recipe makes it."
 BUSY = "That resident already has an active order."
 
+
+def summon_residents(probe: ProbeSteps, pos: dict[str, Any]) -> None:
+    # Level > 1 satisfies allocator::traded, so the planner cannot retrain
+    # the cartographer as a Builder. The unemployed resident can still be borrowed.
+    for worker, profession, level in ((RECRUIT, "none", 1), (PROTECTED, "cartographer", 2)):
+        probe.fixture(f"summon minecraft:villager {pos['x']:.1f} {pos['y']:.1f} {pos['z']:.1f} "
+                      f'{{UUID:"{worker}",Age:0,VillagerData:{{type:"minecraft:plains",'
+                      f'profession:"minecraft:{profession}",level:{level}}}}}')
+
 _LAUNCH_ENV = frozenset(
     name.encode("ascii") for name in (
         "HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME",
@@ -185,12 +194,6 @@ class RaceWitness:
         previously = self.log.read_text(errors="replace").count(response)
         item_merge._console(self.server, command)
         return item_merge._wait_log(self.log, response, previously + 1, 15.0)
-
-    def residents(self, probe: ProbeSteps, pos: dict[str, Any]) -> None:
-        for worker, profession, level in ((RECRUIT, "none", 1), (PROTECTED, "cartographer", 2)):
-            probe.fixture(f"summon minecraft:villager {pos['x']:.1f} {pos['y']:.1f} {pos['z']:.1f} "
-                          f'{{UUID:"{worker}",Age:0,VillagerData:{{type:"minecraft:plains",'
-                          f'profession:"minecraft:{profession}",level:{level}}}}}')
 
     def compare(self, green: ProbeSteps, red: ProbeSteps, fresh_green: dict[str, Any],
                 fresh_red: dict[str, Any], detail: dict[str, Any]) -> None:
