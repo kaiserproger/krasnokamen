@@ -221,8 +221,8 @@ models.
   independent, with a different vendor than the implementer. Verify the actual
   serving model from the session transcript, not the seat name.
 - **DeepSeek** can execute where `opencode-go/deepseek-v4.1-flash` is available.
-  Generalist executor seats also include `worker-sol` (Sol 6.2) and
-  `worker-terra` (Terra 6.1).
+  Generalist executor seats also include `worker-sol62` (Sol 6.2),
+  `worker-sol` (Sol 6.1) and `worker-terra` (Terra 6.1).
 - **Gemini** is not authorized by this decision.
 - Selectors are read from `omp models` on the host. Roles are written by the
   `/model` picker or `config.yml`; `omp config set modelRoles.*` fails with
