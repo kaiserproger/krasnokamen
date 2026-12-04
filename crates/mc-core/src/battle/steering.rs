@@ -256,10 +256,10 @@ fn movement_with_neighbours(
     near: [(f64, usize); NEIGHBOURS],
     examined: u64,
 ) -> [f64; 3] {
-    let (drive, pushes) = drive_with_neighbours(runtime, index, near);
+    let sample = drive_with_neighbours(runtime, index, near, true);
     runtime.work.separation_candidates += examined;
-    runtime.work.push_calls += pushes;
-    drive
+    runtime.work.push_calls += sample.pushes;
+    sample.fitted
 }
 
 /// A rider is turned through its horse in cavalry (its own feet are a seat,
@@ -268,16 +268,19 @@ fn sample_movement(
     frame: &Frame<'_>,
     runtime: &FormationRuntime,
     index: usize,
+    world_tick: u64,
 ) -> ([f64; 3], u64, u64) {
     let m = &runtime.members[index];
     if !m.alive {
         return ([0.0; 3], 0, 0);
     }
     let (near, examined) = runtime.neighbours.nearest(index, &runtime.members);
-    let (mut drive, pushes) = drive_with_neighbours(runtime, index, near);
-    if let Some(slot) = m.slot
-        && frame.entities.row(slot).entity_life.mount.vehicle.is_none()
-    {
+    let foot = m
+        .slot
+        .filter(|&slot| frame.entities.row(slot).entity_life.mount.vehicle.is_none());
+    let sample = drive_with_neighbours(runtime, index, near, foot.is_some());
+    let mut drive = sample.fitted;
+    if let Some(slot) = foot {
         let target = runtime.heading_target(index);
         let heading = [target[0] - m.pos[0], target[2] - m.pos[2]];
         let regiment = &runtime.regiments[m.regiment];
@@ -293,21 +296,44 @@ fn sample_movement(
             Mover::Foot
         };
         let turned = around_obstacles(frame, runtime, slot, drive, heading, mover);
-        // A terrain turn (the clear way along a wall, at the drive's speed)
-        // replaces the drive the gap was kept for. Keep it again, or every body
-        // following one wall walks into the one ahead and the wall's end gathers
-        // them on one point: 87 fugitives stood within 0.22 blocks of a cliff
-        // notch in the G2 take. Under rock the walk out toward open sky comes
-        // first: a pile packed into a tunnel would never leave it.
+        // Terrain has selected a crossable course. Reserve the half-gaps by
+        // shortening that step, not by projecting it onto another heading
+        // that terrain did not admit. Under rock the walk out takes priority.
         drive = if turned == drive
             || super::ground::under_rock(frame.world, frame.registry, frame.entities.pos(slot))
         {
             turned
         } else {
-            keep_gap(runtime, index, &near, MIN_SPACING, m.pos, turned)
+            fit_gap(
+                runtime,
+                index,
+                &near,
+                MIN_SPACING,
+                m.pos,
+                turned,
+                GapFit::Course,
+            )
         };
+        tracing::trace!(
+            target: "mc_core::battle_foot_steering",
+            tick = world_tick,
+            actor = m.id.0,
+            x = m.pos[0],
+            z = m.pos[2],
+            goal_x = sample.target[0],
+            goal_z = sample.target[1],
+            raw_x = sample.raw[0],
+            raw_z = sample.raw[2],
+            gap_x = sample.fitted[0],
+            gap_z = sample.fitted[2],
+            terrain_x = turned[0],
+            terrain_z = turned[2],
+            final_x = drive[0],
+            final_z = drive[2],
+            "foot steering step",
+        );
     }
-    (drive, examined, pushes)
+    (drive, examined, sample.pushes)
 }
 
 /// Which terrain rules turn a body ([`around_obstacles`]).
@@ -376,11 +402,19 @@ pub(crate) fn around_obstacles(
     runtime.constrain_velocity(pos, [turned[0], velocity[1], turned[1]])
 }
 
+struct CrowdStep {
+    target: [f64; 2],
+    raw: [f64; 3],
+    fitted: [f64; 3],
+    pushes: u64,
+}
+
 fn drive_with_neighbours(
     runtime: &FormationRuntime,
     index: usize,
     near: [(f64, usize); NEIGHBOURS],
-) -> ([f64; 3], u64) {
+    on_foot: bool,
+) -> CrowdStep {
     let m = &runtime.members[index];
     let (mut target, max_step) = runtime.destination(index);
     if let Some((min, max)) = runtime.bounds {
@@ -427,21 +461,19 @@ fn drive_with_neighbours(
         drive = drive.map(|v| v * max_step / speed);
     }
     // Physics drive is blocks/SECOND, whereas all battle tuning is blocks/tick.
-    (
-        keep_gap(
-            runtime,
-            index,
-            &near,
-            MIN_SPACING,
-            m.pos,
-            [
-                drive[0] / mc_physics::TICK_SECONDS,
-                0.0,
-                drive[1] / mc_physics::TICK_SECONDS,
-            ],
-        ),
+    let tick = mc_physics::TICK_SECONDS;
+    let raw = [drive[0] / tick, 0.0, drive[1] / tick];
+    let fit = if on_foot {
+        GapFit::Forward
+    } else {
+        GapFit::Project
+    };
+    CrowdStep {
+        fitted: fit_gap(runtime, index, &near, MIN_SPACING, m.pos, raw, fit),
+        raw,
+        target: [target[0], target[2]],
         pushes,
-    )
+    }
 }
 
 /// Reserve half the free gap to each of `near` for its simultaneous movement.
@@ -455,9 +487,37 @@ pub(super) fn keep_gap(
     position: [f64; 3],
     velocity: [f64; 3],
 ) -> [f64; 3] {
+    fit_gap(
+        runtime,
+        index,
+        near,
+        spacing,
+        position,
+        velocity,
+        GapFit::Project,
+    )
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GapFit {
+    Project,
+    Forward,
+    Course,
+}
+
+fn fit_gap(
+    runtime: &FormationRuntime,
+    index: usize,
+    near: &[(f64, usize); NEIGHBOURS],
+    spacing: f64,
+    position: [f64; 3],
+    velocity: [f64; 3],
+    fit: GapFit,
+) -> [f64; 3] {
     let members = &runtime.members;
     let tick = mc_physics::TICK_SECONDS;
-    let mut drive = [velocity[0] * tick, velocity[2] * tick];
+    let requested = [velocity[0] * tick, velocity[2] * tick];
+    let mut drive = requested;
     let m = &members[index];
     let mut limits = [([0.0; 2], 0.0); NEIGHBOURS];
     for (limit, &(distance, other)) in limits.iter_mut().zip(near) {
@@ -470,12 +530,14 @@ pub(super) fn keep_gap(
             (contact.pos[0] - m.pos[0]) / dist,
             (contact.pos[2] - m.pos[2]) / dist,
         ];
-        let closing = drive[0] * towards[0] + drive[1] * towards[1];
         let allowed = ((dist - spacing) * 0.5).max(0.0);
         *limit = (towards, allowed);
-        if closing > allowed {
-            drive[0] -= towards[0] * (closing - allowed);
-            drive[1] -= towards[1] * (closing - allowed);
+        if fit != GapFit::Course {
+            let closing = drive[0] * towards[0] + drive[1] * towards[1];
+            if closing > allowed {
+                drive[0] -= towards[0] * (closing - allowed);
+                drive[1] -= towards[1] * (closing - allowed);
+            }
         }
     }
     let bounded =
@@ -487,6 +549,13 @@ pub(super) fn keep_gap(
         return bounded;
     }
     drive = [bounded[0] * tick, bounded[2] * tick];
+    if fit == GapFit::Forward && drive[0] * requested[0] + drive[1] * requested[1] < 0.0 {
+        // Successive oblique projections can turn a step backwards even though
+        // slowing along the original course fits every gap. In that case keep
+        // its direction and let the same half-gap limits choose its length.
+        let direct = runtime.constrain_velocity(position, velocity);
+        drive = [direct[0] * tick, direct[2] * tick];
+    }
     // Oblique projections and boundary clipping can reopen an earlier gap.
     // All limits include zero drive, so a final common scale satisfies every
     // half-gap without reopening another, allocating or iterating to convergence.
@@ -508,7 +577,7 @@ pub(crate) fn record_grid_overflow(formation: &mut FormationRuntime) {
     formation.work.separation_overflow = formation.neighbours.overflow;
 }
 
-pub(crate) fn step(frame: &Frame<'_>, battle: &mut BattleState, _out: &mut Output) {
+pub(crate) fn step(frame: &Frame<'_>, battle: &mut BattleState, out: &mut Output) {
     battle
         .formation
         .neighbours
@@ -516,11 +585,16 @@ pub(crate) fn step(frame: &Frame<'_>, battle: &mut BattleState, _out: &mut Outpu
     record_grid_overflow(&mut battle.formation);
     let formation = &battle.formation;
     let drives = &mut battle.columns.drive[..formation.members.len()];
+    let world_tick = out.counters.tick;
     let sample = |(chunk_index, chunk): (usize, &mut [[f64; 3]])| {
         let mut work = (0_u64, 0_u64);
         for (offset, drive) in chunk.iter_mut().enumerate() {
-            let (value, examined, pushes) =
-                sample_movement(frame, formation, chunk_index * DRIVE_CHUNK + offset);
+            let (value, examined, pushes) = sample_movement(
+                frame,
+                formation,
+                chunk_index * DRIVE_CHUNK + offset,
+                world_tick,
+            );
             *drive = value;
             work.0 += examined;
             work.1 += pushes;

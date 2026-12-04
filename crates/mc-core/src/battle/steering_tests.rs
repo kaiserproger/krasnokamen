@@ -108,6 +108,40 @@ fn oblique_neighbour_cannot_reopen_an_already_closed_gap() {
 }
 
 #[test]
+fn first_foot_gap_cannot_bounce_between_oblique_neighbours() {
+    let mut runtime = FormationRuntime::default();
+    single(&mut runtime, 10, 1, 4.0, Order::Advance);
+    single(&mut runtime, 20, 1, 0.0, Order::Hold);
+    single(&mut runtime, 30, 1, 0.0, Order::Hold);
+    runtime.members[0].pos = [0.0, 64.0, 0.0];
+
+    // As the nearer body drifts across the file, the old sequential projections
+    // vote for opposite backwards diagonals. Both neighbours leave some
+    // forward room, so stopping also fails this regression.
+    for side in [1.0, -1.0] {
+        let origin = runtime.members[0].pos;
+        for (member, (distance, [x, z])) in runtime.members[1..]
+            .iter_mut()
+            .zip([(0.652, [0.8, -0.6]), (0.661, [0.939_692_62, 0.342_020_14])])
+        {
+            member.pos = [origin[0] + distance * x, 64.0, side * distance * z];
+        }
+        runtime.neighbours.rebuild(&runtime.members);
+        let [vx, _, vz] = movement(&mut runtime, 0);
+        let [dx, dz] = [vx, vz].map(|component| component * mc_physics::TICK_SECONDS);
+        assert!(dx > 0.001, "failed to use the open forward gap: {dx}, {dz}");
+        for member in &runtime.members[1..] {
+            let x = member.pos[0] - origin[0];
+            let z = member.pos[2] - origin[2];
+            let distance = mth::length2(x, z);
+            let closing = (dx * x + dz * z) / distance;
+            assert!(closing <= (distance - MIN_SPACING) * 0.5 + 1e-9);
+        }
+        runtime.members[0].pos = [origin[0] + dx, 64.0, dz];
+    }
+}
+
+#[test]
 fn boundary_clip_cannot_turn_tangential_foot_or_horse_drive_into_a_neighbour() {
     for spacing in [MIN_SPACING, 1.5] {
         let mut runtime = FormationRuntime::default();

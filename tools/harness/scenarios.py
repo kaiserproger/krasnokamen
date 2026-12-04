@@ -1699,6 +1699,18 @@ SCENARIOS: dict[str, Scenario] = {
                "gallops on a continuing path",
         limits="one matched field; packet angles, not renderer interpolation or internal requested drive",
     ),
+    "native-battle-foot-steering": _entry(
+        id="native-battle-foot-steering", summary="Infantry do not repeatedly undo their preceding steps",
+        owner="core:harness", evidence="graphical", profile="battle-foot-steering", client="native",
+        scenario_id="native-battle-foot-steering", requires=("xvfb",),
+        sources=("tools/harness/backends/battle_foot_steering.py",
+                 "tools/harness/backends/battle_foot_wire.py", "tools/battle/run-battle.py"),
+        fixture="field-1k on the stopped natural seed-935 world, windowed native spectator, recorder, "
+                "and 1,450 or more post-start steering samples",
+        proves="received same-body foot position sequences have no four consecutive >120-degree reversals; "
+               "verified trace joins expose far, moving-goal, clear-way and first-gap cohorts and reachable slots advance",
+        limits="one natural field; position packets, not interpolation or a claim that every turn is a steering defect",
+    ),
     "battle-live-spectator-follows-respawn": _entry(
         id="battle-live-spectator-follows-respawn",
         summary="A spectator bound to a battle holder keeps his camera on him across death and respawn",
@@ -1707,10 +1719,21 @@ SCENARIOS: dict[str, Scenario] = {
         sources=("tools/harness/backends/battle_live.py", "tools/harness/backends/battle_recovery.py",
                  "tools/battle/run-battle.py"),
         fixture="a 12-chunk recorder view covers the full staged roster before CamSpec binds to PovRed; "
-                "the holder is killed at contact",
-        proves="the spectator is bound before the death and the camera is within eight blocks of the "
-               "holder after he respawns",
-        limits="one spectator and one respawn; camera position from Horizon state, not a pixel view",
+                "the holder is killed and respawns at contact before moving and reconnecting",
+        proves="the camera releases on death and binds to the same holder after respawn and displacement "
+               "and to his replacement identity after reconnect, within eight blocks at each sample",
+        limits="one spectator and one holder; camera identity and position from Horizon state, not a pixel view",
+    ),
+    "battle-live-holder-cave-route": _entry(
+        id="battle-live-holder-cave-route",
+        summary="Reproduce the staged front-rank holder's fall into the natural seed-935 shaft",
+        owner="core:harness", evidence="graphical", profile="battle-holder-cave", client="native",
+        scenario_id="battle-live-holder-cave-route", requires=("xvfb",),
+        sources=("tools/harness/backends/battle_holder_cave.py", "tools/battle/run-battle.py"),
+        fixture="stopped natural seed-935 field, same survival holder placed at the surveyed valley approach "
+                "once before backing west with ordinary client input",
+        proves="a position trace into the natural cavity and matching client and server death of the original holder",
+        limits="diagnostic reproduction, not a site-safety proof or the entire original retreat",
     ),
     "battle-crash-handoff": _entry(
         id="battle-crash-handoff",

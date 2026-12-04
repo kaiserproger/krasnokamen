@@ -3,8 +3,8 @@
 Rows (docs/bugs/rows):
 - BATTLE-LIVE-RESPAWN-FAR-FROM-FIGHT: a respawned front-rank player must land in a file of his
   line that is in contact (nearest where he fell), not at his side's centre file far from the fight.
-- BATTLE-LIVE-SPECTATOR-LEFT-BEHIND: a spectator bound to the holder must follow him across his
-  death and respawn (the camera rebinds), not stay on the old entity.
+- BATTLE-LIVE-SPECTATOR-LEFT-BEHIND: after death the spectator follows the revived holder on
+  the original connection. Rejoining as the same named holder additionally proves replacement IDs.
 
 The run is one staged battle through ``tools/battle/run-battle.py`` (the runner owns the server, the
 world and the recorder; the harness owns the two real Horizon clients and the console fifo). It is
@@ -12,8 +12,7 @@ deliberately small: field-1k with 200 a side. The respawn scene removes the hold
 line and isolates one point of contact in another line. The spectator scene uses ordinary contact.
 Both drive the holder's own client respawn and read the two clients' received state.
 
-Everything fail-closed: missing inputs refuse, a battle that never reaches contact is incomplete (never
-a pass), and the spectator assertion needs the holder's *new* entity id from his own client.
+Missing setup or an unmeasured camera never counts as proof of a stranded spectator.
 """
 from __future__ import annotations
 
@@ -47,8 +46,10 @@ FALL_TOLERANCE_BLOCKS = 40.0
 ENEMY_REACH_BLOCKS = 20.0
 # PovRed is staged on the red side (`--live-player PovRed:red`).
 HOLDER_SIDE = 1
-# The spectator camera sits about a block behind the followed entity's eye.
 CAMERA_FOLLOW_BLOCKS = 8.0
+CAMERA_TEST_MOVE_BLOCKS = 24.0
+CAMERA_RESPAWN = "spectator_camera_followed_the_respawn"
+CAMERA_REJOIN = "spectator_camera_followed_the_reconnect"
 RESPAWN_MARKERS = (
     re.compile(rf"Battle live respawned: {HOLDER} .*?at=(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)"),
 )
@@ -81,6 +82,16 @@ def judge(report: dict[str, Any]) -> None:
                 and isinstance(witness.get("min_enemy_distance"), (int, float))):
             raise RuntimeError("battle-live-respawn-line-contact assertion failed: "
                                f"holder_sees_an_enemy_after_respawn: {witness}")
+        samples = report.get("observations", {}).get(CAMERA_RESPAWN, {})
+        camera = samples.get("displaced", {})
+        if (not report.get("incomplete") and CAMERA_RESPAWN in failed
+                and set(failed) <= {CAMERA_RESPAWN, CAMERA_REJOIN}
+                and samples.get("respawn", {}).get("camera") is None
+                and camera.get("camera") is None
+                and camera.get("gap") is not None and camera["gap"] > CAMERA_FOLLOW_BLOCKS
+                and camera.get("distance_from_death") is not None
+                and camera["distance_from_death"] <= CAMERA_FOLLOW_BLOCKS):
+            raise RuntimeError(f"{report['scenario']} assertion failed: {CAMERA_RESPAWN}: {camera}")
         raise RuntimeError(f"battle-live assertions failed: {failed or 'incomplete checklist'}")
 
 
@@ -165,6 +176,51 @@ def _freeze(console) -> None:
     console.wait(r"The game is frozen", mark)
 
 
+def _client_fence(console, clients: list[battle_recovery.Horizon], marker: str) -> None:
+    """Receive a later server event on both clients, never wait on the camera verdict."""
+    sequences = [client.last_event() for client in clients]
+    console.send(f"say {marker}")
+    for client, since in zip(clients, sequences, strict=True):
+        client.driver("wait_for", condition="chat", value=marker, since=since, timeout=30)
+
+
+def _spectator_continuation(console, clients, address, holder_id, placement, death_eye, report) -> None:
+    holder, viewer = clients
+    # Test follow over a measurable displacement, independently of the
+    # legitimate choice to respawn the holder close to where he died.
+    x, y, z = placement
+    mark = console.mark()
+    console.send(f"tp {HOLDER} {x + CAMERA_TEST_MOVE_BLOCKS} {y} {z}")
+    console.wait(r"Teleported ", mark)
+    _client_fence(console, clients, "BattleSpectatorDisplacementSent")
+    moved = holder.capture("after-displacement")["state"]
+    observed = viewer.capture("after-displacement")["state"]
+    moved_at = _point(moved)
+    check(report, "holder_displaced_after_respawn",
+          moved_at is not None and dist(placement, moved_at) >= 2 * CAMERA_FOLLOW_BLOCKS,
+          {"from": placement, "to": moved_at})
+    displaced = _camera_witness(observed, moved, holder_id, death_eye)
+    after = report["observations"][CAMERA_RESPAWN]["respawn"]
+    check(report, CAMERA_RESPAWN, _follows(after) and _follows(displaced),
+          {"respawn": after, "displaced": displaced})
+
+    console.send("tick unfreeze")
+    mark = console.mark()
+    holder.stop()
+    console.wait(rf"Battle player offline: {HOLDER}", mark)
+    holder.start(address, "rejoined")
+    replacement = battle_recovery._holder_entity(console, mark)
+    console.wait(rf"Battle live rearmed: {HOLDER}\b", mark)
+    _client_fence(console, clients, "BattleSpectatorRejoinSent")
+    joined = holder.capture("after-reconnect")["state"]
+    observed = viewer.capture("after-reconnect")["state"]
+    check(report, "holder_rejoined_as_a_new_entity",
+          replacement != holder_id and joined.get("screen") == "playing",
+          {"before": holder_id, "after": replacement, "screen": joined.get("screen")})
+    rejoin = _camera_witness(observed, joined, replacement)
+    check(report, CAMERA_REJOIN, _follows(rejoin), rejoin)
+
+
 def run(ctx: ProfileContext) -> dict[str, Any]:
     scenario = ctx.scenario_id
     if scenario not in scenario_ids() or ctx.extra_args:
@@ -239,23 +295,30 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
             strike, rows = _wait_for_fighting(battle, dashboard, report)
             (run_dir / "before-death-telemetry.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
             report["observations"]["fighting"] = (strike.get("battle") or {}).get("fighting")
+            _freeze(console)
+            archive.wait_after(0, runner)
         mark = console.mark()
         console.send(f"kill {HOLDER}")
         holder = clients[0]
-        if fallback:
-            holder.driver("wait_for", condition="screen", value="dead", timeout=300)
-            _step_fixture(console, archive, runner)
+        holder.driver("wait_for", condition="screen", value="dead", timeout=300)
+        _step_fixture(console, archive, runner)
         died = console.wait(rf"Battle live died: {HOLDER}", mark, timeout=300)
         report["observations"]["died_line"] = died.group(0)
         # The client drives his own respawn: the server's live respawn answers that
         # action (battle_recovery's kit does the same on the real client).
-        holder.driver("wait_for", condition="screen", value="dead", timeout=300)
         dead = holder.capture("dead")
         died_at = _point(dead["state"])
+        death_eye = None
+        if not fallback:
+            _client_fence(console, clients, "BattleSpectatorDeathSent")
+            viewer_dead = clients[1].capture("after-death-release")["state"]
+            death_eye = _camera_eye(viewer_dead)
+            check(report, "spectator_released_at_death",
+                  death_eye is not None and (viewer_dead.get("camera") or {}).get("entity_id") is None,
+                  {"eye": death_eye, "camera": viewer_dead.get("camera")})
         holder.driver("respawn")
         holder.driver("wait_for", condition="screen", value="playing", timeout=300)
-        if fallback:
-            _step_fixture(console, archive, runner)
+        _step_fixture(console, archive, runner)
         respawned = console.wait(rf"Battle live respawned: {HOLDER}[^\n]*", mark, timeout=600)
         line = respawned.group(0)
         report["observations"]["respawn_line"] = line
@@ -263,13 +326,14 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
         check(report, "holder_respawned", at is not None, line)
         check(report, "respawn_is_in_contact", CONTACT_TRUE.search(line) is not None, line)
         check(report, "respawn_is_not_the_side_centre", "rule=centre" not in line, line)
+        # The holder first reaches Play at ordinary spawn, then receives the
+        # battle correction. Fence on a later server event on both clients.
         if fallback:
-            # The holder first reaches Play at his ordinary spawn, then receives
-            # the battle correction. A later server tick's chat is a client-side
-            # rendezvous; never wait for CamSpec to follow (that is the verdict).
             since = holder.last_event()
             console.send("say A11RespawnPlacementSent")
             holder.driver("wait_for", condition="chat", value="A11RespawnPlacementSent", since=since, timeout=30)
+        else:
+            _client_fence(console, clients, "A11RespawnPlacementSent")
         after = [client.capture("after-respawn") for client in clients]
         camera_after = (after[1]["state"].get("camera") or {})
         holder_after = after[0]["state"]
@@ -278,14 +342,21 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
              "respawn_at": at, "died_at": died_at})
         check(report, "holder_back_in_play_after_respawn",
               holder_after.get("screen") == "playing", holder_after.get("screen"))
-        # The row's symptom: the spectator stayed on the old entity. His camera
-        # must now be within a few blocks of the holder he follows.
-        gap = _camera_gap(camera_after, holder_after)
-        report["observations"]["camera_gap_blocks"] = gap
-        check(report, "spectator_camera_followed_the_respawn",
-              gap is not None and gap <= CAMERA_FOLLOW_BLOCKS, {"gap": gap, "camera": camera_after.get("entity_id")})
+        if fallback:
+            gap = _camera_gap(camera_after, holder_after)
+            report["observations"]["camera_gap_blocks"] = gap
+            check(report, CAMERA_RESPAWN, gap is not None and gap <= CAMERA_FOLLOW_BLOCKS,
+                  {"gap": gap, "camera": camera_after.get("entity_id")})
+        else:
+            camera = _camera_witness(after[1]["state"], holder_after, holder_entity)
+            report["observations"]["camera_gap_blocks"] = camera["gap"]
+            check(report, CAMERA_RESPAWN, _follows(camera), {"respawn": camera})
         # The WAL witness measures placement independently of the rule strings.
         holder_at = _point(holder_after)
+        if not fallback:
+            check(report, "holder_received_battle_respawn_placement",
+                  holder_at is not None and at is not None and dist(holder_at, at) <= 2.0,
+                  {"server": at, "client": holder_at})
         witness = _respawn_enemy_witness(run_dir, holder_at)
         report["observations"]["respawn_enemy_witness"] = witness
         # The enemy-in-reach symptom is the RESPAWN row's proof; the spectator row's proof is the
@@ -302,6 +373,8 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
         else:
             report.setdefault("incomplete", []).append(
                 "no client position or server at=: the fall distance cannot be measured")
+        if not fallback and holder_at is not None:
+            _spectator_continuation(console, clients, address, holder_entity, holder_at, death_eye, report)
         judge(report)
     finally:
         for client in clients:
@@ -419,6 +492,40 @@ def _standing_enemy(member: dict[str, Any], own: str, regiments: list[dict[str, 
         return False
     # Routed and removed fighters are not standing enemies (RESPAWN row:15).
     return not member.get("routing") and member["id"] not in removed
+
+
+def _player_eye(state: dict[str, Any]) -> list[float] | None:
+    eye = (state.get("player") or {}).get("eye")
+    if isinstance(eye, list) and len(eye) == 3:
+        return eye
+    point = _point(state)
+    return None if point is None else [point[0], point[1] + 1.62, point[2]]
+
+
+def _camera_eye(viewer: dict[str, Any]) -> list[float] | None:
+    camera = viewer.get("camera") or {}
+    if camera.get("entity_id") is None:
+        return _player_eye(viewer)
+    entity = camera.get("entity") or {}
+    point = entity.get("position")
+    if isinstance(point, list) and len(point) == 3:
+        return [point[0], point[1] + entity.get("eye_height", 0.0), point[2]]
+    return None
+
+
+def _camera_witness(viewer, holder, holder_id, death_eye=None) -> dict[str, Any]:
+    eye, target = _camera_eye(viewer), _player_eye(holder)
+    return {
+        "holder": holder_id,
+        "camera": (viewer.get("camera") or {}).get("entity_id"),
+        "gap": None if eye is None or target is None else dist(eye, target),
+        "distance_from_death": None if eye is None or death_eye is None else dist(eye, death_eye),
+    }
+
+
+def _follows(witness: dict[str, Any]) -> bool:
+    return (witness["camera"] == witness["holder"] and witness["gap"] is not None
+            and witness["gap"] <= CAMERA_FOLLOW_BLOCKS)
 
 
 def _camera_gap(camera: dict[str, Any], holder: dict[str, Any]) -> float | None:

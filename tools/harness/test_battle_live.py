@@ -26,27 +26,24 @@ class MarkerTest(unittest.TestCase):
         self.assertFalse(bool(battle_live.CONTACT_TRUE.search(LINE.replace("contact=true", "contact=false"))))
         self.assertIsNone(battle_live._parse_at("Battle live respawned: PovRed at=none"))
 
-    def test_camera_gap_measures_against_the_followed_eye(self) -> None:
-        camera = {"entity": {"position": [4.0, 65.62, 6.0]}}
-        self.assertEqual(battle_live._camera_gap(camera, {"player": {"eye": [4.0, 65.62, 6.0]}}), 0.0)
-        # A camera left on the old body is far behind the holder it should follow.
-        self.assertGreater(battle_live._camera_gap(camera, {"player": {"block_pos": [204.0, 64.0, 6.0]}}),
-                           battle_live.CAMERA_FOLLOW_BLOCKS)
-        self.assertIsNone(battle_live._camera_gap({"entity": {}}, {"player": {"eye": [0.0, 0.0, 0.0]}}))
-        self.assertIsNone(battle_live._camera_gap(camera, {"player": None}))
+    def test_camera_witness_distinguishes_the_death_point_from_the_rejoined_holder(self) -> None:
+        death = [4.0, 65.62, 6.0]
+        viewer = {"player": {"eye": death}, "camera": {"entity_id": None}}
+        holder = {"player": {"eye": [28.0, 65.62, 6.0]}}
+        stale = battle_live._camera_witness(viewer, holder, 7, death)
+        self.assertEqual((stale["gap"], stale["distance_from_death"]), (24.0, 0.0))
+        self.assertFalse(battle_live._follows(stale))
+        viewer["camera"] = {"entity_id": 6, "entity": {"position": [28.0, 64.0, 6.0], "eye_height": 1.62}}
+        wrong_id = battle_live._camera_witness(viewer, holder, 7)
+        self.assertAlmostEqual(wrong_id["gap"], 0.0)
+        self.assertFalse(battle_live._follows(wrong_id))
+        viewer["camera"]["entity_id"] = 7
+        self.assertTrue(battle_live._follows(battle_live._camera_witness(viewer, holder, 7)))
 
     def test_point_prefers_the_block_position(self) -> None:
         self.assertEqual(battle_live._point({"player": {"block_pos": [1, 2, 3], "x": 9.0}}), [1.0, 2.0, 3.0])
         self.assertEqual(battle_live._point({"player": {"x": 1.0, "y": 64.0, "z": 2.0}}), [1.0, 64.0, 2.0])
         self.assertIsNone(battle_live._point({"player": {"health": 20.0}}))
-
-    def test_the_respawn_assertions_are_named_for_the_rows(self) -> None:
-        source = Path(battle_live.__file__).read_text()
-        for name in ("respawn_is_in_contact", "respawn_is_not_the_side_centre",
-                     "respawn_near_where_he_fell", "spectator_camera_followed_the_respawn"):
-            self.assertIn(name, source)
-        # The respawn is the client's own action, as in the crash-recovery kit.
-        self.assertIn('holder.driver("respawn")', source)
 
     def test_judge_fails_the_step_on_any_failed_assertion(self) -> None:
         good = {"assertions": {"a": True, "b": True}, "passed": True}
@@ -117,6 +114,21 @@ class MarkerTest(unittest.TestCase):
         self.assertIn("assertions failed:", str(caught.exception))
         self.assertIsNone(ledger._assertion_failure(
             {"error": str(caught.exception), "details": {}}))
+
+    def test_only_a_measured_stranded_camera_proves_the_spectator_row(self) -> None:
+        respawn, rejoin = battle_live.CAMERA_RESPAWN, battle_live.CAMERA_REJOIN
+        displaced = {"camera": None, "gap": 24.0, "distance_from_death": 0.0}
+        report = {
+            "scenario": "battle-live-spectator-follows-respawn",
+            "assertions": {respawn: False, rejoin: False, "holder_rejoined_as_a_new_entity": True},
+            "observations": {respawn: {"respawn": {"camera": None}, "displaced": displaced}},
+        }
+        for gap, verdict in [(24.0, respawn), (None, None)]:
+            with self.subTest(gap=gap):
+                displaced["gap"] = gap
+                with self.assertRaises(RuntimeError) as caught:
+                    battle_live.judge(report)
+                self.assertEqual(ledger._assertion_failure({"error": str(caught.exception)}), verdict)
 
 
     def test_routed_and_removed_fighters_are_not_standing_enemies(self) -> None:

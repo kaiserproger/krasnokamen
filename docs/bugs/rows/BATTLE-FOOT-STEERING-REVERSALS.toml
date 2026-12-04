@@ -11,10 +11,13 @@ regression = [
   "cargo:mc-core:battle::ground::tests::a_body_under_a_terrain_roof_walks_out_toward_open_sky",
   "cargo:mc-core:battle::ground::tests::deflection_keeps_open_ground_and_steps_but_turns_at_trunks_and_walls",
   "cargo:mc-core:battle::ground::tests::projected_horse_turns_leave_canopy_blocked_terrace_pockets",
+  "cargo:mc-core:battle::steering::tests::first_foot_gap_cannot_bounce_between_oblique_neighbours",
+  "cargo:mc-core:battle::tests::foot_witness_stationary_goal_moves_along_drop_instead_of_reversing",
+  "cargo:mc-core:battle::tests::foot_witness_moving_goal_fits_crowd_without_leaving_terrain_course",
+  "harness:battle-foot-steering:native-battle-foot-steering",
 ]
-proving_refs = ["cargo:mc-core:battle::tests::held_foot_soldier_does_not_undo_each_terrain_step"]
-proving_assertions = { "cargo:mc-core:battle::tests::held_foot_soldier_does_not_undo_each_terrain_step" = "crates/mc-core/src/battle/tests.rs:650" }
-fix_commit = "patch:57ba9b854c29ccaf396da3bebedcb26a1241f0f1c4746ccfbd3c3376c3fcaf27"
+proving_refs = ["harness:battle-foot-steering:native-battle-foot-steering"]
+proving_assertions = { "harness:battle-foot-steering:native-battle-foot-steering" = "no_repeating_foot_steering_reversals" }
 failing_first = "reported"
 repro_check = [
   "Step-0 diagnostic on base 0c71fb512: receipts/UnitJitter/step0-probe.rs and step0-hooks.patch; native receipt wt/UnitJitter/.analysis/validation/20261117T071139-test-lkkk_ck7. These archived test-only hooks were removed; their diagnostic PASS is not a green regression or gameplay acceptance.",
@@ -25,5 +28,6 @@ repro_check = [
   "D145 held-slot production fix (7ddfcc5612 and 2f2c1baea3): bypass lookahead only for a stationary held foot slot overlapping a solid direct-probe obstruction. No state is retained; a reachable replacement slot advances normally. In the translated VISIBLE fixture the actual run_tick and entity physics take steps [-0.05586143571373725, 0.05586143571373725] then [0.05586143571373725, -0.05586143571373725] in X/Z at loop tick 1 with only ground.rs and steering.rs reversed. The same fixture settles, then approaches the reachable slot after restore; all three mounted, open-way and under-rock guards pass on both sides. See receipts/D145Gameplay/BATTLE-FOOT-STEERING-REVERSALS/{product-only.patch,control-red.log,restore-green.log}.",
   "Windowed native held-slot discriminator at 7d9b9efdf1da: zero reversals with the obstruction on base (20261129T054939-scene-shot-8m6lc0ua), three reversals with the held-slot fix reversed (20261129T061035-scene-shot-fnz6ccbc). Both approach the opened slot. See receipts/BattleYawLive/LEDGER.md. Far/unreached goals, moving goals, clear-way and first-gap reversals remain open; the natural take still recorded 44,915 client-received moving reversals and was not used to classify their causes.",
   "The held-slot case is split out as BATTLE-FOOT-HELD-SLOT-REVERSES-ITS-STEP and has its own live A/B. Far/unreached, moving-goal, clear-way and first-gap reversals remain unproven in this broad row.",
+  "Three scoped regressions cover first-gap backward projection and the signed steps of retained actors 852 (stationary goal at a drop) and 116 (moving far goal with a crowded detour). The historical e1c3ae6b80b7 pin with all three changes still had 422 sustained reversal windows in an incomplete native prefix. The full four-cohort gate, including the clear-way residual, remains unproven; see receipts/BattleFootReproFix/RESUME.md and receipts/BattleLiveMovementFix/HANDOFF.md.",
 ]
 

@@ -1269,6 +1269,18 @@ def run_battle_cavalry_yaw(ctx: ProfileContext) -> dict[str, Any]:
     return battle_cavalry_yaw.run(ctx)
 
 
+def run_battle_foot_steering(ctx: ProfileContext) -> dict[str, Any]:
+    from .backends import battle_foot_steering
+
+    return battle_foot_steering.run(ctx)
+
+
+def run_battle_holder_cave(ctx: ProfileContext) -> dict[str, Any]:
+    from .backends import battle_holder_cave
+
+    return battle_holder_cave.run(ctx)
+
+
 Profile = Callable[[ProfileContext], dict[str, Any]]
 
 PROFILES: dict[str, dict[str, Any]] = {
@@ -1592,6 +1604,16 @@ PROFILES: dict[str, dict[str, Any]] = {
         "description": "Wire body yaw of galloping mounted horses in a seed-935 native battle",
         "run": run_battle_cavalry_yaw,
     },
+    "battle-foot-steering": {
+        "scope": "real-client",
+        "description": "Received foot motion joined to steering stages in a seed-935 native battle",
+        "run": run_battle_foot_steering,
+    },
+    "battle-holder-cave": {
+        "scope": "real-client",
+        "description": "Reproduce a survival battle holder's fall into seed 935's natural shaft",
+        "run": run_battle_holder_cave,
+    },
     "battle-crash-recovery": {
         "scope": "real-client",
         "description": "SIGKILL battle recovery with real Horizon clients: full kit crash census, runner crash handoff, auth-locked role hydration (named scenarios only)",
@@ -1747,6 +1769,8 @@ PROFILE_PREREQUISITES = {
     "battle-live": (("server_binary", "xvfb"), (), (), ()),
     "battle-dismount": (("server_binary", "xvfb"), (), (), ()),
     "battle-cavalry-yaw": (("server_binary", "xvfb"), ("client_binary", "client_data", "windowed_assets"), (), ()),
+    "battle-foot-steering": (("server_binary", "xvfb"), ("client_binary", "client_data", "windowed_assets"), (), ()),
+    "battle-holder-cave": (("server_binary", "xvfb"), ("client_binary", "client_data", "windowed_assets"), (), ()),
     "regression": ((), (), ("regression_client",), ()),
     "playable": ((), (), ("regression_client",), ()),
     "replay": ((), (), ("regression_client",), ()),

@@ -570,7 +570,7 @@ pub(crate) fn deflect(
     steer(world, registry, pos, half_width, drive, heading, side).unwrap_or_else(|boxed| boxed)
 }
 
-/// [`steer`] for a body on foot. Boxed in (no way ahead and no turn of up
+/// [`steer_branch`] for a body on foot. Boxed in (no way ahead and no turn of up
 /// to 90 degrees crossable) it stands instead of keeping its drive: physics
 /// walked that drive into the cave mouths and over the edges the rules had
 /// just refused (r7: a blue pile at a sinkhole's tunnel mouth stepped in and
@@ -584,8 +584,16 @@ pub(crate) fn deflect_foot(
     heading: [f64; 2],
     side: f64,
 ) -> [f64; 2] {
-    let turned = steer(world, registry, pos, half_width, drive, heading, side);
-    foot_drive(world, registry, pos, turned)
+    let turned = steer_branch(
+        world,
+        registry,
+        pos,
+        half_width,
+        drive,
+        heading,
+        Detour::Foot { side, held: false },
+    );
+    foot_drive(world, registry, pos, turned.into_result())
 }
 
 /// A foot soldier holding a stationary formation slot can stand when the
@@ -598,7 +606,18 @@ pub(crate) fn deflect_held_foot(
     drive: [f64; 2],
     heading: [f64; 2],
 ) -> [f64; 2] {
-    let turned = steer_branch(world, registry, pos, half_width, drive, heading, 1.0);
+    let turned = steer_branch(
+        world,
+        registry,
+        pos,
+        half_width,
+        drive,
+        heading,
+        Detour::Foot {
+            side: 1.0,
+            held: true,
+        },
+    );
     if let Steered::Bypass(turn) = turned
         && undoes_solid_slot_bypass(world, registry, pos, half_width, drive, heading, turn)
     {
@@ -620,14 +639,12 @@ fn foot_drive(
     }
 }
 
-fn undoes_solid_slot_bypass(
+fn solid_slot_blocks_probe(
     world: &ChunkWorld,
     registry: &CoreRegistry,
     pos: [f64; 3],
     half_width: f64,
-    drive: [f64; 2],
     heading: [f64; 2],
-    turn: [f64; 2],
 ) -> bool {
     let length = mc_physics::mth::length2(heading[0], heading[1]);
     if length < 1e-9 {
@@ -636,7 +653,7 @@ fn undoes_solid_slot_bypass(
     let goal = [pos[0] + heading[0], pos[1], pos[2] + heading[1]];
     let (xs, zs) = footprint(goal, half_width);
     let feet = (pos[1] + CONTACT).floor() as i32;
-    let obstructed_slot = leading_cells(pos, half_width, heading.map(|v| v / length))
+    leading_cells(pos, half_width, heading.map(|v| v / length))
         .into_iter()
         .any(|(x, z)| {
             if !xs.contains(&x) || !zs.contains(&z) {
@@ -650,15 +667,35 @@ fn undoes_solid_slot_bypass(
             // An obstruction in the slot, not a drop or a wall merely in front
             // of an otherwise reachable slot. Unknown cells are not proof.
             solid(feet + 1) || (solid(feet) && solid(feet + 2))
-        });
-    if !obstructed_slot || under_rock(world, registry, pos) {
+        })
+}
+
+fn undoes_solid_slot_bypass(
+    world: &ChunkWorld,
+    registry: &CoreRegistry,
+    pos: [f64; 3],
+    half_width: f64,
+    drive: [f64; 2],
+    heading: [f64; 2],
+    turn: [f64; 2],
+) -> bool {
+    if !solid_slot_blocks_probe(world, registry, pos, half_width, heading)
+        || under_rock(world, registry, pos)
+    {
         return false;
     }
     let step = turn.map(|v| v * mc_physics::TICK_SECONDS);
     let pos = [pos[0] + step[0], pos[1], pos[2] + step[1]];
     let heading = [heading[0] - step[0], heading[1] - step[1]];
-    let Steered::Bypass(next) = steer_branch(world, registry, pos, half_width, drive, heading, 1.0)
-    else {
+    let Steered::Bypass(next) = steer_branch(
+        world,
+        registry,
+        pos,
+        half_width,
+        drive,
+        heading,
+        Detour::NearestEnd(1.0),
+    ) else {
         return false;
     };
     let norm =
@@ -710,7 +747,7 @@ pub(crate) fn deflect_mounted(
                 half_width,
                 way.map(|v| v * speed),
                 way,
-                side,
+                Detour::NearestEnd(side),
             ) {
                 Steered::Bypass(out) if keep_bypass => {
                     retained.way = unit_way(out);
@@ -730,7 +767,15 @@ pub(crate) fn deflect_mounted(
         }
         *escape = None;
     }
-    let steered = steer_branch(world, registry, pos, half_width, drive, heading, side);
+    let steered = steer_branch(
+        world,
+        registry,
+        pos,
+        half_width,
+        drive,
+        heading,
+        Detour::NearestEnd(side),
+    );
     let chosen = match steered {
         Steered::Bypass(out) | Steered::Egress(out) => Some(out),
         _ => None,
@@ -860,6 +905,7 @@ impl Steered {
     }
 }
 
+#[cfg(test)]
 fn steer(
     world: &ChunkWorld,
     registry: &CoreRegistry,
@@ -869,7 +915,50 @@ fn steer(
     heading: [f64; 2],
     side: f64,
 ) -> Result<[f64; 2], [f64; 2]> {
-    steer_branch(world, registry, pos, half_width, drive, heading, side).into_result()
+    steer_branch(
+        world,
+        registry,
+        pos,
+        half_width,
+        drive,
+        heading,
+        Detour::NearestEnd(side),
+    )
+    .into_result()
+}
+
+enum Detour {
+    NearestEnd(f64),
+    Foot { side: f64, held: bool },
+}
+
+/// Drop the obstructed component of an oblique step when a forward axis
+/// is still clear. The same axis works on either side of a 45-degree bearing;
+/// picking a wall normal from that bearing can instead yield opposite detours.
+fn forward_slide(
+    world: &ChunkWorld,
+    registry: &CoreRegistry,
+    pos: [f64; 3],
+    half_width: f64,
+    drive: [f64; 2],
+    dir: [f64; 2],
+) -> Option<[f64; 2]> {
+    let first = usize::from(drive[1].abs() > drive[0].abs());
+    for axis in [first, 1 - first] {
+        if drive[axis] * dir[axis] <= 0.0 {
+            continue;
+        }
+        let mut way = [0.0; 2];
+        way[axis] = drive[axis].signum();
+        let mut step = [0.0; 2];
+        step[axis] = drive[axis];
+        if crossable(world, registry, pos, half_width, way)
+            && let Some(out) = slide(world, registry, pos, half_width, step)
+        {
+            return Some(out);
+        }
+    }
+    None
 }
 
 /// A terrain turn, the direct way, or the drive to keep when the body is boxed in.
@@ -880,7 +969,7 @@ fn steer_branch(
     half_width: f64,
     drive: [f64; 2],
     heading: [f64; 2],
-    side: f64,
+    detour: Detour,
 ) -> Steered {
     // A body under rock walks out toward open sky, at least at walking pace
     // (a body holding its slot has almost no drive), whatever its slot,
@@ -917,6 +1006,18 @@ fn steer_branch(
             };
         }
     }
+    let side = match detour {
+        Detour::Foot { side, held } => {
+            if egress.is_none()
+                && !(held && solid_slot_blocks_probe(world, registry, pos, half_width, heading))
+                && let Some(out) = forward_slide(world, registry, pos, half_width, drive, dir)
+            {
+                return Steered::Direct(out);
+            }
+            side
+        }
+        Detour::NearestEnd(side) => side,
+    };
     // A positive turn rotates toward the left of the heading. Blocks are
     // axis-aligned, so the search and the turns run on the grid axis nearest
     // the heading: probes along an oblique heading's normal drift across the

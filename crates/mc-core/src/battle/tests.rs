@@ -753,6 +753,142 @@ fn held_foot_soldier_does_not_undo_each_terrain_step() {
     );
 }
 
+struct FootFrame<const N: usize> {
+    pos: [f64; 2],
+    goal: [f64; 2],
+    neighbours: [[f64; 2]; N],
+}
+
+fn replay_foot_witness<const N: usize>(
+    state: &mut crate::tick::TickState,
+    order: formation::Order,
+    frames: [FootFrame<N>; 2],
+) -> [[f64; 2]; 2] {
+    let pose = |[x, z]: [f64; 2]| [x, 64.0, z];
+    state.tickets.insert(
+        "battle-foot-witness".into(),
+        (crate::boundary::ChunkPos { x: 0, z: 0 }, 0),
+    );
+    state.world.fold_overlay();
+    let mut add = |pos, goal, order| {
+        let id = spawn(state, 1, "minecraft:husk", pose(pos));
+        let slot = state.entities.slot_of(id).unwrap();
+        state.entities.row_mut(slot).persistent = true;
+        state
+            .hostile
+            .battle
+            .formation
+            .add_regiment(
+                formation::RegimentSpec {
+                    id: id.0 as u32,
+                    faction: 1,
+                    origin: pose(goal),
+                    facing: [0.0, 1.0],
+                    files: 1,
+                    frontage: 1.0,
+                    order,
+                },
+                &[id],
+            )
+            .unwrap();
+        slot
+    };
+    let actor = add(frames[0].pos, frames[0].goal, order);
+    let neighbours = frames[0]
+        .neighbours
+        .map(|pos| add(pos, pos, formation::Order::Hold));
+    state.hostile.battle.running = true;
+    frames.map(|frame| {
+        // Replay each recorded pre-step pose and goal; record what the same
+        // battle tick and entity physics publish, not the intended velocity.
+        state.entities.set_pos(actor, pose(frame.pos));
+        state.entities.set_vel(actor, [0.0; 3]);
+        state.entities.set_ground(actor, true);
+        let regiments = &mut state.hostile.battle.formation.regiments;
+        regiments[0].spec.origin = pose(frame.goal);
+        for ((slot, pos), regiment) in neighbours
+            .into_iter()
+            .zip(frame.neighbours)
+            .zip(&mut regiments[1..])
+        {
+            state.entities.set_pos(slot, pose(pos));
+            state.entities.set_vel(slot, [0.0; 3]);
+            state.entities.set_ground(slot, true);
+            regiment.spec.origin = pose(pos);
+        }
+        crate::tick::run_tick(state, &[]);
+        let [x, _, z] = state.entities.pos(actor);
+        [x - frame.pos[0], z - frame.pos[1]]
+    })
+}
+
+#[test]
+fn foot_witness_stationary_goal_moves_along_drop_instead_of_reversing() {
+    let mut state = fixture();
+    // Seed 935 actor 852, ticks 2514/2515: same refused diagonal drop
+    // probe at both positions; the east edge remains walkable. Translate
+    // the poses and refused column together onto the flat test world.
+    for y in 61..64 {
+        state.world.set_block(8, y, 8, state.registry.states.air);
+    }
+    let goal = [10.0, 9.5];
+    let steps = replay_foot_witness(
+        &mut state,
+        formation::Order::Hold,
+        [
+            FootFrame {
+                pos: [7.892_358_772, 7.283_448_881],
+                goal,
+                neighbours: [],
+            },
+            FootFrame {
+                pos: [7.836_497_336, 7.339_310_317],
+                goal,
+                neighbours: [],
+            },
+        ],
+    );
+    eprintln!("actor 852 signed X/Z displacement: {steps:?}");
+    assert!(
+        steps.iter().all(|[dx, dz]| *dx > 0.03 && *dx > dz.abs()),
+        "must advance along the open edge at both poses: {steps:?}"
+    );
+}
+
+#[test]
+fn foot_witness_moving_goal_fits_crowd_without_leaving_terrain_course() {
+    let mut state = fixture();
+    // Seed 935 actor 116, ticks 2964/2965: a moving goal beyond the
+    // corner, with a west detour and two adjacent bodies squeezing it.
+    let stone = state.registry.states.stone;
+    for (x, z) in [(9, 7), (8, 8), (9, 8)] {
+        for y in 64..67 {
+            state.world.set_block(x, y, z, stone);
+        }
+    }
+    let steps = replay_foot_witness(
+        &mut state,
+        formation::Order::Advance,
+        [
+            FootFrame {
+                pos: [8.349_146_095, 7.658_324_339],
+                goal: [9.4, 11.388],
+                neighbours: [[7.7, 7.724_255_077], [7.982_063_243, 7.121_876_752]],
+            },
+            FootFrame {
+                pos: [8.351_060_675, 7.689_474_745],
+                goal: [9.4, 11.454],
+                neighbours: [[7.7, 7.724_255_077], [7.982_063_338, 7.121_888_727]],
+            },
+        ],
+    );
+    eprintln!("actor 116 signed X/Z displacement: {steps:?}");
+    assert!(
+        steps.iter().all(|[dx, dz]| *dx < -1e-6 && -*dx > dz.abs()),
+        "must use the available west gap rather than reverse north/south: {steps:?}"
+    );
+}
+
 #[test]
 fn native_cached_facts_invalidate_no_ai_between_ticks() {
     let (mut state, rider, _) = native_cache_fixture();
