@@ -1,0 +1,10 @@
+[[bug]]
+id = "HARNESS-AUTOCRAFT-EXTERNAL-ARTIFACT-ROOT"
+title = "Autocraft QA refuses an artifact directory outside the checkout before launching the server"
+area = "harness"
+severity = "minor"
+status = "open"
+repro = "command"
+failing_first = "reported"
+source = "On d54bf8bb1af5, both diagnostic invocations stopped before server startup with ValueError: artifact/world is not in the subpath of the checkout. Evidence: receipts/MainAutocraftFeatureD54/reversal-final.log:25-27 and candidate-final.log:23-25. tools/harness/backends/autocraft_qa.py:215 tries to make the external artifact world relative to the checkout while rendering world_dir. Neither failed invocation is an autocraft behavioral control."
+repro_check = "Run autocraft-qa with the normal pinned server and native client but set KRASNOKAMEN_VALIDATION_ROOT to a fresh directory outside the checkout. The gate should write its configuration and start the server with world_dir resolving inside that run's artifact directory, not abort in config rendering."
