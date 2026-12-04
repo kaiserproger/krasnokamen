@@ -85,6 +85,121 @@ fn stalled_journal_receiver_applies_backpressure_and_drains_fifo_body() {
     assert!(work_tx.send(JournalWork::Shutdown).is_err());
 }
 
+#[test]
+fn shutdown_drains_idle_wal_backlog_with_bounded_file_syncs() {
+    bounded(
+        "shutdown_drains_idle_wal_backlog_with_bounded_file_syncs",
+        shutdown_drains_idle_wal_backlog_with_bounded_file_syncs_body,
+    );
+}
+
+fn shutdown_drains_idle_wal_backlog_with_bounded_file_syncs_body() {
+    use crate::commands::GameMode;
+    use crate::dimensions::Dimension::{End, Nether, Overworld};
+    use crate::native_checkpoint::tests::{fixture_store, read_manifest};
+
+    for checkpoint_covered in [true, false] {
+        let root = tempfile::tempdir().unwrap();
+        let config = CoreConfig::new(root.path().to_owned(), 42);
+        let store = fixture_store(&config).unwrap();
+        let mut state = recover_dimension_state(&config, Overworld).unwrap();
+        for dimension in [Nether, End] {
+            state.other_dimensions.insert(
+                dimension,
+                Box::new(recover_dimension_state(&config, dimension).unwrap()),
+            );
+        }
+        let manifest = read_manifest(&config).unwrap();
+        let start = manifest.tick;
+        let last = start + 12;
+        let (work_tx, work_rx) = journal_work_channel();
+        let budget = JournalBudget::new(JOURNAL_QUEUE_BYTES);
+        for tick in start + 1..=last {
+            let mut entries = vec![
+                JournalEntry::Dimension {
+                    dimension: Nether,
+                    entries: Vec::new(),
+                },
+                JournalEntry::Dimension {
+                    dimension: End,
+                    entries: Vec::new(),
+                },
+            ];
+            if let Some(value) = match tick - start {
+                4 => Some(GameMode::Creative),
+                8 => Some(GameMode::Adventure),
+                _ => None,
+            } {
+                state.default_game_mode = value;
+                entries.push(JournalEntry::DefaultGameMode { value });
+            }
+            send_append(&work_tx, &budget, tick, entries, None).unwrap();
+        }
+        budget.close();
+        // The writer has not started: all twelve work items are pending.
+        // Withhold the final tick in the second case so the actual gate
+        // refuses the checkpoint and restart must read the grouped WAL.
+        state.tick = last + u64::from(!checkpoint_covered);
+        let (checkpoint_tx, checkpoint_rx) = std::sync::mpsc::channel();
+        let checkpoint_tick = state.tick;
+        assert!(start_checkpoint(
+            &mut state,
+            &work_tx,
+            &checkpoint_tx,
+            checkpoint_tick,
+        ));
+        work_tx.send(JournalWork::Shutdown).unwrap();
+
+        let (frames_tx, frames_rx) = std::sync::mpsc::channel();
+        let wal = root.path().join("journal");
+        journal::CHECKPOINT_STAGE_OBSERVERS.lock().push((
+            root.path().to_owned(),
+            Box::new(move |stage| {
+                if matches!(stage, "wal_gated" | "gate_refused") {
+                    frames_tx
+                        .send(crate::journal::read_complete_batches_after_test(
+                            &wal, start,
+                        ))
+                        .unwrap();
+                }
+            }),
+        ));
+        journal::journal_loop(
+            root.path(),
+            store,
+            work_rx,
+            JournalWriter::open_test(root.path(), 5).unwrap(),
+            &budget,
+            manifest,
+            state.plugins.clone(),
+        );
+        journal::CHECKPOINT_STAGE_OBSERVERS
+            .lock()
+            .retain(|(path, _)| path != root.path());
+        drop(state);
+
+        let frames = frames_rx.try_recv().unwrap().unwrap();
+        assert!(
+            frames.len() <= 7,
+            "final checkpoint gate waited behind {} serialized WAL file syncs for 12 queued ticks; expected at most 7",
+            frames.len(),
+        );
+        assert_eq!(frames.first().map(|batch| batch.0), Some(start + 1));
+        assert_eq!(frames.last().map(|batch| batch.1), Some(last));
+        assert_eq!(
+            checkpoint_rx.try_recv().unwrap().is_some(),
+            checkpoint_covered,
+        );
+        assert_eq!(
+            read_manifest(&config).unwrap().tick,
+            if checkpoint_covered { last } else { start },
+        );
+        let restored = recover_dimension_state(&config, Overworld).unwrap();
+        assert_eq!(restored.tick, last);
+        assert_eq!(restored.default_game_mode, GameMode::Adventure);
+    }
+}
+
 fn block_batch(len: usize) -> Vec<JournalEntry> {
     (0..len)
         .map(|index| JournalEntry::Block {

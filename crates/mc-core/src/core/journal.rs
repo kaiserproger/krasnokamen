@@ -753,6 +753,54 @@ impl Drop for BaselineWake {
 /// the item bound only, i.e. tens of KiB.
 pub(super) const JOURNAL_HOLD_LIMIT: usize = 1024;
 
+/// Drain adjacent idle ticks into the current frame. Each empty dimension
+/// envelope carries no post-image, so replay only needs the covered interval.
+/// Stop at the first different item: checkpoints, generated baselines, backup
+/// fences, and non-idle or acknowledged appends all keep their FIFO position.
+fn extend_idle_append(
+    work_rx: &std::sync::mpsc::Receiver<JournalWork>,
+    pending: &mut std::collections::VecDeque<JournalWork>,
+    entries: &[JournalEntry],
+    mut last: u64,
+    mut reserved: usize,
+    limit: u64,
+) -> (u64, usize) {
+    for _ in 1..limit {
+        let Some(work) = pending.pop_front().or_else(|| work_rx.try_recv().ok()) else {
+            break;
+        };
+        match &work {
+            JournalWork::Append {
+                tick_lo,
+                tick_hi,
+                entries: next,
+                plugin_ack: None,
+                reserved: bytes,
+            } if tick_lo == tick_hi
+                && last.checked_add(1) == Some(*tick_lo)
+                && entries.len() == next.len()
+                && entries.iter().zip(next).all(|(a, b)| {
+                    matches!(
+                        (a, b),
+                        (
+                            JournalEntry::Dimension { dimension: a, .. },
+                            JournalEntry::Dimension { dimension: b, entries },
+                        ) if a == b && entries.is_empty()
+                    )
+                }) =>
+            {
+                last = *tick_hi;
+                reserved += bytes;
+            }
+            _ => {
+                pending.push_front(work);
+                break;
+            }
+        }
+    }
+    (last, reserved)
+}
+
 /// Journal thread: owns WAL appends and their fsyncs, and gates each
 /// checkpoint's WAL coverage. Checkpoint jobs arrive FIFO behind the appends of
 /// every tick they cover, so the gate only has to confirm coverage (see
@@ -835,11 +883,30 @@ pub(super) fn journal_loop(
             match work {
                 JournalWork::Append {
                     tick_lo,
-                    tick_hi,
+                    mut tick_hi,
                     entries,
                     plugin_ack,
-                    reserved,
+                    mut reserved,
                 } => {
+                    // During shutdown no producer can refill the slots we
+                    // take here, so grouping cannot grow the crash-loss tail.
+                    // Never wait to fill a group or move the directory fsync.
+                    if budget.is_closed()
+                        && tick_lo == tick_hi
+                        && plugin_ack.is_none()
+                        && entries.iter().all(|entry| {
+                            matches!(entry, JournalEntry::Dimension { entries, .. } if entries.is_empty())
+                        })
+                    {
+                        (tick_hi, reserved) = extend_idle_append(
+                            &work_rx,
+                            &mut pending,
+                            &entries,
+                            tick_hi,
+                            reserved,
+                            writer.ticks_until_flush(),
+                        );
+                    }
                     if let Err(error) = writer.append(tick_lo, tick_hi, &entries) {
                         tracing::error!(tick_lo, tick_hi, error = %stop::Chain(&error), "journal append failed; world halting (fail closed)");
                         return;

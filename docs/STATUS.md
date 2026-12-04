@@ -350,7 +350,7 @@ Unconfirmed risks, each with the check that would settle it:
   Defender on, world in an indexed or OneDrive folder.
 - A power cut may leave recent journal batches missing. Each batch file is
   fsynced before rename; on Unix the directory is fsynced every
-  `journal_fsync_every_batches` appends (default 10) and before a checkpoint; on
+  `journal_fsync_every_batches` covered ticks (default 10) and before a checkpoint; on
   other platforms directory fsync is a no-op. Whether missing directory entries
   can leave a gap that blocks recovery is unverified; do not assume only a
   trailing suffix is lost. Check: power-cut tests on ext4, XFS and Windows.

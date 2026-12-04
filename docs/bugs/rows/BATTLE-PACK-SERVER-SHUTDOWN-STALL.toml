@@ -1,13 +1,29 @@
 [[bug]]
 id = "BATTLE-PACK-SERVER-SHUTDOWN-STALL"
 title = "Battle server shutdown can exceed the 60-second graceful window"
-area = "storage"
+area = "gameplay"
 severity = "major"
 status = "open"
 source = "The a7b5 registered pack-timeout run 20261203T225339-owner-battle-pack-timeout-t8ao_gih entered Play after the held canonical GET, then logged tick-owner and edge-pump shutdown at 22:55:22 but no journal-owner stop; after about 60 seconds it logged SIGTERM and the harness recorded exit -9. Three later quiet runs on 8d7ddee logged journal-owner stop, checkpoint commit and native-writer stop."
 repro = "client"
 regression = [
+  "cargo:mc-core:core::journal_backpressure_tests::shutdown_drains_idle_wal_backlog_with_bounded_file_syncs",
   "harness:scene-shot:owner-battle-pack-timeout",
 ]
 failing_first = "reported"
-repro_check = "Keep the original failed receipt under receipts/BattleOwnerAcceptanceLive/final-registered/20261203T225339-owner-battle-pack-timeout-t8ao_gih visible. Quiet 8d7ddee comparisons are 20261204T012105-owner-battle-pack-timeout-l9u859ma, 20261204T012130-owner-battle-pack-timeout-a8x_5aby and 20261204T012156-owner-battle-pack-timeout-_m1g52fp. A bounded loaded repeat of the original a7b5 pin, receipts/PackShutdownStall/loaded-a7b5, entered Play and stopped cleanly: tick-owner stop at 02:25:49.772, journal-owner stop at 02:26:17.625, checkpoint commit at 02:26:18.976 and native-writer stop at 02:26:19.434. The runner used 12 concurrent nice CPU workers; load average was 25.81 at start and 20.12 at end, while sampled CPU PSI was low. It did not reproduce the 60-second failure. Independently, receipts/Battle8d7Breaker/intact-cavalry/intact/server.log on 8d7ddee records a 60-second shutdown timeout after an intact cavalry scenario: tick-owner and edge-pump stopped at 02:35:03, then journal-owner stopped at 02:36:03.461 only after SIGTERM, with no checkpoint commit or native-writer stop in the log. The repeat receipts/Battle8d7Breaker/intact-cavalry-confirm/result.json passed and its intact server log shows all shutdown stages. In the original pack failure no journal-owner stop was logged even after SIGTERM; in both cases the last logged stage before timeout was the edge pump. Neither pack negotiation nor a common root cause is established. The journal-owner stop follows queued work, final journal flush and native shutdown handoff; logs cannot distinguish the delayed operation or establish host starvation versus a product defect. Keep the row open and investigate both battle shutdown paths."
+proving_assertions = { "cargo:mc-core:core::journal_backpressure_tests::shutdown_drains_idle_wal_backlog_with_bounded_file_syncs" = "crates/mc-core/src/core_journal_backpressure_tests.rs:182" }
+repro_check = """
+Original failed client run: receipts/BattleOwnerAcceptanceLive/final-registered/20261203T225339-owner-battle-pack-timeout-t8ao_gih. \
+Independent failure: receipts/Battle8d7Breaker/intact-cavalry/intact. \
+In both retained worlds, 128 WAL ticks remained unpublished when the tick owner logged its stop. \
+The pack run published 44 more frames, each with only empty dimension envelopes, over 58.298 s, then left tick 2456 unpublished in a temporary frame. \
+The intact run published all 128 pending frames, 43 idle, with the final rename 59.862 s after tick-owner stop and the journal-owner stop logged after SIGTERM. \
+The retained file write-to-rename intervals account for 53.620 s and 56.516 s respectively, before final checkpoint commit. \
+The appender serially syncs each temporary file before rename, and the checkpoint WAL gate and shutdown sit behind that tail in the same FIFO. \
+These artifacts do not identify which underlying I/O wait made each file sync slow. \
+Evidence: receipts/ShutdownRootCause/wal-receipt-evidence.log. \
+A loaded a7b5 comparison at receipts/PackShutdownStall/loaded-a7b5 reached journal-owner stop 27.853 s after tick-owner stop, then committed the checkpoint and stopped the native writer. \
+Three quiet 8d7ddee pack runs (20261204T012105-owner-battle-pack-timeout-l9u859ma, 20261204T012130-owner-battle-pack-timeout-a8x_5aby, 20261204T012156-owner-battle-pack-timeout-_m1g52fp), the intact repeat at receipts/Battle8d7Breaker/intact-cavalry-confirm/result.json, and the 10.178 s shutdown during negotiation at receipts/PackLifecycleCoverage/shutdown/shutdown-in-negotiation/evidence.json finished cleanly. \
+The scaled pre-fix journal queue reaches the final checkpoint gate only after 12 file syncs for 12 ticks (receipts/ShutdownRootCause/red.log). \
+Keep the row open until the original live gate passes on the integrated candidate; the deterministic journal control does not replace that receipt.\
+"""

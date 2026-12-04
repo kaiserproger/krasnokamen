@@ -229,13 +229,7 @@ pub(super) fn tick_loop(mut state: TickState, mut channels: TickChannels) {
                 }
             }
             if channels.shutdown_rx.try_recv().is_ok() {
-                start_checkpoint(
-                    &mut state,
-                    &channels.work_tx,
-                    &checkpoint_done_tx,
-                    pause_tick,
-                );
-                send_shutdown(&mut state, &channels.work_tx);
+                send_shutdown(&mut state, &channels, &checkpoint_done_tx, pause_tick);
                 break;
             }
             next_tick += TICK_PERIOD;
@@ -244,13 +238,7 @@ pub(super) fn tick_loop(mut state: TickState, mut channels: TickChannels) {
                 next_tick = now + TICK_PERIOD;
             }
             if channels.shutdown_rx.recv_timeout(next_tick - now).is_ok() {
-                start_checkpoint(
-                    &mut state,
-                    &channels.work_tx,
-                    &checkpoint_done_tx,
-                    pause_tick,
-                );
-                send_shutdown(&mut state, &channels.work_tx);
+                send_shutdown(&mut state, &channels, &checkpoint_done_tx, pause_tick);
                 break;
             }
             continue;
@@ -532,8 +520,7 @@ pub(super) fn tick_loop(mut state: TickState, mut channels: TickChannels) {
         // it on the journal thread) and exit.
         if channels.shutdown_rx.try_recv().is_ok() {
             crate::battle::halt_exposure(&mut state);
-            start_checkpoint(&mut state, &channels.work_tx, &checkpoint_done_tx, out_tick);
-            send_shutdown(&mut state, &channels.work_tx);
+            send_shutdown(&mut state, &channels, &checkpoint_done_tx, out_tick);
             tick_times.owner_post_us = owner_post_start.elapsed().as_micros() as u64;
             tick_times.wall_us = wall_start.elapsed().as_micros().min(u128::from(u64::MAX)) as u64;
             #[cfg(unix)]
@@ -604,20 +591,13 @@ pub(super) fn tick_loop(mut state: TickState, mut channels: TickChannels) {
         if next_tick > now {
             if state.build_queries.is_none() {
                 if channels.shutdown_rx.recv_timeout(next_tick - now).is_ok() {
-                    start_checkpoint(&mut state, &channels.work_tx, &checkpoint_done_tx, out_tick);
-                    send_shutdown(&mut state, &channels.work_tx);
+                    send_shutdown(&mut state, &channels, &checkpoint_done_tx, out_tick);
                     break;
                 }
             } else {
                 loop {
                     if channels.shutdown_rx.try_recv().is_ok() {
-                        start_checkpoint(
-                            &mut state,
-                            &channels.work_tx,
-                            &checkpoint_done_tx,
-                            out_tick,
-                        );
-                        send_shutdown(&mut state, &channels.work_tx);
+                        send_shutdown(&mut state, &channels, &checkpoint_done_tx, out_tick);
                         break 'ticks;
                     }
                     // Retire FIFO metadata fences without simulating another
@@ -646,8 +626,7 @@ pub(super) fn tick_loop(mut state: TickState, mut channels: TickChannels) {
             // shutdown once so a queued stop never stalls behind load.
             next_tick = now;
             if channels.shutdown_rx.try_recv().is_ok() {
-                start_checkpoint(&mut state, &channels.work_tx, &checkpoint_done_tx, out_tick);
-                send_shutdown(&mut state, &channels.work_tx);
+                send_shutdown(&mut state, &channels, &checkpoint_done_tx, out_tick);
                 break;
             }
         }
@@ -701,11 +680,16 @@ pub(super) fn send_tick_journal(
     Ok(generated_time)
 }
 
-/// Hand the remaining generated baselines to the journal thread, then stop it.
-pub(super) fn send_shutdown(
+/// Stop producing WAL, then queue the final checkpoint and journal shutdown in FIFO order.
+fn send_shutdown(
     state: &mut TickState,
-    work_tx: &std::sync::mpsc::SyncSender<JournalWork>,
+    channels: &TickChannels,
+    checkpoint_done_tx: &std::sync::mpsc::Sender<CheckpointAck>,
+    tick: u64,
 ) {
+    channels.journal_budget.close();
+    let work_tx = &channels.work_tx;
+    start_checkpoint(state, work_tx, checkpoint_done_tx, tick);
     tracing::info!(
         tick = state.tick,
         cause = "shutdown requested",

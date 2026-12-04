@@ -594,14 +594,14 @@ pub fn fsync_dir(path: &Path) -> std::io::Result<()> {
 }
 
 /// Append batches to the journal on the journal thread. Every batch file is
-/// fsynced when written; the directory every `fsync_every` appends (call
+/// fsynced when written; the directory every `fsync_every` covered ticks (call
 /// [`JournalWriter::flush`] to force).
 pub struct JournalWriter {
     dir: PathBuf,
     /// Store and palette every batch of this writer is bound to.
     identity: WalIdentity,
-    pending_fsync: u32,
-    fsync_every: u32,
+    pending_ticks: u64,
+    fsync_every: u64,
     /// Ticks `lo..=hi` appended contiguously since open: the WAL gate
     /// checks coverage here instead of re-reading batch files.
     appended: Option<(u64, u64)>,
@@ -750,8 +750,8 @@ impl JournalWriter {
         Ok(Self {
             dir,
             identity,
-            pending_fsync: 0,
-            fsync_every: fsync_every.max(1),
+            pending_ticks: 0,
+            fsync_every: u64::from(fsync_every.max(1)),
             appended: None,
             pre_open_verified: None,
             #[cfg(test)]
@@ -803,6 +803,12 @@ impl JournalWriter {
     #[must_use]
     pub fn identity(&self) -> WalIdentity {
         self.identity
+    }
+
+    /// The maximum span a queued idle batch may cover without postponing the
+    /// next directory fsync.
+    pub(crate) fn ticks_until_flush(&self) -> u64 {
+        self.fsync_every - self.pending_ticks
     }
 
     /// Write-ahead gate for checkpoint `through`: every tick in
@@ -980,8 +986,10 @@ impl JournalWriter {
         #[cfg(test)]
         wal_stage("published");
         self.appended = Some((self.appended.map_or(tick_lo, |(lo, _)| lo), tick_hi));
-        self.pending_fsync += 1;
-        if self.pending_fsync >= self.fsync_every {
+        self.pending_ticks = self
+            .pending_ticks
+            .saturating_add(tick_hi.saturating_sub(tick_lo).saturating_add(1));
+        if self.pending_ticks >= self.fsync_every {
             self.flush()?;
             #[cfg(test)]
             wal_stage("durable");
@@ -1013,7 +1021,7 @@ impl JournalWriter {
         WAL_DIR_FSYNCS.fetch_add(1, Ordering::Relaxed);
         #[cfg(test)]
         self.bind_pending_frames()?;
-        self.pending_fsync = 0;
+        self.pending_ticks = 0;
         Ok(())
     }
 
@@ -1672,7 +1680,7 @@ static PRUNE_RETAINED_BYTES: AtomicU64 = AtomicU64::new(0);
 pub struct JournalWriteStats {
     /// Bytes of published batch frames written since start (header + payload).
     pub append_bytes_total: u64,
-    /// Bytes of the batch frame written last: the WAL's per-tick size at the current batch size.
+    /// Bytes of the last batch frame, which can cover multiple idle ticks.
     pub batch_bytes_last: u64,
     /// `sync_all` calls on unpublished batch files.
     pub file_fsyncs_total: u64,

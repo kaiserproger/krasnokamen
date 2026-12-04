@@ -40,7 +40,7 @@ pub struct CoreConfig {
     /// The hard cap bounds bytes; this bounds time, which is what a
     /// wedged-but-alive edge pump produces.
     pub outbox_stall_ms: u64,
-    /// Journal fsync cadence: fsync after this many appended batches.
+    /// Journal directory fsync cadence in covered ticks, not physical frames.
     pub journal_fsync_every_batches: u32,
     /// Checkpoint capture cadence; successful commits prune the covered journal.
     pub checkpoint_every_ticks: u64,

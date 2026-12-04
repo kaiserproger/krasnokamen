@@ -18,6 +18,7 @@
 //! the baseline commit waits (held `Append`s keep the reservations they were
 //! admitted with), not by this budget.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex};
 
 use crate::journal::{EntityAppearanceImage, EntityDataValueImage, EntityStateImage, JournalEntry};
@@ -701,21 +702,16 @@ fn entry_heap(entry: &JournalEntry) -> usize {
     }
 }
 
-#[derive(Debug)]
-struct State {
-    in_flight: usize,
-    closed: bool,
-}
-
 /// Shared between the tick thread (reserve) and the journal thread (release).
 #[derive(Debug)]
 pub(crate) struct JournalBudget {
     cap: usize,
-    state: Mutex<State>,
+    in_flight: Mutex<usize>,
+    closed: AtomicBool,
     freed: Condvar,
 }
 
-/// The journal thread is gone: nothing will ever release the budget.
+/// The tick owner can no longer admit WAL batches: shutdown or journal exit.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Closed;
 
@@ -723,59 +719,64 @@ impl JournalBudget {
     pub(crate) fn new(cap: usize) -> Self {
         Self {
             cap,
-            state: Mutex::new(State {
-                in_flight: 0,
-                closed: false,
-            }),
+            in_flight: Mutex::new(0),
+            closed: AtomicBool::new(false),
             freed: Condvar::new(),
         }
     }
 
-    fn admits(&self, state: &State, bytes: usize) -> bool {
+    fn admits(&self, in_flight: usize, bytes: usize) -> bool {
         // A batch larger than the whole budget still goes through alone;
         // otherwise it could never be admitted.
-        state.in_flight == 0 || state.in_flight.saturating_add(bytes) <= self.cap
+        in_flight == 0 || in_flight.saturating_add(bytes) <= self.cap
     }
 
     /// Reserve `bytes`, blocking while the budget is full. Fails only after
     /// [`Self::close`].
     pub(crate) fn reserve(&self, bytes: usize) -> Result<(), Closed> {
-        let mut state = self.state.lock().expect("journal budget");
-        while !state.closed && !self.admits(&state, bytes) {
-            state = self.freed.wait(state).expect("journal budget");
+        let mut in_flight = self.in_flight.lock().expect("journal budget");
+        while !self.is_closed() && !self.admits(*in_flight, bytes) {
+            in_flight = self.freed.wait(in_flight).expect("journal budget");
         }
-        if state.closed {
+        if self.is_closed() {
             return Err(Closed);
         }
-        state.in_flight += bytes;
+        *in_flight += bytes;
         Ok(())
     }
 
     /// Non-blocking [`Self::reserve`]; `Ok(false)` while the budget is full.
     #[cfg(test)]
     pub(crate) fn try_reserve(&self, bytes: usize) -> Result<bool, Closed> {
-        let mut state = self.state.lock().expect("journal budget");
-        if state.closed {
+        let mut in_flight = self.in_flight.lock().expect("journal budget");
+        if self.is_closed() {
             return Err(Closed);
         }
-        if !self.admits(&state, bytes) {
+        if !self.admits(*in_flight, bytes) {
             return Ok(false);
         }
-        state.in_flight += bytes;
+        *in_flight += bytes;
         Ok(true)
     }
 
     /// Return `bytes` once `append` returned (the WAL writer accepted the
     /// batch; its fsync may still be pending).
     pub(crate) fn release(&self, bytes: usize) {
-        let mut state = self.state.lock().expect("journal budget");
-        state.in_flight = state.in_flight.saturating_sub(bytes);
+        let mut in_flight = self.in_flight.lock().expect("journal budget");
+        *in_flight = in_flight.saturating_sub(bytes);
         self.freed.notify_all();
     }
 
-    /// Wake and fail every blocked and future reserver (journal thread exit).
+    pub(crate) fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::Acquire)
+    }
+
+    /// Close append admission before the final checkpoint, or wake and
+    /// fail blocked and future reservers on journal exit.
     pub(crate) fn close(&self) {
-        self.state.lock().expect("journal budget").closed = true;
+        // Serialize the transition with the condvar's predicate.
+        let _in_flight = self.in_flight.lock().expect("journal budget");
+        self.closed.store(true, Ordering::Release);
         self.freed.notify_all();
     }
 }

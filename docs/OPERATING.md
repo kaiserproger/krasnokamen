@@ -210,7 +210,7 @@ enable_command_block = false     # command-block execution gate
 # whitelist = true               # initial enforcement, see access control
 [data]
 # backup_dir = "/srv/krasnokamen/backups"   # console `backup` destination
-# journal_fsync_every_batches = 10  # 1..=1200 published batches between
+# journal_fsync_every_batches = 10  # 1..=1200 published ticks between
 #                                    # directory fsyncs; power loss can drop
 #                                    # up to this many (see "What a crash can lose")
 # outbox_queue_bytes = 268435456  # tick→edge reliable backlog cap (256 MiB)
@@ -1040,10 +1040,11 @@ behind the one the journal thread is handling, plus up to 1024 batches the owner
 holds while a generated baseline waits behind an in-flight checkpoint commit
 (1152 items in all, about 57.6 s at 20 TPS for payload-free batches; payload bytes stay under 256 MiB
 of estimated payload). Any crash, SIGKILL included, can lose every batch not yet
-published: the queued and held ones, and the current one if its rename has not
-happened, so an empty queue does not close this window. Second, the journal directory is
-fsynced only every `journal_fsync_every_batches` published batches (10 by
-default), so a host power loss can also drop up to that many published batches.
+published: the queued and held ones, and any ticks in the frame currently
+being written. On clean stop, consecutive queued idle ticks can share a
+frame; no new ticks are admitted during this drain. Second, the journal
+directory is fsynced every `journal_fsync_every_batches` covered ticks (10
+by default), so power loss can also drop up to that many published ticks.
 A clean stop flushes both.
 
 Convert only stopped worlds; the destination must not exist, the source is left

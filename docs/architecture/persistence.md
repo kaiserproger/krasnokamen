@@ -34,7 +34,7 @@ procedures). A batch at or below a published checkpoint is never replayed, so no
 journal file has to be removed or moved. The writer writes
 `batch-<lo>-<hi>.bin.tmp`, fsyncs that file, renames it to publish the batch, and
 fsyncs the journal directory once per `CoreConfig.journal_fsync_every_batches`
-published batches (default 10, `[data] journal_fsync_every_batches`); a
+covered ticks (default 10, `[data] journal_fsync_every_batches`); a
 checkpoint gate and shutdown flush it sooner. Until that directory fsync a host
 power loss can drop the published names; the process-crash window is separate
 — see [the acknowledgement window](#write-errors-and-publication-order). Readers ignore
@@ -44,6 +44,8 @@ guarantees no other writer owns one, pruning never sweeps them because a live
 append writes its temporary file on another thread, and a leftover the sweep
 cannot remove is warned about with its path and reason rather than silently
 kept.
+On clean shutdown, consecutive queued idle ticks can share a frame without
+crossing a checkpoint or changing the directory fsync cadence.
 Entries cover changed state, not a complete copy every tick. A battle image
 journals only its changed parts after its first full record in the tail
 ([battle decision history](#battle-decision-history)). Player state and
@@ -212,7 +214,7 @@ another recovery.
   for payload-free batches; payload bytes stay under 256 MiB of post-images), and the
   batch being written if its rename has not happened, so an empty queue does not
   close it. A host power loss can also
-  drop up to `journal_fsync_every_batches` published batches whose names the
+  drop up to `journal_fsync_every_batches` published ticks whose names the
   directory fsync has not yet made durable, and a lost name before later ones
   leaves a hole in the tail. Setting the cadence to 1 closes only this second
   window.
