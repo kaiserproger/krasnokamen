@@ -1114,13 +1114,36 @@ def building_blocks(probe: ProbeSteps, lines: list[str], server: Any,
                 "max_x": hi[0], "max_y": hi[1], "max_z": hi[2],
             })
         relevant = [block for block in scan.get("blocks", [])
-                    if str(block.get("block_id", "")).endswith(("_bed", "_door", ":furnace", ":blast_furnace"))]
+                    if str(block.get("block_id", "")).endswith(("_bed", "_door", ":furnace", ":blast_furnace"))
+                    or (building["kind"] == "farmer" and block.get("block_id") == "minecraft:wheat")]
         evidence.append({"building": building, "blocks": relevant, "truncated": scan.get("truncated", False),
                          "solid": [block for block in scan.get("blocks", [])
                                    if block.get("is_air") is False and block.get("collision_empty") is False],
                          **coverage})
     return evidence
 
+
+def _first_farm_evidence(
+    blocks: list[dict[str, Any]], baseline: set[int],
+    projects: list[dict[str, Any]], blueprints: dict[str, dict[str, Any]],
+) -> dict[str, Any] | None:
+    for evidence in blocks:
+        building = evidence["building"]
+        if building["kind"] != "farmer" or building["level"] != 1:
+            continue
+        project = completed_project(building, baseline, projects, blueprints)
+        if project is None or project["blueprint"] != "farm":
+            continue
+        # Count only wheat in one legal placement of this exact authored Farm.
+        # These are the seed-consuming cells, not pre-existing crops nearby.
+        received = {(b["x"], b["y"], b["z"]) for b in evidence.get("blocks", [])
+                    if b["block_id"] == "minecraft:wheat"}
+        matches = (
+            [at for at, block, _, _ in placement["cells"] if block == "minecraft:wheat" and at in received]
+            for placement in village._blueprint_placements(building, blueprints["farm"], project["origin"])
+        )
+        return {"building": building, "project": project, "wheat": max(matches, key=len)}
+    return None
 
 
 def workstation_blocks(probe: ProbeSteps, chest: tuple[int, int, int]) -> list[dict[str, Any]]:
@@ -1548,6 +1571,7 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
         if isinstance(entity, dict) and entity.get("entity_type") == "minecraft:sheep"
     )
     baseline_buildings = {b["id"] for b in detail["certified_buildings_before_stock"]}
+    no_farm_at_claim = not any(b["kind"] == "farmer" for b in detail["certified_buildings_before_stock"])
     blueprints = {b["id"]: b for b in village._authored_blueprints()}
     projects: list[dict[str, Any]] = []
     detail["milestones"] = {}
@@ -1581,7 +1605,8 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
             project_shot.update(native_client.capture(probe.client, artifact, f"civilization-project-{advanced:06d}"))
 
         status = village._planner_status(
-            probe, detail, chest, read_container, capture_project, cover_storage=cover_storage)
+            probe, detail, chest, read_container, capture_project, cover_storage=cover_storage,
+            observe_first_farm=no_farm_at_claim)
         if "projects_error" in status or "storage_error" in status:
             raise RuntimeError(f"cannot establish planner or storage state: {status}")
         if not project_shot:
@@ -1663,19 +1688,26 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
         # observations the milestones read. A signal that is not observed yet stays None,
         # which the ledger never reads as red.
         revision = re.search(r"revision=(\d+)", " ".join(info_now))
+        buildings = village._listed_buildings(status["buildings_now"])
         detail.setdefault("row_signals", []).append({
             "index": advanced, "ticks": row["client_game_time"],
             "revision": int(revision[1]) if revision else None,
             "projects": status.get("projects") or [], "dialog": status.get("project_ui") or [],
-            # A sprint whose storage read the caller did not perform records no storage at all:
-            # `civ_row_signals` then treats those totals as unobserved, never as zero.
-            "storage": status.get("storage_now") or {}, "anchor": detail["settlement_anchor"],
+            "no_farm_at_claim": no_farm_at_claim,
+            "farm_certified": any(b["kind"] == "farmer" for b in buildings) if buildings else None,
+            "farm_seed_card": status.get("farm_seed_card"),
+            "authored_farm": _first_farm_evidence(blocks, baseline_buildings, projects, blueprints)
+            if no_farm_at_claim else None,
+            # None means no physical read; an observed empty bank is zero.
+            "storage": status.get("storage_now"), "anchor": detail["settlement_anchor"],
             "entities": entities.get("entities") or [],
             "population": current_population,
         })
         for signal, value in civ_row_signals.evaluate({"sprints": detail["row_signals"]}).items():
             if value is not None:
                 verdicts[signal] = value
+                if signal == "first_farm_gets_seeds_from_cleared_ground" and value is False:
+                    probe.check(signal, value)
         if current_population >= detail["baseline_population"] + 2 and "growth_observation" not in detail:
             detail["growth_observation"] = {
                 "sprint_ticks": advanced, "population": current_population, "info": info_now,

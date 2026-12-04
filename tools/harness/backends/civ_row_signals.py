@@ -1,8 +1,8 @@
 """One named real-client assertion per open civilization ledger row.
 
 `civilization-seed-qa` already records, once per sprint, the settlement's own dialogs and
-the client's received entities: the Construction status body, the storage totals, the
-building list and the resident census. Each function
+the client's received entities: Construction status and material cards, storage totals,
+the building list and the resident census. Each function
 here turns those records into the verdict a row registers as
 `harness:civilization-seed-qa:<signal name>`.
 
@@ -178,22 +178,43 @@ def lumberjack_delivers_logs_within_a_day(rows: list[dict[str, Any]]) -> bool | 
     return None
 
 
+_FIRST_FARM_SEEDS = 12
+_SEED_CARD = re.compile(r"(?m)^Wheat Seeds ×([1-9][0-9]*)\n(needs a farm|awaiting production)$")
+
+
 def first_farm_gets_seeds_from_cleared_ground(rows: list[dict[str, Any]]) -> bool | None:
-    """CIV-SEED24-FARM-SEEDS-NEED-A-FARM: the first Farm's 12 wheat seeds come from
-    clearing plants, never from a farm. Red: the Construction body names a Farm short of
-    `wheat seeds 0/` for a full day while storage holds no wheat seeds (the row's
-    'Wheat Seeds 0/12 — needs a farm' from the first sprint to the last)."""
-    if not rows:
-        return None
-    for run in _days(rows):
-        stalled = all(
-            "farm" in _waiting(row) and re.search(r"wheat seeds 0/", _waiting(row))
-            and _storage(row).get("minecraft:wheat_seeds", 0) == 0
-            for row in run)
-        if stalled:
-            return False
-    if any(_storage(row).get("minecraft:wheat_seeds", 0) > 0 for row in rows):
-        return True
+    """The first Farm's 12 seeds come from clearing plants, not from another farm."""
+    start = None
+    observed_card = False
+    seed_peak = 0
+    farm_seen = False
+    for row in rows:
+        tick = _ticks(row)
+        if tick is None or row.get("no_farm_at_claim") is not True:
+            start = None
+            continue
+        storage = row.get("storage")
+        seeds = storage.get("minecraft:wheat_seeds", 0) if isinstance(storage, dict) else None
+        farm_certified = row.get("farm_certified")
+        if not farm_seen and farm_certified is False and seeds is not None:
+            seed_peak = max(seed_peak, seeds)
+            card = _SEED_CARD.search(row.get("farm_seed_card") or "")
+            if card is not None and int(card[1]) <= _FIRST_FARM_SEEDS:
+                observed_card = True
+                if seeds == 0 and int(card[1]) == _FIRST_FARM_SEEDS and card[2] == "needs a farm":
+                    start = tick if start is None else start
+                    if tick - start >= DAY:
+                        return False
+                    continue
+        start = None
+        if farm_certified is True:
+            farm_seen = True
+            farm = row.get("authored_farm")
+            # A completed authored Farm plus 12 seeds in the bank before any Farm,
+            # or all 12 seed-consuming wheat cells received at the authored site.
+            if observed_card and farm and (seed_peak >= _FIRST_FARM_SEEDS
+                                           or len(farm["wheat"]) == _FIRST_FARM_SEEDS):
+                return True
     return None
 
 

@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from .backends import civ_row_signals
 from .backends import village_autonomy_qa as qa
 from .backends import probe_steps
 
@@ -330,6 +331,74 @@ class VillageAutonomyQaTests(unittest.TestCase):
             ("storage", 1, 3, 25, [1, 70, 2]),
         )
         probe.call.assert_any_call("minecraft_close_screen", {})
+
+    def test_pending_farm_uses_the_wheat_seed_material_card(self) -> None:
+        title = "waiting for materials"
+        catalogue = {"screen": {"class": qa.CONTAINER_CLASS},
+                     "container": {"slots": [{"slot": 0, "name": "Farm L1"}]}}
+        summary = "Active projects: 0/8\nPending orders: 1/8\nHead: Farm L1"
+
+        def projects(version, *items):
+            return {"screen": {"class": qa.CONTAINER_CLASS}, "container": {
+                "container_id": 7, "container_state_id": version,
+                "slots": [{"slot": 10, "name": summary},
+                          {"slot": 54, "item_id": "minecraft:wheat_seeds"}, *items],
+            }}
+
+        pending = "Farm L1 · not enough: minecraft:wheat_seeds x12"
+        status = construction_screen(orders=(pending,))
+        status["ui_nodes"].append({"id": "dialog/body/4", "label": "Missing:\nWheat Seeds ×12\n"})
+        status["screen"] = {"class": qa.DIALOG_CLASS, "title": "Status"}
+        card = status_view("Wheat Seeds ×12", "needs a farm")
+        card["screen"] = {"class": qa.DIALOG_CLASS, "title": title}
+        card["ui_nodes"].append({"id": "dialog/title", "label": title})
+        first = projects(1, {"slot": 27, "item_id": "minecraft:oak_log", "name": "Oak Log ×4"},
+                         {"slot": 50, "name": "Next page"})
+        wheat = {"slot": 31, "item_id": "minecraft:wheat_seeds", "name": "Wheat Seeds ×12"}
+
+        for outcome in ("card", "missing", "timeout"):
+            with self.subTest(outcome=outcome):
+                second = projects(2, wheat) if outcome != "missing" else projects(2)
+                probe = Mock()
+                screen = {}
+
+                def send(_probe, command):
+                    nonlocal screen
+                    if command == "settlement menu projects":
+                        screen = catalogue
+                    return {}
+
+                def act(tool, args):
+                    nonlocal screen
+                    if tool == "minecraft_click_container_slot":
+                        screen = {52: first, 10: status, 50: second,
+                                  31: card if outcome == "card" else {}}[args["slot"]]
+                    elif tool == "minecraft_close_screen":
+                        screen = {}
+
+                def wait(predicate, label, **_kwargs):
+                    if outcome == "timeout" and label == "farm_seed_material_card_open":
+                        self.assertFalse(predicate(screen))
+                        raise TimeoutError(label)
+                    self.assertTrue(predicate(screen), label)
+                    return screen
+
+                probe.call.side_effect = act
+                probe.wait.side_effect = wait
+                with patch.object(qa, "_send", side_effect=send), \
+                     patch.object(qa, "_settlement_stock", return_value={}):
+                    if outcome == "timeout":
+                        with self.assertRaisesRegex(TimeoutError, "farm_seed_material_card_open"):
+                            qa._planner_status(probe, {}, (1, 2, 3), Mock(), observe_first_farm=True)
+                    else:
+                        planner = qa._planner_status(probe, {}, (1, 2, 3), Mock(), observe_first_farm=True)
+                        row = {"dialog": planner["project_ui"], "farm_seed_card": planner["farm_seed_card"],
+                               "storage": planner["storage_now"], "no_farm_at_claim": True, "farm_certified": False}
+                        sprints = [{**row, "ticks": tick} for tick in (0, 12_000, 24_000)]
+                        verdict = civ_row_signals.evaluate({"sprints": sprints})
+                        self.assertIs(verdict["first_farm_gets_seeds_from_cleared_ground"],
+                                      False if outcome == "card" else None)
+                self.assertFalse(screen, "the planner read must leave the game view clear")
 
 
 class UpgradeSpeciesObservationTests(unittest.TestCase):

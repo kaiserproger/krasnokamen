@@ -56,12 +56,37 @@ class RowSignalTest(unittest.TestCase):
         self.assert_red_green("lumberjack_delivers_logs_within_a_day", red, green)
 
     def test_first_farm_gets_seeds_from_cleared_ground(self):
-        """CIV-SEED24-FARM-SEEDS-NEED-A-FARM: 'Wheat Seeds 0/12 — needs a farm', 0 seeds stored."""
-        waiting = ["Active projects: 0/8", "Waiting for materials",
-                   "Farm: Wheat Seeds 0/12 — needs a farm"]
-        red = [sprint(0, dialog=waiting), sprint(DAY // 2, dialog=waiting), sprint(DAY, dialog=waiting)]
-        green = [*red[:2], sprint(DAY, dialog=waiting, storage={"minecraft:wheat_seeds": 3})]
+        """The real card—not the Status summary—supplies the full-day Farm stall."""
+        waiting = ["Active projects: 0/8", "Pending orders: 1/8", "Head: Farm L1",
+                   "Pending #1: Farm L1 · not enough: minecraft:wheat_seeds x12"]
+        pending = {"no_farm_at_claim": True, "farm_certified": False, "dialog": waiting}
+        red = [{**sprint(tick), **pending, "farm_seed_card": "Wheat Seeds ×12\nneeds a farm"}
+               for tick in (0, DAY // 2, DAY)]
+        funded = {**sprint(DAY, storage={"minecraft:wheat_seeds": 12}), **pending}
+        completed = {**sprint(DAY + 300), **pending, "farm_certified": True,
+                     "authored_farm": {"wheat": []}}
+        green = [*red[:-1], funded, completed]
         self.assert_red_green("first_farm_gets_seeds_from_cleared_ground", red, green)
+        observe = signals.first_farm_gets_seeds_from_cleared_ground
+        self.assertIsNone(observe(green[:-1]), "funded, but still no resident-built Farm")
+        self.assertIsNone(observe([*green[:-2], {**funded, "storage": {"minecraft:wheat_seeds": 11}},
+                                   completed]), "11 seeds cannot pay the bill")
+        self.assertIsNone(observe([*green[:-2], {**completed, "storage": funded["storage"]}]),
+                          "stock after certification cannot fund the first Farm")
+        planted = {**completed, "authored_farm": {"wheat": [(x, 76, -215) for x in range(12)]}}
+        self.assertIs(observe([*red[:-1], planted]), True, "all 12 authored wheat cells paid the bill")
+        self.assertIsNone(observe([*red[:-1], {**red[-1], "storage": None}]))
+        self.assertIsNone(observe([{**row, "no_farm_at_claim": False} for row in green]),
+                          "an adopted farm can supply seeds")
+        for missing in (None, "Wheat Seeds ×12"):
+            with self.subTest(card=missing):
+                gap = {**red[1], "farm_seed_card": missing}
+                self.assertIsNone(observe([red[0], gap, red[2]]), "a missing node breaks the stall")
+                self.assertIsNone(observe([{**red[0], "farm_seed_card": missing}, funded, planted]),
+                                  "an unobserved shortage cannot turn green")
+        self.assertIsNone(observe([{"tick": 0, "seeds_shortage": {"body": red[0]["farm_seed_card"]}},
+                                   {"tick": DAY, "authored_farm": planted["authored_farm"]}]),
+                          "the focused diagnostic is not a canonical observation")
 
     def test_wool_reaches_a_wool_bill_without_a_shepherd(self):
         """CIVILIZATION-EMPLOYED-SHEARING: a wool bill at 0 with employed adults and no shepherd."""

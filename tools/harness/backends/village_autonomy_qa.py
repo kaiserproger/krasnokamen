@@ -213,6 +213,8 @@ CONTAINER_CLASS = "net.minecraft.client.gui.screens.inventory.ContainerScreen"
 # page's clock icon that opens the project status dialog).
 PROJECTS_STATUS_SLOT = 52
 CONSTRUCTION_STATUS_SLOT = 10
+CONSTRUCTION_NEXT_PAGE_SLOT = 50
+_FARM_ORDER_HEAD = "Head: Farm L1"
 
 
 # Since the D63 dialog set `ui_text::Projects` reads "Construction"/"Строительство" and the
@@ -242,13 +244,17 @@ def _is_project_page(state: dict[str, Any]) -> bool:
                  or any(_PROJECT_CARD.match(name) for name in names)))
 
 
-def _project_status(probe: ProbeSteps, capture: Callable[[], Any] | None = None) -> dict[str, Any]:
-    """Observe the project status dialog: Projects page, Status, project page, status icon."""
+def _open_project_page(probe: ProbeSteps) -> dict[str, Any]:
     _send(probe, "settlement menu projects")
     probe.wait(_is_catalogue_page, "projects_menu_open", timeout_seconds=30.0)
     probe.call("minecraft_click_container_slot", {
         "slot": PROJECTS_STATUS_SLOT, "button": "primary", "timeout_seconds": probe.remaining()})
-    probe.wait(_is_project_page, "project_status_page", timeout_seconds=30.0)
+    return probe.wait(_is_project_page, "project_status_page", timeout_seconds=30.0)
+
+
+def _project_status(probe: ProbeSteps, capture: Callable[[], Any] | None = None) -> dict[str, Any]:
+    """Observe the project Status dialog behind the Construction page's clock."""
+    _open_project_page(probe)
     probe.call("minecraft_click_container_slot", {
         "slot": CONSTRUCTION_STATUS_SLOT, "button": "primary", "timeout_seconds": probe.remaining()})
     state = probe.wait(
@@ -258,6 +264,39 @@ def _project_status(probe: ProbeSteps, capture: Callable[[], Any] | None = None)
         capture()
     probe.call("minecraft_close_screen", {})
     return state
+
+
+def _farm_seed_material_card(probe: ProbeSteps) -> str | None:
+    """Read the seed shortage's own detail dialog while Farm L1 is still pending first."""
+    page = _open_project_page(probe)
+    try:
+        while True:
+            slots = {row["slot"]: row for row in page["container"]["slots"]}
+            if _FARM_ORDER_HEAD not in slots[CONSTRUCTION_STATUS_SLOT]["name"].splitlines():
+                return None
+            seed = next((row for slot, row in slots.items() if 27 <= slot < 45
+                         and row.get("item_id") == "minecraft:wheat_seeds"), None)
+            if seed is not None:
+                break
+            if slots.get(CONSTRUCTION_NEXT_PAGE_SLOT, {}).get("name") != "Next page":
+                return None
+            container = page["container"]
+            version = container["container_id"], container["container_state_id"]
+            probe.call("minecraft_click_container_slot", {
+                "slot": CONSTRUCTION_NEXT_PAGE_SLOT, "button": "primary", "timeout_seconds": probe.remaining()})
+            page = probe.wait(
+                lambda state: _is_project_page(state) and version != (
+                    state["container"]["container_id"], state["container"]["container_state_id"]),
+                "farm_seed_next_material_page", timeout_seconds=30.0, record=False)
+        probe.call("minecraft_click_container_slot", {
+            "slot": seed["slot"], "button": "primary", "timeout_seconds": probe.remaining()})
+        card = probe.wait(
+            lambda state: (state.get("screen") or {}).get("class") == DIALOG_CLASS
+            and (_node(state, "dialog/title") or {}).get("label") == "waiting for materials",
+            "farm_seed_material_card_open", timeout_seconds=30.0, record=False)
+        return _dialog_body(card)
+    finally:
+        probe.call("minecraft_close_screen", {})
 
 
 def _wait_owner_order(
@@ -965,6 +1004,10 @@ def run(ctx: ProfileContext, *, owner_order: bool = False, civilization: bool = 
                 ctx.client_evidence["verdicts"][civilization_seed_qa.STORAGE_WORKSITE_REPLAY] = True
                 return {"scenario": probe.report}
             if civilization:
+                if focused is None:
+                    # The scenario and result.json must publish the same named verdicts,
+                    # even when a later step raises before the profile returns.
+                    detail["verdicts"] = ctx.client_evidence["verdicts"]
                 civilization_seed_qa.scenario(
                     probe, detail, artifact, server, server_log_path, read_container,
                     reply_log=reply_log, local_proxy=local_proxy, remote=focused == REMOTE_SCAN,
@@ -2528,7 +2571,7 @@ def _planner_status(
     probe: ProbeSteps, detail: dict[str, Any], chest_pos: tuple[int, int, int],
     read_container: Callable[[tuple[int, int, int]], dict[str, int]],
     capture: Callable[[], Any] | None = None,
-    *, cover_storage: _StorageCoverage | None = None,
+    *, cover_storage: _StorageCoverage | None = None, observe_first_farm: bool = False,
 ) -> dict[str, Any]:
     """Read what the autonomous planner is doing right now.
 
@@ -2583,6 +2626,9 @@ def _planner_status(
             if attempt == 2 and left is not None:
                 status["storage_error"] = (
                     f"{status['storage_error']} · screen stayed open: {left}")[:900]
+    if (observe_first_farm and "projects_error" not in status and "storage_error" not in status
+            and _FARM_ORDER_HEAD in _dialog_body(observed).splitlines()):
+        status["farm_seed_card"] = _farm_seed_material_card(probe)
     return status
 
 

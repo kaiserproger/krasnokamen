@@ -425,7 +425,7 @@ class CivilizationEvidenceTests(unittest.TestCase):
 
     def observe(self, sprint, error="completion event awaited", workstations=(),
                 read_container=None, wait=None, planner=None, *, server_log="server.log",
-                census=None, building_scan=None, console=None, member_counts=None):
+                census=None, building_scan=None, console=None, member_counts=None, game_time=None):
         """Drive scenario() through its snapshots until the expected error."""
         player = {"player": {"x": 1.0, "y": 70.0, "z": 1.0}}
         with patch("tools.harness.backends.probe_steps.time.monotonic", return_value=100.0):
@@ -461,7 +461,7 @@ class CivilizationEvidenceTests(unittest.TestCase):
              patch.object(qa.native_client, "capture", return_value={"path": "frame.png"}), \
              patch.object(qa.village, "_planner_status", side_effect=planner or empty_planner), \
              patch.object(qa.village, "_probe_ecology", return_value={}), \
-             patch.object(qa.village, "_gametime", return_value=0), \
+             patch.object(qa.village, "_gametime", return_value=0, side_effect=game_time), \
              patch.object(qa, "gated_census", side_effect=census or (
                  lambda _: {"entities": [], "truncated": False})), \
              patch.object(qa, "building_blocks", side_effect=building_scan or (lambda *_: [])), \
@@ -471,6 +471,36 @@ class CivilizationEvidenceTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, error):
                 qa.scenario(probe, detail, "artifact", Mock(), server_log, read_container or Mock())
         return detail
+
+    def test_canonical_farm_verdict_requires_a_full_day_from_the_material_card(self):
+        observed_game_tick = 1000
+        status = {
+            "buildings_now": ["Buildings: #1 storage level 1 [1, 70, 1]-[3, 73, 3]"],
+            "project_ui": [
+                {"id": "dialog/body/0", "label": "Active projects: 0/8\nPending orders: 1/8\nHead: Farm L1"},
+                {"id": "dialog/body/1", "label": "Pending #1: Farm L1 · not enough: minecraft:wheat_seeds x12"},
+                {"id": "dialog/body/2", "label": "Missing:\nWheat Seeds ×12\n"},
+            ],
+            "storage_now": {},
+        }
+
+        def sprint(_server, _log, ticks, _timeout):
+            nonlocal observed_game_tick
+            observed_game_tick += ticks
+
+        for card in (None, "Wheat Seeds ×12\nneeds a farm"):
+            with self.subTest(card=card):
+                observed_game_tick = 1000
+
+                def planner(_probe, _detail, _chest, _reader, capture, *, observe_first_farm=False, **_kwargs):
+                    capture()
+                    return {**status, "farm_seed_card": card} if observe_first_farm else status
+
+                failure = ("assertion failed: first_farm_gets_seeds_from_cleared_ground" if card else
+                           "sustained unchanged project status and buildings")
+                detail = self.observe(sprint, failure, planner=planner, game_time=lambda _: observed_game_tick)
+                self.assertIs(detail["verdicts"].get("first_farm_gets_seeds_from_cleared_ground"),
+                              False if card else None)
 
     def test_empty_status_with_a_new_remote_store_keeps_the_snapshot(self):
         # Final native observation at sprint 96000, 20261129T104856.

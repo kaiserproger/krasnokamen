@@ -124,14 +124,23 @@ class ShutdownOrder:
         stop = leg.result['clients']['horizon']['stop']
         owner.require(stop['graceful'], f'Horizon did not quit from Play: {stop}')
         leg.wait(r'Battle player offline: CamSpec\b', 0, 10)
-        leg.cmd('save-all flush', 'Saved the game', seconds=30)
         evidence = leg.result['wal_order'] = {'events': []}
 
         def record(kind, **values):
             evidence['events'].append({'event': kind, 'monotonic_ns': time.monotonic_ns(), **values})
 
+        leg.cmd('tick freeze', r'[Gg]ame is frozen')
+        mark = leg.console.mark()
+        leg.console.send('save-all flush')
+        frontier = int(leg.wait(rf'checkpoint committed{TICK_FIELD}(\d+)\b', mark, 30)[1])
+        leg.wait('Saved the game', mark, 30)
+        completed = self.witness.await_completed(0, timeout=0)
+        owner.require(frontier == completed,
+                      f'frozen checkpoint frontier {frontier} does not cover producer tick {completed}')
+        record('producer_frozen_and_drained', tick=frontier)
         self.channel.settimeout(leg.run.remaining(10))
         self.channel.sendall(b'A')
+        leg.cmd('tick unfreeze', r'[Gg]ame is running')
         held = receive(self.channel)
         owner.require(held is not None and held[0] == b'H', f'expected held WAL fsync, got {held!r}')
         _, name, _ = held

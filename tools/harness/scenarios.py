@@ -1724,7 +1724,7 @@ SCENARIOS: dict[str, Scenario] = {
     "battle-live-spectator-follows-respawn": _entry(
         id="battle-live-spectator-follows-respawn",
         summary="A spectator bound to a battle holder keeps his camera on him across death and respawn",
-        owner="core:harness", evidence="graphical", profile="battle-live",
+        owner="core:harness", evidence="graphical", profile="battle-live", client="native",
         scenario_id="battle-live-spectator-follows-respawn", requires=("xvfb",),
         sources=("tools/harness/backends/battle_live.py", "tools/harness/backends/battle_recovery.py",
                  "tools/battle/run-battle.py"),
