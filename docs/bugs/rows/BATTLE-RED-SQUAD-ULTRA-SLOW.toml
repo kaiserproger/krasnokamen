@@ -3,7 +3,7 @@ id = "BATTLE-RED-SQUAD-ULTRA-SLOW"
 title = "One red squad moved ultra-slowly in the owner's live mirror battle"
 area = "gameplay"
 severity = "major"
-status = "open"
+status = "fixed"
 source = "Owner feedback after the 2026-12-03 experimental Horizon mirror live battle: one separate red squad moved ultra-slowly while the owner checked the surcoat team colours. The same take had high host load before heavy agent jobs were paused, so host starvation and product movement are not yet separated."
 repro = "manual"
 regression = [
@@ -14,6 +14,10 @@ regression = [
   "harness:scene-shot:owner-battle-cavalry",
 ]
 fix_commit = "3a9f5c001"
+proving_refs = [
+  "cargo:mc-core:battle::cavalry::tests::rallied_rider_chases_a_real_fugitive_not_an_empty_centroid",
+  "harness:scene-shot:owner-battle-cavalry",
+]
 proving_assertions = { "harness:scene-shot:owner-battle-cavalry" = "rallied_cavalry_advances" }
 failing_first = "reported"
 repro_check = [
@@ -21,3 +25,4 @@ repro_check = [
   "Read-only client snapshots over requested 60 client ticks (actual tick counter 4974 to 5064): red cavalry with infantry within radius 18 of x=-169,z=199 tracked 24 entities (12 horse plus 12 husk); every displacement was below 0.25 block, median 0.016 and p90 0.020. The owner confirmed the mixed cavalry/infantry group. These are live symptoms, not an established cause.",
   "Graceful-stop checkpoint 56661 showed horse e5f00d49-8312-4568-95b3-a27a87da25cc carrying rider 51f2fd12-d5e3-48ae-aeb7-790d5a08ba11. That rider and separate husk 014513e9-aa29-4cd9-82e8-e504b434c862 belonged to red regiment 0: order Advance, speed 0, morale 0/broken, while both soldiers were rallied, not routing and had no target. Static current-main inspection found broken leader speed forced to zero and no cavalry sweep without a qualifying chase/flank condition. The 40-real-tick current-main regression reproduced zero movement on the authentic preimage and passed on the candidate; `mounted_battle_horse_moves_toward_enemy_during_real_ticks` remains the intact-regiment positive guard, not a negative-control ref. The stopped-world real-client A/B remains required, and this focused fixture alone does not establish the original live cause.",
 ]
+promotion = "docs/bugs/promotions/BATTLE-RED-SQUAD-ULTRA-SLOW.json"
