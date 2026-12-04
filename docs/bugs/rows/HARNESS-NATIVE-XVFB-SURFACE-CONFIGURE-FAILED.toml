@@ -1,0 +1,11 @@
+[[bug]]
+id = "HARNESS-NATIVE-XVFB-SURFACE-CONFIGURE-FAILED"
+title = "A pinned native client can fail to configure its private Xvfb surface before MCP readiness"
+area = "harness"
+repro = "client"
+severity = "major"
+status = "open"
+source = "D83FloorWitness 20261204T195124-native-v2-duplicate-login-ql42k81d, client 27f47408902e/server 343248949af1: Vulkan reports no DRI3 support and Surface::configure reports Invalid surface. With a process-local lavapipe selection, 20261204T201402-native-v2-duplicate-login-6i18ry9p reached Play. The later 20261204T202407-native-v2-duplicate-login-kzkdwnaz isolated content candidate still failed Surface::configure with a lavapipe override, this time without the DRI3 diagnostic."
+failing_first = "reported"
+regression = []
+repro_check = "Compare driver identity, effective launch env, Xvfb capabilities and surface configuration before changing gameplay or claiming a shared cause. The private X11 surface query in receipts/D83FloorWitness/x11-surface-driver-comparison.log reports available software XCB/Xlib present modes; it does not establish successful wgpu surface configuration. Acceptance requires the originally blocked graphical client to publish MCP and enter Play on the intended private Xvfb surface."

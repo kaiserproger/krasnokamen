@@ -1,0 +1,11 @@
+[[bug]]
+id = "HARNESS-NATIVE-SECONDARY-CONTENT-ROOT-MISSING"
+title = "The headless native peer in a windowed run can start without its content root"
+area = "harness"
+repro = "client"
+severity = "major"
+status = "open"
+source = "D83FloorWitness 20261204T201402-native-v2-duplicate-login-6i18ry9p, client 27f47408902e/server 343248949af1. The graphical player entered Play and held the fixture diamond. The headless peer had no --data-dir and exited 1 before its automation descriptor: missing facts/block_collision_shapes_26_3.bin under its inherited private XDG_DATA_HOME. This is a startup failure, not a duplicate-login or kick assertion."
+failing_first = "reported"
+regression = []
+repro_check = "Candidate in wt/D83NativeContent stages one private content root for a mixed-mode run. The retained original control fails its focused startup-content test; restore passes the preflight tests and initializes the exact pinned headless client's MCP descriptor inside the windowed parent staging (receipts/D83NativeContent/mixed-mode-secondary-mcp.log, SHA-256 83867bec892c4f4e4a6d7e1fd6d101c2711d045e8483aa04bf58ca5bd591c023). That functional check starts no server. The ordinary patched graphical run 20261204T202407-native-v2-duplicate-login-kzkdwnaz died earlier at the primary Vulkan surface. The row stays open until the actual windowed and headless pair reaches the original scene assertions."
