@@ -157,9 +157,7 @@ fn shutdown_drains_idle_wal_backlog_with_bounded_file_syncs_body() {
             Box::new(move |stage| {
                 if matches!(stage, "wal_gated" | "gate_refused") {
                     frames_tx
-                        .send(crate::journal::read_complete_batches_after_test(
-                            &wal, start,
-                        ))
+                        .send(crate::journal::read_complete_batches_after_test(&wal, start))
                         .unwrap();
                 }
             }),
@@ -197,6 +195,91 @@ fn shutdown_drains_idle_wal_backlog_with_bounded_file_syncs_body() {
         let restored = recover_dimension_state(&config, Overworld).unwrap();
         assert_eq!(restored.tick, last);
         assert_eq!(restored.default_game_mode, GameMode::Adventure);
+    }
+}
+
+#[test]
+fn idle_shutdown_group_acknowledges_each_tick_only_after_publication() {
+    bounded(
+        "idle_shutdown_group_acknowledges_each_tick_only_after_publication",
+        idle_shutdown_group_acknowledges_each_tick_only_after_publication_body,
+    );
+}
+
+fn idle_shutdown_group_acknowledges_each_tick_only_after_publication_body() {
+    use crate::commands::GameMode;
+    use crate::dimensions::Dimension::Overworld;
+    use crate::journal::{WAL_WRITE_FAILURE, read_complete_batches_after_test};
+    use crate::native_checkpoint::tests::{fixture_store, read_manifest};
+
+    for fail_before_rename in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let config = CoreConfig::new(root.path().to_owned(), 42);
+        let store = fixture_store(&config).unwrap();
+        let manifest = read_manifest(&config).unwrap();
+        let first = manifest.tick + 1;
+        let last = first + 3;
+        let mut writer = JournalWriter::open_test(root.path(), 5).unwrap();
+        // A durable mutation outside the group must still replay when the
+        // later group's write fails partway through its header.
+        writer
+            .append(
+                first,
+                first,
+                &[JournalEntry::DefaultGameMode {
+                    value: GameMode::Creative,
+                }],
+            )
+            .unwrap();
+        writer.flush().unwrap();
+
+        let (work_tx, work_rx) = journal_work_channel();
+        let (ack, acks) = std::sync::mpsc::channel();
+        let budget = JournalBudget::new(JOURNAL_QUEUE_BYTES);
+        for tick in first + 1..=last {
+            send_append(&work_tx, &budget, tick, Vec::new(), Some(ack.clone())).unwrap();
+        }
+        drop(ack);
+        budget.close();
+        work_tx.send(JournalWork::Shutdown).unwrap();
+        if fail_before_rename {
+            WAL_WRITE_FAILURE.set(Some(16));
+        }
+        journal::journal_loop(
+            root.path(),
+            store,
+            work_rx,
+            writer,
+            &budget,
+            manifest,
+            crate::plugin::PluginState::default(),
+        );
+
+        let wal = root.path().join("journal");
+        let tmp = wal.join(format!("batch-{:020}-{last:020}.bin.tmp", first + 1));
+        let frames = read_complete_batches_after_test(&wal, first - 1).unwrap();
+        let seen: Vec<_> = acks.try_iter().collect();
+        if fail_before_rename {
+            assert!(seen.is_empty(), "unpublished group acknowledged {seen:?}");
+            assert_eq!(frames.last().map(|batch| batch.1), Some(first));
+            assert_eq!(std::fs::metadata(&tmp).unwrap().len(), 16);
+        } else {
+            assert_eq!(seen, (first + 1..=last).collect::<Vec<_>>());
+            assert_eq!(
+                frames.last().map(|batch| (batch.0, batch.1)),
+                Some((first + 1, last)),
+                "acknowledged idle ticks still paid separate file syncs",
+            );
+        }
+        let restored = recover_dimension_state(&config, Overworld).unwrap();
+        assert_eq!(restored.tick, if fail_before_rename { first } else { last });
+        assert_eq!(restored.default_game_mode, GameMode::Creative);
+        drop(restored);
+        if fail_before_rename {
+            let core = Core::open(config).unwrap();
+            assert!(!tmp.exists(), "restart did not sweep the unpublished group");
+            core.shutdown();
+        }
     }
 }
 

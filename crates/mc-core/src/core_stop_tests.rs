@@ -346,6 +346,140 @@ fn shutdown_drains_queued_ticks_and_restores_two_players_and_block() {
 }
 
 #[test]
+fn empty_plugin_runtime_groups_idle_wal_on_graceful_stop() {
+    use crate::boundary::PlayerInput;
+    use std::sync::{Arc, mpsc};
+    use std::time::Duration;
+
+    // Isolate the blocking WAL observer from other libtest journals.
+    const CHILD: &str = "KRASNOKAMEN_EMPTY_PLUGIN_WAL_STOP_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let name = concat!(
+            module_path!(),
+            "::empty_plugin_runtime_groups_idle_wal_on_graceful_stop"
+        );
+        let result = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name.split_once("::").unwrap().1, "--nocapture"])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "empty-plugin shutdown child failed:\n{}\n{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr),
+        );
+        return;
+    }
+
+    let root = tempfile::tempdir().unwrap();
+    let mut config = CoreConfig::new(root.path().join("world"), 42);
+    config.plugin_directory = Some(root.path().join("empty-plugins"));
+    config.view_distance = 0;
+    config.simulation_distance = 0;
+    config.checkpoint_every_ticks = u64::MAX;
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .unwrap();
+    let initial = Core::open(config.clone()).unwrap();
+    rt.block_on(async {
+        // Match the paused battle world: a running day/weather clock would
+        // otherwise put a real Climate post-image in virtually every frame.
+        for rule in ["advance_time", "advance_weather", "spawn_mobs"] {
+            let (command, applied) = crate::command_console::ConsoleCommand::new(format!(
+                "gamerule {rule} false"
+            ));
+            initial.submit(PlayerInput::ConsoleCommand(command));
+            tokio::time::timeout(Duration::from_secs(10), applied)
+                .await
+                .unwrap()
+                .unwrap();
+        }
+    });
+    initial.shutdown();
+    drop(initial);
+    let start = crate::native_checkpoint::tests::read_manifest(&config)
+        .unwrap()
+        .tick;
+    let wal = config.world_dir.join("journal");
+    let (entered, first_write) = mpsc::channel();
+    let (release, blocked) = mpsc::channel();
+    let held = std::sync::atomic::AtomicBool::new(false);
+    *crate::journal::WAL_WRITE_OBSERVER.lock() = Some((
+        wal.clone(),
+        Box::new(move |_, _| {
+            if !held.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                entered.send(()).unwrap();
+                let _ = blocked.recv_timeout(Duration::from_secs(20));
+            }
+        }),
+    ));
+    let (frames, published) = mpsc::channel();
+    journal::CHECKPOINT_STAGE_OBSERVERS.lock().push((
+        config.world_dir.clone(),
+        Box::new(move |stage| {
+            if stage == "wal_gated" {
+                let batches = crate::journal::read_complete_batches_after_test(&wal, start).unwrap();
+                let intervals = batches
+                    .into_iter()
+                    .map(|(lo, hi, entries)| {
+                        let idle = entries.iter().all(|entry| {
+                            matches!(entry, JournalEntry::Dimension { entries, .. } if entries.is_empty())
+                        });
+                        (lo, hi, idle)
+                    })
+                    .collect::<Vec<_>>();
+                frames.send(intervals).unwrap();
+            }
+        }),
+    ));
+    let core = Arc::new(Core::open(config.clone()).unwrap());
+    let mut output = core.subscribe();
+    first_write.recv_timeout(Duration::from_secs(10)).unwrap();
+    rt.block_on(async {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while output.recv().await.unwrap().tick < start + 16 {}
+        })
+        .await
+        .unwrap();
+    });
+    let owner = Arc::clone(&core);
+    let stop = std::thread::spawn(move || owner.shutdown());
+    rt.block_on(async {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while let Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) =
+                output.recv().await
+            {}
+        })
+        .await
+        .unwrap();
+    });
+    release.send(()).unwrap();
+    stop.join().unwrap();
+    *crate::journal::WAL_WRITE_OBSERVER.lock() = None;
+    journal::CHECKPOINT_STAGE_OBSERVERS.lock().clear();
+    drop(core);
+
+    let frames = published.try_recv().unwrap();
+    let idle_ticks = frames
+        .iter()
+        .filter(|(_, _, idle)| *idle)
+        .map(|(lo, hi, _)| hi - lo + 1)
+        .sum::<u64>();
+    assert!(idle_ticks >= 10, "fixture did not queue idle ticks: {frames:?}");
+    assert!(
+        frames.iter().any(|(lo, hi, idle)| *idle && hi > lo),
+        "empty-plugin runtime drained the held idle WAL as single-tick frames: {frames:?}",
+    );
+    assert_eq!(
+        crate::native_checkpoint::tests::read_manifest(&config).unwrap().tick,
+        frames.last().unwrap().1,
+    );
+    Core::open(config).unwrap().shutdown();
+}
+
+#[test]
 fn panic_hook_logs_message_and_source_location() {
     stop::install_panic_hook();
     let log = capture(|| {

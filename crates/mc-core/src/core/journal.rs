@@ -756,7 +756,8 @@ pub(super) const JOURNAL_HOLD_LIMIT: usize = 1024;
 /// Drain adjacent idle ticks into the current frame. Each empty dimension
 /// envelope carries no post-image, so replay only needs the covered interval.
 /// Stop at the first different item: checkpoints, generated baselines, backup
-/// fences, and non-idle or acknowledged appends all keep their FIFO position.
+/// fences and non-idle appends keep their FIFO position. An idle tick can
+/// still carry a plugin clock ACK; keep it until the covering frame publishes.
 fn extend_idle_append(
     work_rx: &std::sync::mpsc::Receiver<JournalWork>,
     pending: &mut std::collections::VecDeque<JournalWork>,
@@ -764,22 +765,23 @@ fn extend_idle_append(
     mut last: u64,
     mut reserved: usize,
     limit: u64,
+    grouped_acks: &mut Vec<(u64, std::sync::mpsc::Sender<u64>)>,
 ) -> (u64, usize) {
     for _ in 1..limit {
         let Some(work) = pending.pop_front().or_else(|| work_rx.try_recv().ok()) else {
             break;
         };
-        match &work {
+        match work {
             JournalWork::Append {
                 tick_lo,
                 tick_hi,
                 entries: next,
-                plugin_ack: None,
+                plugin_ack,
                 reserved: bytes,
             } if tick_lo == tick_hi
-                && last.checked_add(1) == Some(*tick_lo)
+                && last.checked_add(1) == Some(tick_lo)
                 && entries.len() == next.len()
-                && entries.iter().zip(next).all(|(a, b)| {
+                && entries.iter().zip(&next).all(|(a, b)| {
                     matches!(
                         (a, b),
                         (
@@ -789,11 +791,14 @@ fn extend_idle_append(
                     )
                 }) =>
             {
-                last = *tick_hi;
+                last = tick_hi;
                 reserved += bytes;
+                if let Some(ack) = plugin_ack {
+                    grouped_acks.push((tick_hi, ack));
+                }
             }
-            _ => {
-                pending.push_front(work);
+            barrier => {
+                pending.push_front(barrier);
                 break;
             }
         }
@@ -865,6 +870,7 @@ pub(super) fn journal_loop(
         // unfillable.
         let mut pending: std::collections::VecDeque<JournalWork> =
             std::collections::VecDeque::new();
+        let mut grouped_acks = Vec::new();
         // Identifies each baseline handoff so its durability wake is matched to
         // the hold that waits for it.
         let mut next_baseline_serial: u64 = 0;
@@ -888,12 +894,12 @@ pub(super) fn journal_loop(
                     plugin_ack,
                     mut reserved,
                 } => {
+                    let first_tick_hi = tick_hi;
                     // During shutdown no producer can refill the slots we
                     // take here, so grouping cannot grow the crash-loss tail.
                     // Never wait to fill a group or move the directory fsync.
                     if budget.is_closed()
                         && tick_lo == tick_hi
-                        && plugin_ack.is_none()
                         && entries.iter().all(|entry| {
                             matches!(entry, JournalEntry::Dimension { entries, .. } if entries.is_empty())
                         })
@@ -905,6 +911,7 @@ pub(super) fn journal_loop(
                             tick_hi,
                             reserved,
                             writer.ticks_until_flush(),
+                            &mut grouped_acks,
                         );
                     }
                     if let Err(error) = writer.append(tick_lo, tick_hi, &entries) {
@@ -917,7 +924,10 @@ pub(super) fn journal_loop(
                         }
                     }
                     if let Some(ack) = plugin_ack {
-                        let _ = ack.send(tick_hi);
+                        let _ = ack.send(first_tick_hi);
+                    }
+                    for (tick, ack) in grouped_acks.drain(..) {
+                        let _ = ack.send(tick);
                     }
                     #[cfg(test)]
                     if let Some((root, observer)) = JOURNAL_APPEND_OBSERVER
