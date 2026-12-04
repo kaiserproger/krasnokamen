@@ -1,0 +1,56 @@
+{
+  "id": "HARNESS-SHUTDOWN-SAVE-FENCE-MOVES",
+  "verdict": "promoted",
+  "fix_commit": "patch:2cae2231e7ca9000439c400ba017f0fa510084165f7b30c2955139d13325a382",
+  "fix_commit_full": "patch:2cae2231e7ca9000439c400ba017f0fa510084165f7b30c2955139d13325a382",
+  "promoted_at": "2026-12-04T17:12:11+00:00",
+  "tree_head": "ee542ed926a54470f21ed106668022bdc094dc3d",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "9a5982aab06194e39aa7e0073721a6f9f9a71ac68418953463bb5fa91ea08057",
+  "control_tree_head": "ee542ed926a54470f21ed106668022bdc094dc3d",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "2cae2231e7ca9000439c400ba017f0fa510084165f7b30c2955139d13325a382",
+  "reversed_files": [
+    "tools/harness/battle_shutdown_order.py"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "python:tools.harness.test_battle_shutdown_order:FrozenSaveFenceTest.test_frozen_ticks_can_complete_after_the_save_snapshot": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_battle_shutdown_order.py",
+        "line": 169,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.harness.test_battle_shutdown_order:FrozenSaveFenceTest.test_frozen_ticks_can_complete_after_the_save_snapshot": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19818,
+      "after": 19818,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainShutdownFence/.analysis/validation/20261204T170141-ledger-promote-mcfotxfk"
+}
