@@ -1,0 +1,64 @@
+diff --git a/tools/harness/battle_shutdown_order.py b/tools/harness/battle_shutdown_order.py
+index 2038619db..deafa3a9e 100644
+--- a/tools/harness/battle_shutdown_order.py
++++ b/tools/harness/battle_shutdown_order.py
+@@ -92,6 +92,14 @@ def drain_evidence(frames, first, last):
+             'spans': [[frame.lo, frame.hi] for frame in frames]}
+ 
+ 
++def checkpoint_tick(world):
++    marker = (world / 'checkpoint.marker').read_bytes()
++    owner.require((len(marker), marker[:8]) in ((64, b'KCMARK\x01\x00'), (72, b'KCMARK\x02\x00'))
++                  and hashlib.sha256(marker[:-32]).digest() == marker[-32:],
++                  f'invalid durable checkpoint marker in {world}')
++    return int.from_bytes(marker[-40:-32], 'big')
++
++
+ class ShutdownOrder:
+     def __init__(self, stack, library):
+         self.stack = stack
+@@ -130,14 +138,14 @@ class ShutdownOrder:
+             evidence['events'].append({'event': kind, 'monotonic_ns': time.monotonic_ns(), **values})
+ 
+         leg.cmd('tick freeze', r'[Gg]ame is frozen')
+-        mark = leg.console.mark()
+-        leg.console.send('save-all flush')
+-        frontier = int(leg.wait(rf'checkpoint committed{TICK_FIELD}(\d+)\b', mark, 30)[1])
+-        leg.wait('Saved the game', mark, 30)
+-        completed = self.witness.await_completed(0, timeout=0)
+-        owner.require(frontier == completed,
+-                      f'frozen checkpoint frontier {frontier} does not cover producer tick {completed}')
+-        record('producer_frozen_and_drained', tick=frontier)
++        # Freeze stops simulation, not the producer. A save captures a tick
++        # before it acknowledges the durable write; the FIFO can advance meanwhile.
++        save_fence = self.witness.await_completed(1, timeout=0)
++        leg.cmd('save-all flush', 'Saved the game', 30)
++        frontier = checkpoint_tick(leg.world)
++        owner.require(frontier >= save_fence,
++                      f'frozen checkpoint frontier {frontier} does not cover save fence {save_fence}')
++        record('frozen_checkpoint_committed', tick=frontier, save_fence=save_fence)
+         self.channel.settimeout(leg.run.remaining(10))
+         self.channel.sendall(b'A')
+         leg.cmd('tick unfreeze', r'[Gg]ame is running')
+@@ -146,6 +154,7 @@ class ShutdownOrder:
+         _, name, _ = held
+         first, hi = wal_frame.span(name)
+         owner.require(hi == first, f'expected a single live append, got {name}')
++        owner.require(first > frontier, f'held WAL tick {first} is at or before checkpoint {frontier}')
+         temp = leg.world / 'journal' / f'{name}.tmp'
+         unsynced = temp.read_bytes()
+         wal_frame.decode(unsynced, (first, first))
+@@ -190,12 +199,7 @@ class ShutdownOrder:
+         leg.result['server']['stop'] = {'pid': leg.process.pid, 'exit': rc, 'graceful': rc == 0}
+         owner.require(rc == 0, f'server exited {rc} after controlled fsync release')
+         leg.wait(rf'checkpoint committed{TICK_FIELD}{last}\b', mark, 10)
+-        marker = (leg.world / 'checkpoint.marker').read_bytes()
+-        marker_kind = (len(marker), marker[:8])
+-        owner.require(marker_kind in ((64, b'KCMARK\x01\x00'), (72, b'KCMARK\x02\x00'))
+-                      and hashlib.sha256(marker[:-32]).digest() == marker[-32:]
+-                      and int.from_bytes(marker[-40:-32], 'big') == last,
+-                      f'final durable checkpoint does not cover tick {last}')
++        owner.require(checkpoint_tick(leg.world) == last, f'final durable checkpoint does not cover tick {last}')
+         record('server_exited_cleanly', checkpoint_tick=last)
+         evidence.update(drain_evidence(frames, first, last))
+ 

@@ -1,0 +1,93 @@
+diff --git a/crates/mc-core/src/battle/live_players.rs b/crates/mc-core/src/battle/live_players.rs
+index c2c1977a4..1681a7de4 100644
+--- a/crates/mc-core/src/battle/live_players.rs
++++ b/crates/mc-core/src/battle/live_players.rs
+@@ -292,6 +292,8 @@ pub(crate) fn update(state: &mut TickState) {
+                     tracing::warn!("Battle live respawn not placed (kit re-placed): {error}");
+                 }
+             }
++            let name = state.hostile.battle.live.holds[index].name.clone();
++            follow(state, &name);
+         }
+         if !is_dead(state, player)
+             && let Some(slot) = state.entities.slot_of(player)
+@@ -944,6 +946,7 @@ pub(crate) fn live(state: &mut TickState, name: &str, side: u16) -> Result<Strin
+     };
+     let index = existing.unwrap_or(state.hostile.battle.live.holds.len() - 1);
+     remember_player(&mut state.hostile.battle, index, player);
++    follow(state, name);
+     Ok(reply)
+ }
+ 
+@@ -1098,6 +1101,21 @@ pub(crate) fn spectate(
+     bind_camera(state, name, target)
+ }
+ 
++/// Re-arm/respawn uses the same camera authority as the continuous follow.
++fn follow(state: &mut TickState, target: &str) {
++    for index in 0..state.hostile.battle.live.spectators.len() {
++        let (name, bound) = &state.hostile.battle.live.spectators[index];
++        if bound != target {
++            continue;
++        }
++        let name = name.clone();
++        match bind_camera(state, &name, target) {
++            Ok(line) => tracing::info!("{line}"),
++            Err(error) => tracing::warn!("Battle spectator not placed: {error}"),
++        }
++    }
++}
++
+ /// Explicit vanilla stop also cancels the battle's named intent.
+ pub(crate) fn stop_camera(state: &mut TickState, viewer: EntityId) {
+     if let Some(name) = state.connections.name_of(viewer) {
+@@ -1110,6 +1128,37 @@ pub(crate) fn stop_camera(state: &mut TickState, viewer: EntityId) {
+     }
+ }
+ 
++/// Resolve retained names through the native camera authority. Absent restored
++/// viewers and dead bodies keep intent; explicit viewer leave/mode exit ends it.
++pub(crate) fn follow_cameras(state: &mut TickState) {
++    let mut bindings = std::mem::take(&mut state.hostile.battle.live.spectators);
++    bindings.retain(|(name, target)| {
++        let Some(viewer) = player_named(state, name) else {
++            return true;
++        };
++        if !state.players[&viewer].spectator() {
++            return false;
++        }
++        if is_dead(state, viewer) {
++            return true;
++        }
++        if let Some(subject) = player_named(state, target)
++            && !is_dead(state, subject)
++            && state.cameras.get(&viewer) != Some(&subject)
++        {
++            match crate::tick::spectator::bind(state, viewer, Some(subject)) {
++                Ok(()) => tracing::info!(
++                    "Battle spectator placed: {name} target={target} camera={} gamemode=spectator",
++                    subject.0
++                ),
++                Err(error) => tracing::warn!("Battle spectator not bound: {name}: {error}"),
++            }
++        }
++        true
++    });
++    state.hostile.battle.live.spectators = bindings;
++}
++
+ fn bind_camera(state: &mut TickState, name: &str, target: &str) -> Result<String, String> {
+     let viewer = player_named(state, name).ok_or_else(|| format!("{name} is not online"))?;
+     let subject = player_named(state, target).ok_or_else(|| format!("{target} is not online"))?;
+diff --git a/crates/mc-core/src/tick/spectator.rs b/crates/mc-core/src/tick/spectator.rs
+index 3b0b5819d..4b92ded82 100644
+--- a/crates/mc-core/src/tick/spectator.rs
++++ b/crates/mc-core/src/tick/spectator.rs
+@@ -260,6 +260,7 @@ pub(crate) fn player_change(
+ }
+ 
+ pub(crate) fn tick(state: &mut TickState) {
++    crate::battle::live_players::follow_cameras(state);
+     // Reuse admission scratch; every implicit stop uses the same release path.
+     let mut releases = std::mem::take(&mut state.camera_releases);
+     releases.extend(

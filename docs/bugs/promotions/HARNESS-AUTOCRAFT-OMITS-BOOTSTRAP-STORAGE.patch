@@ -1,0 +1,46 @@
+diff --git a/tools/harness/backends/autocraft_qa.py b/tools/harness/backends/autocraft_qa.py
+index db086aee6..03068d29d 100644
+--- a/tools/harness/backends/autocraft_qa.py
++++ b/tools/harness/backends/autocraft_qa.py
+@@ -20,8 +20,9 @@ The real villager then walks to storage and to the table. Owner readbacks
+ (`/settlement production autocraft job|carry`) prove ui-1-1 makes its 3 crafts
+ first. The server restarts between the steps, and the chain resumes without
+ duplicate receipts. Crafting counts before delivery, so the gate waits for the order's
+-output delivery: the carry then holds only the 3 leftover wheat, the chest holds exactly
+-8 bread and no hay. Re-ordering id ui-1 by command is refused.
++output delivery: the carry holds only the 3 leftover wheat, and the certified
++input chest plus the settlement's starter chest hold exactly 8 bread and no hay.
++Re-ordering id ui-1 by command is refused.
+ 
+ Then, by owner command with one more stored hay block, order qa-cancel
+ (bread x4) plans "open_hay x1 -> bread x4". Once its dependency qa-cancel-1
+@@ -69,6 +70,7 @@ from .army_qa import (
+ )
+ from .gameplay import peak_rss_kib, prepare_operator_fixture
+ from .probe_steps import ProbeSteps
++from .village_autonomy_qa import _founding_storage
+ 
+ USERNAME = "AutoCraftQA"
+ SETTLEMENT = "autocraft"
+@@ -374,10 +376,19 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
+ 
+ def _assert_output_storage(probe: ProbeSteps, detail: dict[str, Any],
+                            chest: tuple[int, int, int]) -> None:
++    # Both physical containers are delivery targets (settlements/buildings.rs storage_points).
++    # The certified input chest is outside the founding-storage search radius.
++    ox, y0, oz = detail["origin"]
++    founding = _founding_storage(probe, (ox, y0, oz))
+     after = _chest_totals(_open_chest(probe, chest))
++    founding_after = _chest_totals(_open_chest(probe, founding))
+     detail["chest_after"] = after
+-    probe.check("storage_holds_exact_output", after.get("minecraft:bread") == COUNT)
+-    probe.check("storage_hay_consumed_once", "minecraft:hay_block" not in after)
++    detail["founding_chest"] = founding
++    detail["founding_chest_after"] = founding_after
++    probe.check("storage_holds_exact_output",
++                after.get("minecraft:bread", 0) + founding_after.get("minecraft:bread", 0) == COUNT)
++    probe.check("storage_hay_consumed_once",
++                "minecraft:hay_block" not in after and "minecraft:hay_block" not in founding_after)
+ 
+ 
+ def _scenario(probe: ProbeSteps, detail: dict[str, Any], ctx: ProfileContext, artifact: Path,
