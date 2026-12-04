@@ -4,7 +4,7 @@ title = "The spectator bound to the live player stays where the player died afte
 area = "gameplay"
 repro = "client"
 severity = "major"
-status = "open"
+status = "fixed"
 source = "G2R calibration trial-7: CamSpec ('battle spectate CamSpec PovRed') stayed underground at PovRed's death spot after PovRed respawned about 230 blocks away; the camera recording was a dark cave for four minutes. Initial placement and later behind-player repositioning did not provide continuous entity-camera following. Native /spectate and battle named intent now share real Set Camera binding, with death/disconnect release and battle respawn/reconnect rebind. Acceptance and ledger promotion remain pending."
 proving_refs = ["cargo:mc-core:battle::live_players::tests::the_bound_spectator_follows_the_holder_after_a_respawn_and_a_rearm", "harness:battle-live:battle-live-spectator-follows-respawn"]
 proving_assertions = { "cargo:mc-core:battle::live_players::tests::the_bound_spectator_follows_the_holder_after_a_respawn_and_a_rearm" = "crates/mc-core/src/battle/live_players_tests.rs:1409", "harness:battle-live:battle-live-spectator-follows-respawn" = "spectator_camera_followed_the_respawn" }
@@ -15,3 +15,4 @@ regression = ["cargo:mc-core:battle::live_players::tests::the_bound_spectator_fo
 failing_first = "reported"
 fix_commit = "patch:3a55f174d992c595d3a6b75097b1dd57981119f4598718948f75912f9a30ad48"
 repro_check = "The prior promotion was withdrawn: removing the two immediate follow calls leaves the per-tick named rebind active. The corrected spectator-only reversal (receipts/BattleLifecycleCandidate/spectator-preimage.patch) removes both authorities and preserves respawn placement, initial camera binding, vanilla spectator tracking and edge packet ordering. Historical matched graphical arms on dirty 1dcd1b306d0c were 3 red at spectator_camera_followed_the_respawn and 3 green after restore: the reversed camera stayed at the death release while the holder moved away; the restore also followed the replacement identity on reconnect. See receipts/BattleLifecycleCandidate/spectator-live-matched.json. Exact 0ce44f3c2e13 control/restore evidence now has the same named camera RED and a 14/14 GREEN restore with identical non-server inputs and registered pins; see receipts/BattleLiveSpectator0ce/PROOF.md. spectator-fix-git.patch changes only the original patch's Git header labels to satisfy the ledger parser; its authentic hunks are unchanged and reverse-apply checks pass."
+promotion = "docs/bugs/promotions/BATTLE-LIVE-SPECTATOR-LEFT-BEHIND.json"

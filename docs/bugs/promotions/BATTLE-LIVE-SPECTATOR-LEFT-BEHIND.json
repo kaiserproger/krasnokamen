@@ -1,0 +1,94 @@
+{
+  "id": "BATTLE-LIVE-SPECTATOR-LEFT-BEHIND",
+  "verdict": "promoted",
+  "fix_commit": "patch:3a55f174d992c595d3a6b75097b1dd57981119f4598718948f75912f9a30ad48",
+  "fix_commit_full": "patch:3a55f174d992c595d3a6b75097b1dd57981119f4598718948f75912f9a30ad48",
+  "promoted_at": "2026-12-04T14:20:45+00:00",
+  "tree_head": "d54bf8bb1af5cf90c570dc59a8d82b850c65750d",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "d479653dae6c76301019459753d5c9b1c2c0cbd2b2e398c6b029da1d79ea77bb",
+  "control_tree_head": "d54bf8bb1af5cf90c570dc59a8d82b850c65750d",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "3a55f174d992c595d3a6b75097b1dd57981119f4598718948f75912f9a30ad48",
+  "reversed_files": [
+    "crates/mc-core/src/battle/live_players.rs",
+    "crates/mc-core/src/tick/spectator.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:battle::live_players::tests::the_bound_spectator_follows_the_holder_after_a_respawn_and_a_rearm": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/battle/live_players_tests.rs",
+        "line": 1409,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "cargo:mc-core:tick::spectator::tests::spectator_tick_follows_target_and_publishes_tracking_anchor_without_teleport_spam": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-edge:plan::plan_tests::camera_tests::camera_binding_follows_pairing_and_release_precedes_target_removal": {
+      "state": "green",
+      "detail": ""
+    },
+    "harness:battle-live:battle-live-spectator-follows-respawn": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario battle-live-spectator-follows-respawn --client native --windowed exited 1; see /run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainSpectatorD54Promote/.analysis/validation/20261204T132440-ledger-promote-mf3qkbky/regressions-client-6.log",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainSpectatorD54Promote/.analysis/validation/20261204T132440-ledger-promote-mf3qkbky/client-artifacts/20261204T140228-battle-live-spectator-follows-respawn-7_ah2lhq/result.json",
+      "assertion": {
+        "name": "spectator_camera_followed_the_respawn"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:battle::live_players::tests::the_bound_spectator_follows_the_holder_after_a_respawn_and_a_rearm": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:tick::spectator::tests::spectator_tick_follows_target_and_publishes_tracking_anchor_without_teleport_spam": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-edge:plan::plan_tests::camera_tests::camera_binding_follows_pairing_and_release_precedes_target_removal": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/MainOwnerBattleIntegration/spectator-d54/results/20261204T125300-battle-live-spectator-follows-respawn-hu2zh5pk/result.json",
+    "tree_head": "d54bf8bb1af5cf90c570dc59a8d82b850c65750d",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "772ac4d945603aa6854ddf68bb4fc1ae0074b4bc6b353767e2ce92f4fe4e99be",
+    "covers": [
+      "harness:battle-live:battle-live-spectator-follows-respawn"
+    ],
+    "profile": "battle-live"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11182,
+      "after": 11182,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainSpectatorD54Promote/.analysis/validation/20261204T132440-ledger-promote-mf3qkbky"
+}
