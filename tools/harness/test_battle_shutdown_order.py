@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from contextlib import ExitStack
+import hashlib
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 
 from . import battle_shutdown_order as order, wal_frame
@@ -109,6 +111,59 @@ class TickWitnessTest(unittest.TestCase):
                 witness.await_completed(40, timeout=0)
             writer.write(TICK.pack(40, 1))
             self.assertEqual(witness.await_completed(40, timeout=5), 40)
+
+
+class FrozenSaveFenceTest(unittest.TestCase):
+    def test_frozen_ticks_can_complete_after_the_save_snapshot(self):
+        class Armed(Exception):
+            pass
+
+        for frontier, held in ((2452, None), (2450, None), (2452, 2452)):
+            with self.subTest(frontier=frontier, held=held), TemporaryDirectory() as directory, ExitStack() as stack:
+                world = Path(directory)
+                barrier = order.ShutdownOrder(stack, None)
+                barrier.child.settimeout(2)
+                witness = barrier.witness = Witness(world, capture_wal=False)
+                stack.callback(witness.close)
+                writer = stack.enter_context(witness.fifo.open('wb', buffering=0))
+                writer.write(TICK.pack(2451, 1))
+                witness.await_completed(2451, timeout=5)
+
+                def send(text):
+                    if text != 'save-all flush':
+                        raise AssertionError(text)
+                    payload = b'KCMARK\x02\x00' + bytes(24) + frontier.to_bytes(8, 'big')
+                    (world / 'checkpoint.marker').write_bytes(payload + hashlib.sha256(payload).digest())
+                    writer.write(TICK.pack(2458, 1))
+                    witness.await_completed(2458, timeout=5)
+
+                def cmd(text, *_args):
+                    if text == 'save-all flush':
+                        send(text)
+                    elif text == 'tick unfreeze':
+                        self.assertEqual(barrier.child.recv(1), b'A')
+                        if held is None:
+                            raise Armed
+                        barrier.child.sendall(b'H' + wal_frame.batch_name(held, held).encode())
+                    elif text != 'tick freeze':
+                        raise AssertionError(text)
+
+                transcript = f'Battle player offline: CamSpec\ncheckpoint committed tick={frontier}\nSaved the game\n'
+                leg = SimpleNamespace(
+                    result={'clients': {'horizon': {'stop': {'graceful': True}}}},
+                    world=world, cmd=cmd, wait=lambda pattern, *_args: re.search(pattern, transcript),
+                    console=SimpleNamespace(mark=lambda: 0, send=send),
+                    run=SimpleNamespace(remaining=lambda seconds: seconds),
+                )
+                if frontier < 2451:
+                    with self.assertRaisesRegex(ValueError, 'checkpoint frontier 2450 does not cover save fence 2451'):
+                        barrier._stop(leg)
+                elif held is not None:
+                    with self.assertRaisesRegex(ValueError, 'held WAL tick 2452 is at or before checkpoint 2452'):
+                        barrier._stop(leg)
+                else:
+                    with self.assertRaises(Armed):
+                        barrier._stop(leg)
 
 
 class StopLogTest(unittest.TestCase):
