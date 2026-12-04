@@ -1,0 +1,13 @@
+[[bug]]
+id = "BATTLE-PACK-SERVER-SHUTDOWN-STALL"
+title = "Delayed-pack admission can leave server shutdown beyond the 60-second graceful window under concurrent correctness load"
+area = "storage"
+severity = "major"
+status = "open"
+source = "Final a7b5 registered pack-timeout run 20261203T225339-owner-battle-pack-timeout-t8ao_gih entered Play after the held canonical GET, then logged core tick-owner and edge-pump shutdown at 22:55:22 but no checkpoint completion; after about 60 seconds it logged SIGTERM and the harness recorded exit -9. Three later quiet-host runs on the same pin stopped gracefully."
+repro = "client"
+regression = [
+  "harness:scene-shot:owner-battle-pack-timeout",
+]
+failing_first = "reported"
+repro_check = "Retain one failed shutdown out of four final-pin admission runs; do not relabel it as an admission failure or hide it behind the three quiet passes. The failing run coincided with the full workspace correctness suite and host load about 20, so scheduling versus a checkpoint/journal shutdown defect is unresolved. Reproduce the original loaded shutdown path and identify the missing completion stage before a fix or closure."

@@ -302,6 +302,19 @@ only through `mem-run.sh`, whose per-scope `MemoryMax` and watchdog keep them
 inside the slice. Check: the `mem-run: scope` line shows the command's cap
 ([heavy commands](development/heavy-commands-and-memory.md#the-machine)).
 
+**A cold all-targets promotion guard OOM looked like a five-minute timeout.**
+On 2026-12-04 `cargo nextest list --workspace --all-targets` under the 12 GiB
+promotion scope inherited `CARGO_BUILD_JOBS=32`; systemd recorded `oom-kill`
+and the harness reported exit 143 at about 300 seconds. Four jobs let the
+default profile finish but the CI profile still OOMed. Do not classify exit 143
+as a deadline or weaken the guard: inspect the scope's OOM record, and for a
+composite commit use a real Git-preimage `patch:` containing only the row's
+behavior hunks so the guard keeps every target of the owning package rather
+than rebuilding the workspace. If a workspace-wide guard is unavoidable,
+bound Cargo jobs further instead of repeatedly cold-restarting it. Check:
+both profiles list the intended tests within the same memory scope without
+an OOM kill.
+
 **Taking the exclusive lock before the scene slot deadlocked the host.** Gates
 hold a scene slot while they wait for the `-x` lock (shared), so a `-x` window
 that then waits for a scene slot blocks every build and gate; on 2026-11-14 one
@@ -376,6 +389,18 @@ candidate HEAD for the next one; keep the first commit intact. If another lane
 is still running probes, promote from a separate checkout at the same candidate
 HEAD with the exact pin's `.analysis/ledger-builds` registration. Check: the
 receipt HEAD in each `result.json` matches the promotion worktree's HEAD.
+
+**A graphical promotion reached its control without a reversed server pin.**
+`_release_server` never builds a missing control binary: a green candidate pin
+and its `.analysis/ledger-builds` entry prove only the restore; without a
+reversed pin the control cannot execute. Before promoting, reverse exactly the row's
+`non_test_patch` in a separate checkout at the candidate HEAD and run
+`KRASNOKAMEN_LEDGER_ROOT=<promotion-root> tools/dev/pin-release <reversed-tree>`;
+copy the candidate's exact registration too. Run `promote` with no explicit
+green `KRASNOKAMEN_SERVER_BINARY` and with
+`KRASNOKAMEN_LEDGER_ROOT=<promotion-root>` so the temporary control checkout
+uses that registry. Check: the promotion's graphical ref is red at its named
+assertion, not `unrunnable`, and both manifest fingerprints match their trees.
 
 **A broad fix let read-only actions mutate.** A "status poll completes pending
 work" reconciliation let a pending start intent leak into a mutation path. A
