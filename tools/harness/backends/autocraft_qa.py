@@ -211,8 +211,7 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
     source = (runtime.REPO_ROOT / "playable.toml").read_text()
     replacements = (
         ("port = 25565", f"port = {server_port}"),
-        ('world_dir = ".analysis/test-world-v12"',
-         f'world_dir = "{(artifact / "world").relative_to(runtime.REPO_ROOT).as_posix()}"'),
+        ('world_dir = ".analysis/test-world-v12"', f'world_dir = {json.dumps(str(artifact / "world"))}'),
         ('directory = "plugins"', f"directory = {json.dumps(str(artifact / 'plugins'))}"),
         ("seed = 0", "seed = 81"),
     )

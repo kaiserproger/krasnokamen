@@ -2,16 +2,43 @@
 from __future__ import annotations
 
 import json
+import os
+import sys
+import tomllib
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Lock
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from .backends import autocraft_qa, autocraft_race
 from .backends.probe_steps import ProbeSteps
 from .backends.autocraft_log_fence import LogFence
+from .profiles import ProfileContext
+
+
+class AutocraftFixtureTests(unittest.TestCase):
+    def test_external_artifact_root_keeps_world_and_plugins_in_the_run(self) -> None:
+        class LaunchIntercepted(Exception):
+            pass
+
+        env = {"KRASNOKAMEN_SERVER_BINARY": sys.executable,
+               "KRASNOKAMEN_AUTOCRAFT_RACE_DIAGNOSTIC": "0",
+               "KRASNOKAMEN_AUTOCRAFT_FIXTURE_REVERSAL": "0"}
+        with TemporaryDirectory(prefix='autocraft "external" ') as directory:
+            artifact = Path(directory)
+            context = ProfileContext(artifact, client="native")
+            with patch.dict(os.environ, env), patch.object(
+                    autocraft_qa.runtime, "start_server", side_effect=LaunchIntercepted):
+                try:
+                    with self.assertRaises(LaunchIntercepted):
+                        autocraft_qa.run(context)
+                except ValueError as error:
+                    self.fail(f"external artifact cannot reach server launch: {error}")
+            config = tomllib.loads((artifact / "autocraft-qa.toml").read_text())
+            self.assertEqual(Path(config["data"]["world_dir"]), artifact / "world")
+            self.assertEqual(Path(config["plugins"]["directory"]), artifact / "plugins")
 
 
 class AutocraftReadbackTests(unittest.TestCase):
