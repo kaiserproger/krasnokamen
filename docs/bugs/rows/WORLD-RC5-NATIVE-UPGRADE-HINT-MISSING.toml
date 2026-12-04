@@ -8,5 +8,8 @@ source = "BattleWalVolume exact-release migration rehearsal 2026-12-04: official
 repro = "command"
 regression = ["cargo:mc-world:native::tests::missing_store_id_open_refuses_with_migration_guidance"]
 failing_first = "reported"
-repro_check = "Evidence: receipts/BattleWalVolume/coverage/final/RESULT.json and rc5-upgrade-3/{result.json,rc5-stopped-manifest.json,export-receipt.json,import-receipt.json}. Direct native refusal is correct; this row covers only the missing actionable conversion diagnostic. Do not infer automatic native migration or battle/entity/chunk custody from the settings-only Anvil rehearsal."
-fix = "Preserve the invalid-record refusal and give conditional RC5 export/import guidance for a missing store id; unknown origins require a matching backup. Regression exercises writable and read-only native open paths with the id removed. Candidate: 1 passed; reverting only the fix produced 1 failed at the missing-guidance assertion. Receipts: .analysis/RC5MigrationHint/green.log and .analysis/RC5MigrationHint/red.log in the worker worktree."
+fix_commit = "d4d66b55650aaced3fce582e89c0a755147f3955"
+repro_check = [
+  "Evidence: receipts/BattleWalVolume/coverage/final/RESULT.json and rc5-upgrade-3/{result.json,rc5-stopped-manifest.json,export-receipt.json,import-receipt.json}. Direct native refusal is correct; this row covers only the missing actionable conversion diagnostic. Do not infer automatic native migration or battle/entity/chunk custody from the settings-only Anvil rehearsal.",
+  "The invalid-record refusal gives conditional RC5 export/import guidance for a missing store id; unknown origins require a matching backup. The regression exercises writable and read-only native open paths with the id removed. The worker recorded 1 passed on the candidate and 1 failed at the missing-guidance assertion with only the fix reversed. See .analysis/RC5MigrationHint/{green,red}.log in the worker worktree.",
+]
