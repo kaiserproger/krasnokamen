@@ -1,0 +1,12 @@
+[[bug]]
+id = "NATIVE-DUPLICATE-LOGIN-PEER-INVENTORY-MISMATCH"
+title = "The replacement native session can enter Play with a received inventory missing the incumbent's diamond"
+area = "gameplay"
+repro = "client"
+severity = "major"
+status = "open"
+source = "D83NativeContent 20261204T204954-native-v2-duplicate-login-ew1kbbe5 and 20261204T205523-native-v2-duplicate-login-uxly48k6, exact retained client 27f47408902e and server 343248949af1. The incumbent observed one diamond, the server disconnected the incumbent with the duplicate-login reason, and the headless peer entered Play with the same UUID. Both failed second_login_inventory_moved_not_copied. In uxly48k6 the peer observed zero diamonds, container state 1 and no unknown standard slots. The stopped read-only probe of ew1kbbe5 found exactly one diamond in that UUID's slot 0 and none in the ground-item records at checkpoint 145; this is not evidence of item loss or duplication. See receipts/D83NativeContent/xvfb-backend-ab.qISP6C."
+regression = ["harness:entities:native-v2-duplicate-login"]
+proving_assertions = { "harness:entities:native-v2-duplicate-login" = "second_login_inventory_moved_not_copied" }
+failing_first = "reported"
+repro_check = "Compare the live player's authoritative custody at the handoff with the first and subsequent received window-zero content and the peer's decoded inventory. The observed peer inventory was populated, so waiting for nonempty or known slots is not a remedy; do not wait for the expected diamond count. Keep both directions and the original kick assertions in the ordinary scene. This failure is distinct from entering Play, surface startup, the floor wait and missing peer content."
