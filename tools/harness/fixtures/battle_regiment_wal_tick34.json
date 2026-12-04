@@ -1,0 +1,283 @@
+{
+  "legacy": {
+    "len": 10,
+    "list": "regiments",
+    "set": [
+      [
+        0,
+        {
+          "anchor": [
+            -20.7,
+            -87.434
+          ],
+          "broke_now": false,
+          "charge_started": null,
+          "enemy": [
+            -20.7,
+            64.0,
+            44.5
+          ],
+          "enemy_regiment": 6,
+          "enemy_routing": false,
+          "evacuating": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "gap": 132.0,
+          "interval": 2.0,
+          "len": 4,
+          "meshing": false,
+          "morale": {
+            "broken": false,
+            "cohesion": 75.0,
+            "kills": 0,
+            "loss_epoch": 0,
+            "losses": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "missile_losses": 0,
+            "missile_removed": 0,
+            "pressure": {
+              "adjacent_rout": false,
+              "enemy_broken": false,
+              "engaged": false,
+              "flank": false,
+              "flanks_secure": false,
+              "missiles": false,
+              "panicking": 0,
+              "rear": false,
+              "shield_wall": false
+            },
+            "removed": 0,
+            "value": 75.0
+          },
+          "ranks": 1,
+          "removed": 0,
+          "sections": [
+            {
+              "cooldown_until": 0,
+              "exchange": 0,
+              "phase": 0,
+              "pulse_until": 0,
+              "starts": 0
+            }
+          ],
+          "spec": {
+            "facing": [
+              0.0,
+              1.0
+            ],
+            "faction": 1,
+            "files": 4,
+            "frontage": 2.0,
+            "id": 0,
+            "order": "Advance",
+            "origin": [
+              -20.7,
+              64.0,
+              -87.434
+            ]
+          },
+          "speed": 0.066,
+          "stamina": 100.0,
+          "start": 0
+        }
+      ],
+      [
+        5,
+        {
+          "anchor": [
+            -20.7,
+            104.434
+          ],
+          "broke_now": false,
+          "charge_started": null,
+          "enemy": [
+            -20.7,
+            64.0,
+            -27.5
+          ],
+          "enemy_regiment": 1,
+          "enemy_routing": false,
+          "evacuating": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "gap": 132.0,
+          "interval": 2.0,
+          "len": 4,
+          "meshing": false,
+          "morale": {
+            "broken": false,
+            "cohesion": 75.0,
+            "kills": 0,
+            "loss_epoch": 0,
+            "losses": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "missile_losses": 0,
+            "missile_removed": 0,
+            "pressure": {
+              "adjacent_rout": false,
+              "enemy_broken": false,
+              "engaged": false,
+              "flank": false,
+              "flanks_secure": false,
+              "missiles": false,
+              "panicking": 0,
+              "rear": false,
+              "shield_wall": false
+            },
+            "removed": 0,
+            "value": 75.0
+          },
+          "ranks": 1,
+          "removed": 0,
+          "sections": [
+            {
+              "cooldown_until": 0,
+              "exchange": 0,
+              "phase": 0,
+              "pulse_until": 0,
+              "starts": 0
+            }
+          ],
+          "spec": {
+            "facing": [
+              0.0,
+              -1.0
+            ],
+            "faction": 2,
+            "files": 4,
+            "frontage": 2.0,
+            "id": 100,
+            "order": "Advance",
+            "origin": [
+              -20.7,
+              64.0,
+              104.434
+            ]
+          },
+          "speed": 0.066,
+          "stamina": 100.0,
+          "start": 80
+        }
+      ]
+    ]
+  },
+  "compact": {
+    "fields": [
+      [
+        0,
+        {
+          "anchor": [
+            -20.7,
+            -87.434
+          ],
+          "enemy": [
+            -20.7,
+            64.0,
+            44.5
+          ],
+          "enemy_regiment": 6,
+          "gap": 132.0,
+          "spec": {
+            "facing": [
+              0.0,
+              1.0
+            ],
+            "faction": 1,
+            "files": 4,
+            "frontage": 2.0,
+            "id": 0,
+            "order": "Advance",
+            "origin": [
+              -20.7,
+              64.0,
+              -87.434
+            ]
+          },
+          "speed": 0.066
+        }
+      ],
+      [
+        5,
+        {
+          "anchor": [
+            -20.7,
+            104.434
+          ],
+          "enemy": [
+            -20.7,
+            64.0,
+            -27.5
+          ],
+          "enemy_regiment": 1,
+          "gap": 132.0,
+          "spec": {
+            "facing": [
+              0.0,
+              -1.0
+            ],
+            "faction": 2,
+            "files": 4,
+            "frontage": 2.0,
+            "id": 100,
+            "order": "Advance",
+            "origin": [
+              -20.7,
+              64.0,
+              104.434
+            ]
+          },
+          "speed": 0.066
+        }
+      ]
+    ],
+    "len": 10,
+    "list": "regiments",
+    "set": []
+  }
+}

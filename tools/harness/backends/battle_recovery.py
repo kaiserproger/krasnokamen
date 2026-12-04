@@ -698,10 +698,8 @@ def _battle_list(image: Any, name: str) -> tuple[dict[str, Any], str]:
 
 
 def apply_battle_patch(image: dict[str, Any] | None, patch: Any) -> dict[str, Any]:
-    """Mirror of core `battle::persistence::Patch::apply` with the same refusals: a patch needs a full image
-    earlier in the tail; a new header takes over the image's six lists; then each list gets its new length and
-    its changed elements. A missing list, an unknown field or list, a length above capacity, an index past the
-    length or an element left unset by a longer length refuses. Mutates and returns the image."""
+    """Mirror core's battle fold: reuse the old lists under a new header, then resize each changed list,
+    apply whole rows and overlay absolute field values on existing object rows. Mutates and returns the image."""
     if image is None:
         raise Incomplete("battle patch without a full image earlier in the WAL tail")
     if not isinstance(patch, dict) or set(patch) - {"header", "lists"}:
@@ -714,9 +712,11 @@ def apply_battle_patch(image: dict[str, Any] | None, patch: Any) -> dict[str, An
             parent[leaf] = old_parent[old_leaf]
         image = header
     for change in patch.get("lists", []):
-        if not isinstance(change, dict) or set(change) != {"list", "len", "set"} \
-                or change["list"] not in BATTLE_LISTS or not isinstance(change["len"], int) \
-                or not isinstance(change["set"], list):
+        if (not isinstance(change, dict)
+                or change.keys() - {"list", "len", "set", "fields"}
+                or not isinstance(change.get("list"), str) or change["list"] not in BATTLE_LISTS
+                or type(change.get("len")) is not int or not isinstance(change.get("set"), list)
+                or ("fields" in change and not isinstance(change["fields"], list))):
             raise Incomplete(f"malformed battle patch list: {change!r:.200}")
         name, length = change["list"], change["len"]
         if not 0 <= length <= BATTLE_LIST_CAPACITY:
@@ -725,13 +725,25 @@ def apply_battle_patch(image: dict[str, Any] | None, patch: Any) -> dict[str, An
         elements = parent[leaf]
         del elements[length:]
         elements.extend([None] * (length - len(elements)))
-        for pair in change["set"]:
-            if not isinstance(pair, list) or len(pair) != 2 or not isinstance(pair[0], int):
-                raise Incomplete(f"malformed battle patch {name} element: {pair!r:.200}")
-            index, element = pair
-            if not 0 <= index < length:
-                raise Incomplete(f"battle patch {name} index {index} past length {length}")
-            elements[index] = element
+        for group in ("set", "fields"):
+            for pair in change.get(group, ()):
+                if not isinstance(pair, list) or len(pair) != 2 or type(pair[0]) is not int:
+                    raise Incomplete(f"malformed battle patch {name} element: {pair!r:.200}")
+                index, element = pair
+                if not 0 <= index < length:
+                    raise Incomplete(f"battle patch {name} index {index} past length {length}")
+                if group == "set":
+                    elements[index] = element
+                    continue
+                if not isinstance(element, dict):
+                    raise Incomplete(f"malformed battle patch {name} row {index} fields: {element!r:.200}")
+                row = elements[index]
+                if not isinstance(row, dict):
+                    raise Incomplete(f"battle patch {name} lacks row {index} for field edits")
+                for key, value in element.items():
+                    if key not in row:
+                        raise Incomplete(f"battle patch {name} row {index} lacks field {key}")
+                    row[key] = value
         if None in elements:
             raise Incomplete(f"battle patch left a {name} element unset")
     return image

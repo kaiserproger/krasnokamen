@@ -8,9 +8,10 @@ import tempfile
 import unittest
 import zlib
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
-from tools.harness import profiles, wal_frame
+from tools.harness import battle_owner_witness, profiles, wal_frame
 from tools.harness.backends import battle_recovery as br
 
 SPEAR = {"id": "minecraft:iron_spear", "count": 1, "components": {"minecraft:item_model": "krasnokamen_battle:iron_spear"}}
@@ -285,8 +286,43 @@ class RearmScenarioTests(unittest.TestCase):
             self.assertEqual(image["image"]["battle"]["live"], held["battle"]["live"])
             self.assertEqual(image["image"]["battle"]["combat"]["fighters"], [{"action": "Wounded"}])
 
+    def test_published_regiment_fields_reach_recovery_and_owner_witness(self):
+        # The two regiment list records actually emitted for server tick 34:
+        # seed 42 scaled battle, e62ce8e010 (whole rows) and 918fcad612 (fields).
+        fixture = Path(__file__).with_name("fixtures") / "battle_regiment_wal_tick34.json"
+        records = json.loads(fixture.read_text())
+        legacy, compact = records["legacy"], records["compact"]
+        base = self.full_image(0, [1], [{"action": "Wounded"}])
+        expected = [{"spec": {"id": i}} for i in range(legacy["len"])]
+        for index, row in legacy["set"]:
+            expected[index] = row
+        before = expected.copy()
+        for index, row in legacy["set"]:
+            before[index] = {**row, "gap": None, "spec": {**row["spec"], "origin": [0, 64, 0]}}
+        base["battle"]["formation"]["regiments"] = before
+        header = self.header(base)
+        header["battle"]["elapsed_ticks"] = 1
+
+        with tempfile.TemporaryDirectory() as directory:
+            world = Path(directory)
+            journal = world / "journal"
+            journal.mkdir()
+            start = batch(journal, 33, 33, [{"Battle": {"value": json.dumps(base)}}])
+            motion = batch(journal, 34, 34, [{"Dimension": {"dimension": "minecraft:overworld", "entries": [
+                {"BattlePatch": {"value": {"header": header, "lists": [compact]}}}
+            ]}}])
+            recovered = br.battle_image({(33, 33): start, (34, 34): motion}, 34)
+            self.assertEqual(recovered["image"]["battle"]["formation"]["regiments"], expected)
+            leg = SimpleNamespace(world=world, run=SimpleNamespace(remaining=float), process=None)
+            with mock.patch.object(br.runtime, "wait_for_path_condition",
+                                   side_effect=lambda _path, _timeout, ready, _process: ready()[1]):
+                tick, observed = battle_owner_witness.BattleJournal(leg).at(1)
+            self.assertEqual(tick, 34)
+            self.assertEqual(observed, recovered["image"])
+
     def test_battle_patch_refusals_mirror_the_core(self):
         full = self.full_image(100, [1, 2], [{"action": "Wounded"}, {"action": "Wounded"}])
+        full["battle"]["formation"]["regiments"] = [{"gap": None}]
         for base, patch, expected in (
                 (None, {}, "without a full image"),
                 (full, {"lists": [], "extra": 1}, "malformed battle patch"),
@@ -294,6 +330,12 @@ class RearmScenarioTests(unittest.TestCase):
                 (full, {"lists": [{"list": "ids", "len": 1, "set": [[5, 7]]}]}, "index 5 past length 1"),
                 (full, {"lists": [{"list": "ids", "len": 3, "set": []}]}, "left a ids element unset"),
                 (full, {"lists": [{"list": "members", "len": 1_000_000, "set": []}]}, "exceeds capacity"),
+                (full, {"lists": [{"list": "regiments", "len": 1, "set": [], "fields": [[0, None]]}]},
+                 "malformed battle patch regiments row 0 fields"),
+                (full, {"lists": [{"list": "regiments", "len": 2, "set": [], "fields": [[1, {"gap": 5}]]}]},
+                 "regiments lacks row 1 for field edits"),
+                (full, {"lists": [{"list": "regiments", "len": 1, "set": [], "fields": [[0, {"other": 5}]]}]},
+                 "regiments row 0 lacks field other"),
                 (full, {"header": {"battle": {}}}, "battle image lacks members")):
             with self.subTest(expected=expected), self.assertRaisesRegex(br.Incomplete, expected):
                 br.apply_battle_patch(json.loads(json.dumps(base)) if base else None, patch)

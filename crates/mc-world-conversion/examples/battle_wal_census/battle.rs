@@ -193,10 +193,17 @@ struct Change<'a> {
     len: usize,
     #[serde(borrow)]
     set: Vec<&'a RawValue>,
+    #[serde(default, borrow)]
+    fields: Vec<&'a RawValue>,
 }
 
 fn list_change(raw: &RawValue) -> Result<(List, ListSize), String> {
-    let Change { list, len, set } = parse(raw.get())?;
+    let Change {
+        list,
+        len,
+        set,
+        fields,
+    } = parse(raw.get())?;
     if len > MAX_LIST_LEN {
         return Err(format!(
             "battle patch {list:?} length {len} exceeds {MAX_LIST_LEN}"
@@ -206,18 +213,24 @@ fn list_change(raw: &RawValue) -> Result<(List, ListSize), String> {
         wire_bytes: raw.get().len() as u64,
         ..ListSize::default()
     };
-    let mut previous = None;
-    for pair in set {
-        let [index, element]: [&RawValue; 2] = parse(pair.get())?;
-        let index: usize = parse(index.get())?;
-        if index >= len || previous.is_some_and(|prior| prior >= index) || element.get() == "null" {
-            return Err(format!(
-                "invalid battle patch {list:?} element at index {index}, length {len}"
-            ));
+    for (pairs, field_updates) in [(set, false), (fields, true)] {
+        let mut previous = None;
+        for pair in pairs {
+            let [index, element]: [&RawValue; 2] = parse(pair.get())?;
+            let index: usize = parse(index.get())?;
+            if index >= len
+                || previous.is_some_and(|prior| prior >= index)
+                || element.get() == "null"
+                || field_updates && !element.get().starts_with('{')
+            {
+                return Err(format!(
+                    "invalid battle patch {list:?} element at index {index}, length {len}"
+                ));
+            }
+            previous = Some(index);
+            size.elements.record(element.get().len());
+            size.patch_element_pair_bytes += pair.get().len() as u64;
         }
-        previous = Some(index);
-        size.elements.record(element.get().len());
-        size.patch_element_pair_bytes += pair.get().len() as u64;
     }
     Ok((list, size))
 }
