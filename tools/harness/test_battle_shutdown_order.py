@@ -118,7 +118,7 @@ class FrozenSaveFenceTest(unittest.TestCase):
         class Armed(Exception):
             pass
 
-        for frontier, held in ((2452, None), (2450, None), (2452, 2452)):
+        for frontier, held in ((2450, None), (2452, 2452), (2452, None)):
             with self.subTest(frontier=frontier, held=held), TemporaryDirectory() as directory, ExitStack() as stack:
                 world = Path(directory)
                 barrier = order.ShutdownOrder(stack, None)
@@ -163,7 +163,10 @@ class FrozenSaveFenceTest(unittest.TestCase):
                         barrier._stop(leg)
                 else:
                     with self.assertRaises(Armed):
-                        barrier._stop(leg)
+                        try:
+                            barrier._stop(leg)
+                        except ValueError as error:
+                            self.fail(f"valid frozen checkpoint never armed the WAL hold: {error}")
 
 
 class StopLogTest(unittest.TestCase):
