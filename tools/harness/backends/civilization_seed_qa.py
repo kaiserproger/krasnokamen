@@ -216,7 +216,7 @@ def birth_audit(log: Any) -> tuple[list[tuple[int, int]], list[tuple[str, int, s
 def birth_diagnostic(detail: dict[str, Any], log_path: Path) -> str:
     """Describe observed growth and audit events without treating them as proof."""
     baseline = detail["baseline_population"]
-    maximum = max((row["population"] for row in detail["snapshots"]), default=baseline)
+    maximum = max(baseline, max((row["population"] for row in detail["snapshots"]), default=baseline))
     with log_path.open(encoding="utf-8", errors="replace") as log:
         claims, births = birth_audit(log)
     baseline_tick = detail["baseline_server_tick"]
