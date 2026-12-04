@@ -191,7 +191,7 @@ Lines are production lines (`*_tests.rs` excluded) on the base.
   casualty rules of §1.1 become package data and decisions, and each active
   battle keeps the validated parameter set it started with (§1.1).
 - Hot paths: `battle::step` every tick in the entity phase
-  (`tick/entity_phase.rs:186-188`) over at most 20,000 soldiers in 128
+  (`tick/entity_phase.rs:45-49`) over at most 20,000 soldiers in 128
   regiments (`battle/formation.rs:45,48`); retarget every 10 ticks
   (`battle/targeting.rs:256`), formation decisions every 10
   (`battle/formation.rs:11`), attack decisions every 20 (`battle/combat.rs:16`),
