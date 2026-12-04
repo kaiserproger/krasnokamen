@@ -1,0 +1,73 @@
+{
+  "id": "BATTLE-FOOT-RELIEF-ADVANCE-STALLS",
+  "verdict": "promoted",
+  "fix_commit": "patch:adb469c8d4cf3a8934108b575f5c48e5b4f5fca315b329dd06100f921c1fd997",
+  "fix_commit_full": "patch:adb469c8d4cf3a8934108b575f5c48e5b4f5fca315b329dd06100f921c1fd997",
+  "promoted_at": "2026-12-04T18:21:55+00:00",
+  "tree_head": "00e337a932204a4cd41982972c413c842ac3c863",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "77cbbc4b1fa4547d17e9fc3d9f238cd226d02115ccc2b9e0fa298a9a07d56903",
+  "control_tree_head": "00e337a932204a4cd41982972c413c842ac3c863",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "adb469c8d4cf3a8934108b575f5c48e5b4f5fca315b329dd06100f921c1fd997",
+  "reversed_files": [
+    "crates/mc-core/src/battle/ground.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:battle::ground::tests::armies_advance_over_relief_to_contact_without_stalls_or_teleports": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/battle/ground_tests.rs",
+        "line": 517,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "cargo:mc-core:battle::ground::tests::foot_detours_when_a_clear_corner_is_behind_a_wall_on_the_slide_lane": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/battle/ground_tests.rs",
+        "line": 244,
+        "error": "panic",
+        "class": "assertion"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:battle::ground::tests::armies_advance_over_relief_to_contact_without_stalls_or_teleports": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:battle::ground::tests::foot_detours_when_a_clear_corner_is_behind_a_wall_on_the_slide_lane": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11186,
+      "after": 11186,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainHarnessSidecars/.analysis/validation/20261204T181639-ledger-promote-8928g41r"
+}
