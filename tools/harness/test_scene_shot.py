@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from tools.harness import scenarios
+from tools.harness import battle_owner_acceptance, scenarios
 from tools.harness.backends import scene_shot
 
 
@@ -388,20 +388,25 @@ class SceneShotTests(unittest.TestCase):
         for name, entry in scenarios.SCENARIOS.items():
             if entry.profile != "scene-shot":
                 continue
-            fixture = [source for source in entry.sources if source.endswith("_scene.json")]
-            self.assertEqual(len(fixture), 1, name)
-
-            class Context:
-                client = "java" if name.startswith("java-") else "native"
-                windowed = True
-                platform = None
-                scenario_id = entry.scenario_id
-                extra_args = []
-                timeout_seconds = 600
             with self.subTest(name), patch.dict("os.environ", {"SCENE_SHOT_SCENARIO": ""}):
+                fixture = [source for source in entry.sources if source.endswith("_scene.json")]
+                self.assertEqual(len(fixture), 1)
+                path = scene_shot.runtime.REPO_ROOT / fixture[0]
+                if entry.scenario_id in battle_owner_acceptance.OWNER_SCENES:
+                    self.assertEqual(path, battle_owner_acceptance.SCENE)
+                    battle_owner_acceptance.load_scene(path)
+                    continue
+
+                class Context:
+                    client = entry.client or ("java" if name.startswith("java-") else "native")
+                    windowed = True
+                    platform = None
+                    scenario_id = entry.scenario_id
+                    extra_args = []
+                    timeout_seconds = 600
+
                 scenario = scene_shot.validate_scenario(Context())[0]
-                expected = json.loads((scene_shot.runtime.REPO_ROOT / fixture[0]).read_text())
-                self.assertEqual(scenario["steps"], expected["steps"])
+                self.assertEqual(scenario["steps"], json.loads(path.read_text())["steps"])
 
     def test_named_java_chat_scene_preserves_fixture_and_rejects_overrides(self):
         class Context:
