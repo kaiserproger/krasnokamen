@@ -1,8 +1,8 @@
 //! Battle decision history shares native entity custody's checkpoint/WAL fence.
 //!
 //! The checkpoint row and the WAL `Battle` record carry the full image. Within
-//! a WAL tail, later ticks carry `BattlePatch`: the image header and only the
-//! list elements that changed since the previous battle record (`capture`).
+//! a WAL tail, later ticks carry `BattlePatch`: the changed header and list
+//! elements, with field deltas for established regiment rows (`capture`).
 //! The first battle record after a checkpoint capture or recovery is always
 //! full, so a patch never builds on a checkpoint row (`fold_patch`).
 use super::{BattleState, EnemyTarget, ground::Escape};
@@ -19,6 +19,7 @@ use serde_json::Value;
 use std::{collections::BTreeMap, sync::Arc};
 
 type Column = (EntityId, Option<EnemyTarget>, Option<Escape>);
+type Fields = serde_json::Map<String, Value>;
 
 #[cfg(test)]
 pub(crate) struct EncodingFault {
@@ -206,6 +207,10 @@ struct ListPatch {
     list: List,
     len: usize,
     set: Vec<(usize, Value)>,
+    /// Absolute changed fields of an existing regiment. Growth and older
+    /// tails use `set` for whole rows.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    fields: Vec<(usize, Fields)>,
 }
 
 impl Patch {
@@ -230,24 +235,66 @@ impl Patch {
             }
             *image = header;
         }
-        for ListPatch { list, len, set } in self.lists {
-            if len > MAX_LIST_LEN {
-                return Err(format!(
-                    "battle patch {list:?} length {len} exceeds capacity"
-                ));
-            }
-            let elements = image
-                .pointer_mut(list.pointer())
-                .and_then(Value::as_array_mut)
-                .ok_or_else(|| format!("battle image lacks {list:?}"))?;
-            elements.resize(len, Value::Null);
-            for (index, element) in set {
-                *elements.get_mut(index).ok_or_else(|| {
-                    format!("battle patch {list:?} index {index} past length {len}")
-                })? = element;
+        for patch in self.lists {
+            patch.apply(image)?;
+        }
+        Ok(())
+    }
+}
+
+impl ListPatch {
+    fn apply(self, image: &mut Value) -> Result<(), String> {
+        let Self {
+            list,
+            len,
+            set,
+            fields,
+        } = self;
+        if len > MAX_LIST_LEN {
+            return Err(format!(
+                "battle patch {list:?} length {len} exceeds capacity"
+            ));
+        }
+        let elements = image
+            .pointer_mut(list.pointer())
+            .and_then(Value::as_array_mut)
+            .ok_or_else(|| format!("battle image lacks {list:?}"))?;
+        elements.resize(len, Value::Null);
+        for (index, element) in set {
+            *elements.get_mut(index).ok_or_else(|| {
+                format!("battle patch {list:?} index {index} past length {len}")
+            })? = element;
+        }
+        for (index, changes) in fields {
+            let row = elements
+                .get_mut(index)
+                .and_then(Value::as_object_mut)
+                .ok_or_else(|| format!("battle patch {list:?} lacks row {index} for field edits"))?;
+            for (name, value) in changes {
+                let field = row.get_mut(&name).ok_or_else(|| {
+                    format!("battle patch {list:?} row {index} lacks field {name}")
+                })?;
+                *field = value;
             }
         }
         Ok(())
+    }
+
+    fn set_regiment(&mut self, index: usize, previous: &mut Vec<Fields>, next: Fields) {
+        if let Some(row) = previous.get_mut(index) {
+            let changes: Fields = next
+                .iter()
+                .filter(|(name, value)| row.get(*name) != Some(*value))
+                .map(|(name, value)| (name.clone(), value.clone()))
+                .collect();
+            *row = next;
+            if !changes.is_empty() {
+                self.fields.push((index, changes));
+            }
+        } else {
+            self.set.push((index, Value::Object(next.clone())));
+            previous.push(next);
+        }
     }
 }
 
@@ -276,6 +323,7 @@ impl Journaled {
 struct Parts {
     header: String,
     lists: [Vec<String>; List::ALL.len()],
+    regiment_fields: Vec<Fields>,
 }
 
 /// Serialize the image part by part into `parts`; the patch holds the parts
@@ -310,45 +358,36 @@ fn capture(state: &mut TickState, parts: &mut Parts) -> Result<Patch, CoreError>
         parts.header = header;
     }
     let mut buffer = Vec::new();
-    let [
-        members,
-        regiments,
-        fighters,
-        ids,
-        column_parts,
-        removed_parts,
-    ] = &mut parts.lists;
     let battle = &state.hostile.battle;
     let formation = &battle.formation;
     let combat = &battle.combat;
     let buffer = &mut buffer;
     let out = &mut patch;
-    diff_list(List::Members, &formation.members, members, buffer, out)?;
-    diff_list(
-        List::Regiments,
-        &formation.regiments,
-        regiments,
-        buffer,
-        out,
-    )?;
-    diff_list(List::Fighters, &combat.fighters, fighters, buffer, out)?;
-    diff_list(List::Ids, &combat.ids, ids, buffer, out)?;
-    diff_list(List::Columns, &columns, column_parts, buffer, out)?;
-    diff_list(List::Removed, &removed, removed_parts, buffer, out)?;
+    diff_list(List::Members, &formation.members, parts, buffer, out)?;
+    diff_list(List::Regiments, &formation.regiments, parts, buffer, out)?;
+    diff_list(List::Fighters, &combat.fighters, parts, buffer, out)?;
+    diff_list(List::Ids, &combat.ids, parts, buffer, out)?;
+    diff_list(List::Columns, &columns, parts, buffer, out)?;
+    diff_list(List::Removed, &removed, parts, buffer, out)?;
     Ok(patch)
 }
 
-/// Compare each element's JSON with `old` and record the changed elements and
-/// a changed length, keeping `old` equal to the current elements.
+/// Compare each element's JSON and capture only changed rows/fields and length.
 fn diff_list<T: Serialize>(
     list: List,
     elements: &[T],
-    old: &mut Vec<String>,
+    parts: &mut Parts,
     buffer: &mut Vec<u8>,
     patch: &mut Patch,
 ) -> Result<(), CoreError> {
+    let old = &mut parts.lists[list as usize];
     let previous_len = old.len();
-    let mut set = Vec::new();
+    let mut delta = ListPatch {
+        list,
+        len: elements.len(),
+        set: Vec::new(),
+        fields: Vec::new(),
+    };
     for (index, element) in elements.iter().enumerate() {
         buffer.clear();
         serde_json::to_writer(&mut *buffer, element).map_err(error)?;
@@ -358,7 +397,14 @@ fn diff_list<T: Serialize>(
         {
             continue;
         }
-        set.push((index, serde_json::from_slice(buffer).map_err(error)?));
+        if list == List::Regiments {
+            let next = serde_json::from_slice(buffer).map_err(error)?;
+            delta.set_regiment(index, &mut parts.regiment_fields, next);
+        } else {
+            delta
+                .set
+                .push((index, serde_json::from_slice(buffer).map_err(error)?));
+        }
         let json = String::from_utf8(buffer.clone()).map_err(error)?;
         match old.get_mut(index) {
             Some(slot) => *slot = json,
@@ -366,12 +412,11 @@ fn diff_list<T: Serialize>(
         }
     }
     old.truncate(elements.len());
-    if !set.is_empty() || previous_len != elements.len() {
-        patch.lists.push(ListPatch {
-            list,
-            len: elements.len(),
-            set,
-        });
+    if list == List::Regiments {
+        parts.regiment_fields.truncate(elements.len());
+    }
+    if !delta.set.is_empty() || !delta.fields.is_empty() || previous_len != elements.len() {
+        patch.lists.push(delta);
     }
     Ok(())
 }

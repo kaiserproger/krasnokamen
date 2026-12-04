@@ -136,7 +136,8 @@ fn summarize_post(label: &str, rows: &[[u64; 13]], posts: &[PostTimes]) {
 /// prints each window's CRC-32 and size of its WAL payload (every entry's
 /// JSON line, as `JournalWriter::append` frames it) to compare trees byte for
 /// byte; `BATTLE_FENCE=1` asserts the touched-set differential fence after
-/// every batch.
+/// every batch. `BATTLE_WAL_CAPTURE=<fresh world path>` writes actual journal
+/// frames, one per server tick; do not use this with a timing run.
 #[test]
 #[ignore = "release battle tick diagnostic; run in the perf lane"]
 fn battle_tick_phase_micro() {
@@ -146,6 +147,9 @@ fn battle_tick_phase_micro() {
     let players = env_or("BATTLE_PLAYERS", 1);
     let wal_crc = std::env::var_os("BATTLE_WAL_CRC").is_some();
     let fence = std::env::var_os("BATTLE_FENCE").is_some();
+    let mut writer = std::env::var_os("BATTLE_WAL_CAPTURE").map(|path| {
+        crate::journal::JournalWriter::open_test(std::path::Path::new(&path), 1).unwrap()
+    });
     let registry = Arc::new(CoreRegistry::load(None).unwrap());
     let world = crate::horde_bench::flat_world(&registry);
     // The ladder's server.toml: view and simulation distance 12.
@@ -213,6 +217,9 @@ fn battle_tick_phase_micro() {
             let run_time = start.elapsed();
             let built = crate::core::journal_entries_for_tick(&mut state, &output).unwrap();
             let total = start.elapsed();
+            if let Some(writer) = &mut writer {
+                writer.append(output.tick, output.tick, &built).unwrap();
+            }
             touched.push(
                 crate::journal_touched::LAST_TOUCHED.load(std::sync::atomic::Ordering::Relaxed),
             );

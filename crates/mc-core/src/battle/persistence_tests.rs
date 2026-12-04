@@ -609,6 +609,16 @@ fn battle_wal_patch_refuses_without_a_full_image_or_with_bad_elements() {
         serde_json::json!({"lists": [{"list": "members", "len": 1_000_000, "set": []}]}),
         "exceeds capacity",
     );
+    refused(
+        true,
+        serde_json::json!({"lists": [{
+            "list": "regiments",
+            "len": state.hostile.battle.formation.regiments.len(),
+            "set": [],
+            "fields": [[0, {"not_a_regiment_field": 1}]],
+        }]}),
+        "row 0 lacks field not_a_regiment_field",
+    );
 }
 
 /// The element with its guard deadline blanked: a change that moves nothing but

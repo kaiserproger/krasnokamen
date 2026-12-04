@@ -487,6 +487,30 @@ fn first_battle_record(entries: &[JournalEntry]) -> Option<String> {
     })
 }
 
+/// Regiment WAL bytes against the full post-images of exactly the rows written.
+fn regiment_patch_bytes(record: &str, state: &TickState) -> (usize, usize) {
+    let record: serde_json::Value = serde_json::from_str(record).unwrap();
+    let Some(regiments) = record["BattlePatch"]["value"]["lists"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|list| list["list"] == "regiments")
+    else {
+        return (0, 0);
+    };
+    let full = ["set", "fields"]
+        .into_iter()
+        .flat_map(|kind| regiments[kind].as_array().into_iter().flatten())
+        .map(|change| {
+            let index = change[0].as_u64().unwrap() as usize;
+            serde_json::to_vec(&state.hostile.battle.formation.regiments[index])
+                .unwrap()
+                .len()
+        })
+        .sum();
+    (regiments.to_string().len(), full)
+}
+
 /// WAL bloat regression (CoreWalBloat, 2026-11-17): a running battle once
 /// journaled its whole image every tick. Through the production journal and
 /// WAL writer, only the first battle record after a checkpoint capture or a
@@ -501,6 +525,7 @@ fn battle_wal_journals_changed_parts_not_the_whole_image_each_tick() {
     let full = persistence::encode(&drill.state).unwrap().len();
     for round in ["checkpoint", "recovered"] {
         let mut bytes = Vec::new();
+        let (mut regiment_bytes, mut full_regiment_bytes) = (0, 0);
         for step in 0..TICKS {
             let batch = drill.capture_tick(&[]);
             let record = first_battle_record(&batch.entries).expect("a running battle changes");
@@ -511,16 +536,29 @@ fn battle_wal_journals_changed_parts_not_the_whole_image_each_tick() {
                 batch.tick
             );
             bytes.push(battle_record_bytes(&batch.entries));
+            let (patch, full) = regiment_patch_bytes(&record, &drill.state);
+            regiment_bytes += patch;
+            full_regiment_bytes += full;
             drill.append(&batch).unwrap();
         }
         let steady = bytes[1..].iter().sum::<usize>() / (TICKS - 1);
         eprintln!(
-            "{round}: full image {full} B, first record {} B, steady {steady} B/tick",
-            bytes[0]
+            "{round}: full image {full} B, first record {} B, steady {steady} B/tick; \
+             regiment patches {regiment_bytes} B vs {full_regiment_bytes} B of post-images",
+            bytes[0],
         );
         assert!(
             steady * 4 <= full,
             "{round}: a steady tick must journal a small fraction of the {full} B image, not {steady} B"
+        );
+        assert!(
+            full_regiment_bytes > 0,
+            "{round}: the battle must advance regiment decisions"
+        );
+        assert!(
+            regiment_bytes * 4 < full_regiment_bytes * 3,
+            "{round}: ordinary regiment decisions wrote {regiment_bytes} B for \
+             {full_regiment_bytes} B of full regiment images"
         );
         let expected = image(&drill.state);
         let expected_pose = pose(&drill.state);
