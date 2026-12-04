@@ -1,0 +1,70 @@
+{
+  "id": "MODEL-OPUS-13",
+  "verdict": "promoted",
+  "fix_commit": "client:52af6074729bfbda6ad7b41142e79fea6507789b",
+  "fix_commit_full": "52af6074729bfbda6ad7b41142e79fea6507789b",
+  "promoted_at": "2026-12-04T23:26:34+00:00",
+  "tree_head": "0d181ee36c79410dfc5238cbb97c2ec1d21ff8a3",
+  "tree_dirty": true,
+  "tree_sha256": "0225e7c0e19f39a998bc43e6eaa520aac6452ecd8d9952dd86fab8587aeb07c1",
+  "client_fix": true,
+  "control_tree": "client",
+  "control": "client_receipt_pair",
+  "negative_control": {
+    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ClientRenderingBatchCameraCore/.analysis/validation/20261203T104036-native-banner-height-nrp5c_ed/result.json",
+    "client_head": "5261e3814f4e94b3378d7e54beda13b00075bf0d",
+    "server_binary_sha256": "385946f98150f3865fdaacda44cd1a443b76dcf96791af2b247dba3e38e4b099",
+    "red": [
+      "harness:scene-shot:native-banner-height"
+    ],
+    "states": {
+      "harness:scene-shot:native-banner-height": "red"
+    }
+  },
+  "restored": {
+    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ClientRenderingBatchCameraCore/.analysis/validation/20261203T102135-native-banner-height-6c6r9y3n/result.json",
+    "client_head": "7c181dac18abf167a75f9d788c71500b4f1a59f8",
+    "server_binary_sha256": "385946f98150f3865fdaacda44cd1a443b76dcf96791af2b247dba3e38e4b099",
+    "green": [
+      "harness:scene-shot:native-banner-height"
+    ],
+    "states": {
+      "harness:scene-shot:native-banner-height": "green"
+    },
+    "tree_head": "0d181ee36c79410dfc5238cbb97c2ec1d21ff8a3",
+    "tree_dirty": true,
+    "tree_sha256": "0225e7c0e19f39a998bc43e6eaa520aac6452ecd8d9952dd86fab8587aeb07c1"
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ClientRenderingBatchCameraCore/.analysis/validation/20261203T102135-native-banner-height-6c6r9y3n/result.json",
+    "client_head": "7c181dac18abf167a75f9d788c71500b4f1a59f8",
+    "server_binary_sha256": "385946f98150f3865fdaacda44cd1a443b76dcf96791af2b247dba3e38e4b099",
+    "green": [
+      "harness:scene-shot:native-banner-height"
+    ],
+    "states": {
+      "harness:scene-shot:native-banner-height": "green"
+    },
+    "tree_head": "0d181ee36c79410dfc5238cbb97c2ec1d21ff8a3",
+    "tree_dirty": true,
+    "tree_sha256": "0225e7c0e19f39a998bc43e6eaa520aac6452ecd8d9952dd86fab8587aeb07c1"
+  },
+  "client_control_delta": {
+    "fix_patch_id": "92e0fe5a290f1078403b9d7c31e78abd35073631",
+    "paths": [
+      "assets/krasnokamen/models/entity/standing_banner.json",
+      "assets/krasnokamen/models/entity/wall_banner.json"
+    ]
+  },
+  "candidate_refs": {
+    "client:krasnokamen-client:entities::asset_model_regression_tests::banner_flags_keep_the_full_vanilla_height": {
+      "state": "green",
+      "detail": ""
+    },
+    "client:krasnokamen-client:entities::render_blocks::village_tests::static_banner_renders_standing_and_wall_with_patterns_and_world_time": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83BannerPromote/.analysis/validation/20261204T232455-ledger-promote-znbayhx0"
+}

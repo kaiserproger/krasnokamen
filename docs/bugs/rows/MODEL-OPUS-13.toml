@@ -4,7 +4,7 @@ title = "Banner flags are too short."
 area = "client"
 repro = "source"
 severity = "major"
-status = "open"
+status = "fixed"
 source = "/run/media/kaiserroman/games/solaris-work/scenarios/terra-armada-20261101/model-audit/model-review-opus-20261102.md:159"
 regression = ["client:krasnokamen-client:entities::asset_model_regression_tests::banner_flags_keep_the_full_vanilla_height", "client:krasnokamen-client:entities::render_blocks::village_tests::static_banner_renders_standing_and_wall_with_patterns_and_world_time", "harness:scene-shot:native-banner-height"]
 proving_refs = ["harness:scene-shot:native-banner-height"]
@@ -13,5 +13,6 @@ fix_commit = "client:52af6074729bfbda6ad7b41142e79fea6507789b"
 repro_check = [
   "2026-11-29 frozen core 42275d17e: historical client 43362918^ fails banner_block_entity_drawn; 43362918 errors reading assets/krasnokamen/models/entity/standing_banner.json because the historical tree uses assets/solaris. This is a pre-rename fixture/asset-path incompatibility, not a flag-height verdict. Receipts: wt/ClientSceneFrozen/.analysis/validation/20261129T084826-native-banner-height-qsjuo7ua/result.json and 20261129T084841-native-banner-height-v8vvmeot/result.json.",
   "2026-12-03, same registered server and graphical fixture: nrp5c_ed reached both mounts and failed banner_flag_full_height; 6c6r9y3n passed, with both banners visible in the captured frames. The client pins differ only by the two flag hunks in the hunk map: height 39 and vertical UV 1 on control, height 40 and vertical UV 0 on restore. The measurements are from the pinned models embedded in the running clients, not pixel heights. Exact receipt and pin identities: receipts/ClientRenderingBatch/banner-canonical-validation.json.",
-  "The live pair belongs to the frozen ClientRenderingBatchCameraCore fingerprint. The fixture now carries that run's wall-block acknowledgement before observation. The row stays open until ledger promote runs the candidate refs and the client re-land reaches main.",
+  "Ledger promotion reused the exact frozen ClientRenderingBatchCameraCore pair and passed both registered client tests. The fixture carries that run's wall-block acknowledgement before observation. The client re-land is an ancestor of 4c3185586c9a0c9dba3b8f8f7080c2b8dac68726, whose source tree is byte-identical to the prior client main.",
 ]
+promotion = "docs/bugs/promotions/MODEL-OPUS-13.json"
