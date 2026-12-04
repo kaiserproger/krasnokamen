@@ -1,0 +1,58 @@
+{
+  "id": "HARNESS-BATTLE-LIVE-RUNNER-LEFT-RUNNING",
+  "verdict": "promoted",
+  "fix_commit": "0062847d6d2b31e0812e2a61a32d37881cfe0882",
+  "fix_commit_full": "0062847d6d2b31e0812e2a61a32d37881cfe0882",
+  "promoted_at": "2026-12-04T17:39:41+00:00",
+  "tree_head": "0be851595f5cf02bdf4b78f28ca8dfae7a9d5d8d",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "93c34d98a3f55ca5661f5e1b3ecf6cec3be876e806ebddba24fa7b775d11980c",
+  "control_tree_head": "0be851595f5cf02bdf4b78f28ca8dfae7a9d5d8d",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": null,
+  "reversed_files": [
+    "tools/harness/backends/battle_live.py"
+  ],
+  "kept_test_files": [
+    "tools/harness/test_battle_live.py"
+  ],
+  "negative_control": {
+    "python:tools.harness.test_battle_live:MarkerTest.test_failed_scene_reaps_its_runner_and_records_the_exit": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_battle_live.py",
+        "line": 110,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.harness.test_battle_live:MarkerTest.test_failed_scene_reaps_its_runner_and_records_the_exit": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19818,
+      "after": 19818,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainShutdownFence/.analysis/validation/20261204T172858-ledger-promote-zcsku6q3"
+}

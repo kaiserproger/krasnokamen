@@ -1,0 +1,56 @@
+{
+  "id": "HARNESS-AUTOCRAFT-OMITS-BOOTSTRAP-STORAGE",
+  "verdict": "promoted",
+  "fix_commit": "patch:ddc1fb655c0a3b734c58da1370c2ffa4749a4ab2e204ac498fd1233c4ae85de6",
+  "fix_commit_full": "patch:ddc1fb655c0a3b734c58da1370c2ffa4749a4ab2e204ac498fd1233c4ae85de6",
+  "promoted_at": "2026-12-04T17:28:30+00:00",
+  "tree_head": "0be851595f5cf02bdf4b78f28ca8dfae7a9d5d8d",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "b7002ca06f96ca63035abc43fe1c8e8a4049f9c359a7d8460931944ed2b8eac0",
+  "control_tree_head": "0be851595f5cf02bdf4b78f28ca8dfae7a9d5d8d",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "ddc1fb655c0a3b734c58da1370c2ffa4749a4ab2e204ac498fd1233c4ae85de6",
+  "reversed_files": [
+    "tools/harness/backends/autocraft_qa.py"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "python:tools.harness.test_autocraft_qa:AutocraftFixtureTests.test_delivered_bread_can_be_in_the_founding_chest": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_autocraft_qa.py",
+        "line": 118,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.harness.test_autocraft_qa:AutocraftFixtureTests.test_delivered_bread_can_be_in_the_founding_chest": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19818,
+      "after": 19818,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainShutdownFence/.analysis/validation/20261204T171743-ledger-promote-0kzynl15"
+}

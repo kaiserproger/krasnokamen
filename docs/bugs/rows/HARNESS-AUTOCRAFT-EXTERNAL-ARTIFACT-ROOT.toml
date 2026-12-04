@@ -3,14 +3,16 @@ id = "HARNESS-AUTOCRAFT-EXTERNAL-ARTIFACT-ROOT"
 title = "Autocraft QA refuses an artifact directory outside the checkout before launching the server"
 area = "harness"
 severity = "minor"
-status = "open"
+status = "fixed"
 repro = "script"
 failing_first = "reported"
 source = "On d54bf8bb1af5, both diagnostic invocations stopped before server startup with ValueError: artifact/world is not in the subpath of the checkout. Evidence: receipts/MainAutocraftFeatureD54/reversal-final.log:25-27 and candidate-final.log:23-25. tools/harness/backends/autocraft_qa.py:215 tries to make the external artifact world relative to the checkout while rendering world_dir. Neither failed invocation is an autocraft behavioral control."
 repro_check = [
   "Point KRASNOKAMEN_VALIDATION_ROOT outside the checkout. Autocraft QA must pass a config to server launch with world_dir and plugins.directory under that run, even when the path contains quotes.",
   "Exact config-hunk reversal fails the external-artifact launch assertion on the original relative_to error; restore passes. See receipts/MainModelRouting1204/autocraft-external-root-red.log and autocraft-external-root-restored.log. The assertion covers configuration and launch handoff, not a real-client game session.",
-  "Canonical promote did not reach the control: the default workspace test-list guard was killed in its 12G scope. See wt/MainModelRouting1204/.analysis/validation/20261204T132439-ledger-promote-xvja6bcx/ledger-0-guard-list.log and the user unit journal. Leave the row open.",
+  "An earlier promotion stopped before the control: the default workspace test-list guard was killed in its 12G scope. See wt/MainModelRouting1204/.analysis/validation/20261204T132439-ledger-promote-xvja6bcx/ledger-0-guard-list.log and the user unit journal.",
+  "On 0be851595, the whole dbfbc283219e commit did not reverse after its test file gained more fixtures. The supplied patch is the unchanged production config hunk from dbfbc283219e and its Git parent; it retains the current external-path launch test.",
 ]
 regression = ["python:tools.harness.test_autocraft_qa:AutocraftFixtureTests.test_external_artifact_root_keeps_world_and_plugins_in_the_run"]
-fix_commit = "dbfbc283219e94f3b9c970d052e82ad711459c90"
+fix_commit = "patch:0481fae3681b69dc4b70f0f92240342f01a6414844f4ccc4afe8096c465dd4c3"
+promotion = "docs/bugs/promotions/HARNESS-AUTOCRAFT-EXTERNAL-ARTIFACT-ROOT.json"

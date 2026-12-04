@@ -3,7 +3,7 @@ id = "HARNESS-BATTLE-LIVE-RUNNER-LEFT-RUNNING"
 title = "battle-live can leave its local runner, server, and recorder running after the scene exits"
 area = "harness"
 severity = "major"
-status = "open"
+status = "fixed"
 repro = "script"
 failing_first = "reported"
 source = "After the exact d54 spectator RED was written, run-battle.py was still running under user systemd with its server and recorder. The scene receipt records a null runner exit. See receipts/MainSpectatorD54Promote/results-16g/20261204T140228-battle-live-spectator-follows-respawn-7_ah2lhq/result.json. Its process group differed from its PID: battle_live launched the driver in the parent's group but runtime.stop_process targets the group identified by the driver's PID. This is a teardown failure, not an invalidation of the observed camera assertion."
@@ -14,3 +14,4 @@ fix_commit = "0062847d6d2b31e0812e2a61a32d37881cfe0882"
 # Exact backend reversal: receipts/MainModelRouting1204/battle-live-runner-red.log
 # fails at "failed scene left its runner alive". The restored test and the 13
 # neighboring battle-live tests pass in battle-live-runner-restored.log.
+promotion = "docs/bugs/promotions/HARNESS-BATTLE-LIVE-RUNNER-LEFT-RUNNING.json"
