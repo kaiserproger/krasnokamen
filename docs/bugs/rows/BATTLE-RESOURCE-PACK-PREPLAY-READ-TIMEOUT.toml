@@ -3,7 +3,7 @@ id = "BATTLE-RESOURCE-PACK-PREPLAY-READ-TIMEOUT"
 title = "Required battle resource-pack admission fails the fixed ten-second pre-play read timeout under host load"
 area = "client"
 severity = "major"
-status = "fixed"
+status = "open"
 source = "OwnerSurcoatPlay-07YjSj: three headless/visible Horizon admissions failed during agent build load at the fixed PRE_PLAY_READ_TIMEOUT before Play while the required pack was downloaded/applied. CamWarmup connection 2 failed at 10.02 s, connection 4 at 14.75 s, and CamSpec connection 8 at 10.00 s. Later admissions succeeded after the builds were SIGSTOPped. The 120-second resource-pack negotiation cap never became the binding deadline."
 repro = "client"
 regression = [
@@ -14,4 +14,3 @@ fix_commit = "patch:48de4b25d63b3510d7272227903f530c4135547ff7f7da4367af9b082b61
 proving_assertions = { "harness:scene-shot:owner-battle-pack-timeout" = "required_pack_survives_slow_download" }
 failing_first = "reported"
 repro_check = "Mistral's retained-log analysis measured server ticks at about 20 TPS through the load window, so these admission failures are distinct from the movement symptoms. Current-main relevance, a bounded fix using the existing pack-negotiation budget, and delayed-pack versus ordinary-handshake timeout tests are required. Do not add blanket retries or call the owner's observed 120 FPS a benchmark. See receipts/OwnerSurcoatPlay-07YjSj/MISTRAL-LOAD-ANALYSIS.md. Current-main real-delay A/B: the candidate accepts the terminal status after a real 11-second delay (1/1), while the authentic preimage fails at the old 10-second read timeout (1/1). The ordinary-handshake and absolute-120-second guards pass on the candidate; the private real-GET/Play A/B remains required."
-promotion = "docs/bugs/promotions/BATTLE-RESOURCE-PACK-PREPLAY-READ-TIMEOUT.json"

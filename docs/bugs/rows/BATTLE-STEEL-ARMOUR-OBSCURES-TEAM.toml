@@ -3,7 +3,7 @@ id = "BATTLE-STEEL-ARMOUR-OBSCURES-TEAM"
 title = "Steel armour makes friendly and enemy battle soldiers indistinguishable"
 area = "client"
 severity = "blocker"
-status = "fixed"
+status = "open"
 source = "Owner-played A1 GO-17c-A live Horizon take: the player avatar is visibly red, but neighbouring steel-armoured soldiers of opposing sides blend together in both views. Verify recognizable team accents on the actual red and blue soldiers' armour from the front and rear in the ordinary live battle view, not just on the player avatar or a replay overlay."
 repro = "manual"
 regression = [
@@ -27,4 +27,3 @@ The row stays open pending owner-path acceptance in the ordinary live battle vie
     "Current-main core candidate passes staged equipment and resolved-kit compatibility (1/1 each); the authentic staging preimage fails the private chest custom_data assertion (1/1). The six standard equippable asset IDs carry appearance only; matched live pixels remain separate evidence.",
     "Horizon source diagnosis found mobs/anim.rs discarding packet swing kind/arm for zombie-family mobs: body and armour used default WHACK while the held item used STAB, producing a large erroneous arm pose mismatch. Java 26.3 confirms the zombie humanoid STAB path. Candidate commit 7d26ac027294b5dba2d5ea84a9ef35583fe2e664 passes the exact main/off-hand STAB pose test (1/1), while the authentic preimage fails it (1/1); WHACK poses pass on both trees (1/1 each) as a preservation check. Moving graphical A/B, independent pixel review and stock/official-client acceptance remain required.",
 ]
-promotion = "docs/bugs/promotions/BATTLE-STEEL-ARMOUR-OBSCURES-TEAM.json"
