@@ -11,6 +11,7 @@ from unittest.mock import Mock
 
 from .backends import autocraft_qa, autocraft_race
 from .backends.probe_steps import ProbeSteps
+from .backends.autocraft_log_fence import LogFence
 
 
 class AutocraftReadbackTests(unittest.TestCase):
@@ -111,6 +112,30 @@ class AutocraftReadbackTests(unittest.TestCase):
                       row(uid, "Пётр · строитель · работа", 2),
                       row(autocraft_race.RECRUIT, "Пётр · картограф · работа", 2)):
             self.assertIsNone(autocraft_qa._protected_cartographer([wrong]))
+
+
+class AutocraftOrderingFenceTests(unittest.TestCase):
+    def test_fence_ignores_old_line_and_reads_fragmented_new_event(self) -> None:
+        with TemporaryDirectory() as directory:
+            log = Path(directory) / "server.log"
+            log.write_text("assignment stale\n")
+            with LogFence(log) as fence:
+                with log.open("a") as stream:
+                    stream.write("assignment new")
+                    stream.flush()
+                    stream.write(" complete\n")
+                    stream.flush()
+                self.assertEqual(fence.wait("assignment", 1.0), "assignment new complete")
+
+    def test_input_failure_is_reported_instead_of_waiting_for_arm(self) -> None:
+        with TemporaryDirectory() as directory:
+            log = Path(directory) / "server.log"
+            log.touch()
+            with LogFence(log) as fence:
+                with log.open("a") as stream:
+                    stream.write("autocraft ordering: input error: FIFO EOF before UUID\n")
+                with self.assertRaisesRegex(RuntimeError, "FIFO EOF before UUID"):
+                    fence.wait("armed", 1.0, failure="autocraft ordering: input error:")
 
 
 class AutocraftStartupEvidenceTests(unittest.TestCase):

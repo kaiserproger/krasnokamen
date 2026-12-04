@@ -11,6 +11,9 @@ repository.workspace = true
 [lints]
 workspace = true
 
+[features]
+autocraft-ordering-test = []
+
 [dependencies]
 mc-data = { path = "../mc-data" }
 mc-block-drops = { path = "../mc-block-drops" }

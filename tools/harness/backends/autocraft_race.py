@@ -1,6 +1,7 @@
 """Controlled native autocraft experiment: two open forms, one planner transition."""
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -8,6 +9,7 @@ from typing import Any
 
 from ..protocol_observations import Cursor
 from . import item_merge
+from .autocraft_log_fence import LogFence
 from .army_qa import _body, _labels, _press, _screen_args, _villagers
 from .light_wire import LEVEL_CHUNK_WITH_LIGHT, LightWireProxy
 from .probe_steps import ProbeSteps
@@ -191,58 +193,80 @@ class RaceWitness:
                            f"disconnect={last.get('disconnect_reason') or ready.get('disconnect_reason')!r}")
 
     def command(self, command: str, response: str) -> str:
-        previously = self.log.read_text(errors="replace").count(response)
-        item_merge._console(self.server, command)
-        return item_merge._wait_log(self.log, response, previously + 1, 15.0)
+        with LogFence(self.log) as fence:
+            item_merge._console(self.server, command)
+            return fence.wait(response, 15.0)
 
     def compare(self, green: ProbeSteps, red: ProbeSteps, fresh_green: dict[str, Any],
-                fresh_red: dict[str, Any], detail: dict[str, Any]) -> None:
+                fresh_red: dict[str, Any], detail: dict[str, Any], arm: Path,
+                reversal: bool) -> str:
         report = detail["resident_race"] = {"offered": {"control": _labels(fresh_red),
-                                                        "protected": _labels(fresh_green)}}
-        # Keep this list attached to the receipt even when a later condition fails.
-        report["wire"] = self.events
-        default, protected = "Resident: Анна", "Resident: Пётр"
-        green.check("both_forms_default_to_recruit", all(
-            default in _labels(state) for state in (fresh_red, fresh_green)))
-        form_events = [event for event in self.events if event["event"] == "form"]
-        green.check("both_forms_offer_same_two_uuids", len(form_events) == 2 and
-                    len({event["connection"] for event in form_events}) == 2 and all(
-                        [option["id"] for option in event["options"]] == [RECRUIT, PROTECTED]
-                        for event in form_events))
-        green.call("minecraft_click_screen_button", {**_screen_args(fresh_green), "button_label": default})
-        green.wait(lambda s: protected in _labels(s), "protected_uuid_selected", timeout_seconds=12)
+                                                        "candidate": _labels(fresh_green)},
+                                            "wire": self.events, "fixture_reversal": reversal}
+        forms = [event for event in self.events if event["event"] == "form"]
+        green.check("both_forms_offer_same_residents", len(forms) == 2 and
+                    len({event["connection"] for event in forms}) == 2 and
+                    [option["id"] for option in forms[0]["options"]] ==
+                    [option["id"] for option in forms[1]["options"]] and
+                    len(forms[0]["options"]) == 2)
+        default_uuid = forms[0]["options"][0]["id"]
+        default_label = next(label for label in _labels(fresh_green) if label.startswith("Resident: "))
+        green.check("both_forms_default_to_same_resident", default_label in _labels(fresh_red))
+        if not reversal:
+            green.check("candidate_default_is_recruit", default_uuid == RECRUIT)
+            row = next(row for row in _villagers(green) if row.get("entity_uuid") == PROTECTED)
+            name = str(row["received_metadata"]["2"]["value"]).split(" · ")[0]
+            green.call("minecraft_click_screen_button", {**_screen_args(fresh_green),
+                                                         "button_label": default_label})
+            green.wait(lambda s: f"Resident: {name}" in _labels(s),
+                       "protected_uuid_selected", timeout_seconds=12)
+        report["selected_before_transition"] = default_uuid if reversal else PROTECTED
+        report["builder_target"] = default_uuid
+        # The pre-305e form submits its default. Its randomly summoned resident
+        # remains the actual input; the seam observes that UUID, not a choice.
+        with LogFence(self.log) as fence:
+            with os.fdopen(os.open(arm, os.O_WRONLY | os.O_NONBLOCK), "w") as stream:
+                stream.write(default_uuid + "\n")
+            report["armed_event"] = fence.wait(f"autocraft ordering: armed uuid={default_uuid}", 15.0,
+                                                failure="autocraft ordering: input error:")
+        with LogFence(self.log) as fence:
+            item_merge._console(self.server, "tick unfreeze")
+            paused = fence.wait('"event":"paused"', min(120.0, green.remaining(limit=None)))
+        report["assignment_fence"] = json.loads(paused[paused.index("{"):])
+        green.check("assignment_fence_matches_default",
+                    report["assignment_fence"]["uuid"] == default_uuid)
+        green.wait(lambda _state: any(
+            row.get("entity_uuid") == default_uuid and
+            "строитель" in str((row.get("received_metadata") or {}).get("2", {}).get("value"))
+            for row in _villagers(green)), "builder_metadata_after_assignment", timeout_seconds=20)
+        report["roster_after_assignment"] = {
+            row["entity_uuid"]: str((row.get("received_metadata") or {}).get("2", {}).get("value"))
+            for row in _villagers(green) if row.get("entity_uuid") in
+            {option["id"] for option in forms[0]["options"]}}
+        selected = red if reversal else green
+        reply = " ".join(_body(_press(selected, "New order")).split())
+        report["reply"] = reply
+        clicks = [event for event in self.events if event["event"] == "submit"]
+        green.check("submitted_worker_and_autocraft", bool(clicks) and
+                    clicks[-1]["payload"].get("worker") == report["selected_before_transition"] and
+                    clicks[-1]["payload"].get("auto") == 1 and
+                    clicks[-1]["payload"].get("count") == 8 and
+                    clicks[-1]["payload"].get("r", "").endswith(":saddle"))
+        report["seam_scope"] = ("Only simulation is frozen after the real assignment; input and I/O "
+                                "continue. This orders form, assignment, submit; it does not model "
+                                "the original random delay or its probability.")
+        return reply
 
-        def roster() -> dict[str, str]:
-            return {row["entity_uuid"]: str((row.get("received_metadata") or {}).get("2", {}).get("value"))
-                    for row in _villagers(green) if row.get("entity_uuid") in (RECRUIT, PROTECTED)}
-
-        report["before"] = roster()
-        report["game_tick_before"] = self.command("time query gametime", "The time is ")
-        with self.log.open() as stream:
-            stream.seek(0, 2)
-            report["sprints"] = []
-            for ticks in (40, 80, 160, 320):
-                report["sprints"].append(item_merge._sprint(self.server, self.log, ticks, 22.0))
-                report["after"] = roster()
-                if "строитель" in report["after"].get(RECRUIT, ""):
-                    break
-            report["planner"] = [line.rstrip() for line in stream if (
-                "settlement planner:" in line or
-                ("settlement resident:" in line and (RECRUIT in line or PROTECTED in line)))]
-        report["game_tick_after"] = self.command("time query gametime", "The time is ")
-        green.check("same_recruit_now_builder_and_cartographer_unchanged",
-                    "строитель" in report["after"].get(RECRUIT, "") and
-                    "картограф" in report["after"].get(PROTECTED, ""))
-        # Both real clients still hold their original form; neither resends the menu command.
-        for side, probe, uid in (("control", red, RECRUIT), ("protected", green, PROTECTED)):
-            reply = " ".join(_body(_press(probe, "New order")).split())
-            report[side] = {"reply": reply, "raw_material_refused": MISSING_LEATHER in reply}
-            clicks = [event for event in self.events if event["event"] == "submit"]
-            green.check(f"{side}_wire_uuid_and_auto", bool(clicks) and
-                        clicks[-1]["payload"].get("worker") == uid and
-                        clicks[-1]["payload"].get("auto") == 1 and
-                        clicks[-1]["payload"].get("count") == 8 and
-                        clicks[-1]["payload"].get("r", "").endswith(":saddle"))
-        green.check("original_raw_material_refused_control_is_busy",
-                    not report["control"]["raw_material_refused"] and BUSY in report["control"]["reply"])
-        green.check("raw_material_refused", report["protected"]["raw_material_refused"])
+    def resume(self, probe: ProbeSteps, detail: dict[str, Any]) -> None:
+        report = detail["resident_race"]
+        with LogFence(self.log) as fence:
+            item_merge._console(self.server, "tick unfreeze")
+            line = fence.wait('"event":"resumed"', min(120.0, probe.remaining(limit=None)))
+        before = report["assignment_fence"]
+        after = report["resumed_fence"] = json.loads(line[line.index("{"):])
+        probe.check("simulation_resumed_with_same_single_builder_binding",
+                    after["tick"] > before["tick"] and after["game_tick"] > before["game_tick"] and
+                    after["uuid"] == before["uuid"] and
+                    before["binding_count"] == after["binding_count"] == 1 and
+                    before["binding"] is not None and after["binding"] == before["binding"] and
+                    before["worker_slot"] == after["worker_slot"] == "Err(Busy)")

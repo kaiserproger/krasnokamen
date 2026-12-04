@@ -14,6 +14,7 @@ workspace = true
 [features]
 # Batched GPU chunk density (`[server] worldgen_gpu`); pulls in wgpu.
 gpu = ["mc-worldgen/gpu"]
+autocraft-ordering-test = ["mc-core/autocraft-ordering-test"]
 
 [[bin]]
 name = "krasnokamen"

@@ -193,6 +193,9 @@ def validate_args(ctx: ProfileContext) -> float:
 def run(ctx: ProfileContext) -> dict[str, Any]:
     timeout = validate_args(ctx)
     diagnose = os.environ.get("KRASNOKAMEN_AUTOCRAFT_RACE_DIAGNOSTIC") == "1"
+    reversal = os.environ.get("KRASNOKAMEN_AUTOCRAFT_FIXTURE_REVERSAL") == "1"
+    if reversal and not diagnose:
+        raise ValueError("autocraft fixture reversal requires the ordering diagnostic")
     if diagnose and not ctx.windowed:
         raise ValueError("autocraft race diagnosis requires --windowed for native dialog buttons")
     artifact = ctx.artifact_dir
@@ -238,7 +241,8 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
         env["KRASNOKAMEN_HARNESS_LOG_STDOUT"] = "1"
         argv = [str(binary), "--config", str(config)]
         if diagnose:
-            env["MC_CORE_PHASE_LOG"] = "1"
+            os.mkfifo(artifact / "autocraft-ordering-arm", 0o600)
+            env["KRASNOKAMEN_AUTOCRAFT_ORDERING_ARM"] = str(artifact / "autocraft-ordering-arm")
         else:
             argv.append("--no-console")
         servers.append(runtime.start_server(
@@ -343,6 +347,10 @@ def _scenario(probe: ProbeSteps, detail: dict[str, Any], ctx: ProfileContext, ar
         if ctx.windowed:
             native_client.capture(probe.client, artifact, f"autocraft-qa-{name}")
 
+    def fenced_fixture(command: str, response: str) -> str:
+        probe.report["fixture_commands"].append(command)
+        return _readback(probe, command, response)
+
     def job(name: str) -> dict[str, Any]:
         return job_state(_readback(probe, f"settlement production {SETTLEMENT} job {name}",
                                    f'"id":"{name}"'))
@@ -381,6 +389,14 @@ def _scenario(probe: ProbeSteps, detail: dict[str, Any], ctx: ProfileContext, ar
                     "gamerule spawn_mobs false", "gamerule random_tick_speed 0", "time set 3000"):
         probe.fixture(command)
     _expect(probe, (ox + 6, y0, oz + 6), "minecraft:air", "pad_cleared", timeout=30.0)
+    # Clearing the pad removes the player's floor. Restore the founder above
+    # the completed surface before /settlement create chooses its anchor.
+    probe.fixture(f"tp @s {ox + 0.5} {y0} {oz + 0.5}")
+    probe.wait(lambda s: bool(s.get("player")) and
+               abs(s["player"]["x"] - (ox + 0.5)) < 0.5 and
+               abs(s["player"]["y"] - y0) < 0.1 and
+               abs(s["player"]["z"] - (oz + 0.5)) < 0.5,
+               "founder_on_finished_pad", timeout_seconds=20)
 
     # Storage hut bounds hold one chest; the workshop holds its profession
     # station and the crafting table. Everything stands on the pad's grass.
@@ -394,9 +410,14 @@ def _scenario(probe: ProbeSteps, detail: dict[str, Any], ctx: ProfileContext, ar
     probe.fixture(f"setblock {wx + 1} {y0} {wz + 1} minecraft:cartography_table")
     probe.fixture(f"setblock {table[0]} {table[1]} {table[2]} minecraft:crafting_table")
     _expect(probe, table, "minecraft:crafting_table", "table_placed")
-    probe.fixture(f"settlement create {SETTLEMENT} 32")
-    probe.fixture(f"settlement building certify storage {sx} {y0 - 1} {sz} {sx + 4} {y0 + 3} {sz + 4}")
-    probe.fixture(f"settlement building certify cartographer {wx} {y0 - 1} {wz} {wx + 4} {y0 + 3} {wz + 4}")
+    detail["settlement_created"] = fenced_fixture(f"settlement create {SETTLEMENT} 32",
+                                                   f"Founded {SETTLEMENT}")
+    detail["storage_certified"] = fenced_fixture(
+        f"settlement building certify storage {sx} {y0 - 1} {sz} {sx + 4} {y0 + 3} {sz + 4}",
+        "Certified storage")
+    detail["workshop_certified"] = fenced_fixture(
+        f"settlement building certify cartographer {wx} {y0 - 1} {wz} {wx + 4} {y0 + 3} {wz + 4}",
+        "Certified cartographer")
     listing = _readback(probe, "settlement building list", "Buildings:")
     workshop = building_id([listing], "cartographer")
     detail["building_list"] = listing
@@ -416,13 +437,20 @@ def _scenario(probe: ProbeSteps, detail: dict[str, Any], ctx: ProfileContext, ar
     player = probe.observe()["player"]
     if race:
         detail["freeze"] = race.command("tick freeze", "The game is frozen")
-    autocraft_race.summon_residents(probe, player)
+    reversal = race is not None and os.environ.get("KRASNOKAMEN_AUTOCRAFT_FIXTURE_REVERSAL") == "1"
+    if reversal:
+        # Exact pre-305e standard fixture: neither villager data nor UUID is authored.
+        for _ in range(RESIDENTS):
+            probe.fixture(f"summon minecraft:villager {player['x']:.1f} {player['y']:.1f} {player['z']:.1f}")
+    else:
+        autocraft_race.summon_residents(probe, player)
     _bwait(probe, lambda s: sum(str(row.get("entity_uuid")) not in before
                                 for row in _villagers(probe)) >= RESIDENTS, "villagers_summoned")
     residents = [str(row["entity_uuid"]) for row in _villagers(probe)
                  if str(row.get("entity_uuid")) not in before]
-    probe.check("authored_resident_uuids_observed",
-                set(residents) == {autocraft_race.RECRUIT, autocraft_race.PROTECTED})
+    if not reversal:
+        probe.check("authored_resident_uuids_observed",
+                    set(residents) == {autocraft_race.RECRUIT, autocraft_race.PROTECTED})
     for resident in residents:
         probe.fixture(f"settlement bind {SETTLEMENT} {resident}")
     detail["residents"] = residents
@@ -506,6 +534,10 @@ def _scenario(probe: ProbeSteps, detail: dict[str, Any], ctx: ProfileContext, ar
     detail["residents_before_order"] = info
     probe.check("settlers_visible_to_server",
                 any(f"members={RESIDENTS}" in line for line in info))
+    anchor = re.search(r"anchor=\[(-?\d+), (-?\d+), (-?\d+)\]", " ".join(info))
+    probe.check("settlement_anchor_on_pad", anchor is not None and
+                int(anchor.group(1)) == ox and abs(int(anchor.group(2)) - y0) <= 1 and
+                int(anchor.group(3)) == oz)
 
     if race:
         detail["production_before_forms"] = admitted()
@@ -517,10 +549,18 @@ def _scenario(probe: ProbeSteps, detail: dict[str, Any], ctx: ProfileContext, ar
         old_form = _order_form_once("saddle", red)
         protected_form = _order_form_once("saddle", probe)
         probe.check("both_clients_opened_saddle_form", old_form is not None and protected_form is not None)
-        race.compare(probe, red, protected_form, old_form, detail)
-        _press(probe, "Close")
+        reply = race.compare(probe, red, protected_form, old_form, detail,
+                             artifact / "autocraft-ordering-arm", reversal)
+        _press(red if reversal else probe, "Close")
+        if reversal:
+            probe.call("minecraft_close_screen", {})
         detail["production_after_forms"] = admitted()
-        probe.check("raw_refusal_admits_nothing", "jobs=0" in detail["production_after_forms"])
+        race.resume(probe, detail)
+        detail["production_after_resume"] = admitted()
+        probe.check("no_production_job_after_resume", "jobs=0" in detail["production_after_resume"])
+        probe.check("saddle_raw_refusal_without_job",
+                    autocraft_race.MISSING_LEATHER in reply and
+                    "jobs=0" in detail["production_after_forms"])
         return
 
     protected = _protected_cartographer(_villagers(probe))

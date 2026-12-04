@@ -136,7 +136,11 @@ pub(crate) fn tick(state: &mut TickState) {
     budget
         .crowns
         .retain(|_, progress| state.tick.saturating_sub(progress.touched) <= CROWN_PATIENCE);
+    #[cfg(feature = "autocraft-ordering-test")]
+    super::super::ordering_test::observe(state);
     super::planner_tick(state, &mut budget);
+    #[cfg(feature = "autocraft-ordering-test")]
+    super::super::ordering_test::observe(state);
     turn(state, &mut budget);
     state.settlements.site_budget = budget;
 }

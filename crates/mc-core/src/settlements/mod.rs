@@ -17,6 +17,11 @@ mod caravan;
 pub(crate) mod commands;
 mod commerce;
 pub mod construction;
+#[cfg(feature = "autocraft-ordering-test")]
+#[path = "construction_ordering_test.rs"]
+pub(crate) mod ordering_test;
+#[cfg(feature = "autocraft-ordering-test")]
+pub use ordering_test::start as start_ordering_test;
 pub(crate) mod construction_crafting;
 pub(crate) mod decision_log;
 pub(crate) mod economy;

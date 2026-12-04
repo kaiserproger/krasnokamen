@@ -17,7 +17,7 @@ pub(crate) use availability::SourceReason;
 pub(crate) use availability::gatherer_for_item;
 
 #[path = "construction_access.rs"]
-mod access;
+pub(crate) mod access;
 pub(crate) use access::projects_of;
 pub(crate) use access::{
     bind_builder, bound_builder, head_order, idle, orders, pending_missing, project_for_structure,

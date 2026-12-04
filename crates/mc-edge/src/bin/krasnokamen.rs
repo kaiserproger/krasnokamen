@@ -10,6 +10,8 @@ use mc_edge::operator_cli::Cli;
 use tracing::info;
 
 fn main() -> anyhow::Result<()> {
+    #[cfg(feature = "autocraft-ordering-test")]
+    mc_core::settlements::start_ordering_test();
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
