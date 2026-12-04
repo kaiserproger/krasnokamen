@@ -7,4 +7,10 @@ status = "open"
 repro = "command"
 failing_first = "reported"
 source = "On d54bf8bb1af5, both diagnostic invocations stopped before server startup with ValueError: artifact/world is not in the subpath of the checkout. Evidence: receipts/MainAutocraftFeatureD54/reversal-final.log:25-27 and candidate-final.log:23-25. tools/harness/backends/autocraft_qa.py:215 tries to make the external artifact world relative to the checkout while rendering world_dir. Neither failed invocation is an autocraft behavioral control."
-repro_check = "Run autocraft-qa with the normal pinned server and native client but set KRASNOKAMEN_VALIDATION_ROOT to a fresh directory outside the checkout. The gate should write its configuration and start the server with world_dir resolving inside that run's artifact directory, not abort in config rendering."
+repro_check = [
+  "Point KRASNOKAMEN_VALIDATION_ROOT outside the checkout. Autocraft QA must pass a config to server launch with world_dir and plugins.directory under that run, even when the path contains quotes.",
+  "Exact config-hunk reversal fails the external-artifact launch assertion on the original relative_to error; restore passes. See receipts/MainModelRouting1204/autocraft-external-root-red.log and autocraft-external-root-restored.log. The assertion covers configuration and launch handoff, not a real-client game session.",
+  "Canonical promote did not reach the control: the default workspace test-list guard was killed in its 12G scope. See wt/MainModelRouting1204/.analysis/validation/20261204T132439-ledger-promote-xvja6bcx/ledger-0-guard-list.log and the user unit journal. Leave the row open.",
+]
+regression = ["python:tools.harness.test_autocraft_qa:AutocraftFixtureTests.test_external_artifact_root_keeps_world_and_plugins_in_the_run"]
+fix_commit = "dbfbc283219e94f3b9c970d052e82ad711459c90"
