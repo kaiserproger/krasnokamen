@@ -85,6 +85,45 @@ class AutocraftFixtureTests(unittest.TestCase):
                     autocraft_qa._prepare_pad(probe, 192, 77, -448)
                     self.assertEqual(floor, "minecraft:grass_block")
 
+    def _check_delivery_storage(self, bread: tuple[int, int], founding_hay: int = 0) -> None:
+        origin = (192, 77, -448)
+        input_chest = (198, 77, -442)
+        founding = (193, 77, -448)
+        slots = {
+            pos: {0: {"item_id": "minecraft:bread", "count": amount}} if amount else {}
+            for pos, amount in zip((input_chest, founding), bread)
+        }
+        if founding_hay:
+            slots[founding][1] = {"item_id": "minecraft:hay_block", "count": founding_hay}
+
+        def call_tool(name: str, args: dict) -> dict:
+            self.assertEqual(name, "minecraft_scan_blocks")
+            return {"blocks": [{"block_id": "minecraft:chest", "x": x, "y": y, "z": z}
+                               for x, y, z in (input_chest, founding)
+                               if all(args[f"min_{axis}"] <= value <= args[f"max_{axis}"]
+                                      for axis, value in zip("xyz", (x, y, z)))]}
+
+        with TemporaryDirectory() as directory, patch.object(
+                autocraft_qa, "_open_chest", side_effect=lambda _probe, pos: slots[pos]):
+            probe = ProbeSteps(SimpleNamespace(call_tool=call_tool), Path(directory), 1.0, "output-storage")
+            autocraft_qa._assert_output_storage(probe, {"origin": origin}, input_chest)
+
+    def test_delivered_bread_can_be_in_the_founding_chest(self) -> None:
+        # The stopped real-client run held exactly eight bread in the starter chest.
+        for bread in ((0, 8), (3, 5), (8, 0)):
+            with self.subTest(bread=bread):
+                try:
+                    self._check_delivery_storage(bread)
+                except RuntimeError as error:
+                    self.fail(str(error))
+
+    def test_delivered_bread_and_hay_are_counted_across_both_chests(self) -> None:
+        for bread in ((8, 1), (0, 7)):
+            with self.subTest(bread=bread), self.assertRaisesRegex(RuntimeError, "storage_holds_exact_output"):
+                self._check_delivery_storage(bread)
+        with self.assertRaisesRegex(RuntimeError, "storage_hay_consumed_once"):
+            self._check_delivery_storage((8, 0), founding_hay=1)
+
 
 class AutocraftReadbackTests(unittest.TestCase):
     def test_job_readback_reports_gate_and_receipts(self) -> None:
