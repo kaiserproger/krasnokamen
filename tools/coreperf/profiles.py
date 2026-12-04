@@ -1821,15 +1821,10 @@ async def cold_visibility_proof(session: Any, url: str, viewers: int, after_tick
 
 
 def server_wrapper_with_regions(wrapper: str, region_file: Path | None) -> str:
-    """The server wrapper with the opt-in region attribution, or unchanged without it.
-
-    The control leg for COREPERF-REGION-ATTRIBUTION-PERTURBS-MEASURED-MEMORY-TRAFFIC runs the same
-    population with `KRASNOKAMEN_COREPERF_REGIONS` unset, so no wrapper is added and the core does
-    no per-slot region probe."""
-    if region_file is None:
-        return wrapper
-    return " ".join(filter(None, [
-        wrapper, "env", shlex.quote(f"KRASNOKAMEN_COREPERF_REGIONS={region_file}")]))
+    """Set region attribution at the server exec boundary, after the caller's wrapper."""
+    key = "KRASNOKAMEN_COREPERF_REGIONS"
+    attribution = f"env -u {key}" if region_file is None else f"env {shlex.quote(f'{key}={region_file}')}"
+    return f"{wrapper} {attribution}" if wrapper else attribution
 
 
 async def measure(args: argparse.Namespace, directory: Path, world: Path,

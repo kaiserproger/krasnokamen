@@ -2,6 +2,7 @@
 import argparse
 import asyncio
 import os
+import shlex
 import signal
 import subprocess
 import sys
@@ -836,14 +837,19 @@ fi
             profiles.validate_scale_sample(recipe, {"tick": 1, "coreperf": {
                 "tick": 1, "resident_entities": 102, "regions": rows}})
 
-    def test_the_region_attribution_wrapper_is_optional(self):
-        # The un-instrumented control leg must not carry the region probe at all
-        # (COREPERF-REGION-ATTRIBUTION-PERTURBS-MEASURED-MEMORY-TRAFFIC).
-        self.assertEqual(profiles.server_wrapper_with_regions("", None), "")
-        self.assertEqual(profiles.server_wrapper_with_regions("env A=1", None), "env A=1")
-        wrapped = profiles.server_wrapper_with_regions("env A=1", Path("/tmp/regions.json"))
-        self.assertTrue(wrapped.startswith("env A=1 env "), wrapped)
-        self.assertIn("KRASNOKAMEN_COREPERF_REGIONS=/tmp/regions.json", wrapped)
+    def test_control_server_disables_inherited_and_wrapper_region_attribution(self):
+        key = "KRASNOKAMEN_COREPERF_REGIONS"
+        region_file = Path("/tmp/regions with spaces.json")
+        for wrapper in ("", f"env {key}=stale-wrapper"):
+            for requested in (None, region_file):
+                with self.subTest(wrapper=wrapper, requested=requested):
+                    argv = shlex.split(profiles.server_wrapper_with_regions(wrapper, requested))
+                    value = subprocess.check_output(
+                        [*argv, sys.executable, "-c",
+                         f"import os, json; print(json.dumps(os.environ.get({key!r})))"],
+                        env={**os.environ, key: "stale-parent"}, text=True, timeout=5,
+                    )
+                    self.assertEqual(json.loads(value), None if requested is None else str(requested))
 
 
 class InitialMetricsTests(unittest.IsolatedAsyncioTestCase):
