@@ -1078,6 +1078,52 @@ class ObserverMoveTests(unittest.TestCase):
         self.assertLessEqual(probe.call.call_count, 2 * int(qa.OBSERVER_MOVE_TIMEOUT) + 8,
                              "both observer moves are bounded by their own timeout")
 
+    def test_first_post_sprint_failed_teleport_records_console_and_fence_evidence(self):
+        player = {"x": 132.3, "y": 76.9375, "z": -215.5, "corrections": 8}
+        probe = self._probe([player])
+        detail = {}
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "server.log"
+            log.write_text("old console output\n")
+            diagnostic = {"armed": True, "detail": detail, "server_log": log}
+            with patch.object(qa.item_merge, "_console") as console, \
+                    self.assertRaisesRegex(RuntimeError, "remote building observer did not arrive"):
+                with qa._observe_building(probe, [114, 70, -268], [124, 79, -252], Mock(), diagnostic):
+                    self.fail("a failed move must not scan")
+        trace = detail["first_post_sprint_remote_observer"]
+        self.assertEqual(trace["command"], "tp VillageAuto 128.0 82 -260.0")
+        self.assertEqual(trace["server_log_offset"], len("old console output\n"))
+        self.assertEqual(trace["submission"], "written and flushed")
+        self.assertEqual(trace["console_responses"], [])
+        self.assertEqual(trace["console_response_status"], "none observed by end of move wait")
+        self.assertEqual(trace["player_after_wait"], player)
+        self.assertEqual(trace["loaded_block_fence"], "skipped: observer has not arrived")
+        self.assertFalse(diagnostic["armed"])
+        self.assertEqual(console.call_args_list[0].args[1], trace["command"])
+
+    def test_first_post_sprint_arrival_records_response_and_loaded_fence(self):
+        player = {"x": 132.3, "y": 76.9375, "z": -215.5, "corrections": 8}
+        probe = self._probe([player])
+        detail = {}
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "server.log"
+            log.write_text("old console output\n")
+            diagnostic = {"armed": True, "detail": detail, "server_log": log}
+
+            def console(_server, command):
+                if command.startswith("tp VillageAuto 128.0"):
+                    with log.open("a") as stream:
+                        stream.write("Teleported VillageAuto to 128, 82, -260\n")
+
+            with patch.object(qa.item_merge, "_console", side_effect=console), \
+                    patch.object(qa, "move_observer", return_value=True):
+                with qa._observe_building(probe, [114, 70, -268], [124, 79, -252], Mock(), diagnostic):
+                    pass
+        trace = detail["first_post_sprint_remote_observer"]
+        self.assertEqual(trace["arrival"], "observed")
+        self.assertEqual(trace["console_responses"], ["Teleported VillageAuto to 128, 82, -260"])
+        self.assertEqual(trace["loaded_block_fence"], "passed")
+
     def test_a_landing_below_the_requested_height_is_still_an_arrival(self):
         clock = {"t": 0.0}
         probe = self._probe([{"x": 82.5, "y": 69.0, "z": -316.0}], clock=clock)

@@ -1024,7 +1024,8 @@ def _wait_scan_loaded(probe: ProbeSteps, lo: list[int], hi: list[int]) -> None:
 
 
 @contextmanager
-def _observe_building(probe: ProbeSteps, lo: list[int], hi: list[int], server: Any):
+def _observe_building(probe: ProbeSteps, lo: list[int], hi: list[int], server: Any,
+                      diagnostic: dict[str, Any] | None = None):
     """Keep the observer near a footprint until its client and server reads finish."""
     initial = probe.observe()["player"]
     remote = max(abs(coord - initial[axis]) for coord, axis in (
@@ -1039,13 +1040,50 @@ def _observe_building(probe: ProbeSteps, lo: list[int], hi: list[int], server: A
             destination = {"x": lo[0] - OBSERVER_STAND_MARGIN if initial["x"] <= (lo[0] + hi[0]) / 2
                            else hi[0] + OBSERVER_STAND_MARGIN,
                            "y": hi[1] + 3, "z": (lo[2] + hi[2]) / 2}
-            item_merge._console(server, f"tp {village.USERNAME} {destination['x']} {destination['y']} {destination['z']}")
+            command = f"tp {village.USERNAME} {destination['x']} {destination['y']} {destination['z']}"
+            trace = None
+            if diagnostic is not None and diagnostic["armed"]:
+                diagnostic["armed"] = False
+                trace = {"command": command, "initial_player": {key: initial.get(key) for key in ("x", "y", "z", "corrections")}, "destination": destination,
+                         "footprint": {"min": lo, "max": hi}, "submission": "not submitted",
+                         "loaded_block_fence": "skipped: observer has not arrived"}
+                diagnostic["detail"]["first_post_sprint_remote_observer"] = trace
+                try:
+                    trace["server_log_offset"] = diagnostic["server_log"].stat().st_size
+                except OSError as error:
+                    trace["server_log_error"] = str(error)
+            item_merge._console(server, command)
+            if trace is not None:
+                trace["submission"] = "written and flushed"
             moved = move_observer(probe, destination)
+            if trace is not None:
+                trace["arrival"] = "observed" if moved else "not observed before move wait ended"
+                try:
+                    player = probe.observe().get("player") or {}
+                    trace["player_after_wait"] = {key: player.get(key) for key in ("x", "y", "z", "corrections")}
+                except Exception as error:
+                    trace["player_after_wait_error"] = str(error)
+                if "server_log_offset" in trace:
+                    try:
+                        with diagnostic["server_log"].open("rb") as log:
+                            log.seek(trace["server_log_offset"])
+                            trace["console_responses"] = [
+                                line for raw in log
+                                if (f"Teleported {village.USERNAME} " in (line := raw.decode(errors="replace").rstrip("\r\n"))
+                                    or "Command failed:" in line)]
+                        if not trace["console_responses"]:
+                            trace["console_response_status"] = "none observed by end of move wait"
+                    except OSError as error:
+                        trace["server_log_error"] = str(error)
             if not moved:
                 raise RuntimeError(
                     f"remote building observer did not arrive at {destination}; refusing to scan unloaded building")
         # Even a local scan can reach chunks the client is still streaming.
+        if remote and trace is not None:
+            trace["loaded_block_fence"] = "attempted"
         _wait_scan_loaded(probe, lo, hi)
+        if remote and trace is not None:
+            trace["loaded_block_fence"] = "passed"
         yield coverage
     finally:
         if remote:
@@ -1059,7 +1097,8 @@ def _observe_building(probe: ProbeSteps, lo: list[int], hi: list[int], server: A
             probe.call("minecraft_close_screen", {})
 
 
-def building_blocks(probe: ProbeSteps, lines: list[str], server: Any) -> list[dict[str, Any]]:
+def building_blocks(probe: ProbeSteps, lines: list[str], server: Any,
+                    diagnostic: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     evidence = []
     for building in village._listed_buildings(lines)[:30]:
         if building["natural"]:
@@ -1069,7 +1108,7 @@ def building_blocks(probe: ProbeSteps, lines: list[str], server: Any) -> list[di
         if volume > 4096:
             evidence.append({"building": building, "skipped": "scan volume exceeds 4096"})
             continue
-        with _observe_building(probe, lo, hi, server) as coverage:
+        with _observe_building(probe, lo, hi, server, diagnostic) as coverage:
             scan = probe.call("minecraft_scan_blocks", {
                 "min_x": lo[0], "min_y": lo[1], "min_z": lo[2],
                 "max_x": hi[0], "max_y": hi[1], "max_z": hi[2],
@@ -1530,9 +1569,10 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
     seen_furnaces: set[tuple[int, int, int]] = set()
     iron_captured: set[tuple[int, int, int]] = set()
     advanced = 0
+    observer_diagnostic = {"armed": False, "detail": detail, "server_log": server_log}
 
     def cover_storage(lo: list[int], hi: list[int]):
-        return _observe_building(probe, lo, hi, server)
+        return _observe_building(probe, lo, hi, server, observer_diagnostic)
 
     while True:
         assert_no_evidence_writes(probe.report.get("fixture_commands") or [])
@@ -1560,7 +1600,7 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
         # Capture while the baby is still in the received set, before remote scans.
         observe_baby(probe, artifact, detail, entities, advanced, server, server_log)
         ecology = village._probe_ecology(probe, detail, status["buildings_now"], entities=entities)
-        blocks = building_blocks(probe, status["buildings_now"], server)
+        blocks = building_blocks(probe, status["buildings_now"], server, observer_diagnostic)
         workstations = workstation_blocks(probe, chest)
         workstation_shots = []
         for furnace in workstations:
@@ -1703,3 +1743,5 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
             row["sprint_completions"].append(item_merge._sprint(
                 server, server_log, 300, probe.remaining(limit=None)))
             advanced += 300
+            if "first_post_sprint_remote_observer" not in detail:
+                observer_diagnostic["armed"] = True
