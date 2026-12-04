@@ -17,9 +17,9 @@ battle = battle_recovery._runner_module()
 FRAME = re.compile(r'batch-(\d+)-(\d+)\.bin\Z')
 TICK = struct.Struct('<QQ')
 MIB = 1 << 20
-GOAL = 96
+GOAL = 128
 WAIT_SECONDS = 18
-LOAD_SECONDS = 44
+LOAD_SECONDS = 90
 WRITERS = 12
 
 

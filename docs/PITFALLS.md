@@ -336,9 +336,13 @@ ancestor's slot or refuses with exit 75
 **Numbers taken on a loaded host were wrong.** Graphical gates failed with
 `stale-revision` while a Cargo matrix ran (2026-10-07), and an unpinned server
 was CFS-throttled at 23 threads under a 6-core quota while its tick tails were
-read (2026-10-10). Measure in a quiet `-x` window from a non-incremental pin,
-interleave A/B as AB/BA, name the hardware and core count, and publish the slow
-cases too; above a load of about 4 only ratios within one session count. Check:
+read (2026-10-10). On 2026-12-04 two shutdown A/B arms each generated 12 fsync
+writers on the same disk; both went red, while the same pair run sequentially
+both went green, so neither concurrent result measured the code difference.
+Measure in a quiet `-x` window from a non-incremental pin, run load-generating
+A/B arms sequentially as AB/BA rather than concurrently on one device, name the
+hardware and core count, and publish the slow cases too; above a load of about
+4 only ratios within one session count. Check:
 record `uptime` and the pin manifest beside every number
 ([performance windows](development/performance-windows-and-profiling.md)).
 
