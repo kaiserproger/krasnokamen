@@ -1,0 +1,69 @@
+{
+  "id": "COREPERF-STAT-CSV-READS-WRONG-STREAM",
+  "verdict": "promoted",
+  "fix_commit": "patch:83c9447e9a5640bf902390447b5d506a1e91b670e459ae5d6d51678ba42b358b",
+  "fix_commit_full": "patch:83c9447e9a5640bf902390447b5d506a1e91b670e459ae5d6d51678ba42b358b",
+  "promoted_at": "2026-12-04T20:15:30+00:00",
+  "tree_head": "d8f0a2d0c957b80f8ac52340f63a6fa361f5162a",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "2711a9713858e6673b1d17412620a7831e6006ed45d02a05643d74686c886c7d",
+  "control_tree_head": "d8f0a2d0c957b80f8ac52340f63a6fa361f5162a",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "83c9447e9a5640bf902390447b5d506a1e91b670e459ae5d6d51678ba42b358b",
+  "reversed_files": [
+    "tools/coreperf/profiles.py"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "python:tools.coreperf.test_profiles:PerfWindowTests.test_counters_refuse_a_multiplexed_or_uncounted_event": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/coreperf/test_profiles.py",
+        "line": 1506,
+        "error": "AssertionError"
+      }
+    },
+    "python:tools.coreperf.test_profiles:PerfWindowTests.test_the_window_block_divides_fills_by_the_resident_population": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/coreperf/test_profiles.py",
+        "line": 1522,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.coreperf.test_profiles:PerfWindowTests.test_counters_refuse_a_multiplexed_or_uncounted_event": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.coreperf.test_profiles:PerfWindowTests.test_the_window_block_divides_fills_by_the_resident_population": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19818,
+      "after": 19818,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83ReceiptIntegrate/.analysis/validation/20261204T201249-ledger-promote-6qq6ju86"
+}

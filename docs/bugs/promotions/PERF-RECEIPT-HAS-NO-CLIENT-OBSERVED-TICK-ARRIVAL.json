@@ -1,0 +1,56 @@
+{
+  "id": "PERF-RECEIPT-HAS-NO-CLIENT-OBSERVED-TICK-ARRIVAL",
+  "verdict": "promoted",
+  "fix_commit": "patch:71b4cc511becd54ee6851cdd93d08103a46259ae4890a7ae67c4be75bb4c22e8",
+  "fix_commit_full": "patch:71b4cc511becd54ee6851cdd93d08103a46259ae4890a7ae67c4be75bb4c22e8",
+  "promoted_at": "2026-12-04T20:12:49+00:00",
+  "tree_head": "d8f0a2d0c957b80f8ac52340f63a6fa361f5162a",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "078a9fa9fd860d0be2eda5d108bada7475569a3704849bf6a99adaa7a48e3bdd",
+  "control_tree_head": "d8f0a2d0c957b80f8ac52340f63a6fa361f5162a",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "71b4cc511becd54ee6851cdd93d08103a46259ae4890a7ae67c4be75bb4c22e8",
+  "reversed_files": [
+    "tools/coreperf/profiles.py"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "python:tools.coreperf.test_profiles:WindowReceiptFieldsTests.test_client_tick_arrival_reports_each_window_distribution": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/coreperf/test_profiles.py",
+        "line": 1477,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.coreperf.test_profiles:WindowReceiptFieldsTests.test_client_tick_arrival_reports_each_window_distribution": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19818,
+      "after": 19818,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83ReceiptIntegrate/.analysis/validation/20261204T200843-ledger-promote-_yaa3abz"
+}
