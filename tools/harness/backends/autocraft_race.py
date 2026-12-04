@@ -67,6 +67,14 @@ def content_bootstrap_sample(proc: Path) -> dict[str, Any]:
     return {"absent": "session-bootstrap"}
 
 
+def _handshake_intention(body: bytes) -> int:
+    cursor = Cursor(body)
+    cursor.varint("protocol version")
+    cursor.mc_string(255, "server address")
+    cursor.u16()
+    return cursor.varint("next state")
+
+
 class RaceWitness:
     def __init__(self, port: int, artifact: Path, server: subprocess.Popen, log: Path) -> None:
         self.server = server
@@ -102,14 +110,10 @@ class RaceWitness:
     def _send(self, wire, phase: str, packet: int, body: bytes) -> None:
         if phase == "login" and packet == 0:
             join = self.startup.setdefault(self.proxy.connections.index(wire), {})
-            cursor = Cursor(body)
             if "handshake_intention" not in join:
-                cursor.varint("protocol version")
-                cursor.mc_string(255, "server address")
-                cursor.u16("server port")
-                join["handshake_intention"] = cursor.varint("next state")
+                join["handshake_intention"] = _handshake_intention(body)
             elif join["handshake_intention"] == 2:
-                join["username"] = cursor.mc_string(16, "login username")
+                join["username"] = Cursor(body).mc_string(16, "login username")
             return
         if phase == "play" and packet == 0:  # AcceptTeleportation
             join = self.startup[self.proxy.connections.index(wire)]
@@ -139,6 +143,7 @@ class RaceWitness:
         with self.proxy.lock:
             wire = {index: join.copy() for index, join in self.startup.items()
                     if join.get("username") == username}
+            proxy_errors = list(self.proxy.errors)
         failed = [name for name, passed in (
             ("protocol_play", loading["phase"] == "play"),
             ("world_ready (pose_known && dimension_known)", loading["world_ready"]),
@@ -149,12 +154,15 @@ class RaceWitness:
             "failed_at_observation": failed,
             "pose_known": (last.get("player") or {}).get("pose_known"),
             "dimension": last.get("dimension"), "startup_wire": wire,
+            "proxy_errors": proxy_errors,
         }
         if loading["phase"] == "loading_resources":
             probe.report["play_readiness_failure"]["content_bootstrap_task"] = (
                 content_bootstrap_sample(Path(f"/proc/{client_pid}"))
             )
         reason = ", ".join(failed) if failed else "became ready after the readiness wait expired"
+        if proxy_errors:
+            reason = f"diagnostic wire proxy failed: {proxy_errors}; readiness={reason}"
         raise RuntimeError(f"{username} failed to reach interactive Play: {reason}; "
                            f"loading={loading}, startup_wire={wire}, "
                            f"disconnect={last.get('disconnect_reason') or ready.get('disconnect_reason')!r}")

@@ -75,6 +75,11 @@ class AutocraftReadbackTests(unittest.TestCase):
 
 
 class AutocraftStartupEvidenceTests(unittest.TestCase):
+    def test_wire_handshake_distinguishes_status_from_login(self) -> None:
+        prefix = b"\x89\x06\x09127.0.0.1\x95\x2a"  # protocol 777 and port 38186
+        self.assertEqual(autocraft_race._handshake_intention(prefix + b"\x01"), 1)
+        self.assertEqual(autocraft_race._handshake_intention(prefix + b"\x02"), 2)
+
     def test_launch_evidence_retains_content_overrides_without_unrelated_environment(self) -> None:
         with TemporaryDirectory() as directory:
             proc = Path(directory)
