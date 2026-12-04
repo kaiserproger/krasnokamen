@@ -1,0 +1,77 @@
+{
+  "id": "BATTLE-STEEL-ARMOUR-OBSCURES-TEAM",
+  "verdict": "promoted",
+  "fix_commit": "patch:e0b3a859d28900a7902b6c1609e468036f584ecc657ca7c56cda24ca2a139add",
+  "fix_commit_full": "patch:e0b3a859d28900a7902b6c1609e468036f584ecc657ca7c56cda24ca2a139add",
+  "promoted_at": "2026-12-04T02:26:40+00:00",
+  "tree_head": "8d7ddee9825c3e4cd0c9f261ea7c310736e6b9db",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "e30cb0c7745d3106ade8109fd6d651cd015aad519162a689f7cfdb84c1dd905a",
+  "control_tree_head": "8d7ddee9825c3e4cd0c9f261ea7c310736e6b9db",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "e0b3a859d28900a7902b6c1609e468036f584ecc657ca7c56cda24ca2a139add",
+  "reversed_files": [
+    "crates/mc-core/src/battle/staging.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:battle::staging::tests::staged_equipment_varies_appearance_only_and_shows_side_colour_on_every_fighter": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/battle/staging_tests.rs",
+        "line": 503,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "harness:scene-shot:owner-battle-surcoats": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario owner-battle-surcoats --client native --windowed exited 1; see /run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainBattleSurcoatPromote/.analysis/validation/20261204T015544-ledger-promote-lyhrvaqs/regressions-client-6.log",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainBattleSurcoatPromote/.analysis/validation/20261204T015544-ledger-promote-lyhrvaqs/client-artifacts/20261204T021221-owner-battle-surcoats-4jg73q93/result.json",
+      "assertion": {
+        "name": "standard_composite_chest_accent"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:battle::staging::tests::staged_equipment_varies_appearance_only_and_shows_side_colour_on_every_fighter": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/BattleOwnerAcceptanceLive/final-registered/20261204T012221-owner-battle-surcoats-i4duszsu/result.json",
+    "tree_head": "8d7ddee9825c3e4cd0c9f261ea7c310736e6b9db",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "936d43cce54f17f2522cf01fe79ef39a1f6bf41cb8d66f3b1e02263df1529776",
+    "covers": [
+      "harness:scene-shot:owner-battle-surcoats"
+    ],
+    "profile": "scene-shot"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11168,
+      "after": 11168,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainBattleSurcoatPromote/.analysis/validation/20261204T015544-ledger-promote-lyhrvaqs"
+}
