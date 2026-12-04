@@ -693,11 +693,10 @@ class Run:
                 try:
                     mark = client.begin_admission()
                     play_pattern = r'Battle player online: CamSpec entity=\d+'
-                    timeout_pattern = (r'connection closed[^\n]*stage="configuration"[^\n]*'
-                                       r'name=CamSpec[^\n]*read timed out in Configuration\b')
+                    timeout_pattern = r'read timed out in Configuration\b'
                     if detect_timeout:
-                        event = leg.wait(rf'(?:{timeout_pattern})|(?:{play_pattern})', mark, 60)
-                        timed_out = event.group().startswith('connection closed')
+                        event = leg.wait(rf'(?P<pack_timeout>{timeout_pattern})|(?:{play_pattern})', mark, 60)
+                        timed_out = event.group('pack_timeout') is not None
                     else:
                         timed_out = expect_timeout
                         if timed_out:
