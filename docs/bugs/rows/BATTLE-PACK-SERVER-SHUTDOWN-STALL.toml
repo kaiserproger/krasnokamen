@@ -11,16 +11,16 @@ regression = [
   "cargo:mc-core:core::journal_backpressure_tests::idle_shutdown_group_acknowledges_each_tick_only_after_publication",
   "cargo:mc-core:core::stop_tests::empty_plugin_runtime_groups_idle_wal_on_graceful_stop",
   "harness:scene-shot:owner-battle-pack-timeout",
-  "harness:scene-shot:owner-battle-shutdown",
+  "harness:scene-shot:owner-battle-shutdown-order",
 ]
 fix_commit = "patch:e3a66399d49fcfa7d5a81c09e08ab07fca3089de1dcbd39dbb5a151295989da2"
 failing_first = "reported"
 proving_refs = [
   "cargo:mc-core:core::journal_backpressure_tests::idle_shutdown_group_acknowledges_each_tick_only_after_publication",
   "cargo:mc-core:core::stop_tests::empty_plugin_runtime_groups_idle_wal_on_graceful_stop",
-  "harness:scene-shot:owner-battle-shutdown",
+  "harness:scene-shot:owner-battle-shutdown-order",
 ]
-proving_assertions = { "cargo:mc-core:core::journal_backpressure_tests::shutdown_drains_idle_wal_backlog_with_bounded_file_syncs" = "crates/mc-core/src/core_journal_backpressure_tests.rs:180", "cargo:mc-core:core::journal_backpressure_tests::idle_shutdown_group_acknowledges_each_tick_only_after_publication" = "crates/mc-core/src/core_journal_backpressure_tests.rs:268", "cargo:mc-core:core::stop_tests::empty_plugin_runtime_groups_idle_wal_on_graceful_stop" = "crates/mc-core/src/core_stop_tests.rs:473", "harness:scene-shot:owner-battle-shutdown" = "clean_shutdown" }
+proving_assertions = { "cargo:mc-core:core::journal_backpressure_tests::shutdown_drains_idle_wal_backlog_with_bounded_file_syncs" = "crates/mc-core/src/core_journal_backpressure_tests.rs:180", "cargo:mc-core:core::journal_backpressure_tests::idle_shutdown_group_acknowledges_each_tick_only_after_publication" = "crates/mc-core/src/core_journal_backpressure_tests.rs:268", "cargo:mc-core:core::stop_tests::empty_plugin_runtime_groups_idle_wal_on_graceful_stop" = "crates/mc-core/src/core_stop_tests.rs:473", "harness:scene-shot:owner-battle-shutdown-order" = "shutdown_groups_queued_idle_wal" }
 repro_check = """
 Original failed client run: receipts/BattleOwnerAcceptanceLive/final-registered/20261203T225339-owner-battle-pack-timeout-t8ao_gih. \
 Independent failure: receipts/Battle8d7Breaker/intact-cavalry/intact. \
@@ -37,6 +37,7 @@ The scaled pre-fix journal queue reaches the final checkpoint gate only after 12
 The integrated 6272559dc2b1 repeat also timed out under ambient host I/O pressure, before the disposable load started: tick-owner stop at tick 2585 with 127–129 unpublished, 101 further frames (99 idle, none grouped), and SIGTERM 59.918 s after tick-owner stop; server exit -9. See receipts/ShutdownRootCause/loaded-627/result.json and its WAL archive. \
 Even an empty configured plugin directory attaches the runtime clock ACK to each append. Idle shutdown grouping must retain those ACKs and emit them in tick order only after the covering frame publishes; an interrupted temporary frame acknowledges none. \
 The all-ACK queue control on the previous grouping code produces three single-tick frames where one covering frame is required (receipts/ShutdownRootCause/ack-red.log). The lifecycle regression repeats that path through an actual empty-plugin Core with the battle fixture's stationary day and weather clocks. \
-The loaded live comparisons remain non-proving: with a 96-tick target the reversed server finished cleanly in 44.023 s; with a validated 128-tick backlog and sequential 90-second I/O load, both aa6e5b4489cf and its ACK-only reversal finished cleanly (98.7 s scenario time and 64.7 s respectively). Evidence: receipts/ShutdownRootCause/strong-aa6/sequential-status.txt and the green-sequential/control-sequential artifacts. Neither live run is a negative control, so they do not support promotion. \
+The loaded live comparisons remain non-proving: with a 96-tick target the reversed server finished cleanly in 44.023 s; with a validated 128-tick backlog and sequential I/O load capped at 90 s, both aa6e5b4489cf and its ACK-only reversal finished cleanly. Stop returned after 49.534 s on candidate and 24.456 s on control; the respective whole-scenario times were 98.664 s and 64.657 s. Evidence: receipts/ShutdownRootCause/strong-aa6/sequential-status.txt and the green-sequential/control-sequential artifacts. Neither live run is a negative control, so they do not support promotion. \
+The deterministic client control on exact 0ce44f3c2e13 holds one real unpublished-batch fsync while the producer completes 16 further ticks and the tick stream closes. The candidate assertion shutdown_groups_queued_idle_wal is GREEN: 17 queued idle ticks drain in 3 frames after the separately held first frame. The exact same-base ACK-only reversal is RED at that assertion: the same 17 ticks drain in 17 singleton frames. Both Horizon clients rendered Play and quit cleanly, and both servers committed the final durable checkpoint and exited 0. The preload pauses and releases the real fsync without substituting its bytes or result; this proves ordering/grouping, not the original device contention or a 60-second timeout. Evidence: receipts/DeterministicShutdownClient/result.txt, seam.txt, and candidate-ordered/control-ordered. \
 Keep the row open until the original live gate passes on the integrated candidate; the deterministic journal control does not replace that receipt.\
 """

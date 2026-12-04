@@ -47,7 +47,7 @@ class Archive(battle.WalArchive):
 
 
 class Witness:
-    def __init__(self, root):
+    def __init__(self, root, *, capture_wal=True):
         self.root = root
         self.condition = threading.Condition()
         self.completed = self.published = 0
@@ -58,7 +58,7 @@ class Witness:
         os.mkfifo(self.fifo, 0o600)
         self.tick_fd = os.open(self.fifo, os.O_RDWR | os.O_NONBLOCK | os.O_CLOEXEC)
         self.reader_stop, self.writer_stop = os.pipe()
-        self.archive = Archive(root / 'world/journal', root / 'wal-archive', self)
+        self.archive = Archive(root / 'world/journal', root / 'wal-archive', self) if capture_wal else None
         self.reader = threading.Thread(target=self.read_ticks, name='tick-health-reader')
         self.reader.start()
 
@@ -82,7 +82,9 @@ class Witness:
                 if self.reader_stop in ready:
                     return
         except Exception as error:
-            self.errors.append(repr(error))
+            with self.condition:
+                self.errors.append(repr(error))
+                self.condition.notify_all()
 
     def start_pressure(self):
         with self.condition:
@@ -96,16 +98,27 @@ class Witness:
             return {'wall_ns': time.time_ns(), 'completed': self.completed,
                     'published': self.published, 'pending': self.completed - self.published}
 
+    def await_completed(self, tick, timeout):
+        with self.condition:
+            self.condition.wait_for(lambda: self.completed >= tick or self.errors, timeout=timeout)
+            if self.errors:
+                raise ValueError(f'tick witness failed: {self.errors}')
+            if self.completed < tick:
+                raise TimeoutError(f'tick witness reached {self.completed}, expected at least {tick}')
+            return self.completed
+
     def close(self):
-        self.archive.close()
+        if self.archive is not None:
+            self.archive.close()
         os.write(self.writer_stop, b'x')
         self.reader.join()
         for fd in (self.tick_fd, self.reader_stop, self.writer_stop):
             os.close(fd)
         self.fifo.unlink()
         save(self.root / 'tick-witness.json', {'errors': self.errors, 'records': self.ticks})
-        save(self.root / 'wal-publications.json', {'errors': self.archive.errors, 'records': self.renames})
-        save(self.root / 'observed-queue.json', self.pressure)
+        if self.archive is not None:
+            save(self.root / 'wal-publications.json', {'errors': self.archive.errors, 'records': self.renames})
+            save(self.root / 'observed-queue.json', self.pressure)
 
 
 class Load:

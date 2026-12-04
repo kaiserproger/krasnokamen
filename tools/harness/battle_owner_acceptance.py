@@ -39,6 +39,7 @@ SERVER_ERROR = re.compile(r'Battle error:|Unknown command|Found no elements matc
 OWNER_SCENES = {
     'owner-battle-pack-timeout': 'required_pack_survives_slow_download',
     'owner-battle-shutdown': 'clean_shutdown',
+    'owner-battle-shutdown-order': 'shutdown_groups_queued_idle_wal',
     'owner-battle-surcoats': 'standard_composite_chest_accent',
     'owner-battle-archer': 'spent_archers_advance',
     'owner-battle-cavalry': 'rallied_cavalry_advances',
@@ -305,7 +306,7 @@ class Horizon:
 
 
 class Leg:
-    def __init__(self, run, root, world, result, stack, server, *, stopped):
+    def __init__(self, run, root, world, result, stack, server, *, stopped, shutdown=None):
         self.run, self.scene, self.root, self.result = run, run.scene, root, result
         self.stopped = stopped
         root.mkdir()
@@ -321,7 +322,7 @@ class Leg:
         self.port = runtime.reserve_port()
         cfg = root / 'server.toml'
         env = private_env(root)
-        self.shutdown = None
+        self.shutdown = shutdown
         if run.shutdown_load:
             from .battle_shutdown_witness import ShutdownLoad
             self.shutdown = ShutdownLoad(root)
@@ -356,9 +357,10 @@ required = true
         argv = [str(server), '--config', str(cfg), '--start-frozen']
         result['server'] = {'argv': argv, 'cwd': str(root), 'sha256': digest(server), 'config_sha256': digest(cfg)}
         check_disk(root)
-        self.process = runtime.start_server(argv, cwd=root, env=env, stdin=subprocess.PIPE,
-                                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                            text=True, start_new_session=True)
+        start_server = runtime.start_server if shutdown is None else shutdown.start_server
+        self.process = start_server(argv, cwd=root, env=env, stdin=subprocess.PIPE,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                    text=True, start_new_session=True)
         self.console = Console(self.process, root / 'server.log')
         stack.callback(self.stop)
         result['startup_freeze'] = self.wait('recovery simulation frozen before first tick', 0, 90).group()
@@ -678,13 +680,13 @@ class Run:
             inputs[file.name] = {'path': str(file.resolve()), 'sha256': digest(file)}
 
     @contextmanager
-    def leg(self, name, *, stopped_world=None, server=None):
+    def leg(self, name, *, stopped_world=None, server=None, shutdown=None):
         root = self.out / name
         leg_result = self.result['phases'][name] = {}
         try:
             with ExitStack() as stack:
                 leg = Leg(self, root, stopped_world or self.world, leg_result, stack, server or self.server,
-                          stopped=stopped_world is not None)
+                          stopped=stopped_world is not None, shutdown=shutdown)
                 yield leg
             self.stop_assertions(name, leg_result, root)
         finally:
@@ -852,7 +854,12 @@ def run_scene(ctx):
             actual = run.result['inputs']['HORIZON_CLIENT']
             ctx.client_binary = {**actual, 'head': actual['revision'], 'engine': 'Horizon'}
             ctx.client_evidence.update(binary_path=actual['path'], binary_sha256=actual['sha256'])
-            if name in ('owner-battle-pack-timeout', 'owner-battle-shutdown'):
+            if name == 'owner-battle-shutdown-order':
+                from .battle_shutdown_order import execute
+                evidence = execute(run, stack)
+                run.assertion(assertion, evidence['grouped'], evidence)
+                verdict = {'status': 'passed', 'wal_order': evidence}
+            elif name in ('owner-battle-pack-timeout', 'owner-battle-shutdown'):
                 elapsed, _ = run.delayed_pack_leg('pack-timeout', run.server, detect_timeout=True)
                 verdict = {'status': 'passed', 'observed_delay_seconds': elapsed}
             elif name == 'owner-battle-surcoats':

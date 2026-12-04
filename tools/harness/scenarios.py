@@ -1583,6 +1583,16 @@ SCENARIOS: dict[str, Scenario] = {
         proves="the held-pack Horizon client enters Play, at least 128 WAL ticks are unpublished under same-device fsync load held up to 90 seconds, and server and client stop gracefully",
         limits="private loopback, one fixed pack delay and bounded 12-writer load; measures this shutdown path, not general storage throughput",
     ),
+    "owner-battle-shutdown-order": _entry(
+        id="owner-battle-shutdown-order", summary="A held real WAL fsync exposes idle shutdown grouping",
+        owner="core:harness", evidence="graphical", profile="scene-shot", client="native",
+        scenario_id="owner-battle-shutdown-order", requires=("xvfb",),
+        sources=("tools/harness/battle_owner_scene.json", "tools/harness/battle_owner_acceptance.py",
+                 "tools/harness/battle_shutdown_witness.py", "tools/harness/battle_shutdown_order.py",
+                 "tools/harness/battle_shutdown_fsync.c"),
+        proves="after one real fsync is held, 16 producer ticks complete and the tick stream closes; idle ticks drain in grouped frames and the final checkpoint is durable",
+        limits="one controlled fsync pause/release proves ordering, not device contention or a 60-second stall; pinned Horizon and exact ACK reversal required",
+    ),
     "owner-battle-surcoats": _entry(
         id="owner-battle-surcoats", summary="Six standard battle chest accents render in Horizon",
         owner="core:harness", evidence="graphical", profile="scene-shot", client="native",
