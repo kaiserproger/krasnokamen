@@ -210,15 +210,9 @@ def launch_environment(
 
 
 def data_root_arguments(windowed: bool) -> list[str]:
-    """`--data-dir` for a windowed run: the client's own root for the content it derives.
+    """Keep the explicit content template for windowed callers outside CLI preflight.
 
-    preflight.client_data_root links a private content root only for headless runs, so a
-    windowed client derives every INPUTS entry without a KRASNOKAMEN_CLIENT_* override
-    (`facts/block_collision_shapes_26_3.bin` and the rest) from the operator's XDG data
-    root and dies in descriptor phase on a partial install (2026-11-26: menus, sand and
-    map gates on a complete tree). The harness knows the complete root from
-    KRASNOKAMEN_CLIENT_DATA_DIR; the four content variables it requires stay
-    authoritative because the client fills only the unset ones.
+    Headless peers resolve the private XDG root staged by the parent profile.
     """
     if not windowed or not os.environ.get("KRASNOKAMEN_CLIENT_DATA_DIR"):
         return []

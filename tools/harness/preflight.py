@@ -244,8 +244,8 @@ def check(profile: str, ctx, spec: dict) -> frozenset[str]:
 
 @contextmanager
 def client_data_root(ctx):
-    """Give headless native runs private writable state with linked content."""
-    if ctx.client != 'native' or ctx.windowed:
+    """Stage content for every native profile, including peers of a windowed client."""
+    if ctx.client != 'native':
         yield
         return
     import tempfile

@@ -80,7 +80,7 @@ class PreflightTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, 'pooled target'):
                             preflight._binary('KRASNOKAMEN_SERVER_BINARY', str(binary), {}, 'server_binary')
 
-    def test_headless_root_links_template_and_restores_environment(self):
+    def test_native_profiles_supply_default_content_to_headless_peers(self):
         from . import preflight
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -88,22 +88,26 @@ class PreflightTests(unittest.TestCase):
             data.mkdir(parents=True)
             (root / 'template' / 'facts').mkdir()
             (root / 'template' / 'resources' / 'assets').mkdir(parents=True)
-            ctx = profiles.ProfileContext(root, client='native')
+            fact = Path('krasnokamen-client/facts/block_collision_shapes_26_3.bin')
+            (root / 'template' / 'facts' / fact.name).write_bytes(b'collision facts')
+            inherited = root / 'empty-xdg'
+            inherited.mkdir()
             with mock.patch.dict(os.environ, {'KRASNOKAMEN_CLIENT_DATA_DIR': str(data),
-                                             'XDG_DATA_HOME': '/original'}):
-                with preflight.client_data_root(ctx):
-                    xdg = Path(os.environ['XDG_DATA_HOME'])
-                    self.assertTrue((xdg / 'krasnokamen-client' / 'facts').is_symlink())
-                    self.assertEqual((xdg / 'krasnokamen-client' / 'resources').resolve(),
-                                     (root / 'template' / 'resources').resolve())
-                self.assertFalse(xdg.exists())
-                self.assertEqual(os.environ['XDG_DATA_HOME'], '/original')
+                                             'XDG_DATA_HOME': str(inherited)}):
+                for windowed in (False, True):
+                    with self.subTest(windowed=windowed):
+                        ctx = profiles.ProfileContext(root, client='native', windowed=windowed)
+                        with preflight.client_data_root(ctx):
+                            xdg = Path(os.environ['XDG_DATA_HOME'])
+                            self.assertTrue((xdg / fact).is_file(), 'headless peer needs the staged facts')
+                            self.assertEqual((xdg / fact).read_bytes(), b'collision facts')
+                            self.assertEqual((xdg / 'krasnokamen-client/resources').resolve(),
+                                             (root / 'template' / 'resources').resolve())
+                        self.assertFalse(xdg.exists(), 'profile must remove only its private state')
+                        self.assertEqual(os.environ['XDG_DATA_HOME'], str(inherited))
 
     def test_windowed_launch_passes_the_content_root(self):
-        # client_data_root links a content root for headless runs only, so a windowed launch
-        # must name the complete root itself: without --data-dir the client derives
-        # facts/block_collision_shapes_26_3.bin from the operator's XDG data root and exits 1
-        # before MCP readiness (2026-11-26 menus/sand/map gates on a complete template).
+        # Standalone windowed launchers do not enter CLI preflight.
         from .backends import native_client
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / 'template'
