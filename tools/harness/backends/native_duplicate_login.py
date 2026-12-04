@@ -48,13 +48,39 @@ def _kicked(client: Any, steps: ProbeSteps, label: str, timeout_seconds: float) 
             "timeout_seconds": max(1.0, min(deadline - time.monotonic(), steps.remaining()))})
 
 
+def _received_join_inventory(client: Any, steps: ProbeSteps, label: str) -> dict[str, Any]:
+    """Play may arrive before window 0. Stop at the first known image, not an expected item."""
+    while True:
+        steps.remaining()
+        state = client.call_tool("minecraft_observe")
+        steps.check(label + "_inventory_in_play", state["in_play"] is True)
+        unknown = [row["slot"] for row in state["inventory"]
+                   if row["slot"] <= 40 and row.get("state") == "unknown"]
+        steps.report[label + "_inventory_witness"] = {
+            "state_version": state["state_version"],
+            "state_id": state["container"]["container_state_id"],
+            "unknown_standard_slots": unknown,
+        }
+        if not unknown:
+            return state
+        client.call_tool("minecraft_wait_for_state_change", {
+            "observed_version": state["state_version"], "timeout_seconds": steps.remaining(),
+        })
+
+
+def _check_join_custody(client: Any, steps: ProbeSteps, label: str, count: int) -> dict[str, Any]:
+    state = _received_join_inventory(client, steps, label)
+    steps.check(label + "_same_account", state["player"]["entity_uuid"] == steps.report["player_uuid"])
+    diamonds = item_count(state, "minecraft:diamond")
+    steps.report[label + "_inventory_witness"]["diamonds"] = diamonds
+    steps.check(label + "_inventory_moved_not_copied", diamonds == count)
+    return state
+
+
 def _peer_diamonds(peer: Any, steps: ProbeSteps, label: str, count: int) -> dict[str, Any]:
     play = peer.call_tool("minecraft_wait_for_play", {"timeout_seconds": steps.remaining()})
     steps.check(label + "_entered_play", play.get("in_play") is True)
-    state = peer.call_tool("minecraft_observe")
-    steps.check(label + "_same_account", state["player"]["entity_uuid"] == steps.report["player_uuid"])
-    steps.check(label + "_inventory_moved_not_copied", item_count(state, "minecraft:diamond") == count)
-    return state
+    return _check_join_custody(peer, steps, label, count)
 
 
 def _ground(client: Any, item: str) -> int:
@@ -431,9 +457,7 @@ def run(steps: ProbeSteps, origin: tuple[int, int, int]) -> None:
     play = first.call_tool("minecraft_wait_for_play", {"timeout_seconds": steps.remaining()})
     steps.check("first_client_relogin_entered_play", play.get("in_play") is True)
     _left_play(second, steps, "second_session_replaced_by_relogin")
-    back = steps.observe()
-    steps.check("relogin_same_account", back["player"]["entity_uuid"] == steps.report["player_uuid"])
-    steps.check("relogin_inventory_moved_not_copied", item_count(back, "minecraft:diamond") == 1)
+    _check_join_custody(first, steps, "relogin", 1)
     _echo(steps, "relogin_ordered_chat")
     # NATIVE-KICK-REASON-BROKEN-PIPE, the row's own repro: a duplicate-login kick while the incumbent
     # is in the Nether. The travel is a fresh-dimension burst, so the client is draining a receive

@@ -486,6 +486,38 @@ class NativeV2ProbeTests(unittest.TestCase):
             "minecraft_wait_for_play", "minecraft_observe",
         ])
 
+    def test_duplicate_login_checks_the_first_known_inventory(self) -> None:
+        from .backends.native_duplicate_login import _peer_diamonds
+
+        def observed(version, inventory):
+            return {"in_play": True, "state_version": version, "inventory": inventory,
+                    "player": {"entity_uuid": "replacement-uuid"},
+                    "container": {"container_state_id": 0}}
+
+        unknown = observed(9, [{"slot": 0, "state": "unknown", "item_id": None, "count": None}])
+        diamond = observed(10, [{"slot": 0, "item_id": "minecraft:diamond", "count": 1}])
+        empty = observed(10, [{"slot": 41, "state": "unknown", "item_id": None, "count": None}])
+        with tempfile.TemporaryDirectory() as directory:
+            for first_known in (diamond, empty):
+                with self.subTest(first_known=first_known):
+                    incumbent = mock.Mock()
+                    peer = mock.Mock()
+                    peer.call_tool.side_effect = [{"in_play": True}, unknown, {}, first_known, diamond]
+                    steps = ProbeSteps(incumbent, Path(directory), 1, "duplicate-login")
+                    steps.report["player_uuid"] = "replacement-uuid"
+                    if first_known is diamond:
+                        try:
+                            actual = _peer_diamonds(peer, steps, "second_login", 1)
+                        except RuntimeError as error:
+                            self.fail(f"rejected inventory before the known snapshot: {error}")
+                        self.assertEqual(actual["inventory"], diamond["inventory"])
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, "second_login_inventory_moved_not_copied"):
+                            _peer_diamonds(peer, steps, "second_login", 1)
+                    witness = steps.report.get("second_login_inventory_witness", {})
+                    self.assertEqual(witness.get("state_version"), 10)
+                    self.assertEqual(witness.get("diamonds"), int(first_known is diamond))
+
     def test_transition_play_timeout_remains_failed_evidence(self) -> None:
         client = mock.Mock(token="")
         client.call_tool.side_effect = [{"in_play": False}, TimeoutError("world never rebuilt")]
