@@ -41,12 +41,14 @@ import re
 import subprocess
 import time
 import uuid
+from contextlib import nullcontext
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 from .. import runtime
 from ..profiles import ProfileContext
-from . import native_client
+from . import autocraft_race, native_client
 from .army_qa import (
     DIALOG,
     _body,
@@ -161,6 +163,9 @@ def validate_args(ctx: ProfileContext) -> float:
 
 def run(ctx: ProfileContext) -> dict[str, Any]:
     timeout = validate_args(ctx)
+    diagnose = os.environ.get("KRASNOKAMEN_AUTOCRAFT_RACE_DIAGNOSTIC") == "1"
+    if diagnose and not ctx.windowed:
+        raise ValueError("autocraft race diagnosis requires --windowed for native dialog buttons")
     artifact = ctx.artifact_dir
     override = os.environ.get("KRASNOKAMEN_SERVER_BINARY")
     if not override:
@@ -186,7 +191,7 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
     config.write_text(source)
     # Empty plugin directory: no auth gate can time the client out mid-scenario.
     (artifact / "plugins").mkdir(parents=True, exist_ok=True)
-    prepare_operator_fixture(ctx, [USERNAME])
+    prepare_operator_fixture(ctx, [USERNAME, autocraft_race.CONTROL_NAME] if diagnose else [USERNAME])
     evidence = ctx.client_evidence
     with binary.open("rb") as server_executable:
         server_hash = hashlib.file_digest(server_executable, "sha256").hexdigest()
@@ -194,31 +199,55 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
                     server_binary_sha256=server_hash, world_dir=str(artifact / "world"), seed=81)
     servers: list[Any] = []
     client_process = xvfb = mcp = None
+    control_process = control_mcp = control_log = race = None
     server_log = None
     server_log_path = artifact / "server.log"
     try:
         server_log = server_log_path.open("wb")
         env = os.environ.copy()
         env["KRASNOKAMEN_HARNESS_LOG_STDOUT"] = "1"
-        servers.append(runtime.start_server([str(binary), "--config", str(config), "--no-console"],
-                                        cwd=runtime.REPO_ROOT, stdout=server_log,
-                                        stderr=subprocess.STDOUT, start_new_session=True, env=env))
+        argv = [str(binary), "--config", str(config)]
+        if diagnose:
+            env["MC_CORE_PHASE_LOG"] = "1"
+        else:
+            argv.append("--no-console")
+        servers.append(runtime.start_server(
+            argv, cwd=runtime.REPO_ROOT, stdout=server_log, stderr=subprocess.STDOUT,
+            stdin=subprocess.PIPE if diagnose else None, start_new_session=True, env=env))
         ctx.logs.append(str(server_log_path))
         runtime.wait_port(server_port, timeout, servers[0], log_path=server_log_path)
+        if diagnose:
+            race = autocraft_race.RaceWitness(server_port, artifact, servers[0], server_log_path)
+            evidence.update(validation_scope="controlled_autocraft_resident_race", proxy_address=race.address)
         display = None
         if ctx.windowed:
             xvfb, display, _ = runtime.start_xvfb(artifact)
             ctx.logs.append(str(artifact / "xvfb.log"))
         client_process, _client_log, mcp = native_client.start(
-            ctx, native_client.resolve_binary(ctx), address, USERNAME, timeout, display=display)
+            ctx, native_client.resolve_binary(ctx), race.address if race else address,
+            USERNAME, timeout, display=display)
         if ctx.windowed:
             mcp.p4_window = evidence.get("window_focus")
         mcp.request_timeout_seconds = min(timeout + 10, 130.0)
-        with ProbeSteps(mcp, artifact / "autocraft-qa", timeout, "autocraft-qa-settlements") as probe:
-            probe.call("minecraft_wait_for_play", {"timeout_seconds": probe.remaining()})
+        control = nullcontext()
+        if race:
+            control_ctx = replace(ctx, artifact_dir=artifact / "control", client_evidence={})
+            control_process, control_log, control_mcp = native_client.start(
+                control_ctx, native_client.resolve_binary(control_ctx), race.address,
+                autocraft_race.CONTROL_NAME, timeout, display=display)
+            control = ProbeSteps(control_mcp, artifact / "control", timeout, "autocraft-race-control")
+        scenario = "autocraft-resident-race-diagnostic" if race else "autocraft-qa-settlements"
+        with ProbeSteps(mcp, artifact / "autocraft-qa", timeout, scenario) as probe, control as red:
+            if race:
+                race.wait_for_play(probe, USERNAME)
+                race.wait_for_play(red, autocraft_race.CONTROL_NAME)
+            else:
+                probe.call("minecraft_wait_for_play", {"timeout_seconds": probe.remaining()})
             detail: dict[str, Any] = {}
             probe.report["autocraft"] = detail
-            _scenario(probe, detail, ctx, artifact, address, config, server_log_path, servers)
+            if race:
+                detail["wire_events"] = race.events
+            _scenario(probe, detail, ctx, artifact, address, config, server_log_path, servers, race, red)
         if ctx.windowed:
             evidence["capture"] = native_client.capture(mcp, artifact)
         if client_process is not None:
@@ -232,16 +261,33 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
                 mcp.close()
             except Exception:
                 pass
+        if control_mcp is not None:
+            try:
+                control_mcp.close()
+            finally:
+                runtime.stop_process(control_process)
+                control_log.close()
         runtime.stop_process(client_process)
         for server in servers:
             runtime.stop_process(server, interrupt=True)
         runtime.stop_process(xvfb)
+        if race:
+            race.proxy.close()
+            evidence["race_teardown"] = {
+                "server": [server.returncode for server in servers],
+                "native": client_process.returncode if client_process else None,
+                "control_native": control_process.returncode if control_process else None,
+                "xvfb": xvfb.returncode if xvfb else None,
+                "wire_errors": race.proxy.errors,
+            }
         if server_log is not None:
             server_log.close()
 
 
 def _scenario(probe: ProbeSteps, detail: dict[str, Any], ctx: ProfileContext, artifact: Path,
-              address: str, config: Path, server_log_path: Path, servers: list[Any]) -> None:
+              address: str, config: Path, server_log_path: Path, servers: list[Any],
+              race: autocraft_race.RaceWitness | None = None,
+              red: ProbeSteps | None = None) -> None:
     def shot(name: str) -> None:
         if ctx.windowed:
             native_client.capture(probe.client, artifact, f"autocraft-qa-{name}")
@@ -317,8 +363,12 @@ def _scenario(probe: ProbeSteps, detail: dict[str, Any], ctx: ProfileContext, ar
     # Two residents leave one available while the planner borrows the other for street work.
     before = {str(row.get("entity_uuid")) for row in _villagers(probe)}
     player = probe.observe()["player"]
-    for _ in range(RESIDENTS):
-        probe.fixture(f"summon minecraft:villager {player['x']:.1f} {player['y']:.1f} {player['z']:.1f}")
+    if race:
+        detail["freeze"] = race.command("tick freeze", "The game is frozen")
+        race.residents(probe, player)
+    else:
+        for _ in range(RESIDENTS):
+            probe.fixture(f"summon minecraft:villager {player['x']:.1f} {player['y']:.1f} {player['z']:.1f}")
     _bwait(probe, lambda s: sum(str(row.get("entity_uuid")) not in before
                                 for row in _villagers(probe)) >= RESIDENTS, "villagers_summoned")
     residents = [str(row["entity_uuid"]) for row in _villagers(probe)
@@ -334,18 +384,21 @@ def _scenario(probe: ProbeSteps, detail: dict[str, Any], ctx: ProfileContext, ar
 
     # Let the planner take its initial Builder. That employment is temporary:
     # completing a street can change the next dialog's eligible residents.
-    try:
-        _bwait(probe, lambda _s: any(BUILDER_TAG in tag for tag in nametags().values()),
-               "street_builder_assigned", timeout=60.0)
-    except RuntimeError as error:
-        detail["street_builder"] = str(error)
+    if not race:
+        try:
+            _bwait(probe, lambda _s: any(BUILDER_TAG in tag for tag in nametags().values()),
+                   "street_builder_assigned", timeout=60.0)
+        except RuntimeError as error:
+            detail["street_builder"] = str(error)
     detail["nametags_before_order"] = nametags()
 
 
     # --- settlement menus and the order dialog only from here on ---
-    def menu(title: str, label: str) -> dict[str, Any]:
+    def menu(title: str, label: str, probe: ProbeSteps, icon: str) -> dict[str, Any]:
         return _bwait(probe, lambda s: (s.get("screen") or {}).get("class") == CONTAINER
-                      and str((s["screen"]).get("title") or "").startswith(title), label)
+                      and str((s["screen"]).get("title") or "").startswith(title)
+                      and (not race or any(row.get("name") == icon
+                                           for row in s["container"]["slots"])), label)
 
     def order_form(recipe: str) -> dict[str, Any]:
         """Production menu -> New order icon -> recipe icon -> the order dialog, box set ON.
@@ -368,14 +421,14 @@ def _scenario(probe: ProbeSteps, detail: dict[str, Any], ctx: ProfileContext, ar
         raise RuntimeError(f"production form for {recipe} never opened: no free resident in the "
                            f"settlement after 6 attempts; last view {detail.get('residents_before_order')}")
 
-    def _order_form_once(recipe: str) -> dict[str, Any] | None:
+    def _order_form_once(recipe: str, probe: ProbeSteps = probe) -> dict[str, Any] | None:
         probe.call("minecraft_send_chat", {"message": "settlement menu production", "command": True})
-        orders = menu("Production orders", f"orders_open_{recipe}")
+        orders = menu("Production orders", f"orders_open_{recipe}", probe, "New order")
         action = next((row for row in orders["container"]["slots"] if row.get("slot") == ACTION_SLOT), {})
         probe.check(f"new_order_icon_{recipe}", action.get("name") == "New order")
         probe.call("minecraft_click_container_slot",
                    {"slot": ACTION_SLOT, "button": "primary", "timeout_seconds": probe.remaining()})
-        recipes = menu("New production order", f"recipes_open_{recipe}")
+        recipes = menu("New production order", f"recipes_open_{recipe}", probe, recipe)
         icon = next((row["slot"] for row in recipes["container"]["slots"]
                      if row.get("slot", RECIPE_SLOTS) < RECIPE_SLOTS and row.get("name") == recipe), None)
         probe.check(f"recipe_icon_{recipe}", icon is not None)
@@ -399,6 +452,10 @@ def _scenario(probe: ProbeSteps, detail: dict[str, Any], ctx: ProfileContext, ar
             probe.call("minecraft_wait_ticks", {"ticks": 2})
         if form is None:
             raise RuntimeError(f"the {recipe} order dialog neither opened nor refused within 120 ticks")
+        if race:
+            form = probe.wait(lambda s: (s.get("screen") or {}).get("title") == "New production order"
+                              and any(label.startswith("Craft count: ") for label in _labels(s)),
+                              f"rendered_order_controls_{recipe}", timeout_seconds=12)
         detail.setdefault("resident_options", {})[recipe] = [
             label for label in _labels(form) if label.startswith("Resident: ")]
         auto = next((label for label in _labels(form) if label.startswith(AUTO_LABEL)), None)
@@ -434,6 +491,24 @@ def _scenario(probe: ProbeSteps, detail: dict[str, Any], ctx: ProfileContext, ar
     detail["residents_before_order"] = info
     probe.check("settlers_visible_to_server",
                 any(f"members={RESIDENTS}" in line for line in info))
+
+    if race:
+        probe.check("authored_resident_uuids_observed",
+                    set(residents) == {autocraft_race.RECRUIT, autocraft_race.PROTECTED})
+        detail["production_before_forms"] = admitted()
+        probe.check("no_production_jobs_before_forms", "jobs=0" in detail["production_before_forms"])
+        red.fixture(f"tp @s {player['x']} {player['y']} {player['z']}")
+        red.wait(lambda s: bool(s.get("player")) and
+                 all(abs(s["player"][axis] - player[axis]) < 1 for axis in ("x", "y", "z")),
+                 "control_in_same_settlement", timeout_seconds=20)
+        old_form = _order_form_once("saddle", red)
+        protected_form = _order_form_once("saddle", probe)
+        probe.check("both_clients_opened_saddle_form", old_form is not None and protected_form is not None)
+        race.compare(probe, red, protected_form, old_form, detail)
+        _press(probe, "Close")
+        detail["production_after_forms"] = admitted()
+        probe.check("raw_refusal_admits_nothing", "jobs=0" in detail["production_after_forms"])
+        return
 
     form = order_form("saddle")
     labels = _labels(form)
