@@ -782,6 +782,16 @@ SCENARIOS: dict[str, Scenario] = {
         proves="bare-ghast refusal, harness debit, four distinct passenger ids, fifth refusal and independent dismount",
         limits="the checkpoint codec round trip is covered by the focused core regression, not a restart; screenshots require recorded review",
     ),
+    "native-v2-camel-saddle-attachment": _entry(
+        id="native-v2-camel-saddle-attachment", summary="The standing camel saddle meets the first real rider",
+        owner="core:harness", evidence="graphical", profile="entities",
+        scenario_id="native-v2-camel-saddle-attachment", requires=("xvfb",),
+        sources=("tools/harness/backends/native_v2.py", "tools/harness/backends/native_camel_saddle.py",
+                 "tools/harness/backends/client_probes.py"),
+        fixture="one tamed adult camel, a headless rider and a separate windowed observer",
+        proves="saddle equip, observed passenger identity, presented saddle height, movement and dismount",
+        limits="one standing adult camel and first passenger; no sitting, second seat or Java pixel parity",
+    ),
     "native-v2-mob-metadata-spot": _entry(
         id="native-v2-mob-metadata-spot", summary="Frog, strider, camel and sniffer entity data decode in one native client",
         owner="core:harness", evidence="graphical", profile="entities", scenario_id="native-v2-mob-metadata-spot",

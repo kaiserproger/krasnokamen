@@ -145,7 +145,7 @@ def run(ctx: ProfileContext, kind: str) -> dict[str, Any]:
         required = required | {"minecraft_open_inventory", "client_capture"}
     if ctx.scenario_id == "native-v2-chest-drag-disconnect":
         required = required | {"minecraft_connect", "minecraft_wait_for_no_visible_item", "client_capture"}
-    if ctx.scenario_id == "native-v2-settlement-storage":
+    if ctx.scenario_id in ("native-v2-settlement-storage", "native-v2-camel-saddle-attachment"):
         required = required | {"client_capture"}
     if ctx.scenario_id == "native-v2-custody-mount-export":
         required = required | {"minecraft_approach_entity", "minecraft_interact_entity", "client_capture"}
@@ -411,7 +411,8 @@ seed = 81
                 peer_mcp.request_timeout_seconds = 130.0
                 peer_mcp.call_tool("minecraft_wait_for_play", {"timeout_seconds": startup_timeout})
                 mcp.nether_peer = peer_mcp
-            if ctx.scenario_id in ("native-v2-command-rows", "native-v2-command-persist"):
+            if ctx.scenario_id in ("native-v2-command-rows", "native-v2-command-persist",
+                                   "native-v2-camel-saddle-attachment"):
                 def start_peer(peer_name: str) -> Any:
                     # A fresh, non-operator second client with its own identity, joined on demand.
                     nonlocal peer_process, peer_log, peer_mcp

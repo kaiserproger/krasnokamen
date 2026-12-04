@@ -1163,6 +1163,12 @@ def _promotion_custody(steps: ProbeSteps, origin: tuple[int, int, int]) -> None:
     run(steps, origin, steps.report["id"])
 
 
+def _camel_saddle(steps: ProbeSteps, origin: tuple[int, int, int]) -> None:
+    from .native_camel_saddle import run
+
+    run(steps, origin)
+
+
 def _happy_ghast(steps: ProbeSteps, origin: tuple[int, int, int]) -> None:
     from .native_happy_ghast import run
     run(steps, origin)
@@ -1294,6 +1300,7 @@ def _ledger_freeze_export(steps: ProbeSteps, origin: tuple[int, int, int]) -> No
 
 RUNNERS = {
     "native-v2-happy-ghast-harness": _happy_ghast,
+    "native-v2-camel-saddle-attachment": _camel_saddle,
     "native-v2-mob-metadata-spot": _mob_metadata,
     "native-v2-input-menus": _player_input,
     "native-v2-input-camera": _player_input,
