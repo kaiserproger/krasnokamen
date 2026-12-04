@@ -945,7 +945,10 @@ fn forward_slide(
 ) -> Option<[f64; 2]> {
     let first = usize::from(drive[1].abs() > drive[0].abs());
     for axis in [first, 1 - first] {
-        if drive[axis] * dir[axis] <= 0.0 {
+        let other = 1 - axis;
+        let length = heading[axis].abs();
+        if drive[axis] * heading[axis] <= 0.0 || heading[other] == 0.0 || length > f64::from(AROUND)
+        {
             continue;
         }
         let mut way = [0.0; 2];

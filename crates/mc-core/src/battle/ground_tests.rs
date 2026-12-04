@@ -212,6 +212,56 @@ fn mth_dist(a: [f64; 3], b: [f64; 3]) -> f64 {
 }
 
 #[test]
+fn foot_detours_when_a_clear_corner_is_behind_a_wall_on_the_slide_lane() {
+    let mut state = relief_fixture();
+    for x in 6..=13 {
+        for z in 7..=12 {
+            state
+                .world
+                .set_block(x, 63, z, state.registry.states.grass_block);
+            for y in 64..=70 {
+                state.world.set_block(x, y, z, state.registry.states.air);
+            }
+        }
+    }
+    for (x, z) in [(8, 9), (9, 9), (10, 8)] {
+        for y in 64..=66 {
+            state.world.set_block(x, y, z, state.registry.states.stone);
+        }
+    }
+    let drive = [0.06, 0.08];
+    let heading = [3.0, 4.0];
+    let position = [8.5, 64.0, 8.5];
+    let blocked = deflect_foot(
+        &state.world,
+        &state.registry,
+        position,
+        0.3,
+        drive,
+        heading,
+        1.0,
+    );
+    assert!(
+        blocked[0] < 0.0,
+        "detour must take the reachable west end: {blocked:?}"
+    );
+
+    for y in 64..=66 {
+        state.world.set_block(10, y, 8, state.registry.states.air);
+    }
+    let clear = deflect_foot(
+        &state.world,
+        &state.registry,
+        position,
+        0.3,
+        drive,
+        heading,
+        1.0,
+    );
+    assert_eq!(clear, [0.06, 0.0], "the same turn is now reachable");
+}
+
+#[test]
 fn deflection_keeps_open_ground_and_steps_but_turns_at_trunks_and_walls() {
     let state = relief_fixture();
     let (world, registry) = (&state.world, &state.registry);
