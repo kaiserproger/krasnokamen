@@ -372,6 +372,14 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
                 server_log.close()
 
 
+def _assert_output_storage(probe: ProbeSteps, detail: dict[str, Any],
+                           chest: tuple[int, int, int]) -> None:
+    after = _chest_totals(_open_chest(probe, chest))
+    detail["chest_after"] = after
+    probe.check("storage_holds_exact_output", after.get("minecraft:bread") == COUNT)
+    probe.check("storage_hay_consumed_once", "minecraft:hay_block" not in after)
+
+
 def _scenario(probe: ProbeSteps, detail: dict[str, Any], ctx: ProfileContext, artifact: Path,
               address: str, config: Path, server_log_path: Path, servers: list[Any],
               race: autocraft_race.RaceWitness | None = None,
@@ -677,10 +685,7 @@ def _scenario(probe: ProbeSteps, detail: dict[str, Any], ctx: ProfileContext, ar
                 carried.get("minecraft:wheat") == HAY * 9 - COUNT * 3
                 and "minecraft:bread" not in carried
                 and "minecraft:hay_block" not in carried)
-    after = _chest_totals(_open_chest(probe, chest))
-    detail["chest_after"] = after
-    probe.check("storage_holds_exact_output", after.get("minecraft:bread") == COUNT)
-    probe.check("storage_hay_consumed_once", "minecraft:hay_block" not in after)
+    _assert_output_storage(probe, detail, chest)
 
     again = _readback(probe, f"settlement production {SETTLEMENT} order ui-1 {worker} "
                              f"krasnokamen-settlements:bread {COUNT} {workshop} "
