@@ -160,9 +160,8 @@ the previous one's handoff.
   design. Reviews run on Opus or Sol from a vendor other than the author's
   (D14). Muse or DeepSeek take mechanical bulk. Edit-heavy slices go to Terra,
   Sol or Astra: about 10% of their edits failed against 24–27% for Sonnet and
-  Mistral (owner, 2026-11-17). While owner D69 applies, [its
-  routing](#model-routing-while-claude-is-out-owner-d69) replaces these model
-  assignments.
+  Mistral (owner, 2026-11-17). Use the [current model roster](#current-model-roster)
+  instead of these historical assignments where they conflict.
 - **New context after each finished task.** After sending a task's result, a
   generalist writes its remaining queue and state to its lane's handoff file
   (`receipts/<lane>/HANDOFF.md`) and starts a new context before the next
@@ -174,6 +173,9 @@ Owner D69, 2026-11-20, reported the Claude weekly limit at 98%. Owner D83,
 2026-11-22, reported Claude unavailable until Monday 23 November 11:00 and
 Mistral until 1 December (no reset time specified). Decisions:
 `receipts/Stage3/OWNER-DECISIONS-20261117-1000.md` D69, D83 and D84.
+
+This section records historical routing. See the [current model roster](#current-model-roster)
+for new assignments.
 
 - **Main** stays on Opus until the Claude limit, then falls back to Sol 6.2
   (host `retry.fallbackChains`: `anthropic/claude-opus-5-5` →
@@ -202,31 +204,26 @@ Mistral until 1 December (no reset time specified). Decisions:
 - Not decided: GLM 5.3 as a reviewer (owner idea only) and whether this routing
   ends with the Monday reset (ask the owner then).
 
-### Current executor roster (owner D156, 2026-11-28)
+### Current model roster
 
-Owner decision; supersedes the D69/D83 routing above wherever they conflict.
+Owner decision, 2026-12-04: use this routing for new assignments. Keep active
+agents and the current goal running; do not restart or reassign them to change
+models.
 
-- **Main** (`modelRoles.default`): `kimi-code/k3.1-pro:high` (owner D156a,
-  2026-11-28: the plain variant; `k3.1-pro-highspeed` stays off the hero seat
-  unless the owner asks for it by name — it bills **2× usage cost** and is
-  faster at ~2× token cost, which does not by itself justify switching back).
-  Kimi Code login is independent per host (device login); never copy the OAuth
-  refresh family between machines.
-- **Advisor** (`modelRoles.advisor`): `openai-codex/gpt-6.2-sol:xhigh`.
-- **Executors**: `worker-sol` = `openai-codex/gpt-6.2-sol`, `worker-terra` =
-  `openai-codex/gpt-6.1-terra`, `worker-deepseek` =
-  `opencode-go/deepseek-v4.1-flash`.
-- **Opus replacement pool (owner D159, 2026-11-29)**: `worker-kimi` and
-  `worker-kimi2`, both `kimi-code/k3.1-pro:high`, take the slices that used to
-  go to Opus — persistence, protocol and item custody design, step-by-step
-  module extraction ([procedure](refactoring-and-audits.md)) — and any task
-  whose wording the OpenAI filter refuses. `worker-opus` stays defined but gets
-  no assignments while the Anthropic account cannot be paid for.
-- **Kimi for executors**: plain `kimi-code/k3.1-pro` (1× usage cost), and for
-  rows that do not need the top seat the weaker variants `kimi-code/k3` (1M),
-  `kimi-code/k3-256k` (262K), `kimi-code/kimi-for-coding` (33K out),
-  `kimi-code/kimi-for-coding-highspeed`.
-  **Never** hand `k3.1-pro-highspeed` to pool executors: it doubles quota burn.
+- **Main** (`modelRoles.default`): `openai-codex/gpt-6.2-sol:xhigh`.
+- **Advisor** (`modelRoles.advisor`): `openai-codex/gpt-6.1-terra:xhigh`.
+- **Kimi** executes architecture work, including persistence, protocol and item
+  custody design and [module extraction](refactoring-and-audits.md). The
+  `worker-kimi` and `worker-kimi2` seats use plain `kimi-code/k3.1-pro:high`,
+  not the double-quota highspeed variant. Kimi Code uses a separate device login
+  per host; never copy its OAuth refresh family between machines.
+- **Mistral** can execute and review. Required reviews remain read-only and
+  independent, with a different vendor than the implementer. Verify the actual
+  serving model from the session transcript, not the seat name.
+- **DeepSeek** can execute where `opencode-go/deepseek-v4.1-flash` is available.
+  Generalist executor seats also include `worker-sol` (Sol 6.2) and
+  `worker-terra` (Terra 6.1).
+- **Gemini** is not authorized by this decision.
 - Selectors are read from `omp models` on the host. Roles are written by the
   `/model` picker or `config.yml`; `omp config set modelRoles.*` fails with
   unknown setting.

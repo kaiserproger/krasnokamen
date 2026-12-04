@@ -66,7 +66,7 @@ Design choices are in [DECISIONS.md](../DECISIONS.md), mistakes already made in
 - Prefer a new tag over moving an announced one, and never roll back published refs without authorization.
 - No bots on the public test server's live world without owner approval; deploys wait until the owner says deploy. (2026-10-24)
 - Independent read-only review: ledger promotion batches of five or more rows; persistence, WAL, protocol, custody or battle-core changes before Main commits; client threading or entity tick at design and before merge. None for docs- or test-only changes; fixing review findings needs no second review. (2026-11-07, 2026-11-15)
-- Reviewers come from another vendor than the implementer (Sol, Opus, or an Opus + Sol committee with one collective verdict), and one standing committee reviews by area, not a reviewer per task. (D14, D15, D25)
+- Reviewers come from another vendor than the implementer, and one standing committee reviews by area, not a reviewer per task. (D14, D15, D25; 2026-12-04)
 - Main alone checks the owner's open issues, hourly and before commits: `gh issue list -R kaiserproger/krasnokamen --author kaiserproger --state open`. (contract)
 
 ## Agents and the owner host
@@ -74,7 +74,7 @@ Design choices are in [DECISIONS.md](../DECISIONS.md), mistakes already made in
 - Stay in your write set, respect shared limits (disk, memory, audio, desktop, live server) and end with one honest result that carries its receipts.
 - Briefs and results follow the [templates](development/agent-fleet.md#briefs): implementers return `status: done|partial|blocked`, reviewers and breakers `verdict: pass|changes|blocked`; at most three messages to Main per task, only blockers or decisions; `partial` and gaps name only blockers outside the agent's reach. (2026-11-07)
 - Reviewers and breakers are read-only and neither edit nor delegate; workers spawn subagents only when the brief allows; exploit, fuzz, dupe or attack work goes to a worker role without a provider filter.
-- Executors run on DeepSeek V4.1 Flash, Sol 6.2 and Terra 6.1; Main is Kimi K3.1 Pro with a Sol 6.2 advisor; the two Kimi seats `worker-kimi`/`worker-kimi2` take what used to go to Opus, and a weaker Kimi variant serves rows that do not need the top seat. Exact selectors: [executor roster](development/agent-fleet.md#current-executor-roster-owner-d156-2026-11-28). Verify the model a session actually ran, never its alias. (D13, D15, D47, D126, D156, D159)
+- Main is Sol 6.2 with a Terra 6.1 advisor; route new work by the [current model roster](development/agent-fleet.md#current-model-roster) without reassigning active agents. Verify the model a session actually ran, never its alias. (2026-12-04)
 - No fixed fleet cap for now; size the fleet so agents work rather than wait on the machine, and keep Main under 32 GiB. (D24, D26, D130)
 - No build tokens and no per-agent heavy-command cap; mem-run memory scopes, the OOM watchdog and scene-slot isolation stay, and a heavy run refuses only below 20 GiB free. (D127)
 - Keep at least 280 GiB free on the games disk by cleaning, not by blocking runs. Delete only with per-item proof: no unique Git work, cited nowhere (all of `receipts/`, tracked files, ledger), not a failed run or control. (D127)
