@@ -1,0 +1,39 @@
+diff --git a/tools/harness/backends/civilization_seed_qa.py b/tools/harness/backends/civilization_seed_qa.py
+index b180950e999bcceeaa5a55cba3ba26780d3ea498..433b5d193c8d1fea8cd7b18dd341cddc1de21550 100644
+--- a/tools/harness/backends/civilization_seed_qa.py
++++ b/tools/harness/backends/civilization_seed_qa.py
+@@ -213,6 +213,24 @@ def birth_audit(log: Any) -> tuple[list[tuple[int, int]], list[tuple[str, int, s
+             births.append((birth[1], int(birth[2]), birth[3], int(birth[4])))
+     return claims, births
+ 
++def birth_diagnostic(detail: dict[str, Any], log_path: Path) -> str:
++    """Describe observed growth and audit events without treating them as proof."""
++    baseline = detail["baseline_population"]
++    maximum = max(baseline, max((row["population"] for row in detail["snapshots"]), default=baseline))
++    with log_path.open(encoding="utf-8", errors="replace") as log:
++        claims, births = birth_audit(log)
++    baseline_tick = detail["baseline_server_tick"]
++    if len(claims) == 1 and claims[0][1] <= baseline_tick:
++        town = claims[0][0]
++        count = str(len({child for child, settlement, _, tick in births
++                         if settlement == town and tick > baseline_tick}))
++    else:
++        count = "unknown (claim audit unavailable or ambiguous)"
++    pictured = "yes" if "baby_observation" in detail else "no"
++    return (f"births: baseline population={baseline}, maximum population={maximum}, "
++            f"observed post-baseline birth events={count}, pictured baby={pictured}; "
++            f"requires population >= {baseline + 2} and a pictured baby")
++
+ 
+ def observe_baby(probe: ProbeSteps, artifact: Path, detail: dict[str, Any], entities: dict[str, Any],
+                  advanced: int, server: Any, server_log: Path) -> None:
+@@ -1675,7 +1693,8 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server:
+             verdicts["all"] = False
+             missing = [name for name in STAGES if not candidate[name]]
+             detail["stop"] = {"reason": "bounded observation limit", "at_sprint_tick": advanced, "missing": missing}
+-            raise RuntimeError(f"bounded observation limit reached; missing milestones: {', '.join(missing) or 'none (reached too late)'}")
++            diagnostic = f"; {birth_diagnostic(detail, server_log)}" if "births" in missing else ""
++            raise RuntimeError(f"bounded observation limit reached; missing milestones: {', '.join(missing) or 'none (reached too late)'}{diagnostic}")
+         row["sprint_completions"] = []
+         interval = 300 if advanced < 3000 else SPRINT_TICKS
+         for _ in range(interval // 300):

@@ -4,7 +4,7 @@ title = "The civilization gate reports `births` as the missing milestone when th
 area = "harness"
 repro = "source"
 severity = "major"
-status = "open"
+status = "fixed"
 source = "Measured by the D145Gameplay lane on 2026-11-28: run `wt/D145Gameplay/.analysis/validation/20261128T102040-civilization-seed-qa-sdz7erke` on seed 24 at `ac4b6a6a19` logged and captured one audited newborn (`e86ea332-fa21-4422-acd2-964eb7c0f8b3`, settlement 1, server-log tick 8264, captured at sprint 900) and observed iron and a new house with bed, but the population maxed at 6 against a baseline of 5 through the 96,000-sprint-tick bound and the run failed at 6928.9 s naming only `births`."
 failing_first = "reported"
 regression = ["python:tools.harness.test_civilization_seed_qa:CivilizationEvidenceTests.test_bounded_birth_diagnostic_distinguishes_birth_from_net_growth"]
@@ -16,3 +16,4 @@ repro_check = [
   "The exact backend delta is receipts/MainCivD83Proof/birth-diagnostic-fix.patch, generated from the Git preimage of 79fa663e9 through d0fe00e6f, with the test retained. The registered ref requires the measured values on the bounded failure and false birth/overall verdicts; it does not change the acceptance threshold.",
   "On c7ffa5748a01, only the backend diagnostic reversal makes the bounded failure lose the measured values; the same assertion passes after restore. See receipts/MainCivD83Proof/birth-diagnostic-red.log and birth-diagnostic-restored.log. This does not replace the separately required civilization acceptance gate.",
 ]
+promotion = "docs/bugs/promotions/CIV-GATE-BIRTHS-MILESTONE-NEEDS-NET-GROWTH.json"

@@ -1,0 +1,56 @@
+{
+  "id": "CIV-GATE-BIRTHS-MILESTONE-NEEDS-NET-GROWTH",
+  "verdict": "promoted",
+  "fix_commit": "patch:78b1cb40820f4951d871b6d875700a56affc5bdbc932fcacd8ec843023936e4a",
+  "fix_commit_full": "patch:78b1cb40820f4951d871b6d875700a56affc5bdbc932fcacd8ec843023936e4a",
+  "promoted_at": "2026-12-04T18:29:25+00:00",
+  "tree_head": "9bb2c01efa1c8b82d1b7bfcffa195d190e47f072",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "da2299e12e250b53b8fe45fe4ca718841240b0a748cdac0f6a7061a15d1477eb",
+  "control_tree_head": "9bb2c01efa1c8b82d1b7bfcffa195d190e47f072",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "78b1cb40820f4951d871b6d875700a56affc5bdbc932fcacd8ec843023936e4a",
+  "reversed_files": [
+    "tools/harness/backends/civilization_seed_qa.py"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "python:tools.harness.test_civilization_seed_qa:CivilizationEvidenceTests.test_bounded_birth_diagnostic_distinguishes_birth_from_net_growth": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_civilization_seed_qa.py",
+        "line": 471,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.harness.test_civilization_seed_qa:CivilizationEvidenceTests.test_bounded_birth_diagnostic_distinguishes_birth_from_net_growth": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19818,
+      "after": 19818,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainHarnessSidecars/.analysis/validation/20261204T182629-ledger-promote-0e_wrcsm"
+}
