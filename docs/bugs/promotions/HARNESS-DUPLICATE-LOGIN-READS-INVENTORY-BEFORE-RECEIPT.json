@@ -1,0 +1,58 @@
+{
+  "id": "HARNESS-DUPLICATE-LOGIN-READS-INVENTORY-BEFORE-RECEIPT",
+  "verdict": "promoted",
+  "fix_commit": "61d1f2517eef62f161b9be83fabbd919621a6729",
+  "fix_commit_full": "61d1f2517eef62f161b9be83fabbd919621a6729",
+  "promoted_at": "2026-12-04T21:30:15+00:00",
+  "tree_head": "61d1f2517eef62f161b9be83fabbd919621a6729",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "4366714ed738e554700ee2de38b126d39ecc8eabd66ace63bcf4db9408b40333",
+  "control_tree_head": "61d1f2517eef62f161b9be83fabbd919621a6729",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": null,
+  "reversed_files": [
+    "tools/harness/backends/native_duplicate_login.py"
+  ],
+  "kept_test_files": [
+    "tools/harness/test_native_v2.py"
+  ],
+  "negative_control": {
+    "python:tools.harness.test_native_v2:NativeV2ProbeTests.test_duplicate_login_checks_the_first_known_inventory": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_native_v2.py",
+        "line": 518,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.harness.test_native_v2:NativeV2ProbeTests.test_duplicate_login_checks_the_first_known_inventory": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19818,
+      "after": 19818,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83NativeInventoryReady/.analysis/validation/20261204T212736-ledger-promote-n452drxu"
+}

@@ -1,0 +1,13 @@
+[[bug]]
+id = "HARNESS-DUPLICATE-LOGIN-READS-INVENTORY-BEFORE-RECEIPT"
+title = "The duplicate-login scenario reads inventory after Play but before the first inventory snapshot"
+area = "harness"
+repro = "script"
+severity = "major"
+status = "fixed"
+source = "The real patched-edge pin f89eba2bb9e8 showed Play with all 41 standard slots unknown (20261204T212004-native-v2-duplicate-login-m8e1ka9z, result SHA-256 8ac754e685139f00d5486f1bee15ec2069c9f530eb512fa1f2ab27295ded2644). The old oracle treated unknown data as zero diamonds. This is distinct from NATIVE-DUPLICATE-LOGIN-PEER-INVENTORY-MISMATCH, whose valid but wrong empty window has no unknown standard slots."
+regression = ["python:tools.harness.test_native_v2:NativeV2ProbeTests.test_duplicate_login_checks_the_first_known_inventory"]
+fix_commit = "61d1f2517eef62f161b9be83fabbd919621a6729"
+failing_first = "reported"
+repro_check = "Only wait on state changes while standard inventory is unknown. The first known image with a wrong count must fail even if a subsequent image would be correct. Both connection directions keep the same item and UUID assertions. The unchanged ordinary scene with this oracle, narrow staged content and the isolated edge pin passed 20/20 in 20261204T212611-native-v2-duplicate-login-_rmjer7e (result SHA-256 b8fecc83e100ce38764dd903b61a0243a63b70930baf0d48e5d6cb7cb0ad24b0). This row covers the oracle, not the edge protocol repair."
+promotion = "docs/bugs/promotions/HARNESS-DUPLICATE-LOGIN-READS-INVENTORY-BEFORE-RECEIPT.json"
