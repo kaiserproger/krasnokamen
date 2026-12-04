@@ -51,6 +51,7 @@ from ..profiles import ProfileContext
 from . import autocraft_race, native_client
 from .army_qa import (
     DIALOG,
+    PAD_HALF,
     _body,
     _bwait,
     _chest_totals,
@@ -62,6 +63,7 @@ from .army_qa import (
     _open_chest,
     _pad_commands,
     _press,
+    _read,
     _screen_args,
     _villagers,
 )
@@ -86,15 +88,17 @@ def _flat(text: str) -> str:
     return " ".join(text.split())
 
 
-def answer_after_marker(lines: list[str], marker: str, needle: str) -> str | None:
+def answer_after_marker(lines: list[str], marker: str, needle: str, *also: str) -> str | None:
     """`recent_chat` is newest first; the answer is the oldest match newer than the marker."""
     start = next((i for i, line in enumerate(lines) if marker in line), None)
     if start is None:
         return None
-    return next((line for line in reversed(lines[:start]) if needle in line), None)
+    needles = (needle, *also)
+    return next((lines[i] for i in range(start - 1, -1, -1)
+                 if any(candidate in lines[i] for candidate in needles)), None)
 
 
-def _readback(probe: ProbeSteps, command: str, needle: str) -> str:
+def _readback(probe: ProbeSteps, command: str, needle: str, *also: str) -> str:
     """Echo a chat marker, then send the owner command and wait for its answer.
 
     Command answers may arrive after a later chat echo (seen live on the first
@@ -106,9 +110,39 @@ def _readback(probe: ProbeSteps, command: str, needle: str) -> str:
     _bwait(probe, lambda s: any(marker in line for line in s.get("recent_chat", [])),
            f"marker_{needle[:24]}")
     probe.call("minecraft_send_chat", {"message": command, "command": True})
-    state = _bwait(probe, lambda s: answer_after_marker(s.get("recent_chat", []), marker, needle)
+    state = _bwait(probe, lambda s: answer_after_marker(s.get("recent_chat", []), marker, needle, *also)
                    is not None, f"readback_{needle[:24]}")
-    return answer_after_marker(state.get("recent_chat", []), marker, needle)
+    return answer_after_marker(state.get("recent_chat", []), marker, needle, *also)
+
+
+def _prepare_pad(probe: ProbeSteps, ox: int, y0: int, oz: int) -> None:
+    # One read per intersecting chunk; a loaded centre or four corners do not
+    # establish the interior, and /fill rejects the whole box if any cell is missing.
+    x0, z0 = ox - PAD_HALF, oz - PAD_HALF
+    cells = ((max(x0, cx * 16), y0 - 1, max(z0, cz * 16))
+             for cx in range(x0 // 16, (ox + PAD_HALF) // 16 + 1)
+             for cz in range(z0 // 16, (oz + PAD_HALF) // 16 + 1))
+    pending = next(cells, None)
+
+    def loaded(_state: dict[str, Any]) -> bool:
+        nonlocal pending
+        while pending is not None:
+            try:
+                _read(probe, pending)
+            except RuntimeError as error:
+                if "client chunk is not loaded" not in str(error) and "client block is not loaded" not in str(error):
+                    raise
+                return False
+            pending = next(cells, None)
+        return True
+
+    probe.wait(loaded, "pad_chunks_loaded", timeout_seconds=30)
+    for command in _pad_commands(ox, y0, oz):
+        probe.report["fixture_commands"].append(command)
+        answer = _readback(probe, command, "Successfully filled", "No blocks were changed", "Position is not loaded")
+        if "Position is not loaded" in answer:
+            raise RuntimeError(f"autocraft-qa pad fill refused {command!r}: {answer}")
+    _expect(probe, (ox, y0 - 1, oz), "minecraft:grass_block", "pad_floor_present", timeout=30.0)
 
 
 def parse_json_line(line: str) -> dict[str, Any]:
@@ -382,8 +416,7 @@ def _scenario(probe: ProbeSteps, detail: dict[str, Any], ctx: ProfileContext, ar
                     "player_present")
     ox, y0, oz = (int(rooted["player"][axis] // 1) for axis in ("x", "y", "z"))
     detail["origin"] = [ox, y0, oz]
-    for command in _pad_commands(ox, y0, oz):
-        probe.fixture(command)
+    _prepare_pad(probe, ox, y0, oz)
     for command in ("gamemode creative @s", "gamerule advance_time false",
                     "gamerule spawn_mobs false", "gamerule random_tick_speed 0", "time set 3000"):
         probe.fixture(command)

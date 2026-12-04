@@ -40,6 +40,51 @@ class AutocraftFixtureTests(unittest.TestCase):
             self.assertEqual(Path(config["data"]["world_dir"]), artifact / "world")
             self.assertEqual(Path(config["plugins"]["directory"]), artifact / "plugins")
 
+    def test_pad_waits_for_an_interior_chunk_and_names_a_floor_refusal(self) -> None:
+        for refuse_floor in (False, True):
+            with self.subTest(refuse_floor=refuse_floor), TemporaryDirectory() as directory:
+                loaded = False
+                floor = "minecraft:air"
+                chat = ["Successfully filled 6561 block(s)"]  # stale response
+
+                def call_tool(name, args):
+                    nonlocal loaded, floor
+                    if name == "minecraft_observe":
+                        return {"in_play": True, "state_version": int(loaded), "recent_chat": list(chat)}
+                    if name == "minecraft_read_block":
+                        if not loaded and (args["x"] // 16, args["z"] // 16) == (11, -29):
+                            raise RuntimeError("client chunk is not loaded at 176, 76, -464")
+                        return {"block_id": floor}
+                    if name == "minecraft_wait_for_state_change":
+                        loaded = True
+                        return {}
+                    if name == "minecraft_send_chat":
+                        message = args["message"]
+                        if not args["command"]:
+                            chat.insert(0, message)
+                        elif not loaded or (refuse_floor and message.endswith("minecraft:grass_block")):
+                            chat.insert(0, "Position is not loaded")
+                        elif message.endswith("minecraft:air"):
+                            chat.insert(0, "No blocks were changed")
+                        else:
+                            if message.endswith("minecraft:grass_block"):
+                                floor = "minecraft:grass_block"
+                            chat.insert(0, "Successfully filled 6561 block(s)")
+                        return {}
+                    if name == "minecraft_wait_for_block_state":
+                        return {"block_id": floor}
+                    self.fail(f"unexpected MCP call: {name}")
+
+                probe = ProbeSteps(SimpleNamespace(call_tool=call_tool), Path(directory), 1.0, "pad")
+                if refuse_floor:
+                    with self.assertRaisesRegex(
+                            RuntimeError, r"pad fill refused .*minecraft:grass_block.*Position is not loaded"):
+                        autocraft_qa._prepare_pad(probe, 192, 77, -448)
+                    self.assertEqual(floor, "minecraft:air")
+                else:
+                    autocraft_qa._prepare_pad(probe, 192, 77, -448)
+                    self.assertEqual(floor, "minecraft:grass_block")
+
 
 class AutocraftReadbackTests(unittest.TestCase):
     def test_job_readback_reports_gate_and_receipts(self) -> None:
