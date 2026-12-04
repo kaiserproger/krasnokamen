@@ -11,4 +11,7 @@ proving_refs = ["harness:scene-shot:native-decorated-pot-neck"]
 proving_assertions = { "harness:scene-shot:native-decorated-pot-neck" = "pot_neck_above_body" }
 failing_first = "reported"
 fix_commit = "client:f4bd26d4"
-repro_check = "2026-11-29 frozen core 42275d17e: historical client f4bd26d4^ and f4bd26d4 both fail the fixture's earlier pot_side_pattern_changed assertion, before pot_neck_above_body; this is a scene/fixture ordering blocker, not a neck verdict. Receipts: wt/ClientSceneFrozen/.analysis/validation/20261129T084625-native-decorated-pot-neck-djkqfl45/result.json and 20261129T084732-native-decorated-pot-neck-0zh4e8w8/result.json."
+repro_check = [
+    "2026-11-29 frozen core 42275d17e: clients at f4bd26d4^ and f4bd26d4 both fail pot_side_pattern_changed before the neck check. Receipts: wt/ClientSceneFrozen/.analysis/validation/20261129T084625-native-decorated-pot-neck-djkqfl45/result.json and 20261129T084732-native-decorated-pot-neck-0zh4e8w8/result.json.",
+    "The current decoration-capable client 27f47408902e passes the unchanged scenario and renders 2400 neck pixels. Reversing only the two current pot model assets to byte-matched f4bd26d4^ values renders 0 neck pixels and fails only pot_neck_above_body. The decoration check passes on both arms (7803 and 3904 changed pixels). Both runs used core harness e52d2b65f5 and server pin SHA-256 09cf39ec2c0a4b9dcfc9b9f58cd88be20d3b86043449d9db8cc3b349c5c9d176. See receipts/D83PotNeckEvidence/pot-neck-paired-proof.json for both result hashes and pin identities. This proves the shape change; the dirty two-asset control does not satisfy client promotion's clean exact-delta requirement for the original multi-model commit.",
+]
