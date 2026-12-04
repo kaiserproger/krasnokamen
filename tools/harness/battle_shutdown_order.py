@@ -141,7 +141,7 @@ class ShutdownOrder:
         wal_frame.decode(unsynced, (first, first))
         owner.require(not temp.with_suffix('').exists(), f'{name} published while held')
         record('fsync_enter_held', batch=name, sha256=hashlib.sha256(unsynced).hexdigest())
-        _, fence, _ = leg.status()
+        fence = self.witness.await_completed(0, timeout=0)
         record('post_hold_producer_fence', tick=fence)
         queued = max(first, fence) + QUEUED_TICKS
         completed = self.witness.await_completed(queued, leg.run.remaining(10))
