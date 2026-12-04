@@ -425,7 +425,7 @@ class CivilizationEvidenceTests(unittest.TestCase):
 
     def observe(self, sprint, error="completion event awaited", workstations=(),
                 read_container=None, wait=None, planner=None, *, server_log="server.log",
-                census=None, building_scan=None, console=None):
+                census=None, building_scan=None, console=None, member_counts=None):
         """Drive scenario() through its snapshots until the expected error."""
         player = {"player": {"x": 1.0, "y": 70.0, "z": 1.0}}
         with patch("tools.harness.backends.probe_steps.time.monotonic", return_value=100.0):
@@ -441,9 +441,12 @@ class CivilizationEvidenceTests(unittest.TestCase):
             return {"buildings_now": []}
 
         def send(probe, command):
-            return {"settlement list": ["Settlements: Test."],
-                    "settlement claim": ["Claimed Test"]}.get(
-                command, ["Test | owner=autonomous anchor=[1, 70, 1] members=5"])
+            if command == "settlement list":
+                return ["Settlements: Test."]
+            if command == "settlement claim":
+                return ["Claimed Test"]
+            members = next(member_counts) if member_counts is not None and command.startswith("settlement info") else 5
+            return [f"Test | owner=autonomous anchor=[1, 70, 1] members={members}"]
 
         stations = iter([[], *([list(workstations)] if workstations else [])])
         detail = {}
@@ -641,9 +644,9 @@ class CivilizationEvidenceTests(unittest.TestCase):
                 "INFO settlement_audit: settlement_birth child=other settlement=2 household=2-1 tick=150\n"
             )
             detail = self.observe(
-                lambda *_: "", r"baseline population=5, maximum population=5, "
+                lambda *_: "", r"baseline population=5, maximum population=6, "
                 r"observed post-baseline birth events=1, pictured baby=no; requires population >= 7",
-                planner=planner, server_log=log)
+                planner=planner, server_log=log, member_counts=iter([5, 5] + [6] * 1000))
         self.assertFalse(detail["verdicts"]["births"])
         self.assertFalse(detail["verdicts"]["all"])
 
