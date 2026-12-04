@@ -257,7 +257,7 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
         runner_log = (ctx.artifact_dir / "battle-live-runner.log").open("x")
         runner, runner_index = battle_recovery._launch(
             ctx, command, ctx.artifact_dir / "battle-live-runner.log", cwd=REPO_ROOT,
-            stdout=runner_log, stderr=subprocess.STDOUT)
+            stdout=runner_log, stderr=subprocess.STDOUT, start_new_session=True)
         console = battle_recovery.FifoConsole(run_dir)
         battle = battle_recovery._runner_module()
         battle.watch_ready(run_dir, runner, timeout=180, label="new run directory")
@@ -380,8 +380,8 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
         for client in clients:
             client.stop()
         if runner is not None:
-            battle_recovery._record_exit(ctx, runner_index, runner)
             runtime.stop_process(runner)
+            battle_recovery._record_exit(ctx, runner_index, runner)
         if runner_log is not None:
             runner_log.close()
         runtime.stop_process(display_process)

@@ -1,9 +1,15 @@
-"""Unit tests for the battle-live gate's pure parts: marker parsing, fall distance, scenario gate."""
+"""Tests for battle-live evidence and process teardown."""
 
 from __future__ import annotations
 
+import io
+import os
+import sys
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from tools.harness import ledger
 from tools.harness.backends import battle_live
@@ -74,6 +80,39 @@ class MarkerTest(unittest.TestCase):
             battle_live.run(context("battle-kit-census"))
         with self.assertRaisesRegex(ValueError, "battle-live runs only"):
             battle_live.run(context("battle-live-respawn-line-contact", "--extra"))
+
+    @unittest.skipUnless(hasattr(os, "killpg"), "battle-live uses POSIX process groups")
+    def test_failed_scene_reaps_its_runner_and_records_the_exit(self) -> None:
+        recovery = battle_live.battle_recovery
+        launch = recovery._launch
+        child = None
+
+        def start_runner(ctx, argv, log, **kwargs):
+            nonlocal child
+            child, index = launch(ctx, [sys.executable, "-c", "import signal; signal.pause()"], log, **kwargs)
+            return child, index
+
+        def fail_ready(*args, **kwargs):
+            raise RuntimeError("scene runner did not become ready")
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            inputs = dict.fromkeys(("server", "recorder", "recorder_data", "cache", "world"), root)
+            inputs["world_seed"] = 935
+            ctx = ProfileContext(artifact_dir=root, scenario_id="battle-live-spectator-follows-respawn")
+            try:
+                with patch.object(recovery, "resolve_inputs", return_value=inputs), \
+                        patch.object(recovery, "_launch", side_effect=start_runner), \
+                        patch.object(recovery, "_runner_module", return_value=SimpleNamespace(watch_ready=fail_ready)), \
+                        patch.object(battle_live.runtime, "start_xvfb", return_value=(None, ":0", io.StringIO())):
+                    with self.assertRaisesRegex(RuntimeError, "scene runner did not become ready"):
+                        battle_live.run(ctx)
+                self.assertIsNotNone(child.poll(), "failed scene left its runner alive")
+                self.assertEqual(ctx.exits, [child.returncode])
+            finally:
+                if child is not None and child.poll() is None:
+                    child.kill()
+                    child.wait(timeout=5)
 
     def test_a_report_only_passes_with_every_assertion(self) -> None:
         report: dict = {"assertions": {}}
