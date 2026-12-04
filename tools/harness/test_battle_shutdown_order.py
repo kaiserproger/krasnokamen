@@ -68,10 +68,12 @@ print('all real fsyncs completed', flush=True)
 
 class DrainVerdictTest(unittest.TestCase):
     @staticmethod
-    def frame(lo, hi, *, idle=True, entry_count=None, dimensions=('minecraft:overworld',)):
+    def frame(lo, hi, *, idle=True, entry_count=None, dimensions=('minecraft:overworld',), fluid=False):
         entries = '[]' if idle else '[{"Climate":{}}]'
         lines = [('{"Dimension":{"dimension":"' + dimension + '","entries":' + entries + '}}\n').encode()
                  for dimension in dimensions]
+        if fluid:
+            lines.insert(0, b'{"FluidTicks":{"image":{"due":[]}}}\n')
         if entry_count is not None:
             lines = lines[:entry_count]
         return wal_frame.decode(wal_frame.encode(lo, hi, b''.join(lines), (bytes(16), bytes(8), bytes(8))))
@@ -80,13 +82,16 @@ class DrainVerdictTest(unittest.TestCase):
         frame = self.frame
         with self.assertRaisesRegex(ValueError, 'non-contiguous'):
             order.drain_evidence([frame(5, 5), frame(7, 21)], 5, 21)
-        with self.assertRaisesRegex(ValueError, 'empty or non-dimension'):
+        with self.assertRaisesRegex(ValueError, 'empty journal payload'):
             order.drain_evidence([frame(5, 5), frame(6, 21, entry_count=0)], 5, 21)
         with self.assertRaisesRegex(ValueError, 'incomplete dimension payload'):
             order.drain_evidence([frame(5, 5, dimensions=('minecraft:overworld', 'minecraft:the_nether')),
                                   frame(6, 21)], 5, 21)
         with self.assertRaisesRegex(ValueError, 'incomplete idle drain'):
             order.drain_evidence([frame(5, 5), frame(6, 21, idle=False)], 5, 21)
+        fluid = order.drain_evidence([frame(5, 5), frame(6, 20), frame(21, 21, fluid=True)], 5, 21)
+        self.assertTrue(fluid['grouped'])
+        self.assertEqual(fluid['idle_ticks'], 15)
         self.assertFalse(order.drain_evidence([frame(t, t) for t in range(5, 22)], 5, 21)['grouped'])
         self.assertTrue(order.drain_evidence([frame(5, 5), frame(6, 21)], 5, 21)['grouped'])
 

@@ -68,10 +68,11 @@ def drain_evidence(frames, first, last):
                       f'mixed or non-contiguous WAL witness at {expected}: {frame.lo}..{frame.hi}')
         expected = frame.hi + 1
         entries = frame.entries()
-        owner.require(entries and all('Dimension' in entry for entry in entries),
-                      f'empty or non-dimension journal payload at {frame.lo}..{frame.hi}')
-        dimensions = frozenset(entry['Dimension']['dimension'] for entry in entries)
-        owner.require(len(dimensions) == len(entries), f'duplicate dimension payload at {frame.lo}..{frame.hi}')
+        owner.require(entries, f'empty journal payload at {frame.lo}..{frame.hi}')
+        dimension_entries = [entry['Dimension'] for entry in entries if 'Dimension' in entry]
+        dimensions = frozenset(entry['dimension'] for entry in dimension_entries)
+        owner.require(len(dimensions) == len(dimension_entries),
+                      f'duplicate dimension payload at {frame.lo}..{frame.hi}')
         if expected_dimensions is None:
             expected_dimensions = dimensions
         else:
