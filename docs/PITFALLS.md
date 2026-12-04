@@ -204,6 +204,16 @@ columns are id, area, status, severity, so an open-blocker count filters `$3 ==
 "open" && $4 == "blocker"` and lists the matching ids. Check: every number in
 a report names the receipt it came from.
 
+**Player-visible rows were promoted before the required breaker reported.**
+Timeout and team-accent `ledger promote` runs marked the rows fixed while the
+independent 8d7 breaker was still running; integration had to reopen both and
+detach their live promotion keys (`f819671c09`). Red/green promotion evidence
+does not replace the breaker contract. For player-visible work, the breaker
+report on the exact candidate and claims precedes `ledger promote` and any
+release-ready claim; pushing unaccepted code is allowed, accepting it is not.
+Check: the retained breaker REPORT names that candidate and every claimed
+surface before the row reads `status = "fixed"`.
+
 **Release notes claimed more than the receipts showed.** RC4's Windows note
 rested on three runs of which only two used fresh profiles, and three of the four
 RC5 review rejections were claim errors, not code. Every note claim names its
