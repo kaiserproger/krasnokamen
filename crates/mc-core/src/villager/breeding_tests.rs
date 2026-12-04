@@ -371,7 +371,13 @@ fn native_ticks_produce_two_distinct_births_with_a_reachable_spare_bed() {
     state.entities.set_pos(grown, [7.5, 201.0, 8.5]);
     feed(&mut state, a);
     feed(&mut state, grown);
-    state.entities.row_mut(a).villager.as_mut().unwrap().ration_at = 1_000_000;
+    state
+        .entities
+        .row_mut(a)
+        .villager
+        .as_mut()
+        .unwrap()
+        .ration_at = 1_000_000;
     for _ in 0..400 {
         crate::tick::run_tick(&mut state, &[]);
         if population(&state) == baseline + 2 {
