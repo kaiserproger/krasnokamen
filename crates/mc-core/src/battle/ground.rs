@@ -932,16 +932,16 @@ enum Detour {
     Foot { side: f64, held: bool },
 }
 
-/// Drop the obstructed component of an oblique step when a forward axis
-/// is still clear. The same axis works on either side of a 45-degree bearing;
-/// picking a wall normal from that bearing can instead yield opposite detours.
+/// Drop the obstructed component of an oblique step only if the clear axis
+/// reaches an open turn within the normal detour horizon. An open turn
+/// beyond an obstruction is not a reason to slide toward that obstruction.
 fn forward_slide(
     world: &ChunkWorld,
     registry: &CoreRegistry,
     pos: [f64; 3],
     half_width: f64,
     drive: [f64; 2],
-    dir: [f64; 2],
+    heading: [f64; 2],
 ) -> Option<[f64; 2]> {
     let first = usize::from(drive[1].abs() > drive[0].abs());
     for axis in [first, 1 - first] {
@@ -952,7 +952,16 @@ fn forward_slide(
         way[axis] = drive[axis].signum();
         let mut step = [0.0; 2];
         step[axis] = drive[axis];
-        if crossable(world, registry, pos, half_width, way)
+        let mut corner = pos;
+        corner[2 * axis] += heading[axis];
+        let mut onward = [0.0; 2];
+        onward[other] = heading[other].signum();
+        if crossable(world, registry, corner, half_width, onward)
+            && (0..length.ceil() as i32).all(|offset| {
+                let mut at = pos;
+                at[2 * axis] += f64::from(offset) * way[axis];
+                crossable(world, registry, at, half_width, way)
+            })
             && let Some(out) = slide(world, registry, pos, half_width, step)
         {
             return Some(out);
@@ -1010,7 +1019,7 @@ fn steer_branch(
         Detour::Foot { side, held } => {
             if egress.is_none()
                 && !(held && solid_slot_blocks_probe(world, registry, pos, half_width, heading))
-                && let Some(out) = forward_slide(world, registry, pos, half_width, drive, dir)
+                && let Some(out) = forward_slide(world, registry, pos, half_width, drive, heading)
             {
                 return Steered::Direct(out);
             }

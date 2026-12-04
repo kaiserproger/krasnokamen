@@ -393,6 +393,10 @@ absent); `touch crates/*/src/main.rs` to force a rebuild created empty bin
 targets (E0601) and an empty `crates/xtask/src/lib.rs`. A gate counts only for
 the binary, plugin package and content it ran. Check: the receipt names the
 server binary's path and SHA-256, and it matches the pin you meant.
+On 2026-12-04, the next command's `mem-run` rotated an idle slot between
+compiling a diagnostic test and running it. For a retained diagnostic, link
+and hash the binary outside the pool before the next admission. Check: the
+same retained digest is used for all comparison arms, not a path under `targets/`.
 Byte-identical server pins can describe different harness trees: the Loader
 promotion's reversed Python and clean restore shared the executable digest and
 build-input hash. The restore ran in the clean tree but cited the sorted-first

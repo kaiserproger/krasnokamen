@@ -8,4 +8,18 @@ repro = "cargo"
 failing_first = "reported"
 source = "The existing relief test passed in integrated correctness on 6272559dc2b1 (20261204T044246-correctness-fcjuvh6t/test.log:593). On e058de3fcd it failed at crates/mc-core/src/battle/ground_tests.rs:467: 29 of 160 advancing soldiers stalled at tick 400 (20261204T143818-correctness-1r3uagvh/test.log:585–601). The census counts soldiers outside melee that advanced less than one block while their formation advanced at least four over the same window."
 repro_check = "Run the same seed-42, 100-per-side relief test. Retain the existing stall, drop, teleport and contact assertions. Distinguish the observed advance regression from the separate foot steering jitter and real-client cave-site issues."
-regression = ["cargo:mc-core:battle::ground::tests::armies_advance_over_relief_to_contact_without_stalls_or_teleports"]
+regression = [
+  "cargo:mc-core:battle::ground::tests::armies_advance_over_relief_to_contact_without_stalls_or_teleports",
+  "cargo:mc-core:battle::ground::tests::foot_detours_when_a_clear_corner_is_behind_a_wall_on_the_slide_lane",
+]
+fix_commit = "patch:adb469c8d4cf3a8934108b575f5c48e5b4f5fca315b329dd06100f921c1fd997"
+
+# Exact diagnostic modes in receipts/MainFootReliefDiag/relief-comparisons.log:
+# only the prior terrain detour restores 0/160 at tick 400. Reversing either
+# crowd gap alone preserves all 29 stalls.
+# The bounded reachable-turn fix passes the original and the blocked/open
+# lane witness alongside eight guards (reachable-turn-scoped.log). The exact
+# production change is receipts/MainFootReliefDiag/reachable-turn-fix.patch.
+#
+# Upload and row status still require the integrated L2 and canonical control,
+# respectively. The signed foot regressions are not the full native wire gate.
