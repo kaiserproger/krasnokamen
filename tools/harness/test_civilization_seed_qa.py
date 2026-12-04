@@ -619,7 +619,33 @@ class CivilizationEvidenceTests(unittest.TestCase):
                 {"id": "dialog/body/0", "role": "text",
                  "label": f"Farm:\nDirt {next(dirt)}/30 — awaiting production"}]}
 
-        self.observe(lambda *_: "", "bounded observation limit", planner=planner)
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "server.log"
+            log.write_text("")
+            self.observe(lambda *_: "", "bounded observation limit", planner=planner, server_log=log)
+
+    def test_bounded_birth_diagnostic_distinguishes_birth_from_net_growth(self):
+        dirt = iter(range(1000))
+
+        def planner(probe, detail, chest, read_container, capture, **_kwargs):
+            capture()
+            return {"buildings_now": [], "projects": [], "project_ui": [
+                {"id": "dialog/body/0", "label": f"Farm dirt {next(dirt)}/30"}]}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "server.log"
+            log.write_text(
+                "INFO settlement_audit: settlement_claim settlement=1 tick=100\n"
+                "INFO settlement_audit: settlement_birth child=baby settlement=1 household=1-1 tick=150\n"
+                "INFO settlement_audit: settlement_birth child=old settlement=1 household=1-1 tick=110\n"
+                "INFO settlement_audit: settlement_birth child=other settlement=2 household=2-1 tick=150\n"
+            )
+            detail = self.observe(
+                lambda *_: "", r"baseline population=5, maximum population=5, "
+                r"observed post-baseline birth events=1, pictured baby=no; requires population >= 7",
+                planner=planner, server_log=log)
+        self.assertFalse(detail["verdicts"]["births"])
+        self.assertFalse(detail["verdicts"]["all"])
 
     def test_a_visible_project_reaches_the_completion_match(self):
         # `_planner_status` reports `projects` (a list), never `project`; the loop
