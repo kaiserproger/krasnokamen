@@ -1592,7 +1592,7 @@ def start_perf_window(pid: int, seconds: float,
     argv = [perf, "stat", "-x,", "-e", ",".join(PERF_WINDOW_EVENTS), "-p", str(pid),
             "--", "sleep", f"{max(seconds, 0.1):.1f}"]
     try:
-        return subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        return subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
     except OSError as error:
         return {"status": "unavailable", "reason": f"{perf} could not start: {error}"}
 
@@ -1607,12 +1607,12 @@ def finish_perf_window(started: Any, population: dict[str, Any], start_ns: int, 
     seconds = (end_ns - start_ns) / 1e9
     overran = False
     try:
-        stdout, stderr = started.communicate(timeout=timeout)
+        _, stderr = started.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
         overran = True
         started.terminate()
         try:
-            stdout, stderr = started.communicate(timeout=30)
+            _, stderr = started.communicate(timeout=30)
         except subprocess.TimeoutExpired:
             started.kill()
             return {"status": "unavailable", "reason": "capture overran the window; killed"}
@@ -1623,7 +1623,8 @@ def finish_perf_window(started: Any, population: dict[str, Any], start_ns: int, 
     if started.returncode != 0:
         return {"status": "unavailable", "reason": f"perf stat exited {started.returncode}",
                 "stderr_tail": (stderr or "").strip().splitlines()[-3:]}
-    counters = perf_stat_counters(stdout or "")
+    # perf stat sends its default CSV output to stderr, not the monitored command's stdout.
+    counters = perf_stat_counters(stderr or "")
     result: dict[str, Any] = {
         "status": "measured" if counters else "unavailable",
         "scope": "perf stat attached to the mc-core-tick owner over [start, end); counters only, "

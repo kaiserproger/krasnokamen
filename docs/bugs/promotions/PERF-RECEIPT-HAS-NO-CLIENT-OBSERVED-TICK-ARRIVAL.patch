@@ -1,0 +1,45 @@
+diff --git a/tools/coreperf/profiles.py b/tools/coreperf/profiles.py
+index 261e480ad..449e88b10 100644
+--- a/tools/coreperf/profiles.py
++++ b/tools/coreperf/profiles.py
+@@ -1643,6 +1643,32 @@ def finish_perf_window(started: Any, population: dict[str, Any], start_ns: int,
+     return result
+ 
+ 
++def client_tick_arrival(bots: dict[str, Any]) -> dict[str, Any]:
++    """The bot-observed tick arrival distribution per open-loop window.
++
++    The bots report the interval between the server's clock heartbeats (`ClientboundSetTime`,
++    one per 20 ticks) and the per-tick period derived from the heartbeat's own game-time delta
++    (PERF-RECEIPT-HAS-NO-CLIENT-OBSERVED-TICK-ARRIVAL). A window the bot report leaves out is
++    named unavailable, never omitted."""
++    windows = bots.get("open_loop", {}).get("windows") if isinstance(bots, dict) else None
++    if not isinstance(windows, list) or not windows:
++        return {"status": "unavailable", "reason": "bot report carries no open-loop windows"}
++    rows: dict[str, Any] = {}
++    for window in windows:
++        name = str(window.get("name"))
++        arrival = window.get("tick_arrival")
++        if not isinstance(arrival, dict):
++            rows[name] = {"status": "unavailable", "reason": "bot report window lacks tick_arrival"}
++            continue
++        interval = arrival.get("interval_us") or {}
++        rows[name] = {"samples": interval.get("samples", 0),
++                      "p50_us": interval.get("p50_us"), "p95_us": interval.get("p95_us"),
++                      "p99_us": interval.get("p99_us"), "max_us": interval.get("max_us"),
++                      "tick_period_us": arrival.get("tick_period_us")}
++    return {"windows": rows,
++            "scope": "client-observed clock-heartbeat arrival at the bots; period = interval / game-time delta"}
++
++
+ def journal_rollup(rows: list[dict[str, Any]], start: int, end: int,
+                    tick_starts: list[int]) -> dict[str, Any]:
+     """WAL fsync service time, fsync count and bytes in the window, from `/stats.journal`.
+@@ -2032,6 +2058,7 @@ async def measure(args: argparse.Namespace, directory: Path, world: Path,
+             raise ValueError("bot schedule failed or incomplete")
+         if bots.get("movements_sent", 0) == 0:
+             raise ValueError("requested active profile sent no movement")
++        result["client_tick_arrival"] = client_tick_arrival(bots)
+         if recipe.get("stress", {}).get("kind") == "xp-orbs":
+             result["stress"]["observer_evidence"] = validate_xp_observers(recipe["stress"], bots)
+         if args.profile in ("explore-3", "explore-20") and bots.get("chunk_boundaries_crossed", 0) == 0:

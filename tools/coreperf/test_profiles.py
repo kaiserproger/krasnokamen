@@ -1,5 +1,6 @@
 """Unit contracts for public profile receipts; no server launch."""
 import argparse
+import asyncio
 import os
 import signal
 import subprocess
@@ -8,7 +9,8 @@ import unittest
 import json
 from pathlib import Path
 import tempfile
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 from tools.coreperf import profiles
 
@@ -1174,9 +1176,7 @@ class HostReceiptFieldsTests(unittest.TestCase):
 
 
 class WindowReceiptFieldsTests(unittest.TestCase):
-    """Receipt fields the perf rows own, driven from fixture rows through the production
-    `summarize`. Each `summarize` test is a registered ref: reversing the fix hunks (which add the
-    field to `summarize`) fails it at the first `assertIn`."""
+    """Window receipt contracts through the production summary or measurement writer."""
 
     def fixture(self):
         def state(entities, chunks, journal, network):
@@ -1421,18 +1421,68 @@ class WindowReceiptFieldsTests(unittest.TestCase):
         self.assertEqual(errors["warnings_last"], ["prune failed"])
 
     def test_client_tick_arrival_reports_each_window_distribution(self):
-        # PERF-RECEIPT-HAS-NO-CLIENT-OBSERVED-TICK-ARRIVAL: the bot report's arrival distribution.
-        bots = {"open_loop": {"windows": [
-            {"name": "steady", "tick_arrival": {
-                "interval_us": {"samples": 3, "p50_us": 1_000_000, "p95_us": 1_200_000,
-                                "p99_us": 1_500_000, "max_us": 1_600_000},
-                "tick_period_us": {"p50_us": 50_000}}},
-            {"name": "burst"}]}}
-        arrival = profiles.client_tick_arrival(bots)
-        self.assertEqual(arrival["windows"]["steady"]["samples"], 3)
-        self.assertEqual(arrival["windows"]["steady"]["p99_us"], 1_500_000)
-        self.assertEqual(arrival["windows"]["steady"]["tick_period_us"], {"p50_us": 50_000})
-        self.assertEqual(arrival["windows"]["burst"]["status"], "unavailable")
+        # Feed an authored bot report through measure's real result.json writer, not a live run.
+        # Only the external bot, dashboard, proc and native snapshot inputs are replayed.
+        bots = {"success": True, "movements_sent": 60, "chunk_boundaries_crossed": 1,
+                "open_loop": {"schedule_complete": True, "windows": [
+                    {"name": "warmup"},
+                    {"name": "measurement", "tick_arrival": {
+                        "interval_us": {"samples": 60, "p50_us": 1_000_000,
+                                        "p95_us": 1_200_000, "p99_us": 1_500_000,
+                                        "max_us": 1_600_000},
+                        "tick_period_us": {"p50_us": 50_000}}}]}}
+        base = {"schema_version": 1, "instance_started_unix_ns": 1, "source_skipped_ticks_total": 0}
+        epoch = 10**9
+        start, end = epoch + 3 * 10**9, epoch + 6 * 10**9
+        ticks, rows = self.fixture()
+        stats = [{**row["stats"], "players": {"count": 3}} for row in (*rows, rows[-1])]
+        responses = [{**base, "latest_tick": 0}]
+        for i, (tick, stamp, dashboard) in enumerate(zip(ticks, (start, start + 50_000_000, end), stats), 1):
+            responses += [{**base, "samples": [{**tick, "tick": i, "wall_start_unix_ns": stamp}]},
+                          dashboard]
+        events = asyncio.Queue()
+        events.put_nowait({"event": "running", "open_loop": {"epoch_unix_ns": epoch}})
+        stdin = SimpleNamespace(write=lambda _data: None, drain=AsyncMock())
+        session = SimpleNamespace(
+            start_server=AsyncMock(), wait_ready=AsyncMock(), spawn=AsyncMock(),
+            ready=AsyncMock(return_value={"ready": 3}), alive=lambda _stage=None: None, events=events,
+            http=AsyncMock(side_effect=responses), processes={"bots": SimpleNamespace(stdin=stdin)},
+            process_samples=lambda: rows[0]["processes"], latest_bot={},
+            shutdown={"server": {"forced": False, "returncode": 0}})
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            run = root / "run"
+
+            async def stop():
+                (run / "bots-report.json").write_text(json.dumps(bots))
+
+            session.stop = stop
+            args = argparse.Namespace(
+                clients=3, mobs=0, profile="explore-3", smoke=True, readiness_seconds=1,
+                warmup_seconds=3, measure_seconds=3, max_rss_mb=10, bot_cpus="0",
+                bots_bin="test-bots", view_distance=2, seed=42, vanilla_data_dir=root)
+            with (patch.object(profiles.compare, "CoreSession", return_value=session),
+                  patch.object(profiles.compare, "snapshot", return_value={"entities": {}}),
+                  patch.object(profiles, "server_threads",
+                               side_effect=[rows[0]["threads"], rows[1]["threads"], rows[1]["threads"]]),
+                  patch.object(profiles, "time", SimpleNamespace(
+                      time_ns=iter((epoch, start, start + 50_000_000, end)).__next__,
+                      monotonic=profiles.time.monotonic))):
+                asyncio.run(profiles.measure(args, run, root / "world", {"expected": {}},
+                                             {"cohort": {"counts": {}, "identities": {}}}))
+            result = json.loads((run / "result.json").read_text())
+
+        self.assertEqual(result["status"], "smoke")
+        self.assertEqual(result["summary"]["mspt"]["p99"], 1.0)
+        self.assertIn("client_tick_arrival", result, "completed result.json lacks client_tick_arrival")
+        windows = result["client_tick_arrival"]["windows"]
+        self.assertEqual(windows["measurement"],
+                         {"samples": 60, "p50_us": 1_000_000, "p95_us": 1_200_000,
+                          "p99_us": 1_500_000, "max_us": 1_600_000,
+                          "tick_period_us": {"p50_us": 50_000}})
+        self.assertEqual(windows["warmup"]["status"], "unavailable")
+
+    def test_client_tick_arrival_names_an_absent_open_loop_report(self):
         self.assertEqual(profiles.client_tick_arrival({})["status"], "unavailable")
 
 
@@ -1440,10 +1490,7 @@ if __name__ == "__main__":
     unittest.main()
 
 class PerfWindowTests(unittest.TestCase):
-    """COREPERF-REGION-ATTRIBUTION-PERTURBS-MEASURED-MEMORY-TRAFFIC, fills-per-entity half.
-
-    The capture is `perf stat -x,` over exactly the measured window (no `--per-thread`): the
-    parser is the unit under test here, the window itself belongs to Main's schedule."""
+    """Counter and receipt guards only; they do not measure the cost of region attribution."""
 
     def test_counters_refuse_a_multiplexed_or_uncounted_event(self):
         # Host-verified line shape (perf-window-host-check.log:97): value,unit,event,run,percent,…
@@ -1451,21 +1498,27 @@ class PerfWindowTests(unittest.TestCase):
                 "<not counted>,,ls_dmnd_fills_from_sys.all,0,0.00,,\n"
                 "123,,instructions,999,40.10,,\n"
                 "nonsense line\n")
-        counters = profiles.perf_stat_counters(text)
+        with subprocess.Popen([sys.executable, "-c",
+                               f"import sys; print({text!r}, end='', file=sys.stderr)"],
+                              stderr=subprocess.PIPE, text=True) as started:
+            receipt = profiles.finish_perf_window(started, {"resident_requested": 300}, 0, 10**9)
+        counters = receipt["events"]
+        self.assertIn("cycles", counters, receipt.get("reason"))
         self.assertEqual(counters["cycles"], {"count": 11856655, "running_percent": 100.0})
         self.assertEqual(counters["ls_dmnd_fills_from_sys.all"]["status"], "unavailable")
         self.assertIn("value", counters["ls_dmnd_fills_from_sys.all"]["reason"])
         self.assertEqual(counters["instructions"]["status"], "unavailable")
         self.assertIn("multiplexed", counters["instructions"]["reason"])
         self.assertNotIn("nonsense line", counters)
+        self.assertNotIn("fills_per_resident", receipt)
+        self.assertNotIn("fills_per_resident_per_second", receipt)
 
     def test_the_window_block_divides_fills_by_the_resident_population(self):
-        started = subprocess.Popen(
-            [sys.executable, "-c",
-             "print('900,,ls_dmnd_fills_from_sys.all,1000,100.00,,')\nprint('', end='')"],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        block = profiles.finish_perf_window(started, {"resident_requested": 300},
-                                            0, 2 * 10**9)
+        with subprocess.Popen(
+                [sys.executable, "-c",
+                 "import sys; print('900,,ls_dmnd_fills_from_sys.all,1000,100.00,,', file=sys.stderr)"],
+                stderr=subprocess.PIPE, text=True) as started:
+            block = profiles.finish_perf_window(started, {"resident_requested": 300}, 0, 2 * 10**9)
         self.assertEqual(block["status"], "measured")
         self.assertEqual(block["window_seconds"], 2.0)
         self.assertEqual(block["fills_per_resident"], 3.0)
