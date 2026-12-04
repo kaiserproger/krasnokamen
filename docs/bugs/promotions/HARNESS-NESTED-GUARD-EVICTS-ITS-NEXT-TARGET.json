@@ -1,0 +1,56 @@
+{
+  "id": "HARNESS-NESTED-GUARD-EVICTS-ITS-NEXT-TARGET",
+  "verdict": "promoted",
+  "fix_commit": "patch:b2608f364988fb411bbbebc5277cc7f22c1823a0dbcc987081b8d1ce98474160",
+  "fix_commit_full": "patch:b2608f364988fb411bbbebc5277cc7f22c1823a0dbcc987081b8d1ce98474160",
+  "promoted_at": "2026-12-04T18:25:57+00:00",
+  "tree_head": "1b5070f55f89fcc8670d01b92b7ecedf3c0596c4",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "65c83fe8a13242722463984f56f312fe91342ff23a8c191dc0ad44a55218ea15",
+  "control_tree_head": "1b5070f55f89fcc8670d01b92b7ecedf3c0596c4",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "b2608f364988fb411bbbebc5277cc7f22c1823a0dbcc987081b8d1ce98474160",
+  "reversed_files": [
+    "tools/dev/mem-run.sh"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "python:tools.dev.test_disk_guard:DiskGuard.test_nested_guard_preserves_warm_slot_and_reclaims_other_idle_slots": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/dev/test_disk_guard.py",
+        "line": 162,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.dev.test_disk_guard:DiskGuard.test_nested_guard_preserves_warm_slot_and_reclaims_other_idle_slots": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19818,
+      "after": 19818,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainNestedLease/.analysis/validation/20261204T182256-ledger-promote-fmoui9xu"
+}
