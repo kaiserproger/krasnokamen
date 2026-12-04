@@ -117,6 +117,8 @@ class Invalidation:
         if kind == "RemoveEntity" or row.get("alive") is False:
             if body is not None:
                 self.events[ident] = {"tick": tick, "kind": kind, "state": "removed"}
+                if kind == "Entity":
+                    self.events[ident].update(uuid=row["uuid"], health=row["health"])
                 self.bodies[ident] = None
             return
         if body is None:
@@ -173,20 +175,41 @@ def stopped_witness(world: Path, pair: Pair, branch: str, destination) -> tuple[
     if checkpoint >= pair.tick:
         raise recovery.Incomplete(f"checkpoint {checkpoint} crossed the selected-pair witness at {pair.tick}")
     track = Invalidation(pair)
+    selected = (pair.actor.id, pair.target.id)
+    checkpoint_backed = False
+    joint_full_tick = None
     image = None
     for index, ((lo, hi), path) in enumerate(sorted(tail.items()), checkpoint + 1):
         frame = wal_frame.read(path)
         if (lo, hi) != (index, index) or frame.identity != identity:
             raise recovery.Incomplete(f"stopped WAL gap or wrong world in {path.name}")
-        for entry in recovery._battle_entries(frame):
+        entries = list(recovery._battle_entries(frame))
+        for entry in entries:
             image = recovery.fold_battle(image, entry)
-        if hi == pair.tick and (not image or (pair.actor.id, pair.target.id) not in recovery._target_pairs(image)):
-            raise recovery.Incomplete("observed selected pair absent from the stopped WAL at selection")
+        if hi == pair.tick:
+            # While frozen, the checkpoint can own the selection and publish
+            # no battle record in the tail until the invalidation changes it.
+            checkpoint_backed = image is None
+        if hi >= pair.tick and (entries or hi == pair.tick) and image is not None:
+            if selected not in recovery._target_pairs(image):
+                raise recovery.Incomplete(f"observed selected pair absent from the stopped WAL at tick {hi}")
         if hi > pair.tick:
             track.advance(frame)
+            if checkpoint_backed and joint_full_tick is None and any("Battle" in entry for entry in entries):
+                joint = track.witness(branch, image, destination)
+                # An ID-only tombstone cannot establish the exact lethal
+                # postimage in the first full image of a checkpoint-backed cut.
+                if (joint and joint["tick"] == hi
+                        and (branch != "removed-target" or
+                             joint.get("uuid") == pair.target.uuid and joint["health"] <= 0)):
+                    joint_full_tick = hi
     witness = track.witness(branch, image, destination)
     if witness is None:
         raise recovery.Incomplete(f"{branch}: no invalidating event and stale pair in the same stopped WAL image")
+    if checkpoint_backed:
+        if joint_full_tick is None:
+            raise recovery.Incomplete(f"{branch}: no full stopped WAL image at the checkpoint-backed invalidation tick")
+        witness["joint_full_image_tick"] = joint_full_tick
     return track.tick, identity, {**witness, "checkpoint_tick": checkpoint}
 
 

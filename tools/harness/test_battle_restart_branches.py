@@ -40,6 +40,14 @@ def publish(journal, tick, *entries, identity=IDENTITY):
     return path
 
 
+def stopped_journal(world, checkpoint):
+    journal = world / "journal"
+    journal.mkdir()
+    marker = b"KCMARK\x02\x00" + b"".join(IDENTITY[:2]) + checkpoint.to_bytes(8, "big")
+    (world / "checkpoint.marker").write_bytes(marker + hashlib.sha256(marker).digest())
+    return journal
+
+
 class RestartBranchTests(unittest.TestCase):
     def test_selected_pair_requires_two_live_hostile_foot_members(self):
         view = PublishedBattle(Path("unused"))
@@ -82,23 +90,56 @@ class RestartBranchTests(unittest.TestCase):
         self.assertEqual(observed.witness("dead-target", battle())["target"]["uuid"], TARGET.uuid)
         self.assertIsNone(observed.witness("removed-target", battle()))
 
-    def test_cut_refuses_reused_id_or_pair_already_cleared(self):
-        track = Invalidation(PAIR)
-        changed = {"Entity": {**entity(TARGET, 102), "uuid": "be0cb2f8-5cff-4d06-9874-f5daa6265d5a"}}
-        with self.assertRaisesRegex(Incomplete, "reused"):
-            track.advance(wal_frame.decode(frame(102, [changed])))
-        track = Invalidation(PAIR)
-        track.advance(wal_frame.decode(frame(102, [{"RemoveEntity": {"id": TARGET.id}}])))
-        self.assertIsNone(track.witness("removed-target", battle(target=None)))
-        self.assertIsNone(track.witness("removed-target", battle(elapsed=PAIR.elapsed + 1)))
+    def test_checkpoint_backed_removal_requires_joint_full_image_and_stale_tail(self):
+        # Retained real cut: checkpoint 5031, published selection 5045,
+        # first full image and lethal postimage 5197, durable tail 5199.
+        selected = Pair(5045, 700, ACTOR, TARGET)
+        full = {"Battle": {"value": json.dumps(battle(elapsed=700))}}
+        cleared = {"Battle": {"value": json.dumps(battle(target=None, elapsed=700))}}
+        lethal = {"Entity": {**entity(TARGET, 5197), "alive": False, "health": -100}}
+        with TemporaryDirectory() as tmp:
+            world = Path(tmp)
+            journal = stopped_journal(world, 5031)
+            for tick in range(5032, 5200):
+                publish(journal, tick)
+            publish(journal, 5197, full, lethal)
+            last, identity, witness = stopped_witness(world, selected, "removed-target", None)
+            self.assertEqual((last, identity, witness["checkpoint_tick"]), (5199, IDENTITY, 5031))
+            self.assertEqual((witness["tick"], witness["joint_full_image_tick"], witness["uuid"]),
+                             (5197, 5197, TARGET.uuid))
+
+            for tick in (5045, 5196, 5199):
+                with self.subTest(pair_cleared_at=tick):
+                    publish(journal, tick, cleared)
+                    with self.assertRaisesRegex(Incomplete, f"selected pair absent.*tick {tick}"):
+                        stopped_witness(world, selected, "removed-target", None)
+                    publish(journal, tick)
+
+            publish(journal, 5197, lethal)
+            with self.assertRaisesRegex(Incomplete, "stopped WAL image"):
+                stopped_witness(world, selected, "removed-target", None)
+            publish(journal, 5198, full)
+            with self.assertRaisesRegex(Incomplete, "no full stopped WAL image.*invalidation tick"):
+                stopped_witness(world, selected, "removed-target", None)
+            publish(journal, 5198)
+
+            publish(journal, 5197, full, {"RemoveEntity": {"id": TARGET.id, "tick": 5197}})
+            with self.assertRaisesRegex(Incomplete, "no full stopped WAL image.*invalidation tick"):
+                stopped_witness(world, selected, "removed-target", None)
+            alias = {"Entity": {**lethal["Entity"], "uuid": "be0cb2f8-5cff-4d06-9874-f5daa6265d5a"}}
+            publish(journal, 5197, full, alias)
+            with self.assertRaisesRegex(Incomplete, "reused"):
+                stopped_witness(world, selected, "removed-target", None)
+
+            advanced = {"Battle": {"value": json.dumps(battle(elapsed=701))}}
+            publish(journal, 5197, advanced, lethal)
+            with self.assertRaisesRegex(Incomplete, "same stopped WAL image"):
+                stopped_witness(world, selected, "removed-target", None)
 
     def test_range_requires_exact_new_pose_beyond_reach_in_stopped_tail(self):
         with TemporaryDirectory() as tmp:
             world = Path(tmp)
-            journal = world / "journal"
-            journal.mkdir()
-            marker = b"KCMARK\x02\x00" + b"".join(IDENTITY[:2]) + (100).to_bytes(8, "big")
-            (world / "checkpoint.marker").write_bytes(marker + hashlib.sha256(marker).digest())
+            journal = stopped_journal(world, 100)
             publish(journal, 101, {"Battle": {"value": json.dumps(battle())}})
             publish(journal, 102, {"EntityMotion": {"id": TARGET.id, "pos": [4.25, 72, 0.25]}})
             with self.assertRaisesRegex(Incomplete, "same stopped WAL image"):
