@@ -359,8 +359,11 @@ inside it, with that XDG's `krasnokamen-client/` symlinking the client content.
 ### Matrix runner status
 
 True-vanilla Java needs the Loader's premain event transformer and a direct,
-non-symlink protocol-775 `KRASNOKAMEN_LEGACY_CONTENT_CACHE`; Java matrix Play
-entry exists but is **not gameplay acceptance**. Experimental `matrix-random`
+non-symlink protocol-775 `KRASNOKAMEN_LEGACY_CONTENT_CACHE`. Build
+`:java-agent:jar` in the Loader checkout before running the matrix. A stale
+Solaris-era jar is refused instead of timing out at MCP startup. If more than
+one current agent is built, set `KRASNOKAMEN_JAVA_AGENT_JAR` to the exact jar.
+Java matrix Play entry is **not gameplay acceptance**. Experimental `matrix-random`
 includes conflicting same-chest-slot quick moves with ≥2 bots; its opt-in
 consumed-input/tick log must be complete, and a fixed action seed does not make
 network scheduling deterministic. Fixture setup removes dropped stock and waits

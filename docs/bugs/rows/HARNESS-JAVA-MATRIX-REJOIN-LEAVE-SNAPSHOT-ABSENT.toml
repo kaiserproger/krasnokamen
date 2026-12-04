@@ -1,0 +1,11 @@
+[[bug]]
+id = "HARNESS-JAVA-MATRIX-REJOIN-LEAVE-SNAPSHOT-ABSENT"
+title = "The stock Java rejoin cell cannot capture the disconnect-time player snapshot"
+area = "harness"
+repro = "client"
+severity = "major"
+status = "open"
+source = "Stock 26.1.2 java-matrix 20261204T214310-java-matrix-ybc9bqoe, bl:session.rejoin_restore_state/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0. The client group authenticated through the real plugin. The cell stopped at MissingCapability: observe:leave_snapshot before mutation with no gameplay checks executed (profile result SHA-256 3774fd895630150d9110eacc0ad449f33548915e6fe0ea7be02c604a914665d2)."
+regression = []
+failing_first = "reported"
+repro_check = "The domain adapter gates on disconnect_snapshot, which JavaMatrixClient does not implement. Require the exact leave-time state across the same session boundary, then compare it with the rejoined player's fields and received inventory. A pre-disconnect sample or boot/auth pass does not prove this oracle."

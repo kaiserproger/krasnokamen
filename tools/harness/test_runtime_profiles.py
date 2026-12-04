@@ -20,6 +20,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
+from zipfile import ZipFile
 
 from . import audio, runtime
 from .matrix_api import MissingCapability
@@ -51,6 +52,39 @@ def _gradlew_present():
             mock.patch.object(runtime, "sibling_root", return_value=Path("/test/loader")):
         yield
 
+
+class AgentJarDiscoveryTests(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(mock.patch.dict(os.environ, {"KRASNOKAMEN_LOADER_ROOT": str(root)}))
+        os.environ.pop("KRASNOKAMEN_JAVA_AGENT_JAR", None)
+        self.libs = root / "java-agent/build/libs"
+        self.libs.mkdir(parents=True)
+
+    def jar(self, name, premain="dev.krasnokamen.agent.javaagent.KrasnokamenClientAgent"):
+        path = self.libs / name
+        with ZipFile(path, "w") as jar:
+            jar.writestr("META-INF/MANIFEST.MF", f"Manifest-Version: 1.0\r\nPremain-Class: {premain}\r\n\r\n")
+            jar.writestr(premain.replace(".", "/") + ".class", b"fixture entry")
+        return path
+
+    def test_default_does_not_launch_the_obsolete_agent(self):
+        obsolete = self.jar("java-agent-0.1.0.jar", "dev.solaris.agent.javaagent.SolarisClientAgent")
+        with self.assertRaisesRegex(MissingCapability, r"java-agent-0\.1\.0\.jar.*Premain-Class"):
+            runtime._agent_jar_path()
+        expected = self.jar("java-agent-1.0.0-rc.2.jar")
+        self.assertEqual(runtime._agent_jar_path(), expected)
+        with mock.patch.dict(os.environ, {"KRASNOKAMEN_JAVA_AGENT_JAR": str(obsolete)}):
+            with self.assertRaisesRegex(MissingCapability, r"KRASNOKAMEN_JAVA_AGENT_JAR.*Premain-Class"):
+                runtime._agent_jar_path()
+
+    def test_multiple_current_agents_require_an_explicit_pin(self):
+        self.jar("java-agent-1.0.0-rc.2.jar")
+        expected = self.jar("java-agent-1.0.0-rc.3.jar")
+        with self.assertRaisesRegex(MissingCapability, r"multiple current java-agent jars"):
+            runtime._agent_jar_path()
+        with mock.patch.dict(os.environ, {"KRASNOKAMEN_JAVA_AGENT_JAR": str(expected)}):
+            self.assertEqual(runtime._agent_jar_path(), expected)
 
 
 class ProfileTaskTests(unittest.TestCase):

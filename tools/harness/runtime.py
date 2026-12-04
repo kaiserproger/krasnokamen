@@ -26,6 +26,8 @@ import subprocess
 import time
 from pathlib import Path
 from typing import Any
+from zipfile import BadZipFile, ZipFile
+
 from .matrix_api import MissingCapability
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -951,17 +953,47 @@ def wait_client_ready_for_connect(client: Any, timeout_seconds: float) -> dict[s
     )
 
 
+def _agent_jar_problem(path: Path) -> str | None:
+    premain = "dev.krasnokamen.agent.javaagent.KrasnokamenClientAgent"
+    entry = f"Premain-Class: {premain}".encode()
+    try:
+        with ZipFile(path) as jar, jar.open("META-INF/MANIFEST.MF") as manifest:
+            for line in manifest:
+                line = line.rstrip(b"\r\n")
+                if not line:
+                    break
+                if line == entry:
+                    jar.getinfo(premain.replace(".", "/") + ".class")
+                    return None
+    except (BadZipFile, KeyError, OSError) as error:
+        return str(error)
+    return f"manifest does not declare {premain} as Premain-Class"
+
+
 def _agent_jar_path() -> Path:
-    """Locate the built java-agent jar (built once via mem-run, never here)."""
+    """Resolve a built agent that uses the current MCP configuration."""
     override = os.environ.get("KRASNOKAMEN_JAVA_AGENT_JAR")
     if override:
-        return Path(override).expanduser()
-    candidates = sorted(sibling_root("loader").glob("java-agent/build/libs/*.jar"))
-    if candidates:
-        return candidates[0]
+        path = Path(override).expanduser()
+        if (problem := _agent_jar_problem(path)) is not None:
+            raise MissingCapability(f"KRASNOKAMEN_JAVA_AGENT_JAR {path}: {problem}")
+        return path
+    libs = sibling_root("loader") / "java-agent/build/libs"
+    current, rejected = [], []
+    for path in sorted(libs.glob("*.jar")):
+        if (problem := _agent_jar_problem(path)) is None:
+            current.append(path)
+        else:
+            rejected.append(f"{path.name}: {problem}")
+    if len(current) == 1:
+        return current[0]
+    if current:
+        names = ", ".join(path.name for path in current)
+        raise MissingCapability(f"multiple current java-agent jars in {libs}: {names}; set KRASNOKAMEN_JAVA_AGENT_JAR")
+    details = "; ".join(rejected) or "no jars found"
     raise MissingCapability(
-        "java-agent jar missing (expected java-agent/build/libs/*.jar); "
-        "build :java-agent:jar once through mem-run, never inside this call"
+        f"no current java-agent jar in {libs} ({details}); "
+        "build :java-agent:jar once through mem-run or set KRASNOKAMEN_JAVA_AGENT_JAR"
     )
 
 
