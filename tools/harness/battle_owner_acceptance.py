@@ -38,6 +38,7 @@ PACK_HOLD_SECONDS = 12
 SERVER_ERROR = re.compile(r'Battle error:|Unknown command|Found no elements matching|No entity was found')
 OWNER_SCENES = {
     'owner-battle-pack-timeout': 'required_pack_survives_slow_download',
+    'owner-battle-shutdown': 'clean_shutdown',
     'owner-battle-surcoats': 'standard_composite_chest_accent',
     'owner-battle-archer': 'spent_archers_advance',
     'owner-battle-cavalry': 'rallied_cavalry_advances',
@@ -320,6 +321,12 @@ class Leg:
         self.port = runtime.reserve_port()
         cfg = root / 'server.toml'
         env = private_env(root)
+        self.shutdown = None
+        if run.shutdown_load:
+            from .battle_shutdown_witness import ShutdownLoad
+            self.shutdown = ShutdownLoad(root)
+            env['KRASNOKAMEN_TICK_HEALTH_FIFO'] = str(self.shutdown.fifo)
+            stack.callback(self.shutdown.close)
         (root / 'empty-plugins').mkdir()
         quote = json.dumps
         cfg.write_text(f'''[server]
@@ -374,6 +381,12 @@ required = true
         return self.wait(expect, mark, seconds, None if allow_missing else SERVER_ERROR)
 
     def stop(self):
+        if self.shutdown is not None and self.result.get('admission', {}).get('client_screen') == 'playing':
+            self.shutdown.stop(self)
+        else:
+            self.stop_server()
+
+    def stop_server(self):
         self.result['server']['stop'] = graceful(self.process, lambda: self.console.send('stop'), 60)
         self.console.close()
 
@@ -581,8 +594,9 @@ def check_disk(root):
 
 
 class Run:
-    def __init__(self, args, scene, *, server_pin=None, timeout=None):
+    def __init__(self, args, scene, *, server_pin=None, timeout=None, shutdown_load=False):
         self.args, self.scene = args, scene
+        self.shutdown_load = shutdown_load
         self.out = args.output.resolve()
         self.out.mkdir(parents=True, exist_ok=False)
         budget = scene['budgets']['wall_seconds']
@@ -671,9 +685,21 @@ class Run:
                 leg = Leg(self, root, stopped_world or self.world, leg_result, stack, server or self.server,
                           stopped=stopped_world is not None)
                 yield leg
-            require(leg_result['server']['stop']['graceful'], f'{name}: server did not stop cleanly')
-            require(all(c['stop']['graceful'] for c in leg_result.get('clients', {}).values()),
-                    f'{name}: Horizon did not stop cleanly')
+            server_clean = leg_result['server']['stop']['graceful']
+            clients_clean = all(c['stop']['graceful'] for c in leg_result.get('clients', {}).values())
+            if self.shutdown_load:
+                self.assertion('clean_shutdown', server_clean and clients_clean,
+                               f'{name}: server_clean={server_clean}, clients_clean={clients_clean}')
+                pressure = json.loads((root / 'io-pressure.json').read_text())
+                before = pressure.get('before_console_stop') or {}
+                observed = (pressure['same_device'] and before.get('pending', 0) >= 96 and
+                            pressure['all_workers_joined'] and pressure['scratch_removed'] and
+                            all(worker['error'] is None for worker in pressure['workers']))
+                self.assertion('shutdown_backlog_observed', observed,
+                               f'{name}: invalid same-device backlog/load witness: {pressure}')
+            else:
+                require(server_clean, f'{name}: server did not stop cleanly')
+                require(clients_clean, f'{name}: Horizon did not stop cleanly')
         finally:
             if root.is_dir():
                 write_json(root / 'evidence.json', leg_result)
@@ -801,7 +827,8 @@ def run_scene(ctx):
                            output=ctx.artifact_dir / 'owner-battle', scene=SCENE,
                            build_pins=os.environ.get('BUILD_PINS'))
     args.server_binary = str(server)
-    run = Run(args, load_scene(SCENE), server_pin=pin, timeout=ctx.timeout_seconds)
+    run = Run(args, load_scene(SCENE), server_pin=pin, timeout=ctx.timeout_seconds,
+              shutdown_load=name == 'owner-battle-shutdown')
     receipt = run.out / 'result.json'
     report = {'id': name, 'assertions': run.assertions, 'evidence': str(receipt)}
     ctx.failure_scenario = report
@@ -812,9 +839,10 @@ def run_scene(ctx):
             actual = run.result['inputs']['HORIZON_CLIENT']
             ctx.client_binary = {**actual, 'head': actual['revision'], 'engine': 'Horizon'}
             ctx.client_evidence.update(binary_path=actual['path'], binary_sha256=actual['sha256'])
-            if name == 'owner-battle-pack-timeout':
+            if name in ('owner-battle-pack-timeout', 'owner-battle-shutdown'):
                 elapsed, survived = run.delayed_pack_leg('pack-timeout', run.server, detect_timeout=True)
-                run.assertion(assertion, survived, 'Configuration timed out during the held canonical GET')
+                run.assertion('required_pack_survives_slow_download', survived,
+                              'Configuration timed out during the held canonical GET')
                 verdict = {'status': 'passed', 'observed_delay_seconds': elapsed}
             elif name == 'owner-battle-surcoats':
                 verdict = run.surcoat_scene(assertion)

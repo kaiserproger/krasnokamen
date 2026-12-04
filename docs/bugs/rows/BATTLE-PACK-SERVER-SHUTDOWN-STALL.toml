@@ -11,9 +11,15 @@ regression = [
   "cargo:mc-core:core::journal_backpressure_tests::idle_shutdown_group_acknowledges_each_tick_only_after_publication",
   "cargo:mc-core:core::stop_tests::empty_plugin_runtime_groups_idle_wal_on_graceful_stop",
   "harness:scene-shot:owner-battle-pack-timeout",
+  "harness:scene-shot:owner-battle-shutdown",
 ]
 failing_first = "reported"
-proving_assertions = { "cargo:mc-core:core::journal_backpressure_tests::shutdown_drains_idle_wal_backlog_with_bounded_file_syncs" = "crates/mc-core/src/core_journal_backpressure_tests.rs:180", "cargo:mc-core:core::journal_backpressure_tests::idle_shutdown_group_acknowledges_each_tick_only_after_publication" = "crates/mc-core/src/core_journal_backpressure_tests.rs:268" }
+proving_refs = [
+  "cargo:mc-core:core::journal_backpressure_tests::idle_shutdown_group_acknowledges_each_tick_only_after_publication",
+  "cargo:mc-core:core::stop_tests::empty_plugin_runtime_groups_idle_wal_on_graceful_stop",
+  "harness:scene-shot:owner-battle-shutdown",
+]
+proving_assertions = { "cargo:mc-core:core::journal_backpressure_tests::shutdown_drains_idle_wal_backlog_with_bounded_file_syncs" = "crates/mc-core/src/core_journal_backpressure_tests.rs:180", "cargo:mc-core:core::journal_backpressure_tests::idle_shutdown_group_acknowledges_each_tick_only_after_publication" = "crates/mc-core/src/core_journal_backpressure_tests.rs:268", "cargo:mc-core:core::stop_tests::empty_plugin_runtime_groups_idle_wal_on_graceful_stop" = "crates/mc-core/src/core_stop_tests.rs:473", "harness:scene-shot:owner-battle-shutdown" = "clean_shutdown" }
 repro_check = """
 Original failed client run: receipts/BattleOwnerAcceptanceLive/final-registered/20261203T225339-owner-battle-pack-timeout-t8ao_gih. \
 Independent failure: receipts/Battle8d7Breaker/intact-cavalry/intact. \

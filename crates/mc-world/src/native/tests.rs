@@ -486,8 +486,14 @@ fn missing_store_id_open_refuses_with_migration_guidance() {
         assert!(message.contains("RC5 or older"), "{message}");
         assert!(message.contains("old binary"), "{message}");
         assert!(message.contains("world export-anvil"), "{message}");
-        assert!(message.contains("import the export into a fresh world"), "{message}");
-        assert!(message.contains("otherwise restore a matching backup"), "{message}");
+        assert!(
+            message.contains("import the export into a fresh world"),
+            "{message}"
+        );
+        assert!(
+            message.contains("otherwise restore a matching backup"),
+            "{message}"
+        );
     }
 }
 

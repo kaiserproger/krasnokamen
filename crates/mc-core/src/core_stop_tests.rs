@@ -387,9 +387,8 @@ fn empty_plugin_runtime_groups_idle_wal_on_graceful_stop() {
         // Match the paused battle world: a running day/weather clock would
         // otherwise put a real Climate post-image in virtually every frame.
         for rule in ["advance_time", "advance_weather", "spawn_mobs"] {
-            let (command, applied) = crate::command_console::ConsoleCommand::new(format!(
-                "gamerule {rule} false"
-            ));
+            let (command, applied) =
+                crate::command_console::ConsoleCommand::new(format!("gamerule {rule} false"));
             initial.submit(PlayerInput::ConsoleCommand(command));
             tokio::time::timeout(Duration::from_secs(10), applied)
                 .await
@@ -467,13 +466,18 @@ fn empty_plugin_runtime_groups_idle_wal_on_graceful_stop() {
         .filter(|(_, _, idle)| *idle)
         .map(|(lo, hi, _)| hi - lo + 1)
         .sum::<u64>();
-    assert!(idle_ticks >= 10, "fixture did not queue idle ticks: {frames:?}");
+    assert!(
+        idle_ticks >= 10,
+        "fixture did not queue idle ticks: {frames:?}"
+    );
     assert!(
         frames.iter().any(|(lo, hi, idle)| *idle && hi > lo),
         "empty-plugin runtime drained the held idle WAL as single-tick frames: {frames:?}",
     );
     assert_eq!(
-        crate::native_checkpoint::tests::read_manifest(&config).unwrap().tick,
+        crate::native_checkpoint::tests::read_manifest(&config)
+            .unwrap()
+            .tick,
         frames.last().unwrap().1,
     );
     Core::open(config).unwrap().shutdown();

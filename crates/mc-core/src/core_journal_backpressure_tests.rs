@@ -157,7 +157,9 @@ fn shutdown_drains_idle_wal_backlog_with_bounded_file_syncs_body() {
             Box::new(move |stage| {
                 if matches!(stage, "wal_gated" | "gate_refused") {
                     frames_tx
-                        .send(crate::journal::read_complete_batches_after_test(&wal, start))
+                        .send(crate::journal::read_complete_batches_after_test(
+                            &wal, start,
+                        ))
                         .unwrap();
                 }
             }),
