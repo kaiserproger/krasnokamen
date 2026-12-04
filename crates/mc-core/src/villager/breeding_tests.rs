@@ -293,6 +293,112 @@ fn sixth_resident_can_initiate_the_second_birth() {
     assert_eq!(food_count(&state, grown, bread), 0);
 }
 
+#[test]
+fn native_ticks_produce_two_distinct_births_with_a_reachable_spare_bed() {
+    let mut state = test_state();
+    state.test_acceleration.birth_chance = 16.0;
+    state.day_time = 3000;
+    let settlement = state
+        .settlements
+        .create(
+            &mut state.settlement_sequence,
+            "village".into(),
+            "owner".into(),
+            [8, 201, 8],
+            48,
+        )
+        .unwrap();
+    let homes = [(3, 3), (7, 3), (11, 3), (3, 13), (7, 13), (11, 13)]
+        .map(|(x, z)| roofed_bed(&mut state, x, z));
+    state.world.fold_overlay();
+    let founders: [_; 5] = std::array::from_fn(|i| {
+        let slot = villager(&mut state, centre(homes[i]));
+        let id = state.entities.body(slot).id;
+        crate::settlements::bind(&mut state, settlement, id).unwrap();
+        let dimension = state.dimension.name().to_owned();
+        let v = state.entities.row_mut(slot).villager.as_mut().unwrap();
+        v.home = Some(homes[i]);
+        v.home_dimension = dimension;
+        slot
+    });
+    let bread = item(&state, "minecraft:bread");
+    let feed = |state: &mut TickState, slot: EntitySlot| {
+        state
+            .entities
+            .row_mut(slot)
+            .villager
+            .as_mut()
+            .unwrap()
+            .inventory[0] = Some(ItemStack::new(bread, 3));
+    };
+    let [a, b, ..] = founders;
+    for (slot, x) in [(a, 6.5), (b, 7.5)] {
+        state.entities.set_pos(slot, [x, 201.0, 8.5]);
+        feed(&mut state, slot);
+    }
+    let baseline = population(&state);
+    for _ in 0..400 {
+        crate::tick::run_tick(&mut state, &[]);
+        if population(&state) == baseline + 1 {
+            break;
+        }
+    }
+    assert_eq!(population(&state), baseline + 1, "first native birth");
+    let grown = state
+        .entities
+        .slots()
+        .find(|&slot| {
+            state
+                .entities
+                .row(slot)
+                .villager
+                .as_ref()
+                .is_some_and(|v| v.birth_origin.is_some())
+        })
+        .unwrap();
+    let first_id = state.entities.body(grown).id;
+    assert_eq!(home_of(&state, grown), Some(homes[5]));
+
+    for slot in [a, b, grown] {
+        state
+            .entities
+            .advance_villager_clocks(slot, state.tick, 106_180);
+    }
+    state.tick = 106_200;
+    let spare = roofed_bed(&mut state, 14, 8);
+    state.world.fold_overlay();
+    state.entities.set_pos(a, [6.5, 201.0, 8.5]);
+    state.entities.set_pos(grown, [7.5, 201.0, 8.5]);
+    feed(&mut state, a);
+    feed(&mut state, grown);
+    state.entities.row_mut(a).villager.as_mut().unwrap().ration_at = 1_000_000;
+    for _ in 0..400 {
+        crate::tick::run_tick(&mut state, &[]);
+        if population(&state) == baseline + 2 {
+            break;
+        }
+    }
+    assert_eq!(
+        population(&state),
+        baseline + 2,
+        "second native birth raises census by two"
+    );
+    let second = state
+        .entities
+        .slots()
+        .find(|&slot| {
+            state.entities.body(slot).id != first_id
+                && state
+                    .entities
+                    .row(slot)
+                    .villager
+                    .as_ref()
+                    .is_some_and(|v| v.birth_origin.is_some())
+        })
+        .unwrap();
+    assert_eq!(home_of(&state, second), Some(spare));
+}
+
 /// The seed-24 builder could see the new house's bed near its site, but not
 /// from the founding chest. Rechecking the local bed scan on arrival turned
 /// the ration trip back into work before any bread could enter carry.
