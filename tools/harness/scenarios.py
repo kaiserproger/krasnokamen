@@ -1775,6 +1775,33 @@ SCENARIOS: dict[str, Scenario] = {
                "ten ordinary steps immediately before the cut; the live clients rejoin and melee continues",
         limits="one SIGKILL at contact; measures durable targeting, not camera pixels or full replay parity",
     ),
+    **{
+        id: _entry(
+            id=id, summary=f"Reject a {branch.replace('-', ' ')} on the first recovered battle tick",
+            owner="core:harness", evidence="graphical", profile="battle-crash-recovery",
+            scenario_id=id, requires=("xvfb",),
+            sources=("tools/harness/backends/battle_restart_branches.py", "tools/harness/backends/battle_fixture.py",
+                     "tools/harness/backends/battle_recovery.py", "tools/battle/run-battle.py"),
+            fixture="real Horizon holder and spectator in staged foot melee; frozen, UUID-addressed "
+                    "operator ingress, then SIGKILL and spectator-first reconnect",
+            proves="same durable cut contains the invalidation and stale pair; the contiguous first "
+                   "recovered battle tick no longer selects that UUID-bound wire target",
+            limits="incomplete if public ingress cannot produce the durable boundary; not a synthetic WAL test",
+        )
+        for branch in ("removed-target", "dead-target", "out-of-range-target")
+        for id in (f"battle-resume-first-tick-{branch}",)
+    },
+    "battle-restore-only-custody-control": _entry(
+        id="battle-restore-only-custody-control",
+        summary="Detect kit lost only during production hydration of a retained crash image",
+        owner="core:harness", evidence="persistence", profile="battle-crash-recovery",
+        scenario_id="battle-restore-only-custody-control",
+        sources=("tools/harness/backends/battle_restore_control.py", "tools/harness/backends/battle_recovery.py"),
+        fixture="two nonincremental server pins with hash-verified copies of one retained real-client crash",
+        proves="independent custody disagrees with the mutated live reopen, and ordered G1 reconciliation "
+               "cannot pass even if the same loss is presented in both exports",
+        limits="one retained non-soldier item holder, no player reconnect in this control",
+    ),
     "transit-crash": _entry(
         id="transit-crash", summary="Migration transit custody survives SIGKILL at departure, in transit and arrival",
         owner="core:settlements", evidence="persistence", profile="transit-crash",

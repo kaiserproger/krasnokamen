@@ -1066,7 +1066,7 @@ def census_config(server_toml: str, world: Path) -> str:
 
 def take_census(ctx: ProfileContext, binary: Path, server_toml: Path, out: Path, *, phase: str, epoch: int,
                 backup: dict[str, Any] | None = None, stopped: Path | None = None,
-                hashes: dict[str, str] | None = None) -> dict[str, Any]:
+                hashes: dict[str, str] | None = None, reopen_frozen: bool = False) -> dict[str, Any]:
     """Census of one durable image through a derived copy; the source is never opened."""
     out.mkdir(parents=True)
     derived = out / "world"
@@ -1079,7 +1079,7 @@ def take_census(ctx: ProfileContext, binary: Path, server_toml: Path, out: Path,
         if file_hashes(derived) != hashes:
             raise Incomplete(f"derived copy of {stopped} does not match its recorded SHA-256")
     before = file_hashes(derived)
-    reopen = reopen_image(ctx, binary, server_toml, out / "reopen", derived, before)
+    reopen = reopen_image(ctx, binary, server_toml, out / "reopen", derived, before, start_frozen=reopen_frozen)
     config = out / "census.toml"
     config.write_text(census_config(server_toml.read_text(), derived))
     _run_command([str(binary), "--config", str(config), "world", "compact"], ctx, f"{relative}/compact.log")
@@ -1129,7 +1129,8 @@ def reopen_config(server_toml: str, world: Path, plugins: Path) -> tuple[str, Pa
 
 
 def reopen_image(ctx: ProfileContext, binary: Path, server_toml: Path, out: Path, source: Path,
-                 hashes: dict[str, str]) -> dict[str, Any]:
+                 hashes: dict[str, str], *, server_env: dict[str, str] | None = None,
+                 export_binary: Path | None = None, start_frozen: bool = False) -> dict[str, Any]:
     """The same durable image through production recovery, independent of `world compact` and of the
     export's offline WAL replay: a second hash-verified copy is opened by the server (writable redb open,
     WAL replay into the live core, the server's own final checkpoint), stopped before any player can
@@ -1144,9 +1145,12 @@ def reopen_image(ctx: ProfileContext, binary: Path, server_toml: Path, out: Path
         shutil.copytree(plugins, out / "plugins", symlinks=False)
     config = out / "server.toml"
     config.write_text(text)
-    process, index = _launch(ctx, [str(binary), "--config", str(config)], out / "server.log", cwd=out,
+    command = [str(binary), "--config", str(config)]
+    if start_frozen:
+        command.append("--start-frozen")
+    process, index = _launch(ctx, command, out / "server.log", cwd=out,
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                             bufsize=1)
+                             bufsize=1, env=server_env)
     console = Console(process, out / "server.log")
     try:
         console.wait(r"Krasnokamen is listening \(edge v2\)", timeout=600)
@@ -1161,7 +1165,7 @@ def reopen_image(ctx: ProfileContext, binary: Path, server_toml: Path, out: Path
     joined = console.count(r"joined the game|Battle player online:")
     if code != 0 or joined:
         raise Incomplete(f"reopen of {source}: exit {code}, {joined} join line(s)")
-    receipt, records = export_image(ctx, binary, config, world, out, f"reopen of {source}")
+    receipt, records = export_image(ctx, export_binary or binary, config, world, out, f"reopen of {source}")
     return {"replay_tick": receipt["replay_tick"], "checkpoint_tick": receipt["checkpoint_tick"],
             "server_log": str(out / "server.log"), "export_receipt": str(out / "export.json"),
             "stacks": records["stacks"]}
@@ -1381,7 +1385,7 @@ class RunnerSession:
             client.stop()
         return detail
 
-    def recover(self, archive: bool = False) -> Console:
+    def recover(self, archive: bool = False, *, server_env: dict[str, str] | None = None) -> Console:
         if archive:
             self.archive = self.battle.WalArchive(self.root / "world" / "journal", self.root / "wal-archive-recovery")
         command = [sys.executable, str(REPO_ROOT / "tools" / "battle" / "run-battle.py"), "--recover-from-crash",
@@ -1389,7 +1393,7 @@ class RunnerSession:
         (self.root / "recovery-command.json").write_text(json.dumps(command) + "\n")
         self.recovery, self.recovery_index = _launch(self.ctx, command, self.root / "recovery.log", cwd=self.root,
                                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                                     stderr=subprocess.STDOUT, text=True, bufsize=1)
+                                                     stderr=subprocess.STDOUT, text=True, bufsize=1, env=server_env)
         self.console = Console(self.recovery, self.root / "recovery.log")
         self.console.wait(r"Krasnokamen is listening \(edge v2\)", timeout=600)
         return self.console
@@ -2200,15 +2204,27 @@ VERDICTS: dict[str, Callable[..., None]] = {
 
 
 def run(ctx: ProfileContext) -> dict[str, Any]:
+    from . import battle_restart_branches, battle_restore_control
+
     scenario = ctx.scenario_id
-    if scenario not in VERDICTS or ctx.extra_args:
-        raise ValueError(f"battle-crash-recovery runs only its named scenarios ({', '.join(VERDICTS)}) without extra arguments")
-    inputs = resolve_inputs(ctx, scenario)
+    if ctx.extra_args:
+        raise ValueError("battle-crash-recovery takes no extra arguments")
     report: dict[str, Any] = {"scenario": scenario, "assertions": {}}
     ctx.failure_scenario = report
+    if scenario == battle_restore_control.SCENARIO:
+        battle_restore_control.run(ctx, report)
+        report["passed"] = all(report["assertions"].values())
+        return {"scenario": report}
+    if scenario.removeprefix(battle_restart_branches.PREFIX) in battle_restart_branches.BRANCHES:
+        verdict = battle_restart_branches.run
+    elif scenario in VERDICTS:
+        verdict = VERDICTS[scenario]
+    else:
+        raise ValueError(f"unknown battle-crash-recovery scenario: {scenario}")
+    inputs = resolve_inputs(ctx, scenario)
     display_process, display, display_log = runtime.start_xvfb(ctx.artifact_dir)
     try:
-        VERDICTS[scenario](ctx, inputs, report, display)
+        verdict(ctx, inputs, report, display)
     finally:
         runtime.stop_process(display_process)
         display_log.close()

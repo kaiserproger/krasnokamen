@@ -25,7 +25,8 @@ class PublishedBattle:
                 break
             for line in frame.payload.splitlines():
                 if not any(key in line for key in (
-                    b'"Battle', b'"Entity"', b'"EntityMotion"', b'"EntityState"', b'"RemoveEntity"'
+                    b'"Battle', b'"Entity"', b'"EntityMotion"', b'"EntityState"',
+                    b'"EntityAppearance"', b'"EntityVitals"', b'"RemoveEntity"'
                 )):
                     continue
                 for dimension, entry in battle_recovery._visit(json.loads(line)):
@@ -41,6 +42,9 @@ class PublishedBattle:
                             state = post["state"]
                             entity.update(state=state, tick=post["tick"], age=state["age"],
                                           breed_cooldown=state["breed_cooldown"])
+                    post = entry.get("EntityAppearance") or entry.get("EntityVitals")
+                    if post and (entity := self.entities.get(post["id"])) and post["tick"] >= entity["tick"]:
+                        entity.update(alive=post["alive"], health=post["health"], tick=post["tick"])
                     if (motion := entry.get("EntityMotion")) and motion["id"] in self.entities:
                         self.entities[motion["id"]].update(pos=motion["pos"], vel=motion["vel"])
                     if "RemoveEntity" in entry:
