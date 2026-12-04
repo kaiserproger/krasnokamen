@@ -3,7 +3,7 @@ id = "BATTLE-PACK-SERVER-SHUTDOWN-STALL"
 title = "Battle server shutdown can exceed the 60-second graceful window"
 area = "gameplay"
 severity = "major"
-status = "open"
+status = "fixed"
 source = "The a7b5 registered pack-timeout run 20261203T225339-owner-battle-pack-timeout-t8ao_gih entered Play after the held canonical GET, then logged tick-owner and edge-pump shutdown at 22:55:22 but no journal-owner stop; after about 60 seconds it logged SIGTERM and the harness recorded exit -9. Three later quiet runs on 8d7ddee logged journal-owner stop, checkpoint commit and native-writer stop."
 repro = "client"
 regression = [
@@ -44,3 +44,4 @@ The subsequent ordinary owner-battle-pack-timeout on the same clean d54 server p
 The next exact d54 ordering attempt reached Horizon Play and clean client exit, then refused before arming the fsync barrier: the frozen save committed through 2452 while the producer completed through 2458. The receipt has no grouping assertion. See receipts/MainOwnerBattleIntegration/shutdown-d54-boot-ready-results/20261204T152829-owner-battle-shutdown-order-s_wfcze8/result.json and its tick-witness. \
 Keep the row open until the registered integrated ordering control, restoration and canonical promotion pass.\
 """
+promotion = "docs/bugs/promotions/BATTLE-PACK-SERVER-SHUTDOWN-STALL.json"
