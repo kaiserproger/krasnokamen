@@ -200,6 +200,7 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
     servers: list[Any] = []
     client_process = xvfb = mcp = None
     control_process = control_mcp = control_log = race = None
+    control_xvfb = xvfb_log = control_xvfb_log = None
     server_log = None
     server_log_path = artifact / "server.log"
     try:
@@ -221,7 +222,7 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
             evidence.update(validation_scope="controlled_autocraft_resident_race", proxy_address=race.address)
         display = None
         if ctx.windowed:
-            xvfb, display, _ = runtime.start_xvfb(artifact)
+            xvfb, display, xvfb_log = runtime.start_xvfb(artifact)
             ctx.logs.append(str(artifact / "xvfb.log"))
         client_process, _client_log, mcp = native_client.start(
             ctx, native_client.resolve_binary(ctx), race.address if race else address,
@@ -235,12 +236,21 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
                 USERNAME: autocraft_race.client_launch_environment(Path(f"/proc/{client_process.pid}")),
             }
             control_ctx = replace(ctx, artifact_dir=artifact / "control", client_evidence={})
+            # Both native clients map a screen-sized window at (0, 0). On one
+            # Xvfb, raising the control window stops the experiment client's
+            # redraws and prevents it from presenting its spawn meshes.
+            control_xvfb, control_display, control_xvfb_log = runtime.start_xvfb(control_ctx.artifact_dir)
+            ctx.logs.append(str(control_ctx.artifact_dir / "xvfb.log"))
             control_process, control_log, control_mcp = native_client.start(
                 control_ctx, native_client.resolve_binary(control_ctx), race.address,
-                autocraft_race.CONTROL_NAME, timeout, display=display)
+                autocraft_race.CONTROL_NAME, timeout, display=control_display)
             evidence["startup_client_environment"][autocraft_race.CONTROL_NAME] = (
                 autocraft_race.client_launch_environment(Path(f"/proc/{control_process.pid}"))
             )
+            evidence["startup_window_focus"] = {
+                USERNAME: evidence["window_focus"],
+                autocraft_race.CONTROL_NAME: control_ctx.client_evidence["window_focus"],
+            }
             control = ProbeSteps(control_mcp, artifact / "control", timeout, "autocraft-race-control")
         scenario = "autocraft-resident-race-diagnostic" if race else "autocraft-qa-settlements"
         with ProbeSteps(mcp, artifact / "autocraft-qa", timeout, scenario) as probe, control as red:
@@ -267,27 +277,33 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
                 mcp.close()
             except Exception:
                 pass
-        if control_mcp is not None:
-            try:
-                control_mcp.close()
-            finally:
-                runtime.stop_process(control_process)
-                control_log.close()
-        runtime.stop_process(client_process)
-        for server in servers:
-            runtime.stop_process(server, interrupt=True)
-        runtime.stop_process(xvfb)
-        if race:
-            race.proxy.close()
-            evidence["race_teardown"] = {
-                "server": [server.returncode for server in servers],
-                "native": client_process.returncode if client_process else None,
-                "control_native": control_process.returncode if control_process else None,
-                "xvfb": xvfb.returncode if xvfb else None,
-                "wire_errors": race.proxy.errors,
-            }
-        if server_log is not None:
-            server_log.close()
+        try:
+            if control_mcp is not None:
+                try:
+                    control_mcp.close()
+                finally:
+                    runtime.stop_process(control_process)
+                    control_log.close()
+        finally:
+            runtime.stop_process(client_process)
+            for server in servers:
+                runtime.stop_process(server, interrupt=True)
+            for display_process, log in ((control_xvfb, control_xvfb_log), (xvfb, xvfb_log)):
+                runtime.stop_process(display_process)
+                if log is not None:
+                    log.close()
+            if race:
+                race.proxy.close()
+                evidence["race_teardown"] = {
+                    "server": [server.returncode for server in servers],
+                    "native": client_process.returncode if client_process else None,
+                    "control_native": control_process.returncode if control_process else None,
+                    "xvfb": xvfb.returncode if xvfb else None,
+                    "control_xvfb": control_xvfb.returncode if control_xvfb else None,
+                    "wire_errors": race.proxy.errors,
+                }
+            if server_log is not None:
+                server_log.close()
 
 
 def _scenario(probe: ProbeSteps, detail: dict[str, Any], ctx: ProfileContext, artifact: Path,

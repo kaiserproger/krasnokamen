@@ -5,8 +5,12 @@ import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Lock
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 from .backends import autocraft_qa, autocraft_race
+from .backends.probe_steps import ProbeSteps
 
 
 class AutocraftReadbackTests(unittest.TestCase):
@@ -79,6 +83,52 @@ class AutocraftStartupEvidenceTests(unittest.TestCase):
         prefix = b"\x89\x06\x09127.0.0.1\x95\x2a"  # protocol 777 and port 38186
         self.assertEqual(autocraft_race._handshake_intention(prefix + b"\x01"), 1)
         self.assertEqual(autocraft_race._handshake_intention(prefix + b"\x02"), 2)
+
+    def test_startup_wire_receipt_survives_probe_redaction(self) -> None:
+        with TemporaryDirectory() as directory:
+            artifact = Path(directory)
+            startup = {
+                1: {"username": "AutoCraftQA", "initial_teleport_ack_seen": True},
+                2: {"username": "AutoCraftControl", "initial_teleport_ack_seen": False},
+            }
+            with ProbeSteps(None, artifact, 1.0, "startup") as probe:
+                probe.report["startup_wire"] = autocraft_race._startup_wire_receipt(startup, "AutoCraftQA")
+            receipt = json.loads((artifact / "scenario.json").read_text())
+            self.assertEqual(receipt["startup_wire"], [
+                {"connection": 1, "username": "AutoCraftQA", "initial_teleport_ack_seen": True},
+            ])
+
+    def test_presentation_timeout_preserves_last_window_frame_and_empty_terrain(self) -> None:
+        mcp = Mock(token="")
+        mcp.call_tool.side_effect = [
+            {"in_play": False, "state_version": 26448},
+            {
+                "in_play": False,
+                "loading_readiness": {
+                    "phase": "play", "world_ready": True, "spawn_meshes_ready": True,
+                    "spawn_meshes_presented": False,
+                },
+                "render": {
+                    "render_target": "actual_window_scene_target", "offscreen_only": False,
+                    "gpu_failed": False, "frame_id": "184", "present_requested_frame_id": "184",
+                    "gpu_completed_frame_id": "184", "scene_revision": "0", "resident_chunks": 0,
+                },
+            },
+        ]
+        race = autocraft_race.RaceWitness.__new__(autocraft_race.RaceWitness)
+        race.startup = {}
+        race.proxy = SimpleNamespace(lock=Lock(), errors=[])
+        with TemporaryDirectory() as directory:
+            artifact = Path(directory)
+            with self.assertRaisesRegex(RuntimeError, "failed to reach interactive Play: spawn_meshes_presented;"):
+                with ProbeSteps(mcp, artifact, 1.0, "startup") as probe:
+                    race.wait_for_play(probe, "AutoCraftQA", 0)
+            failure = json.loads((artifact / "scenario.json").read_text())["play_readiness_failure"]
+        self.assertEqual(failure["failed_at_observation"], ["spawn_meshes_presented"])
+        self.assertEqual(failure["last_render"]["render_target"], "actual_window_scene_target")
+        self.assertFalse(failure["last_render"]["offscreen_only"])
+        self.assertEqual(failure["last_render"]["gpu_completed_frame_id"], "184")
+        self.assertEqual(failure["last_render"]["resident_chunks"], 0)
 
     def test_launch_evidence_retains_content_overrides_without_unrelated_environment(self) -> None:
         with TemporaryDirectory() as directory:

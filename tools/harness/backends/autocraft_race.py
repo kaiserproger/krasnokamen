@@ -75,6 +75,12 @@ def _handshake_intention(body: bytes) -> int:
     return cursor.varint("next state")
 
 
+def _startup_wire_receipt(startup: dict[int, dict[str, Any]], username: str) -> list[dict[str, Any]]:
+    # ProbeSteps redacts JSON object keys as strings. Keep connection numbers as values.
+    return [{"connection": index, **join} for index, join in startup.items()
+            if join.get("username") == username]
+
+
 class RaceWitness:
     def __init__(self, port: int, artifact: Path, server: subprocess.Popen, log: Path) -> None:
         self.server = server
@@ -141,8 +147,7 @@ class RaceWitness:
         last = probe.observe(outside_play=True)
         loading = last["loading_readiness"]
         with self.proxy.lock:
-            wire = {index: join.copy() for index, join in self.startup.items()
-                    if join.get("username") == username}
+            wire = _startup_wire_receipt(self.startup, username)
             proxy_errors = list(self.proxy.errors)
         failed = [name for name, passed in (
             ("protocol_play", loading["phase"] == "play"),
@@ -156,6 +161,15 @@ class RaceWitness:
             "dimension": last.get("dimension"), "startup_wire": wire,
             "proxy_errors": proxy_errors,
         }
+        if loading["world_ready"] and not loading["spawn_meshes_presented"]:
+            render = last.get("render") or {}
+            probe.report["play_readiness_failure"]["last_render"] = {
+                key: render[key] for key in (
+                    "render_target", "offscreen_only", "gpu_failed", "frame_id",
+                    "present_requested_frame_id", "gpu_completed_frame_id", "scene_revision",
+                    "gpu_activated_texture_revision", "resident_chunks",
+                ) if key in render
+            }
         if loading["phase"] == "loading_resources":
             probe.report["play_readiness_failure"]["content_bootstrap_task"] = (
                 content_bootstrap_sample(Path(f"/proc/{client_pid}"))
