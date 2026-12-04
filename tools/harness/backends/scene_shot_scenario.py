@@ -67,6 +67,7 @@ NAMED_FIXTURES = {
     "native-potion-impact": "potion_impact_scene.json",
     "native-battle-pack-push": "battle_pack_push_scene.json",
     "native-toast": "toast_scene.json",
+    "native-gameplay-toasts": "gameplay_toasts_scene.json",
     "native-item-bars": "item_bars_scene.json",
     "native-shield-gui": "shield_gui_scene.json",
     "native-pane-gui": "pane_gui_scene.json",
@@ -342,6 +343,8 @@ def run(
         scenario["world"] = retained_world()
     if ctx.scenario_id == "native-basin-builder":
         from .basin_builder import execute as script
+    if ctx.scenario_id == "native-gameplay-toasts":
+        from .gameplay_toasts import run as script
     if ctx.scenario_id == "scene-shot-requires-subject":
         script = _missing_subject_then_capture
     binary_text = os.environ.get("KRASNOKAMEN_SERVER_BINARY")

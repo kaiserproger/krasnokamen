@@ -1,0 +1,11 @@
+[[bug]]
+id = "HARNESS-SCENE-TEST-MISROUTES-OWNER-BATTLE"
+title = "The registered scene fixture test rejects six scenes owned by the battle adapter"
+area = "harness"
+repro = "script"
+severity = "minor"
+status = "open"
+source = "tools.harness.test_scene_shot.SceneShotTests.test_every_registered_scene_runs_its_own_fixture_without_an_override reports six ValueErrors (set SCENE_SHOT_SCENARIO or pass a scenario JSON path) for owner-battle-pack-timeout, owner-battle-shutdown, owner-battle-shutdown-order, owner-battle-surcoats, owner-battle-archer and owner-battle-cavalry; receipts/D83ToastDraw/scene-units.log. The test calls the generic validator; the established run-side preflight selects battle_owner_acceptance for these IDs. This is not a failed battle run."
+failing_first = "reported"
+regression = []
+repro_check = "Use the existing test command on the production routing for both kinds of scenes. Continue validating all six battle fixtures with their actual owner; skipping the IDs would hide the misroute rather than testing the contract."

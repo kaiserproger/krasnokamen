@@ -1284,7 +1284,16 @@ SCENARIOS: dict[str, Scenario] = {
         sources=("tools/harness/toast_scene.json", "tools/harness/backends/scene_shot_checks.py"),
         fixture="private native client joining a remote (non-local) server, two seconds after Play and eighteen seconds later",
         proves="the top-right toast panel is drawn two seconds after Play (dark pixels in the panel's own rectangle) and gone eighteen seconds later",
-        limits="one server kind and one toast; the advancement/recipe kinds stay unit-covered",
+        limits="join-time system toast only; native-gameplay-toasts covers the advancement and recipe panels",
+    ),
+    "native-gameplay-toasts": _entry(
+        id="native-gameplay-toasts", summary="Picking up cobblestone shows advancement and recipe toasts",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-gameplay-toasts", requires=("xvfb",),
+        sources=("tools/harness/gameplay_toasts_scene.json", "tools/harness/backends/gameplay_toasts.py"),
+        fixture="fresh windowed native client on a fixed pad, one cobblestone picked up after the join warning clears",
+        proves="the recipe book gains displays and the distinct advancement and recipe panels with their title ink appear and clear",
+        limits="one survival pickup on one private server; no pixel-perfect Java layout claim",
     ),
     "native-cape": _entry(
         id="native-cape", summary="A published profile cape is drawn on the third-person avatar",

@@ -1,11 +1,16 @@
 [[bug]]
 id = "NATIVE-RECIPE-TOAST-DRAW"
-title = "A recipe-unlocked toast is never captured on the native client: the renderer exists but no real-client frame has shown the recipe panel (system/unsecure-server toasts are proven separately by NATIVE-TOASTS-MISSING)"
+title = "The native client unlocks recipes but does not show the recipe toast"
 area = "client"
 repro = "client"
 severity = "minor"
 status = "open"
 source = "Split from NATIVE-TOASTS-MISSING (review ReviewD123Client4 B1): the tip scene native-toast drives only the unsecure-server system toast, while vanilla 26.3 shows a recipe toast when a new recipe becomes available. The native renderer is src/ui/toasts.rs (client:8deb8fd7) and the unlock plumbing is the recipe-book notification path (src/inventory.rs, src/inventory/receive.rs, src/session/packets.rs); only ui::toasts::tests covers the kind, no frame exists."
-regression = []
-failing_first = "not recorded"
-repro_check = "The renderer exists (client:8deb8fd7, src/ui/toasts.rs RecipeToast) but the scene capability does not: toast_scene.json drives only the system toast. The row needs a scene that unlocks a recipe through the ordinary server path (item pickup / crafting unlock), asserts the recipe panel's own rectangle, and a control where the panel is absent (a client reversal pair over the RecipeToast hunks, or the H-10 capability-add ruling). Neither exists yet."
+regression = ["harness:scene-shot:native-gameplay-toasts"]
+proving_assertions = { "harness:scene-shot:native-gameplay-toasts" = "pickup_recipe_toast_drawn" }
+failing_first = "reported"
+fix_commit = "client:2bdab1ec5c780c1de4d3c52604ae34b1eb008872"
+repro_check = [
+    "The real 27f47408902e windowed client picked up a loose cobblestone and acquired 12 new recipe displays, but drew zero recipe body and title pixels. The Stone Age advancement panel appeared on that same frame. Result 20261204T221847-native-gameplay-toasts-0l510h_u failed only pickup_recipe_toast_drawn.",
+    "Restoring delivery of existing recipe-book notifications to the UI (without changing the decoded entries) passed all 14 assertions in 20261204T222410-native-gameplay-toasts-ud01c4tv. The recipe body and title measured 29651 and 2322 pixels, absent before and after. Pair, exact delta and hashes: receipts/D83ToastDraw/recipe-toast-pair.json. This initial test used a dirty client build and an older immutable server; the clean same-tree pair is required for promotion.",
+]

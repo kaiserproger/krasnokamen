@@ -6,6 +6,10 @@ repro = "client"
 severity = "minor"
 status = "open"
 source = "Split from NATIVE-TOASTS-MISSING (review ReviewD123Client4 B1): the tip scene native-toast drives only the unsecure-server system toast, while vanilla 26.3 shows an advancement toast on every earned advancement. Java oracle frames in receipts/VisualItemsClient/20261111T140325-scene-shot-znvexbrh show the vanilla panel; the native renderer is src/ui/toasts.rs (ToastManager 26.3 parity, client:8deb8fd7) whose advancement kind is only unit-covered (ui::toasts::tests)."
-regression = []
-failing_first = "not recorded"
-repro_check = "The renderer exists (client:8deb8fd7, src/ui/toasts.rs AdvancementToast) but the scene capability does not: toast_scene.json drives only the join-time unsecure-server system toast (check_toasts asserts gui/sprites/toast/system). The row needs a scene that earns a real advancement (mc-core implements the `advancement` command) and asserts the advancement panel's own rectangle, plus a control that shows the panel absent - which means a client reversal pair over the AdvancementToast drawing hunks (or an owner ruling for a capability-add graphical control, the HARNESS-SCENE-SHOT-MISSING-SUBJECT H-10 family). Neither the scene nor its calibration exists yet."
+regression = ["harness:scene-shot:native-gameplay-toasts"]
+proving_assertions = { "harness:scene-shot:native-gameplay-toasts" = "pickup_advancement_toast_drawn" }
+failing_first = "reported"
+repro_check = [
+    "The ordinary cobblestone pickup earns Stone Age on the server. In 20261204T222410-native-gameplay-toasts-ud01c4tv the native client renders it with 32463 body and 1908 title pixels. Absent before pickup and after expiry. No manual advancement grant or render injection.",
+    "Restoring just the real old award-notification hunk from 8deb8fd7^ on the same recipe-capable client keeps the recipe panel (29651 body and 2322 title pixels) and all 12 new displays, but removes the advancement title and fails pickup_advancement_toast_drawn in 20261204T222954-native-gameplay-toasts-x6lv8xdf. See receipts/D83ToastDraw/advancement-control-summary.txt. This is a targeted dirty control, not the clean exact-delta pair for the full historical client commit.",
+]
