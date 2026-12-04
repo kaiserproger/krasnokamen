@@ -418,8 +418,12 @@ back to the candidate before admission. If one
 promotion has already been committed, use a new branch at the recorded
 candidate HEAD for the next one; keep the first commit intact. If another lane
 is still running probes, promote from a separate checkout at the same candidate
-HEAD with the exact pin's `.analysis/ledger-builds` registration. Check: the
-receipt HEAD in each `result.json` matches the promotion worktree's HEAD.
+HEAD. Register the existing pin there with
+`KRASNOKAMEN_LEDGER_ROOT=<promotion-root> tools/dev/pin-release <frozen-build-tree>`:
+it reuses the pin without building. Setting that variable only on `promote`
+does not change where it looks up client receipts. Check: the registration in
+the promotion worktree names the server SHA-256 and the same HEAD and tree
+fingerprint as each `result.json`.
 
 **A graphical promotion reached its control without a reversed server pin.**
 `_release_server` never builds a missing control binary: a green candidate pin
