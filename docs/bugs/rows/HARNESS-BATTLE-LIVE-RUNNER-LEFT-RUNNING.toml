@@ -9,3 +9,8 @@ failing_first = "reported"
 source = "After the exact d54 spectator RED was written, run-battle.py was still running under user systemd with its server and recorder. The scene receipt records a null runner exit. See receipts/MainSpectatorD54Promote/results-16g/20261204T140228-battle-live-spectator-follows-respawn-7_ah2lhq/result.json. Its process group differed from its PID: battle_live launched the driver in the parent's group but runtime.stop_process targets the group identified by the driver's PID. This is a teardown failure, not an invalidation of the observed camera assertion."
 repro_check = "Stop a battle-live scenario on a reported error after its runner starts. The original error must be preserved, the runner must be reaped, and the receipt must record its actual post-cleanup exit. The regression uses a real private child in place of the game processes and requires no graphical scene."
 regression = ["python:tools.harness.test_battle_live:MarkerTest.test_failed_scene_reaps_its_runner_and_records_the_exit"]
+fix_commit = "0062847d6d2b31e0812e2a61a32d37881cfe0882"
+
+# Exact backend reversal: receipts/MainModelRouting1204/battle-live-runner-red.log
+# fails at "failed scene left its runner alive". The restored test and the 13
+# neighboring battle-live tests pass in battle-live-runner-restored.log.
