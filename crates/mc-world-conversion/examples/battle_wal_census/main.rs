@@ -512,3 +512,40 @@ fn main() -> ExitCode {
         ExitCode::SUCCESS
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn census_counts_regiment_fields_in_original_tick34() {
+        // Byte-original 918fcad612-after frame, SHA-256
+        // 28c58f3b388a514d4e8251e942ad698e34c9d80ffa7a6eb3b164cc42c4e1ed9e.
+        let original = &include_bytes!("fixtures/tick34.bin.gz")[..];
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory
+            .path()
+            .join("batch-00000000000000000034-00000000000000000034.bin");
+        io::copy(
+            &mut flate2::read::GzDecoder::new(original),
+            &mut File::create(&path).unwrap(),
+        )
+        .unwrap();
+
+        let tick = measure_batch(&path, 34, &mut None, &mut Poses::new(), &mut Vec::new())
+            .expect("census must read the published regiment field edits");
+        assert_eq!(tick.payload_crc32, "0edb40f3");
+        assert_eq!(tick.totals.frame_bytes, 105_225);
+        assert_eq!(tick.totals.native_readback_records, 130);
+        let receipt = serde_json::to_value(&tick).unwrap();
+        assert_eq!(
+            receipt["battle"]["BattlePatch"]["lists"]["regiments"],
+            serde_json::json!({
+                "wire_bytes": 497,
+                "elements": {"records": 2, "bytes": 438},
+                "patch_element_pair_bytes": 446,
+            }),
+            "the published field edits must be counted as regiment changes, not just wrapper bytes"
+        );
+    }
+}
