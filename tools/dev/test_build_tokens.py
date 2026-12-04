@@ -57,11 +57,11 @@ class BuildTokenTests(unittest.TestCase):
         self.env['KRASNOKAMEN_SCENE_SLOT_DIR'] = str(self.root)
         (self.root / 'targets').mkdir()
 
-    def start(self, *flags, tail=('sh', '-c', GATED), prefix=(), ready_fd=None):
+    def start(self, *flags, tail=('sh', '-c', GATED), prefix=(), ready_fd=None, runner=None):
         env = self.env.copy()
         if ready_fd is not None:
             env['MEMRUN_HEAVY_SLOT_READY_FD'] = str(ready_fd)
-        proc = subprocess.Popen([*prefix, str(self.runner), *flags, '-m', '1G', *tail],
+        proc = subprocess.Popen([*prefix, str(runner or self.runner), *flags, '-m', '1G', *tail],
                                 cwd=self.tree, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, bufsize=0,
                                 pass_fds=() if ready_fd is None else (ready_fd,))
@@ -94,7 +94,7 @@ class BuildTokenTests(unittest.TestCase):
             finally:
                 os.close(write_fd)
             readable, _, _ = select.select([read_fd, proc.stdout], [], [], BOUND)
-            self.assertIn(read_fd, readable, 'fourth launch did not report a wait')
+            self.assertIn(read_fd, readable, 'additional launch did not report a wait')
             self.assertEqual(os.read(read_fd, 1), b'w', 'no heavy-slot wait')
             self.assertNotIn(proc.stdout, readable, 'queued command already started')
             return proc
@@ -113,11 +113,12 @@ class BuildTokenTests(unittest.TestCase):
                 return
         self.fail(f'missing {text!r} in {log.decode()}')
 
-    def holders(self):
+    def holders(self, count=4, runner=None):
         # One caller already has all low fds open; fd 9 still has to carry its lock.
         prefix = ('bash', '-c', 'exec 3</dev/null 4</dev/null 5</dev/null 6</dev/null 7</dev/null 8</dev/null; '
                   'exec "$@"', '_')
-        procs = [self.start(prefix=prefix), self.start(), self.start()]
+        procs = [self.start(prefix=prefix, runner=runner),
+                 *(self.start(runner=runner) for _ in range(count - 1))]
         pids = [self.started(proc) for proc in procs]
         for pid in pids:
             fds = [os.readlink(fd) for fd in Path(f'/proc/{pid}/fd').iterdir()]
@@ -125,7 +126,7 @@ class BuildTokenTests(unittest.TestCase):
         return procs, pids
 
     def assert_slots_free(self):
-        for name in 'abc':
+        for name in 'abcd':
             path = self.state_dir / f'heavy-slot-{name}.lock'
             subprocess.run(['flock', '-w', str(BOUND), str(path), 'sleep', '0'],
                            check=True, timeout=BOUND + 1)
@@ -140,15 +141,49 @@ class BuildTokenTests(unittest.TestCase):
                 device = os.makedev(int(major, 16), int(minor, 16))
                 self.assertNotIn((device, int(inode)), files, f'orphaned lock waiter: {line}')
 
-    def test_three_run_fourth_waits_for_whichever_slot_frees(self):
+    def legacy_runner(self):
+        source = self.runner.read_text()
+        self.assertIn('--slots a,b,c,d', source)
+        legacy = self.root / 'mem-run-legacy.sh'
+        legacy.write_text(source.replace('--slots a,b,c,d', '--slots a,b,c')
+                          .replace('all 4 heavy slots', 'all 3 heavy slots'))
+        legacy.chmod(0o755)
+        return legacy
+
+    def test_legacy_three_and_new_fourth_share_lock_protocol(self):
+        legacy_procs, _ = self.holders(count=3, runner=self.legacy_runner())
+        fourth = self.start()
+        self.started(fourth)
+        self.assertEqual(json.loads((self.state_dir / 'heavy-slot-d.lock').read_text())['pid'],
+                         fourth.pid)
+        fifth = self.queued()
+        self.finish(legacy_procs[0])
+        self.started(fifth)
+        for proc in (fourth, fifth, *legacy_procs[1:]):
+            self.finish(proc)
+        self.assert_slots_free()
+
+    def test_new_runner_waits_for_legacy_exclusive_window(self):
+        window = self.start('-x', runner=self.legacy_runner())
+        self.started(window)
+        blocked = self.start()
+        self.wait_for_log(blocked, b'/exclusive.lock')
+        self.assertFalse(select.select([blocked.stdout], [], [], 0)[0],
+                         'new runner bypassed legacy -x through slot d')
+        self.finish(window)
+        self.started(blocked)
+        self.finish(blocked)
+        self.assert_slots_free()
+
+    def test_four_run_fifth_waits_for_whichever_slot_frees(self):
         procs, _ = self.holders()
-        fourth = self.queued()
+        fifth = self.queued()
         # Discover the fd-9 holder from the slot record, then release c, not a.
         last = json.loads((self.state_dir / 'heavy-slot-c.lock').read_text())['pid']
         released = next(proc for proc in procs if proc.pid == last)
         self.finish(released)
-        self.started(fourth)
-        for proc in [fourth, *(p for p in procs if p != released)]:
+        self.started(fifth)
+        for proc in [fifth, *(p for p in procs if p != released)]:
             self.finish(proc)
         self.assert_slots_free()
 
@@ -168,7 +203,7 @@ class BuildTokenTests(unittest.TestCase):
             replacement = self.start()
             self.started(replacement)
             self.assertTrue(select.select([exited], [], [], 0)[0], 'orphaned payload still running')
-        for proc in (replacement, procs[0], procs[2]):
+        for proc in (replacement, procs[0], procs[2], procs[3]):
             self.finish(proc)
         self.assert_slots_free()
 
@@ -181,6 +216,7 @@ class BuildTokenTests(unittest.TestCase):
         self.assertFalse(select.select([window.stdout], [], [], 0)[0], 'window ran over active scopes')
         self.finish(procs[0])
         self.finish(procs[2])
+        self.finish(procs[3])
         self.started(window)
         with open(self.root / 'solaris-scene-slot-a.lock', 'a') as lock:
             with self.assertRaises(BlockingIOError):
@@ -198,11 +234,11 @@ class BuildTokenTests(unittest.TestCase):
         self.finish(successor)
         self.assert_slots_free()
 
-    def test_nested_run_does_not_wait_for_a_fourth_slot(self):
+    def test_nested_run_does_not_wait_for_a_fifth_slot(self):
         outer = self.start(tail=('sh', '-c', 'printf "%s\\n" "$$"; IFS= read -r _; exec "$@"', '_',
                                  str(self.runner), '-m', '1G', 'sh', '-c', GATED))
         self.started(outer)
-        others = [self.start(), self.start()]
+        others = [self.start(), self.start(), self.start()]
         for proc in others:
             self.started(proc)
         outer.stdin.write(b'go\n')

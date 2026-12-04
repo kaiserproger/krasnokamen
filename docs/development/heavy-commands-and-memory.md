@@ -21,8 +21,8 @@ Wrap heavy Cargo, harness and Gradle commands in Main's absolute
 `<work>/solaris/tools/dev/mem-run.sh`, never a worktree's or sibling repo's copy.
 Use one source tree per invocation; there is no per-agent cap on concurrent commands:
 `mem-run.sh [-x] [-p] [-m SIZE] COMMAND ...` (that flag order).
-Three machine-wide admission slots limit independent runs, regardless of command
-type or agent. When all three are occupied, a new run waits for whichever slot
+Four machine-wide admission slots limit independent runs, regardless of command
+type or agent. When all four are occupied, a new run waits for whichever slot
 frees first. Scene slots still serialize graphical gates. Pass actual build argv,
 not a build hidden inside `sh -c`/`bash -c`, so build-specific policies see it.
 
@@ -30,7 +30,7 @@ not a build hidden inside `sh -c`/`bash -c`, so build-specific policies see it.
 |---|---|
 | Memory | Default 8G per scope. Every mode, including `-x`, caps requests above 16G and reports the reduction; requests at or below 16G are unchanged. Agent policy normally selects 6G/12G and reserves 16G for workloads demonstrated to OOM at 12G. The existing `solaris-heavy.slice` has a 30 GiB ceiling; host RAM minus its dynamic reserve or parent `MemoryHigh`−8 GiB can lower it. The reserve is 13 GiB below 64 GiB total RAM, 16 GiB on larger hosts, and at least half of RAM stays outside the slice on small hosts. Slice `MemoryHigh` is cleared. Effective parent limits still apply. |
 | Scope | `MemorySwapMax=1G`, CPU quota = physical cores ×100%, `CPUWeight=50`, nice 19. Preemptible builds get weight 10; scene-slot commands 500. `KRASNOKAMEN_HARNESS_CPU_SCOPE=1` keeps harness children in this scope rather than escaping into another. |
-| Admission | Three first-free slots across ordinary, `-p`, and `-x` runs. A nested run shares its registered ancestor's admission instead of queuing behind it. These slots do not reserve a fixed amount of memory. |
+| Admission | Four first-free slots across ordinary, `-p`, and `-x` runs. A nested run shares its registered ancestor's admission instead of queuing behind it. These slots do not reserve a fixed amount of memory. |
 | Jobserver | Watchdog owns `/tmp/solaris-mem-slots/jobserver`, a make-style FIFO with one token per logical CPU, passed by `CARGO_MAKEFLAGS`; concurrent Cargo builds share roughly `nproc` compilers. It shares cores and never queues a run. |
 | Peak estimate | Successful scope `memory.peak` goes to `/tmp/solaris-mem-slots/peaks`, keyed by argv without paths/leading env. Next estimate = 1.25× largest of last five, unknown 4 GiB, bounded by cap. |
 
@@ -47,7 +47,7 @@ in `-p`: it pins the last four CPUs and would pollute the perf lane's numbers.
 - `-p`: serialized perf lock, last four CPUs, weight 10000, nice 0, never frozen;
   compare only matching perf-lane runs.
 - `-x`: quiet measurement, not extra-memory convenience. It takes one of the
-  three heavy slots before taking the exclusive lock, then freezes preemptible
+  four heavy slots before taking the exclusive lock, then freezes preemptible
   builds, waits for running tests/servers, and holds new work until completion.
   Ordinary descendants of already-running scopes continue; a nested `-x` is
   refused rather than waiting on its own ancestor.
@@ -117,7 +117,7 @@ One bounded `/proc`/cgroup observation, never a polling loop:
 
 | State | Evidence |
 |---|---|
-| Before start | Runner stderr distinguishes waiting for one of the three heavy slots from waiting for `exclusive.lock` or `perf`. `fleet-status` lists scene holders/waiters and running scopes. A legitimate queue is not a stuck run. |
+| Before start | Runner stderr distinguishes waiting for one of the four heavy slots from waiting for `exclusive.lock` or `perf`. `fleet-status` lists scene holders/waiters and running scopes. A legitimate queue is not a stuck run. |
 | Frozen | `systemctl --user show solaris-heavy.slice -p ControlGroup --value`; scope `cgroup.freeze` requests freeze, `cgroup.events` `frozen 1` confirms. Read `memory.current`, `cgroup.procs`; reasons: `journalctl --user -u solaris-heavy-watchdog -o cat -n 20`. |
 | CPU throttled | Slice `cpu.max`, `cpu.stat` `nr_throttled/nr_periods`; owner quota comes from `/tmp/solaris-mem-slots/cpu-quota` (e.g. `600%`) and is reapplied each call. Other quotas are cleared. Runtime drop-ins: `/run/user/<uid>/systemd/user.control/solaris-heavy.slice.d/`. Never remove an owner cap without authorization. High CPU pressure with >40% idle suggests quota/pinning, not load. |
 | Pinned | Cargo/rustc `Cpus_allowed_list`; authorized live widening must cover every `/proc/<pid>/task/*` via `os.sched_setaffinity`. |
@@ -259,7 +259,7 @@ and evidence, not reproducible bulk.
 
 The October fixed-memory slots, 3×5G, CPU-2/3 and Main-GO recipes are retired,
 as are the November compile-only tokens, priority/background lanes and later
-uncapped admission. The current three slots cover independent heavy commands
+uncapped admission. The current four slots cover independent heavy commands
 without reserving memory per slot. The watchdog, shared CPU jobserver,
 tree-marked pooled targets and last-resort exhaustion guard still apply.
 Exit 75 is a named refusal, not an admission wait.

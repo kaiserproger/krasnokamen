@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run one heavy command (cargo build/test/clippy/check, harness run, gradle) under a
 # hard memory cap inside solaris-heavy.slice (at most 30 GiB combined).
-# Three machine-wide admission slots bound independent runs. Nested runs share
+# Four machine-wide admission slots bound independent runs. Nested runs share
 # their ancestor's admission so a full queue cannot block its own work.
 # Each scope registers its cgroup, expected peak and a preemptible flag;
 # heavy-watchdog.py (a user service this script starts) freezes the youngest
@@ -168,10 +168,10 @@ if perf == "1" and exclusive == "0":
 os.execvp(argv[0], argv)
 ' "$dir" "$exclusive" "$nested" "$perf" bash "$here/${BASH_SOURCE[0]##*/}" "${args[@]}")
   if [ "$nested" = 0 ]; then
-    # slot-lock.py waits on all three locks in one PID. The scope guardian
+    # slot-lock.py waits on all four locks in one PID. The scope guardian
     # already accepts fd 9 and holds the winning lock until the scope is empty.
-    launch=(python3 "$here/slot-lock.py" --dir "$dir" --name 'heavy-slot-%s.lock' --slots a,b,c
-      --env MEMRUN_HEAVY_SLOT --fd 9 --wait-message "mem-run: all 3 heavy slots are in use; waiting for one"
+    launch=(python3 "$here/slot-lock.py" --dir "$dir" --name 'heavy-slot-%s.lock' --slots a,b,c,d
+      --env MEMRUN_HEAVY_SLOT --fd 9 --wait-message "mem-run: all 4 heavy slots are in use; waiting for one"
       -- "${launch[@]}")
   else
     exec 9>&-
