@@ -136,20 +136,40 @@ class RestartBranchTests(unittest.TestCase):
             with self.assertRaisesRegex(Incomplete, "same stopped WAL image"):
                 stopped_witness(world, selected, "removed-target", None)
 
-    def test_range_requires_exact_new_pose_beyond_reach_in_stopped_tail(self):
+    def test_range_requires_pre_teleport_battle_image_after_checkpoint(self):
+        # Retained range cut: checkpoint 4451, cached selection 4459, only
+        # pose postimages at 4493. Its motion is real, but the pair is not in
+        # that WAL tail. The fixed fixture steps once to publish the pair.
+        frozen = Pair(4459, 692, ACTOR, TARGET)
+        stepped = Pair(4460, 693, ACTOR, TARGET)
+        full = {"Battle": {"value": json.dumps(battle(elapsed=stepped.elapsed))}}
+        teleported = {"Entity": {**entity(TARGET, 4493), "pos": DESTINATION}}
+        motion = {"EntityMotion": {"id": TARGET.id, "pos": DESTINATION}}
         with TemporaryDirectory() as tmp:
             world = Path(tmp)
-            journal = stopped_journal(world, 100)
-            publish(journal, 101, {"Battle": {"value": json.dumps(battle())}})
-            publish(journal, 102, {"EntityMotion": {"id": TARGET.id, "pos": [4.25, 72, 0.25]}})
+            journal = stopped_journal(world, 4451)
+            for tick in range(4452, 4493):
+                publish(journal, tick)
+            publish(journal, 4493, motion, teleported)
+            with self.assertRaisesRegex(Incomplete, "no pre-teleport full battle image"):
+                stopped_witness(world, frozen, "out-of-range-target", DESTINATION)
+            publish(journal, 4493, full, motion, teleported)
+            with self.assertRaisesRegex(Incomplete, "no pre-teleport full battle image"):
+                stopped_witness(world, stepped, "out-of-range-target", DESTINATION)
+
+            publish(journal, 4460, full)
+            nearby = (4.25, 72, 0.25)
+            publish(journal, 4493, {"EntityMotion": {"id": TARGET.id, "pos": nearby}})
             with self.assertRaisesRegex(Incomplete, "same stopped WAL image"):
-                stopped_witness(world, PAIR, "out-of-range-target", (4.25, 72, 0.25))
-            publish(journal, 102, {"EntityMotion": {"id": TARGET.id, "pos": DESTINATION}})
-            last, identity, witness = stopped_witness(world, PAIR, "out-of-range-target", DESTINATION)
-            self.assertEqual((last, identity, witness["distance"]), (102, IDENTITY, 24.0))
-            publish(journal, 104)
+                stopped_witness(world, stepped, "out-of-range-target", nearby)
+            publish(journal, 4493, motion, teleported)
+            last, identity, witness = stopped_witness(world, stepped, "out-of-range-target", DESTINATION)
+            self.assertEqual((last, identity, witness["distance"]), (4493, IDENTITY, 24.0))
+            self.assertEqual(witness["pre_teleport_full_image_tick"], 4460)
+            self.assertEqual(witness["target"]["uuid"], TARGET.uuid)
+            publish(journal, 4495)
             with self.assertRaisesRegex(Incomplete, "gap"):
-                stopped_witness(world, PAIR, "out-of-range-target", DESTINATION)
+                stopped_witness(world, stepped, "out-of-range-target", DESTINATION)
 
     def test_only_full_first_successor_can_prove_actor_cleared_or_kept_target(self):
         with TemporaryDirectory() as tmp:

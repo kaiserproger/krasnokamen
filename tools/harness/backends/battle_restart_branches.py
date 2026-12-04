@@ -178,6 +178,7 @@ def stopped_witness(world: Path, pair: Pair, branch: str, destination) -> tuple[
     selected = (pair.actor.id, pair.target.id)
     checkpoint_backed = False
     joint_full_tick = None
+    latest_full_tick = pre_teleport_full_tick = None
     image = None
     for index, ((lo, hi), path) in enumerate(sorted(tail.items()), checkpoint + 1):
         frame = wal_frame.read(path)
@@ -185,17 +186,25 @@ def stopped_witness(world: Path, pair: Pair, branch: str, destination) -> tuple[
             raise recovery.Incomplete(f"stopped WAL gap or wrong world in {path.name}")
         entries = list(recovery._battle_entries(frame))
         for entry in entries:
+            if "Battle" in entry:
+                latest_full_tick = hi
             image = recovery.fold_battle(image, entry)
         if hi == pair.tick:
             # While frozen, the checkpoint can own the selection and publish
             # no battle record in the tail until the invalidation changes it.
             checkpoint_backed = image is None
+            if branch == "out-of-range-target":
+                # A pose-only teleport cannot establish the missing battle
+                # baseline. It must already be present in this stopped tail.
+                if latest_full_tick is None:
+                    raise recovery.Incomplete("out-of-range-target: no pre-teleport full battle image after checkpoint")
+                pre_teleport_full_tick = latest_full_tick
         if hi >= pair.tick and (entries or hi == pair.tick) and image is not None:
             if selected not in recovery._target_pairs(image):
                 raise recovery.Incomplete(f"observed selected pair absent from the stopped WAL at tick {hi}")
         if hi > pair.tick:
             track.advance(frame)
-            if checkpoint_backed and joint_full_tick is None and any("Battle" in entry for entry in entries):
+            if checkpoint_backed and joint_full_tick is None and latest_full_tick == hi:
                 joint = track.witness(branch, image, destination)
                 # An ID-only tombstone cannot establish the exact lethal
                 # postimage in the first full image of a checkpoint-backed cut.
@@ -210,6 +219,8 @@ def stopped_witness(world: Path, pair: Pair, branch: str, destination) -> tuple[
         if joint_full_tick is None:
             raise recovery.Incomplete(f"{branch}: no full stopped WAL image at the checkpoint-backed invalidation tick")
         witness["joint_full_image_tick"] = joint_full_tick
+    if pre_teleport_full_tick is not None:
+        witness["pre_teleport_full_image_tick"] = pre_teleport_full_tick
     return track.tick, identity, {**witness, "checkpoint_tick": checkpoint}
 
 
@@ -230,7 +241,7 @@ def first_recovered_target(path: Path, last: int, identity: wal_frame.Identity, 
     return None if matches[0] is None else matches[0]["id"]
 
 
-def freeze_pair(console, state, process) -> Pair:
+def freeze_pair(console, state, process, *, step_after_checkpoint: bool = False) -> Pair:
     state.wait(select_pair, timeout=300, process=process)
     mark = console.mark()
     console.send("tick freeze")
@@ -242,7 +253,23 @@ def freeze_pair(console, state, process) -> Pair:
     if not committed:
         raise recovery.Incomplete("frozen checkpoint did not report its tick")
     checkpoint = int(committed[-1])
-    return state.wait(lambda view: select_pair(view) if view.tick > checkpoint else None, process=process)
+    frozen = state.wait(lambda view: select_pair(view) if view.tick > checkpoint else None, process=process)
+    if not step_after_checkpoint:
+        return frozen
+
+    # Pose-only teleport changes no battle columns. Run one ordinary battle
+    # tick under the freeze before choosing the pair so the checkpoint's
+    # full-due image is emitted into WAL *before* the teleport, not pruned
+    # by a second save. The elapsed witness also distinguishes that step
+    # from another frozen tick with a still-cached battle image.
+    console.send("tick step 1")
+    image = state.wait_after(frozen.elapsed, process=process)
+    if image["battle"]["elapsed_ticks"] != frozen.elapsed + 1:
+        raise recovery.Incomplete("range fixture did not advance exactly one battle tick after checkpoint")
+    selected = select_pair(state)
+    if selected is None:
+        raise recovery.Incomplete("range fixture lost its eligible foot pair on the pre-teleport step")
+    return selected
 
 
 def observe_invalidation(view, console, process, pair, branch):
@@ -284,7 +311,7 @@ def run(ctx, inputs, report, display):
         pre = [client.capture("before-cut") for client in session.clients]
         recovery.roles(report, "roles_before_cut", *pre, recovery._holder_entity(fifo))
         observer = PublishedBattle(root / "wal-archive")
-        pair = freeze_pair(fifo, observer, session.runner)
+        pair = freeze_pair(fifo, observer, session.runner, step_after_checkpoint=branch == "out-of-range-target")
         destination, observed = observe_invalidation(observer, fifo, session.runner, pair, branch)
         details = {"dimension": OVERWORLD, "selected_at": pair.tick, "battle_elapsed": pair.elapsed,
                    "actor": vars(pair.actor), "target": vars(pair.target), "reach_blocks": MELEE_REACH,
