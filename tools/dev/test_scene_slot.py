@@ -39,6 +39,9 @@ class SceneSlot(unittest.TestCase):
         self.env = {**os.environ, "KRASNOKAMEN_SCENE_SLOT_DIR": self.dir,
                     # The -x lock order is the subject; the measurement-window schedule is not.
                     "KRASNOKAMEN_WINDOW_OVERRIDE": "1", "KRASNOKAMEN_RELEASE_BUILD_ALLOW": "1"}
+        # A private lock directory does not stop the wrapper from reusing an inherited slot.
+        for key in ("KRASNOKAMEN_SCENE_SLOT", "KRASNOKAMEN_SCENE_SLOT_PID", "KRASNOKAMEN_EXCLUSIVE_WINDOW"):
+            self.env.pop(key, None)
 
     def lock_path(self, slot: str) -> str:
         return f"{self.dir}/solaris-scene-slot-{slot}.lock"
@@ -113,6 +116,16 @@ class SceneSlot(unittest.TestCase):
         out = subprocess.run([str(SCRIPT), "sh", "-c", inner], env=self.env,
                              capture_output=True, text=True, timeout=60, check=True)
         self.assertEqual(len(out.stdout.strip()), 1, f"exactly one slot held, got {out.stdout!r}")
+
+    def test_private_lock_checks_work_under_an_inherited_slot(self) -> None:
+        # Correctness may itself run under scene-slot. Its slot must not short-circuit these probes.
+        out = subprocess.run(
+            [str(SCRIPT), sys.executable, "-m", "unittest",
+             "tools.dev.test_scene_slot.SceneSlot.test_refuses_to_take_a_slot_inside_an_exclusive_window",
+             "tools.dev.test_scene_slot.SceneSlot.test_window_inside_a_held_slot_reuses_it"],
+            cwd=SCRIPT.parents[2], env=self.env, capture_output=True, text=True, timeout=15,
+        )
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
 
 
 class ExclusiveWindowSceneSlot(unittest.TestCase):

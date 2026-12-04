@@ -332,6 +332,11 @@ did so for about 50 minutes. Take the scene slot first: `scene-slot.sh mem-run.s
 Check: inside `KRASNOKAMEN_EXCLUSIVE_WINDOW`, `scene-slot.sh` reuses the
 ancestor's slot or refuses with exit 75
 ([locks and lanes](development/heavy-commands-and-memory.md#how-toolsdevmem-runsh-works-current-since-2026-10-28)).
+A private test lock directory does not override a real ancestor slot. The
+2026-12-04 integrated correctness run inherited the caller's slot, so the
+private probes saw success instead of exit 75 and held no private lock. Clear
+the inherited scene and window markers in the fixture. Check: run the same
+refusal and reuse assertions under an outer slot backed by a private directory.
 
 **Numbers taken on a loaded host were wrong.** Graphical gates failed with
 `stale-revision` while a Cargo matrix ran (2026-10-07), and an unpinned server
