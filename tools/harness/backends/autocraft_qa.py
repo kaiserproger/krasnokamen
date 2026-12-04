@@ -231,16 +231,22 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
         mcp.request_timeout_seconds = min(timeout + 10, 130.0)
         control = nullcontext()
         if race:
+            evidence["startup_client_environment"] = {
+                USERNAME: autocraft_race.client_launch_environment(Path(f"/proc/{client_process.pid}")),
+            }
             control_ctx = replace(ctx, artifact_dir=artifact / "control", client_evidence={})
             control_process, control_log, control_mcp = native_client.start(
                 control_ctx, native_client.resolve_binary(control_ctx), race.address,
                 autocraft_race.CONTROL_NAME, timeout, display=display)
+            evidence["startup_client_environment"][autocraft_race.CONTROL_NAME] = (
+                autocraft_race.client_launch_environment(Path(f"/proc/{control_process.pid}"))
+            )
             control = ProbeSteps(control_mcp, artifact / "control", timeout, "autocraft-race-control")
         scenario = "autocraft-resident-race-diagnostic" if race else "autocraft-qa-settlements"
         with ProbeSteps(mcp, artifact / "autocraft-qa", timeout, scenario) as probe, control as red:
             if race:
-                race.wait_for_play(probe, USERNAME)
-                race.wait_for_play(red, autocraft_race.CONTROL_NAME)
+                race.wait_for_play(probe, USERNAME, client_process.pid)
+                race.wait_for_play(red, autocraft_race.CONTROL_NAME, control_process.pid)
             else:
                 probe.call("minecraft_wait_for_play", {"timeout_seconds": probe.remaining()})
             detail: dict[str, Any] = {}

@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import json
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from .backends import autocraft_qa
+from .backends import autocraft_qa, autocraft_race
 
 
 class AutocraftReadbackTests(unittest.TestCase):
@@ -70,6 +72,38 @@ class AutocraftReadbackTests(unittest.TestCase):
         form = {"ui_nodes": [{"id": "dialog/input/worker", "label": "Resident: Павел"}]}
         tags = {"one": "Павел · безработный · работа", "two": "Павел · картограф · работа"}
         self.assertTrue(autocraft_qa.worker_matches_form(form, "two", tags))
+
+
+class AutocraftStartupEvidenceTests(unittest.TestCase):
+    def test_launch_evidence_retains_content_overrides_without_unrelated_environment(self) -> None:
+        with TemporaryDirectory() as directory:
+            proc = Path(directory)
+            (proc / "environ").write_bytes(
+                b"XDG_DATA_HOME=/private/xdg\0"
+                b"KRASNOKAMEN_CLIENT_RESOURCE_PACKS=/override\0"
+                b"VK_ICD_FILENAMES=\0"
+                b"KRASNOKAMEN_CLIENT_MCP_TOKEN=private\0"
+            )
+            self.assertEqual(autocraft_race.client_launch_environment(proc), {
+                "XDG_DATA_HOME": "/private/xdg",
+                "KRASNOKAMEN_CLIENT_RESOURCE_PACKS": "/override",
+                "VK_ICD_FILENAMES": "",
+            })
+
+    def test_content_stall_sample_reads_bootstrap_not_render_thread(self) -> None:
+        with TemporaryDirectory() as directory:
+            proc = Path(directory)
+            for tid, name, wait in (("21", "native-client", "futex_wait"),
+                                    ("22", "session-bootstr", "io_schedule")):
+                task = proc / "task" / tid
+                task.mkdir(parents=True)
+                (task / "comm").write_text(name + "\n")
+                (task / "wchan").write_text(wait + "\n")
+                (task / "schedstat").write_text("800 200 4\n")
+                (task / "io").write_text("read_bytes: 4096\n")
+            self.assertEqual(autocraft_race.content_bootstrap_sample(proc), {
+                "tid": 22, "wchan": "io_schedule", "schedstat": "800 200 4", "io": "read_bytes: 4096",
+            })
 
 
 if __name__ == "__main__":

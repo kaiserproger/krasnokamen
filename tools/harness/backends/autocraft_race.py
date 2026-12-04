@@ -1,6 +1,7 @@
 """Controlled native autocraft experiment: two open forms, one planner transition."""
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,54 @@ PROTECTED = "00000000-0000-0000-0000-000000000002"
 CONTROL_NAME = "AutoCraftControl"
 MISSING_LEATHER = "Refused: missing 24 minecraft:leather: not in storage and no recipe makes it."
 BUSY = "That resident already has an active order."
+
+_LAUNCH_ENV = frozenset(
+    name.encode("ascii") for name in (
+        "HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME",
+        "XDG_RUNTIME_DIR", "DISPLAY", "WAYLAND_DISPLAY", "LIBGL_ALWAYS_SOFTWARE",
+        "VK_DRIVER_FILES", "VK_ICD_FILENAMES", "LP_NUM_THREADS", "ALSA_CONFIG_PATH",
+        "PIPEWIRE_REMOTE", "PULSE_SERVER", "SDL_AUDIODRIVER",
+        *("KRASNOKAMEN_CLIENT_" + suffix for suffix in (
+            "ROOT", "SETTINGS", "DATA_DIR", "ASSET_ROOT", "ASSET_INDEX", "RESOURCE_ROOT",
+            "RESOURCE_PACKS", "COLLISION_SHAPES", "TERRAIN_FACTS", "BLOCK_STATE_PREDICATES",
+            "BLOCK_USE_FACTS", "ITEM_USE_FACTS", "INTERACTION_FACTS", "ITEM_PROPERTIES",
+            "CREATIVE_TABS", "PLACEMENT_FACTS", "ITEM_PLACEMENT_FACTS", "ACTION_STATE_FACTS",
+            "ENTITY_USE_STATIC",
+        )),
+    )
+)
+
+
+def client_launch_environment(proc: Path) -> dict[str, Any]:
+    """Read only allowlisted exec-time inputs, never the raw client environment."""
+    try:
+        entries = (proc / "environ").read_bytes().split(b"\0")
+    except OSError as error:
+        return {"error": str(error)}
+    return {key.decode("ascii"): os.fsdecode(value) for key, _, value in
+            (entry.partition(b"=") for entry in entries) if key in _LAUNCH_ENV}
+
+
+def content_bootstrap_sample(proc: Path) -> dict[str, Any]:
+    """One Linux task sample; distinguish loader scheduling, I/O and blocked waits."""
+    try:
+        for task in (proc / "task").iterdir():
+            try:
+                name = (task / "comm").read_text().strip()
+            except FileNotFoundError:
+                continue  # A different task exited between listing and reading it.
+            if name != "session-bootstr":  # Linux comm truncates session-bootstrap to 15 bytes.
+                continue
+            sample: dict[str, Any] = {"tid": int(task.name)}
+            for field in ("wchan", "schedstat", "io"):
+                try:
+                    sample[field] = (task / field).read_text().strip()
+                except OSError as error:
+                    sample[field + "_error"] = str(error)
+            return sample
+    except OSError as error:
+        return {"error": str(error)}
+    return {"absent": "session-bootstrap"}
 
 
 class RaceWitness:
@@ -77,7 +126,7 @@ class RaceWitness:
             self.events.append({"event": "submit", "connection": self.proxy.connections.index(wire),
                                 "action": action, "payload": payload})
 
-    def wait_for_play(self, probe: ProbeSteps, username: str) -> None:
+    def wait_for_play(self, probe: ProbeSteps, username: str, client_pid: int) -> None:
         budget = probe.remaining(limit=None)
         # The lifecycle tool's compact reply hides pose/dimension when not ready.
         # Leave time for one full observation without extending the scenario deadline.
@@ -101,6 +150,10 @@ class RaceWitness:
             "pose_known": (last.get("player") or {}).get("pose_known"),
             "dimension": last.get("dimension"), "startup_wire": wire,
         }
+        if loading["phase"] == "loading_resources":
+            probe.report["play_readiness_failure"]["content_bootstrap_task"] = (
+                content_bootstrap_sample(Path(f"/proc/{client_pid}"))
+            )
         reason = ", ".join(failed) if failed else "became ready after the readiness wait expired"
         raise RuntimeError(f"{username} failed to reach interactive Play: {reason}; "
                            f"loading={loading}, startup_wire={wire}, "
