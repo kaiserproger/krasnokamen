@@ -284,10 +284,9 @@ if [ -n "$gc_free" ] && [ "$gc_free" -lt "$refuse_below" ]; then
 fi
 slot_selected=0
 if [ -n "$gc_free" ] && [ "$exclusive" = 0 ] && [ "$perf" = 0 ] && [ "$gc_free" -lt "$gc_below" ]; then
-  # A nested caller can reuse the control tree's warm slot. Lease it before
-  # reclaim so the collector still cleans other idle slots, not this target.
-  if [ "$nested" = 1 ]; then
-    select_slot "$@" 3>&- 6>&- 9>&-
+  # Lease only an already warm target before reclaim. A cold run must let GC
+  # reclaim idle targets before selecting or re-marking any of them.
+  if [ "$nested" = 1 ] && select_warm_slot "$@" 3>&- 6>&- 9>&-; then
     slot_selected=1
   fi
   echo "mem-run: ${gc_free}G free, below ${gc_below}G: running slot-gc --delete on idle slots" >&2

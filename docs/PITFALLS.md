@@ -285,6 +285,14 @@ Check: the scan finds a known citation before anything is unlinked.
 channel close, and an L2 run hung for 54 minutes (2026-10-09). When a gate
 hangs, check free disk first. Check: `df -B1G --output=avail /run/media/kaiserroman/games`.
 
+**A nested cache lease hid the only reclaimable slot.** Taking the normal
+target-selection path before GC protected warm rebuilds but also claimed and
+re-marked an idle foreign cache on a cold launch (2026-12-05). Before GC,
+lease only an exact same-tree target and check its marker under both locks.
+A cold launch selects after collection and the second exhaustion check.
+Check: in a private pool an idle warm target survives, while an idle foreign
+target is reclaimed before reuse; a separate running owner's slot survives both.
+
 **A daemon started inside a runner scope kept the scope alive.** An sccache
 server started inside a slice kept its scope populated, and orphaned scopes
 made admission refuse work on an idle machine (2026-10-24). Never set or

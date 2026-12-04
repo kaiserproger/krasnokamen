@@ -59,23 +59,37 @@ slot_refuse() {  # $1 = letter, $2 = slot dir
   exit 75
 }
 
-select_slot() {
-  local w l pass picked= attempt real slots_real
+slot_try_own() {  # letter, slot path, selection mode; retains both locks on success
+  exec 7>"$dir/$1" 8>>"$dir/$1.use"
+  if flock -n 7 && flock -x -n 8 &&
+    { [ "$3" != warm ] || [ "$(slot_tree "$2")" = "$tree" ]; }; then
+    return 0
+  fi
+  exec 7>&- 8>&-
+  return 1
+}
+
+select_slot() { slot_select all "$@"; }
+# Before GC, never wait, create a slot or claim a foreign tree's cache.
+select_warm_slot() { slot_select warm "$@"; }
+
+slot_select() {
+  local mode=$1 w l pass picked= attempt real slots_real
+  shift
   target=${CARGO_TARGET_DIR:-}
   for w in "$@"; do [[ $w == CARGO_TARGET_DIR=* ]] && target=${w#CARGO_TARGET_DIR=}; done
   tree=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
   mkdir -p "$dir"
   if [ -z "$target" ]; then
     for pass in own existing new; do
+      if [ "$mode" = warm ] && [ "$pass" != own ]; then return 1; fi
       for l in {a..z} {a..z}{a..z}; do  # 26 one-letter slots, then two-letter ones
         case $pass in
           own) [ -f "$slots/slot-$l/.krasnokamen-tree" ] && [ "$(slot_tree "$slots/slot-$l")" = "$tree" ] || continue ;;
           existing) [ -d "$slots/slot-$l" ] || continue ;;
           new) [ -d "$slots/slot-$l" ] && continue ;;
         esac
-        exec 7>"$dir/$l" 8>>"$dir/$l.use"
-        if flock -n 7 && flock -x -n 8; then picked=$l; break 2; fi
-        exec 7>&- 8>&-
+        if slot_try_own "$l" "$slots/slot-$l" "$mode"; then picked=$l; break 2; fi
       done
     done
     # No free space test here: owner D127 removed the disk floor, so the runner never
@@ -84,7 +98,7 @@ select_slot() {
     [ -n "$picked" ] || { echo "mem-run: no free target dir (every pooled slot a..zz is owned); finish or cancel another command (exit 75)" >&2; exit 75; }
     export CARGO_TARGET_DIR="$slots/slot-$picked"
     target=$CARGO_TARGET_DIR
-    slot_switch_tree "$target"
+    [ "$mode" = warm ] || slot_switch_tree "$target"
     flock -s 8
     return 0
   fi
@@ -93,12 +107,18 @@ select_slot() {
   case $real in
     "$slots_real"/slot-[a-z] | "$slots_real"/slot-[a-z][a-z]) l=${real##*/slot-} ;;
     "$slots_real"/slot-[a-z]/* | "$slots_real"/slot-[a-z][a-z]/*)
+      [ "$mode" = warm ] && return 1
       # slot-gc treats it as part of the slot, but no lock would protect it.
       echo "mem-run: CARGO_TARGET_DIR $target is inside pooled ${real#"$slots_real"/}; use the slot itself or drop CARGO_TARGET_DIR (exit 75)" >&2
       exit 75
       ;;
-    *) return 0 ;;  # not a pooled slot: nothing to own
+    *) [ "$mode" != warm ]; return ;;  # not a pooled slot: nothing to own
   esac
+  if [ "$mode" = warm ]; then
+    [ "$(slot_tree "$real")" = "$tree" ] && slot_try_own "$l" "$real" warm || return 1
+    flock -s 8
+    return 0
+  fi
   for attempt in 1 2; do
     exec 7>"$dir/$l" 8>>"$dir/$l.use"
     if flock -n 7; then

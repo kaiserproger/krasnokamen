@@ -101,16 +101,19 @@ class DiskGuard(unittest.TestCase):
         self.assertIn('must be whole GiB', done.stderr)
         self.assertNotIn('mem-run: scope', done.stderr)
 
-    def run_nested(self, before: int, after: int) -> subprocess.CompletedProcess[str]:
+    def run_nested(self, before: int, after: int, *,
+                   warm: bool = True, explicit: bool = False) -> subprocess.CompletedProcess[str]:
         root = self.root
         targets = root / 'targets'
         tree = root / 'control'
         tree.mkdir()
-        for letter in 'abcd':
+        cache_tree = tree if warm else root / 'previous'
+        cache_tree.mkdir(exist_ok=True)
+        for letter in ('abcd' if warm else 'abd'):
             slot = targets / f'slot-{letter}'
             slot.mkdir(exist_ok=True)
             (slot / 'artifact').write_text(letter)
-        (targets / 'slot-b' / '.krasnokamen-tree').write_text(f'{tree}\n')
+        (targets / 'slot-b' / '.krasnokamen-tree').write_text(f'{cache_tree}\n')
 
         bin_dir = root / 'bin'
         bin_dir.mkdir()
@@ -142,14 +145,17 @@ exec "${0%/*}/slot-gc-real" --work "${0%/*}" "$@"
             'PATH': f'{bin_dir}:{self.env["PATH"]}',
             'FREE_BEFORE': str(before), 'FREE_AFTER': str(after),
             'GC_TRACE': str(root / 'gc-trace'), 'COMMAND_TRACE': str(root / 'command-trace'),
+            'NESTED_TARGET': str(targets / 'slot-b') if explicit else '',
         }
         with (state / 'd').open('a') as foreign:
             fcntl.flock(foreign, fcntl.LOCK_EX)
             return subprocess.run(
                 [str(self.runner), '-m', '1G', 'bash', '-ec', '''
 cd "$1"
+target=()
+[ -z "$NESTED_TARGET" ] || target+=("CARGO_TARGET_DIR=$NESTED_TARGET")
 exec env -u CARGO_TARGET_DIR KRASNOKAMEN_DISK_GC_BELOW_GB=100000 \\
-  KRASNOKAMEN_DISK_REFUSE_BELOW_GB=20 "$2" -m 1G bash -ec '
+  KRASNOKAMEN_DISK_REFUSE_BELOW_GB=20 "$2" -m 1G env "${target[@]}" bash -ec '
     test ! -e "/proc/$$/fd/7"
     test ! -e "/proc/$$/fd/8"
     printf "%s\\n" "$CARGO_TARGET_DIR" > "$COMMAND_TRACE"
@@ -179,6 +185,31 @@ exec env -u CARGO_TARGET_DIR KRASNOKAMEN_DISK_GC_BELOW_GB=100000 \\
         self.assertIn('rotation: evicted slot-c everything except tmp/', done.stderr)
         self.assertFalse((self.root / 'targets' / 'slot-c' / 'artifact').exists())
         self.assert_target_locks_released()
+
+    def test_cold_nested_guard_reclaims_the_only_idle_slot_before_selecting_it(self) -> None:
+        done = self.run_nested(before=21, after=21, warm=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        slot = self.root / 'targets' / 'slot-b'
+        self.assertFalse((slot / 'artifact').exists(), f'cold cache survived reclamation:\n{done.stderr}')
+        self.assertIn('rotation: evicted slot-b everything except tmp/', done.stderr)
+        self.assertEqual((self.root / 'command-trace').read_text().strip(), str(slot))
+        self.assertEqual((slot / '.krasnokamen-tree').read_text().strip(), str(self.root / 'control'))
+        for letter in 'ad':
+            self.assert_slot_artifact(letter)
+        self.assert_target_locks_released()
+
+    def test_explicit_warm_target_is_leased_before_gc(self) -> None:
+        done = self.run_nested(before=21, after=21, explicit=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assert_slot_artifact('b')
+        self.assertIn('rotation: evicted slot-c everything except tmp/', done.stderr)
+
+    def test_explicit_foreign_target_is_selected_after_gc(self) -> None:
+        done = self.run_nested(before=21, after=21, warm=False, explicit=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn('rotation: evicted slot-b everything except tmp/', done.stderr)
+        self.assertEqual((self.root / 'command-trace').read_text().strip(),
+                         str(self.root / 'targets' / 'slot-b'))
 
     def test_nested_guard_refuses_below_floor_before_reclamation(self) -> None:
         done = self.run_nested(before=19, after=21)
