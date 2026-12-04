@@ -90,6 +90,14 @@ fn db<T, E: Into<redb::Error>>(result: Result<T, E>) -> Result<T, NativeError> {
     result.map_err(|error| NativeError::Database(error.into()))
 }
 
+fn missing_store_id() -> NativeError {
+    NativeError::Invalid(
+        "native store id missing; if this world is from RC5 or older, start its old binary, \
+         run world export-anvil, then import the export into a fresh world with this build \
+         (docs/MIGRATION.md#5-convert-the-stopped-world); otherwise restore a matching backup",
+    )
+}
+
 fn chunk_covered(
     key: &[u8],
     applied: &impl ReadableTable<&'static [u8], u64>,
@@ -319,7 +327,7 @@ impl NativeReadOnlyStore {
         let tx = db(self.database.begin_read())?;
         let header = db(tx.open_table(HEADER))?;
         let store_uuid = db(header.get("store_uuid"))?
-            .ok_or(NativeError::Invalid("native store id missing"))?
+            .ok_or_else(missing_store_id)?
             .value()
             .try_into()
             .map_err(|_| NativeError::Invalid("invalid native store id"))?;
@@ -1285,11 +1293,10 @@ fn validate_header_shape(
         .value()
         .try_into()
         .map_err(|_| NativeError::Invalid("invalid identity"))?;
-    // Required: an absent id means a store written before this format, which is
-    // refused rather than given a fresh identity (a repaired or later world
-    // must never be able to adopt one, Books R4-P3).
+    // Refuse a missing id rather than letting an old or damaged store adopt one
+    // (Books R4-P3).
     let store_uuid: [u8; 16] = db(header.get("store_uuid"))?
-        .ok_or(NativeError::Invalid("native store id missing"))?
+        .ok_or_else(missing_store_id)?
         .value()
         .try_into()
         .map_err(|_| NativeError::Invalid("invalid native store id"))?;

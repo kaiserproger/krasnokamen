@@ -455,6 +455,42 @@ fn missing_database_wrong_identity_and_imported_source_switch_fail_closed() {
     assert!(NativeStore::open(&path, [5; 32]).is_err());
 }
 
+#[test]
+fn missing_store_id_open_refuses_with_migration_guidance() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("state.redb");
+    let identity = [4; 32];
+    drop(NativeStore::create(&path, identity).unwrap());
+    let database = Database::open(&path).unwrap();
+    let transaction = database.begin_write().unwrap();
+    {
+        let mut header = transaction.open_table(HEADER).unwrap();
+        header.remove("store_uuid").unwrap();
+    }
+    transaction.commit().unwrap();
+    drop(database);
+
+    let errors = [
+        NativeStore::open(&path, identity).err().unwrap(),
+        NativeReadOnlyStore::open_with_cache(&path, identity, DB_CACHE_BYTES)
+            .err()
+            .unwrap(),
+        NativeReadOnlyStore::open_learning_identity(&path, DB_CACHE_BYTES)
+            .err()
+            .unwrap(),
+    ];
+    for error in errors {
+        assert!(matches!(error, NativeError::Invalid(_)));
+        let message = error.to_string();
+        assert!(message.contains("native store id missing"), "{message}");
+        assert!(message.contains("RC5 or older"), "{message}");
+        assert!(message.contains("old binary"), "{message}");
+        assert!(message.contains("world export-anvil"), "{message}");
+        assert!(message.contains("import the export into a fresh world"), "{message}");
+        assert!(message.contains("otherwise restore a matching backup"), "{message}");
+    }
+}
+
 /// A process forked while the store is open (a sibling's `Command::spawn` the
 /// scheduler has not yet run to exec) holds a copy of the database's open file
 /// description. Closing the store must still end its lease at once. The holder

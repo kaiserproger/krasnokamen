@@ -1,0 +1,12 @@
+[[bug]]
+id = "WORLD-RC5-NATIVE-UPGRADE-HINT-MISSING"
+title = "Opening an exact RC5 native world on current core refuses with `native store id missing` but does not name the required Anvil export/import migration route"
+area = "gameplay"
+severity = "minor"
+status = "open"
+source = "BattleWalVolume exact-release migration rehearsal 2026-12-04: official v1.0.0-rc.5 asset (tag 7edb728fd368fa94ed5a4ec178a7f35d5fdb49cb) created and cleanly checkpointed a disposable world. Current 18db direct native open refused in all three attempts with `invalid native record: native store id missing`; the diagnostic did not name conversion. The documented RC5 Anvil export followed by 18db import, open, clean stop and reopen passed 1/1 with daytime and advance_time preserved."
+repro = "command"
+regression = ["cargo:mc-world:native::tests::missing_store_id_open_refuses_with_migration_guidance"]
+failing_first = "reported"
+repro_check = "Evidence: receipts/BattleWalVolume/coverage/final/RESULT.json and rc5-upgrade-3/{result.json,rc5-stopped-manifest.json,export-receipt.json,import-receipt.json}. Direct native refusal is correct; this row covers only the missing actionable conversion diagnostic. Do not infer automatic native migration or battle/entity/chunk custody from the settings-only Anvil rehearsal."
+fix = "Preserve the invalid-record refusal and give conditional RC5 export/import guidance for a missing store id; unknown origins require a matching backup. Regression exercises writable and read-only native open paths with the id removed. Candidate: 1 passed; reverting only the fix produced 1 failed at the missing-guidance assertion. Receipts: .analysis/RC5MigrationHint/green.log and .analysis/RC5MigrationHint/red.log in the worker worktree."
