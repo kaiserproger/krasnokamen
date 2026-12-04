@@ -1,0 +1,59 @@
+{
+  "id": "WORLD-RC5-NATIVE-UPGRADE-HINT-MISSING",
+  "verdict": "promoted",
+  "fix_commit": "patch:ce32bc6b71f63a00e6c42ed750556523559b3ac3334542e8a733c3e964a48611",
+  "fix_commit_full": "patch:ce32bc6b71f63a00e6c42ed750556523559b3ac3334542e8a733c3e964a48611",
+  "promoted_at": "2026-12-04T19:29:45+00:00",
+  "tree_head": "9bb3264fd55a20f81583000e6670fb6e15a115dd",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "9c8f0c6ab739d55c3db2d852c298d07fafc506b4aa28f5ecd895986a7096ded4",
+  "control_tree_head": "9bb3264fd55a20f81583000e6670fb6e15a115dd",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "ce32bc6b71f63a00e6c42ed750556523559b3ac3334542e8a733c3e964a48611",
+  "reversed_files": [
+    "crates/mc-world/src/native.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-world:native::tests::missing_store_id_open_refuses_with_migration_guidance": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-world/src/native/tests.rs",
+        "line": 486,
+        "error": "panic",
+        "class": "assertion"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-world:native::tests::missing_store_id_open_refuses_with_migration_guidance": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": [
+      "mc-world"
+    ],
+    "tests": {
+      "baseline": 1304,
+      "after": 1304,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainColdNestedLease/.analysis/validation/20261204T192836-ledger-promote-zx4v44ah"
+}
