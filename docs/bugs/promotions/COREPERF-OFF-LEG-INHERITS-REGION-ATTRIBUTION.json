@@ -1,0 +1,58 @@
+{
+  "id": "COREPERF-OFF-LEG-INHERITS-REGION-ATTRIBUTION",
+  "verdict": "promoted",
+  "fix_commit": "b91f3c288274be0d92d8206fb3e52735ae023a04",
+  "fix_commit_full": "b91f3c288274be0d92d8206fb3e52735ae023a04",
+  "promoted_at": "2026-12-04T21:16:26+00:00",
+  "tree_head": "b91f3c288274be0d92d8206fb3e52735ae023a04",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "923994a006a697e4531864fdfc5fb659748712180201b3fac0c1c276d7fb5299",
+  "control_tree_head": "b91f3c288274be0d92d8206fb3e52735ae023a04",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": null,
+  "reversed_files": [
+    "tools/coreperf/profiles.py"
+  ],
+  "kept_test_files": [
+    "tools/coreperf/test_profiles.py"
+  ],
+  "negative_control": {
+    "python:tools.coreperf.test_profiles:ProfilesTests.test_control_server_disables_inherited_and_wrapper_region_attribution": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/coreperf/test_profiles.py",
+        "line": 852,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.coreperf.test_profiles:ProfilesTests.test_control_server_disables_inherited_and_wrapper_region_attribution": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19818,
+      "after": 19818,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83PerfRegionsControl/.analysis/validation/20261204T211323-ledger-promote-b_i0o9g1"
+}

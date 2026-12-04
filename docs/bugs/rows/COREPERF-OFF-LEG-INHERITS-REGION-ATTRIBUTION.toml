@@ -1,0 +1,13 @@
+[[bug]]
+id = "COREPERF-OFF-LEG-INHERITS-REGION-ATTRIBUTION"
+title = "The CorePerf region-off control can inherit an enabled region probe"
+area = "harness"
+repro = "script"
+severity = "minor"
+status = "fixed"
+source = "The pre-fix region-off wrapper left KRASNOKAMEN_COREPERF_REGIONS set in the launched child if the invoking environment or an outer env wrapper supplied it. A subprocess observed parent-setting and wrapper-setting on the supposedly off path (receipts/D83PerfRegionsControl/inherited-region-red.log). The receipt still described region attribution as off."
+regression = ["python:tools.coreperf.test_profiles:ProfilesTests.test_control_server_disables_inherited_and_wrapper_region_attribution"]
+fix_commit = "b91f3c288274be0d92d8206fb3e52735ae023a04"
+failing_first = "reported"
+repro_check = "The final exec boundary removes inherited and wrapper-supplied attribution only for the off arm, while the on arm delivers the exact requested regions file, including a path with spaces. Real subprocess assertions cover both modes and both environment sources. This is separate from quantifying the live attribution overhead."
+promotion = "docs/bugs/promotions/COREPERF-OFF-LEG-INHERITS-REGION-ATTRIBUTION.json"
