@@ -3,11 +3,15 @@
   "verdict": "promoted",
   "fix_commit": "patch:6d225aa51498dbf4aebf199d2b77e0fb5a5d78a121536afd85e394ebf835692a",
   "fix_commit_full": "patch:6d225aa51498dbf4aebf199d2b77e0fb5a5d78a121536afd85e394ebf835692a",
-  "promoted_at": "2026-11-24T00:55:17+00:00",
-  "tree_head": "de73cffa44db8a2e5907f43c1b7f060e048dffe9",
+  "promoted_at": "2026-12-05T00:01:12+00:00",
+  "tree_head": "f4998f77fd704d7c7385f1355cc5b3aac1376848",
   "tree_dirty": false,
   "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
   "control_tree": "head",
+  "control_tree_sha256": "34681bc2c154e7c0af6b963b8d5e6411f162fc89262168e524ae382eb1b7e351",
+  "control_tree_head": "f4998f77fd704d7c7385f1355cc5b3aac1376848",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
   "fix_patch_sha256": "6d225aa51498dbf4aebf199d2b77e0fb5a5d78a121536afd85e394ebf835692a",
   "reversed_files": [
     "crates/mc-worldgen/src/terrain/trees.rs"
@@ -16,11 +20,21 @@
   "negative_control": {
     "cargo:mc-worldgen:terrain::village_seed_tests::seed24_village_entrance_keeps_headroom_after_decoration": {
       "state": "red",
-      "detail": "FAIL"
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-worldgen/src/terrain/village_seed_tests.rs",
+        "line": 240,
+        "error": "panic",
+        "class": "assertion"
+      }
     },
     "harness:scene-shot:native-village-exit-foliage": {
-      "state": "unrunnable",
-      "detail": "release server: no registered pin-release server for this tree. Run `/run/media/kaiserroman/games/solaris-work/solaris/tools/dev/pin-release /run/media/kaiserroman/games/solaris-work/wt/ledger-control-candidate` for the tree under test; a negative control needs its own reverted-tree pin. No build fallback."
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-village-exit-foliage --client native --windowed exited 1; see /run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83DoorHeadroom/.analysis/validation/20261204T235935-ledger-promote-uf78hqe1/regressions-client-6.log",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83DoorHeadroom/.analysis/validation/20261204T235935-ledger-promote-uf78hqe1/client-artifacts/20261205T000051-native-village-exit-foliage-vh5a4qnk/result.json",
+      "assertion": {
+        "name": "door_headroom_upper_clear"
+      }
     }
   },
   "restored": {
@@ -30,15 +44,34 @@
     }
   },
   "client_receipt": {
-    "path": "/run/media/kaiserroman/games/solaris-work/wt/D123CivGates/.analysis/validation/20261124T002830-native-village-exit-foliage-pb628v_k/result.json",
-    "tree_head": "de73cffa44db8a2e5907f43c1b7f060e048dffe9",
+    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83DoorHeadroom/.analysis/validation/20261204T235524-native-village-exit-foliage-sxbuq_kh/result.json",
+    "tree_head": "f4998f77fd704d7c7385f1355cc5b3aac1376848",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "server_binary_sha256": "306e3aef50a056800c9eea8205c274ba406919d67f8dff7f27161ec2cda189b0",
+    "server_binary_sha256": "5fb155d818bbd601f25617d764be8189412db0d1f49a0ac3ed5df7481e5bc9c5",
     "covers": [
       "harness:scene-shot:native-village-exit-foliage"
     ],
     "profile": "scene-shot"
   },
-  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/D123CivGates/.analysis/validation/20261124T005442-ledger-promote-yo8p1xbb"
+  "test_guard": {
+    "packages": [
+      "mc-worldgen"
+    ],
+    "tests": {
+      "baseline": 960,
+      "after": 960,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83DoorHeadroom/.analysis/validation/20261204T235935-ledger-promote-uf78hqe1"
 }

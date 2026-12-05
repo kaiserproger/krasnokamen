@@ -4,9 +4,10 @@ title = "Seed-24 village resident is trapped by an oak leaf immediately outside 
 area = "gameplay"
 repro = "manual"
 severity = "major"
-status = "open"
+status = "fixed"
 source = "/run/media/kaiserroman/games/solaris-work/receipts/civ-stall2/route-conclusion.yaml"
 regression = ["cargo:mc-worldgen:terrain::village_seed_tests::seed24_village_entrance_keeps_headroom_after_decoration", "harness:scene-shot:native-village-exit-foliage"]
 fix_commit = "patch:6d225aa51498dbf4aebf199d2b77e0fb5a5d78a121536afd85e394ebf835692a"
 proving_assertions = { "harness:scene-shot:native-village-exit-foliage" = "door_headroom_upper_clear" }
-repro_check = "On seed 24, the doorway at (123,72,-276) has an oak stair immediately outside it. The worldgen-only reversal puts a solid block in its upper approach cell (124,73,-276); the candidate generates air there (receipts/HarnessAsserts/REPORT.md). An earlier all-patches-reversed client run read air and did not prove the fix. Run the scene on a fresh world frozen from server start so resident door cleanup and random ticks cannot erase the generated obstruction before the native client's own block read. The control must fail door_headroom_upper_clear and the candidate must pass it; neither frozen-scene result has been recorded yet."
+repro_check = "Fresh seed 24 worlds frozen from server start: the native client still sees the door and entrance stair on both builds. With only the two worldgen guards reversed it sees oak leaves at (124,73,-276) and fails door_headroom_upper_clear (vh5a4qnk). The unchanged scene sees air there and retains the adjacent trunk (sxbuq_kh, 8/8). The generator test fails at the same cell on reversal and passes on restore. The scene reads generated geometry before resident cleanup; it does not measure a resident walking to bed."
+promotion = "docs/bugs/promotions/CIVILIZATION-GENERATED-DOOR-TREE.json"
