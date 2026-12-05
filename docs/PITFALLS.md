@@ -65,6 +65,15 @@ produced, so it exercised nothing the courtship fix changed. An observation
 only counts for a fix if the pre-fix tree could not produce it. Check: the
 receipt names what the pre-fix tree did in the same situation.
 
+**One resident-route pass was treated as acceptance.** The seed-24
+doorway had three geometry passes, but the official same-resident sleep gate
+had only one comparable pass when it was promoted. Two repeats on the same
+pins opened the door and found clear headroom, yet the fixture resident slept
+in another house. Keep geometry and behavior verdicts separate. Check each
+variance leg against the same proving assertion and artifact identities before
+promotion; include every comparable failed leg, per
+[QA gate hygiene](QA_AGENT_PROTOCOL.md#gate-hygiene).
+
 **Controls that could not fail were counted as negative controls.** Three
 battle promotions (2026-11-24) were rejected because their counters incremented
 only on the reverted side or their assertions were constant on every tree; a
