@@ -6,6 +6,10 @@ repro = "client"
 severity = "major"
 status = "open"
 source = "Stock 26.1.2 java-matrix 20261204T214310-java-matrix-ybc9bqoe, bl:session.rejoin_restore_state/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0. The client group authenticated through the real plugin. The cell stopped at MissingCapability: observe:leave_snapshot before mutation with no gameplay checks executed (profile result SHA-256 3774fd895630150d9110eacc0ad449f33548915e6fe0ea7be02c604a914665d2)."
-regression = []
+regression = ["harness:java-matrix:bl:session.rejoin_restore_state/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0"]
 failing_first = "reported"
-repro_check = "The domain adapter gates on disconnect_snapshot, which JavaMatrixClient does not implement. Require the exact leave-time state across the same session boundary, then compare it with the rejoined player's fields and received inventory. A pre-disconnect sample or boot/auth pass does not prove this oracle."
+repro_check = [
+  "The original adapter gates on disconnect_snapshot, which JavaMatrixClient did not implement. A pre-disconnect sample or boot/auth pass does not prove leave-time state.",
+  "On clean 1c0bba0fcd6d, exact registered pin 32715cb08d01, 87jghbvs observed one authenticated stock 26.1.2 client, WAL leave at tick 1788 with entity removal and restore at tick 1800 with a new entity for the same UUID. All ten fields matched and the client received seven diamonds: 11/11. See receipts/D83JavaMatrixLedger/registered-ref/verified-receipt.json.",
+  "The original MissingCapability refusal did not execute the domain oracle. It is not a failing graphical assertion under the ledger rules; this positive receipt alone does not promote the row.",
+]
