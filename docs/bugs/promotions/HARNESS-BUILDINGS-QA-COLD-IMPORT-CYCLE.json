@@ -1,0 +1,53 @@
+{
+  "id": "HARNESS-BUILDINGS-QA-COLD-IMPORT-CYCLE",
+  "verdict": "promoted",
+  "fix_commit": "5c9808a190ac217594054a2d500bc6d3428251a3",
+  "fix_commit_full": "5c9808a190ac217594054a2d500bc6d3428251a3",
+  "promoted_at": "2026-12-05T00:45:42+00:00",
+  "tree_head": "1d4851a5d66dab943198041b20c462f2d5838810",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "70de6a1d8a4a6f61dc5b60e2c1bb1016c7f327507b5c8e7ceca881baf5096bef",
+  "control_tree_head": "1d4851a5d66dab943198041b20c462f2d5838810",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": null,
+  "reversed_files": [
+    "tools/harness/backends/buildings_qa.py"
+  ],
+  "kept_test_files": [
+    "tools/harness/test_settlement_map_qa.py"
+  ],
+  "negative_control": {
+    "python:tools.harness.test_settlement_map_qa:ColdVergeReadTests.test_verge_reads_wall_block_in_a_fresh_harness_process": {
+      "state": "red",
+      "detail": "test assertion failed"
+    }
+  },
+  "restored": {
+    "python:tools.harness.test_settlement_map_qa:ColdVergeReadTests.test_verge_reads_wall_block_in_a_fresh_harness_process": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19818,
+      "after": 19818,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83BuildingsColdImport/.analysis/validation/20261205T004141-ledger-promote-9gis1lkd"
+}
