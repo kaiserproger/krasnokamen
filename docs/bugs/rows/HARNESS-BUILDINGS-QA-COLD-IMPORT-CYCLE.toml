@@ -1,0 +1,12 @@
+[[bug]]
+id = "HARNESS-BUILDINGS-QA-COLD-IMPORT-CYCLE"
+title = "A cold settlement map verge run stops before setup while importing the block probe"
+area = "harness"
+repro = "script"
+severity = "major"
+status = "open"
+source = "Native settlement-map-qa --scenario verge 20261205T003115-settlement-map-qa-j0o1b1py reached Play, then failed before a fixture command with an ImportError: buildings_qa eagerly imported its geometry module, which asked the not-yet-initialized buildings_qa_probe for _state_base. The script, not the client or server, crashed; verge_connected was null."
+regression = ["python:tools.harness.test_settlement_map_qa:ColdVergeReadTests.test_verge_reads_wall_block_in_a_fresh_harness_process"]
+failing_first = "reported"
+fix_commit = "5c9808a190ac217594054a2d500bc6d3428251a3"
+repro_check = "The published pre-image fails in a new interpreter; the restored fresh process reads the intended wall block, and 111 focused Buildings, map, perimeter and lifecycle tests pass. The same native command on the restored harness (20261205T003654-settlement-map-qa-5e_8tg7r) sees all nine wall blocks retained, an active Mine at 131 200 8 and two new foundation columns. See receipts/D83BuildingsColdImport. This unblocks the live test; it is not the production verge reversal."

@@ -1,6 +1,6 @@
 # CIVILIZATION-STREET-VERGE — the recorded control (narrowed), row still open
 
-Row fix identity `patch:55ef8747f4ea750339d9214de19f019521d57d94bca47c8a173af0dfa5e86009`
+Row fix identity `patch:5312ac4e8ca387b3caaf2fb2d6794615043dc40994edd57ea1dbda74fa34c959`
 (`promotions/CIVILIZATION-STREET-VERGE.patch`). One patch only: the earlier full-slice patch
 was deleted (it removed `Network::street_index`, which a later commit's call site still uses, so
 it could never build a control at HEAD); this narrowed reversal is the one the row keeps.
@@ -8,9 +8,10 @@ it could never build a control at HEAD); this narrowed reversal is the one the r
 ## Why the narrowed hunk is the whole control
 
 One hunk: the walk's expansion filter at `layout.rs` goes back to
-`Cell::Road | Cell::Plaza`, i.e. roads and the plaza again without walkable verges. Its only
-a/-side text is `Cell::Road | Cell::Plaza` (identical to the real pre-fix blob from
-`898af4725`); its only post-image line is the same with `| Cell::Verge`.
+`Cell::Road | Cell::Plaza`, i.e. roads and the plaza again without walkable verges.
+The a/-side is the whole `!matches!` line from `898af4725^1` (`0952e74645`),
+including its original formatting; the formatter-expanded add side is the current
+walk with `| Cell::Verge`.
 
 - `street_index` and the caller at layout.rs:951 — **(c) later commit's use**: the guard body at
   HEAD (`matches!(cell(...), Cell::Road | Cell::Plaza).then(|| self.index.get(...))`) and the
@@ -22,8 +23,8 @@ a/-side text is `Cell::Road | Cell::Plaza` (identical to the real pre-fix blob f
 
 ## Reverse-apply evidence
 
-`git apply -R --check docs/bugs/promotions/CIVILIZATION-STREET-VERGE.patch` on the committed
-tree succeeds, and the reversed tree builds (`pins/a8667a74ae84-c6c9232c-server-…`).
+The older token-only form of the same reversal applied and built on its
+committed tree (`pins/a8667a74ae84-c6c9232c-server-…`).
 
 ## Result: a real reversed-tree run exists and it is GREEN (2026-11-24)
 
@@ -47,7 +48,7 @@ reproduce the Cargo fixture's `street_plateau`: the registered Cargo check leave
 requested workshop footprint open and cuts off the next road crossing at its loaded edge.
 The old candidate and control are historical observations, not proof for the corrected scene.
 
-## Corrected live fixture — red/green not yet recorded
+## Corrected live fixture
 
 `settlement-map-qa --scenario verge` now leaves only the Mine footprint at bell-relative
 `x = 3..13, z = 8..18` and puts the three-wide, three-high road wall at `z = 5`. The
@@ -63,3 +64,9 @@ origin and new Mine foundation blocks there (`verge_lot_worked`). The gate reads
 nine wall blocks in both arms and requires each to remain stone (`verge_obstacle_stands`).
 The `verge_connected` verdict requires all three assertions. A setup failure is not a red
 control. Keep the row open until `ledger promote` has real red/green receipts.
+
+On the current fixed server, `20261205T003115-settlement-map-qa-j0o1b1py` could
+not start fixture setup due to a Buildings QA import cycle. With that separate
+harness fix, `20261205T003654-settlement-map-qa-5e_8tg7r` shows Mine `131 200 8`,
+two new foundation columns and nine intact stone blocks. Neither is the
+production negative control.
