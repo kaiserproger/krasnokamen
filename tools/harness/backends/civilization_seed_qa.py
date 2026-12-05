@@ -1575,7 +1575,7 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
     blueprints = {b["id"]: b for b in village._authored_blueprints()}
     projects: list[dict[str, Any]] = []
     detail["milestones"] = {}
-    verdicts = detail.setdefault("verdicts", {**dict.fromkeys(STAGES, False), "all": False})
+    verdicts = detail.setdefault("verdicts", {})
     # Not part of the four accepted milestones (`all`): this one records that
     # adoption itself produced certified Houses, which the four never see because
     # they all require a resident-built or resident-made thing.
@@ -1592,6 +1592,7 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
     unchanged_since = 0
     seen_furnaces: set[tuple[int, int, int]] = set()
     iron_captured: set[tuple[int, int, int]] = set()
+    unread_iron_recipes: set[tuple[int, int, int]] = set()
     advanced = 0
     observer_diagnostic = {"armed": False, "detail": detail, "server_log": server_log}
 
@@ -1640,6 +1641,10 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
                     server, server_log, pos, min(15.0, probe.remaining()))
             except Exception as exc:
                 furnace["recipes_error"] = str(exc)
+                if pos not in baseline_furnaces:
+                    unread_iron_recipes.add(pos)
+            else:
+                unread_iron_recipes.discard(pos)
             if pos not in seen_furnaces:
                 probe.call("minecraft_close_screen", {})
                 player = probe.observe()["player"]
@@ -1748,25 +1753,33 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
                                                   server, f"tp {village.USERNAME} {x:.2f} {y:.2f} {z:.2f}")),
                 }
         candidate = acceptance_verdict({name: name in detail["milestones"] for name in STAGES}, stalled=False)
-        verdicts.update(candidate)
-        verdicts["births"] = verdicts["all"] = False
+        # An incomplete scan or lost client does not observe a missing milestone.
+        # Publish only observed successes until this run reaches a terminal bound.
+        verdicts.update((name, True) for name in STAGES if name != "births" and candidate[name])
         signature = stall_signature(status)
         if signature != previous:
             previous = signature
             unchanged_since = advanced
-        elif advanced - unchanged_since >= STALL_TICKS:
-            verdicts["all"] = False
-            detail["stop"] = {"reason": "unchanged project status and buildings over a full day", "since_sprint_tick": unchanged_since, "at_sprint_tick": advanced}
-            raise RuntimeError("sustained unchanged project status and buildings for one full game day")
-        if candidate["all"] and advanced < MAX_TICKS:
-            detail["stop"] = {"reason": "client milestones reached; checkpoint verification pending", "at_sprint_tick": advanced}
-            return
-        if advanced >= MAX_TICKS:
-            verdicts["all"] = False
+        stalled = advanced - unchanged_since >= STALL_TICKS
+        if stalled or advanced >= MAX_TICKS:
             missing = [name for name in STAGES if not candidate[name]]
+            # Empty Items cannot rule out iron that a resident already collected.
+            if unread_iron_recipes and "iron_smelted" in missing:
+                missing.remove("iron_smelted")
+                detail["unobserved_iron_recipe_positions"] = sorted(unread_iron_recipes)
+            verdicts.update(dict.fromkeys(missing, False))
+            verdicts["all"] = False
+            if stalled:
+                detail["stop"] = {"reason": "unchanged project status and buildings over a full day", "since_sprint_tick": unchanged_since, "at_sprint_tick": advanced}
+                raise RuntimeError("sustained unchanged project status and buildings for one full game day")
             detail["stop"] = {"reason": "bounded observation limit", "at_sprint_tick": advanced, "missing": missing}
             diagnostic = f"; {birth_diagnostic(detail, server_log)}" if "births" in missing else ""
+            if "unobserved_iron_recipe_positions" in detail:
+                diagnostic += "; iron_smelted unobserved: furnace recipe reads refused"
             raise RuntimeError(f"bounded observation limit reached; missing milestones: {', '.join(missing) or 'none (reached too late)'}{diagnostic}")
+        if candidate["all"]:
+            detail["stop"] = {"reason": "client milestones reached; checkpoint verification pending", "at_sprint_tick": advanced}
+            return
         row["sprint_completions"] = []
         interval = 300 if advanced < 3000 else SPRINT_TICKS
         for _ in range(interval // 300):

@@ -861,7 +861,6 @@ def run(ctx: ProfileContext, *, owner_order: bool = False, civilization: bool = 
             return {"scenario": civilization_seed_qa.merge_seed_parts(blocks, seeds)}
         ctx.client_evidence["verdicts"] = {}
         if focused is None:
-            ctx.client_evidence["verdicts"] = {**dict.fromkeys(civilization_seed_qa.STAGES, False), "all": False}
             ctx.client_evidence["verdict_limitations"] = {"births": civilization_seed_qa.BIRTHS_LIMITATION}
             ctx.client_evidence["birth_verdict"] = {"status": "unverified", "reason": civilization_seed_qa.BIRTHS_LIMITATION}
         elif focused == civilization_seed_qa.STORAGE_WORKSITE_REPLAY:

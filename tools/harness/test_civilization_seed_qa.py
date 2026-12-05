@@ -425,7 +425,8 @@ class CivilizationEvidenceTests(unittest.TestCase):
 
     def observe(self, sprint, error="completion event awaited", workstations=(),
                 read_container=None, wait=None, planner=None, *, server_log="server.log",
-                census=None, building_scan=None, console=None, member_counts=None, game_time=None):
+                census=None, building_scan=None, console=None, member_counts=None, game_time=None,
+                workstation_scan=None):
         """Drive scenario() through its snapshots until the expected error."""
         player = {"player": {"x": 1.0, "y": 70.0, "z": 1.0}}
         with patch("tools.harness.backends.probe_steps.time.monotonic", return_value=100.0):
@@ -465,7 +466,7 @@ class CivilizationEvidenceTests(unittest.TestCase):
              patch.object(qa, "gated_census", side_effect=census or (
                  lambda _: {"entities": [], "truncated": False})), \
              patch.object(qa, "building_blocks", side_effect=building_scan or (lambda *_: [])), \
-             patch.object(qa, "workstation_blocks", side_effect=lambda *_: next(stations, [])), \
+             patch.object(qa, "workstation_blocks", side_effect=workstation_scan or (lambda *_: next(stations, []))), \
              patch.object(qa, "baseline_server_tick", return_value=120), \
              patch.object(qa.item_merge, "_sprint", side_effect=sprint):
             with self.assertRaisesRegex(RuntimeError, error):
@@ -642,6 +643,8 @@ class CivilizationEvidenceTests(unittest.TestCase):
         detail = self.observe(lambda *_: "", "one full game day", planner=planner)
         self.assertEqual(detail["stop"]["since_sprint_tick"], 0)
         self.assertEqual(detail["stop"]["at_sprint_tick"], qa.STALL_TICKS)
+        self.assertIs(detail["verdicts"].get("new_house"), False)
+        self.assertIs(detail["verdicts"].get("iron_smelted"), False)
 
     def test_waiting_projects_count_as_progress_without_an_active_project(self):
         dirt = iter(range(1000))
@@ -711,6 +714,45 @@ class CivilizationEvidenceTests(unittest.TestCase):
             raise RuntimeError("completion event awaited")
 
         self.observe(sprint)
+
+    def test_unloaded_observer_chunk_does_not_report_missing_milestones(self):
+        # 46gack6b stopped on observer coverage, not on iron or house supply.
+        def scan(_probe, _buildings, _server, diagnostic=None):
+            if diagnostic and diagnostic["armed"]:
+                raise RuntimeError("client chunk is not loaded")
+            return []
+
+        detail = self.observe(lambda *_: "", "client chunk is not loaded", building_scan=scan)
+        self.assertEqual(len(detail["snapshots"]), 1)
+        self.assertEqual((set(qa.STAGES) | {"all"}).intersection(detail["verdicts"]), set())
+
+    def test_terminal_missing_iron_requires_observed_recipe_counters(self):
+        pos = (134, 78, -217)
+        furnace = dict(zip(("x", "y", "z"), pos, strict=True), block_id="minecraft:furnace")
+        refused = RuntimeError("recipe read refused: position is not loaded")
+        cases = (
+            ("empty", False, [{}], False),
+            ("both_refused", True, [refused], None),
+            ("empty_output_only", False, [refused], None),
+            ("recovered", True, [refused, {}], False),
+            ("observed_smelting", True, [{qa.village.IRON_SMELT_RECIPE: 1}, refused], True),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "server.log"
+            log.write_text("")
+            for name, items_refused, replies, expected in cases:
+                with self.subTest(name=name):
+                    scans = iter([[], *([furnace.copy()] for _ in replies)])
+                    items = Mock(side_effect=RuntimeError("container read refused")) if items_refused else Mock(return_value={})
+                    with patch.object(qa, "MAX_TICKS", 300 * (len(replies) - 1)), \
+                         patch.object(qa.village, "read_recipes", side_effect=replies):
+                        detail = self.observe(
+                            lambda *_: "", "bounded observation limit", read_container=items,
+                            server_log=log, workstation_scan=lambda *_: next(scans))
+                    self.assertIs(detail["verdicts"].get("iron_smelted"), expected)
+                    self.assertEqual("iron_smelted" in detail["stop"]["missing"], expected is False)
+                    if expected is None:
+                        self.assertEqual(detail["unobserved_iron_recipe_positions"], [pos])
 
     def test_furnace_output_collected_before_the_menu_does_not_abort_the_run(self):
         # Seed-24 run o31rlnkb: the console read saw one ingot, a resident took

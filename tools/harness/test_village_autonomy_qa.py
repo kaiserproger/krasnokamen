@@ -43,6 +43,20 @@ def status_view(*texts: str) -> dict:
 
 
 class VillageAutonomyQaTests(unittest.TestCase):
+    def test_rejected_civilization_launch_does_not_fail_unobserved_milestones(self) -> None:
+        from . import ledger
+
+        ctx = SimpleNamespace(parts=1, extra_args=[], client="native", windowed=False,
+                              platform=None, client_evidence={})
+        with (patch.dict(qa.os.environ, {"VILLAGE_AUTONOMY_SEED": "24"}),
+              self.assertRaisesRegex(ValueError, "requires --windowed")):
+            qa.run(ctx, civilization=True)
+        receipt = {"profile": "civilization-seed-qa", "status": "failed",
+                   "details": ctx.client_evidence}
+        refs = [f"harness:civilization-seed-qa:{name}"
+                for name in ("iron_smelted", "new_house", "all")]
+        self.assertEqual(ledger._client_ref_states(receipt, refs), dict.fromkeys(refs))
+
     def test_walk_uses_path_planner_for_the_final_loaded_leg(self) -> None:
         probe = Mock()
         initial = {"player": {"x": 128.5, "y": 70.0, "z": 0.5}}
