@@ -21,4 +21,6 @@ failing_first = "reported"
 repro_check = [
   "Reversing only the 14-line delivery-policy hunk restores the erroneous close. The real-writer dimension reset ref remains a preservation check: it fences queued old-world explosions on both trees.",
   "The graphical scene prewarms a real Nether portal pair and arms TNT to detonate when the Survival portal timer finishes. The old close is identified by its server delivery-policy cause, not a generic timeout or lack of Play during loading.",
+  "On server pin 8c69753b0fef (SHA-256 32715cb08d011da755e24b99de869b9071db167bb4a66848a94e96168809ac62), rk9e6yzi passed 17/17: the same player reached Play in the Overworld after taking 2 damage and could chat. The exact inverse in umfy58vw closed the connection with dimension-switch-explosion-knockback. The writer fence held on both builds. See receipts/D83PortalKnockbackPublish/canonical.sha256.",
+  "The row remains open pending an independent post-fix breaker report on the corrected candidate under QA_AGENT_PROTOCOL.md. S3FixBreaker F2 is the original defect report, not post-fix acceptance.",
 ]

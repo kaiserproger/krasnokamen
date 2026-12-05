@@ -112,6 +112,14 @@ Krasnokamen looked a tick slow (TNT fuse 89 against 90). An oracle's step count 
 measured, not assumed. Check: the vanilla driver compares `time query gametime`
 before and after every phase.
 
+**One simulated tick did not put two events in one publication.**
+The Nether-return scene (2026-12-05) reported a one-tick game-time advance
+and passed on both server binaries: TNT hurt the traveler first, then portal
+contact kept advancing during the frozen outer ticks. Align the fuse with the
+portal contact window rather than assuming the step count fences both systems.
+Check: reversing the delivery-policy hunk must produce the original close
+reason, and the restored client must reach Play in the destination.
+
 **The tests were green and the feature was broken.** The tests of a new config
 key (D52, 2026-11-19) only parsed the key and never saw the value reach the
 server; thirteen tests asserted a constant against its own literal

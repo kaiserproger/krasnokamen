@@ -1,0 +1,11 @@
+[[bug]]
+id = "NETHER-RETURN-IGNORES-SURVIVAL-PORTAL-DELAY"
+title = "A Nether return does not honor the configured Survival portal delay"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "The native portal scene accepted players_nether_portal_default_delay=0 in the Nether but the player remained in the Nether after ignition and a one-step TNT hit. Overworld loading began another 79 and 83 native client ticks later on two server pins. See D83PortalKnockbackWitness/first-control-separation.json (SHA-256 49e7bfeb54e736b50a6c5c58f2bff809e49130189a28ebc68458b1c958f7de53), z_1d2no6 and 3i2r24js. These are client-observed intervals, not exact server contact counts."
+repro = "client"
+regression = []
+failing_first = "reported"
+repro_check = "The coordinator moves the global gamerules back to the root in dimensions_tick::run_tick before portals_travel::finish, which reads the delay from the source dimension's local rule map. Compare zero and stock Survival delays on equal prewarmed portals with no blast; observe arrival and count server contact ticks on each arm. The stock-delay TNT scene is a separate disconnect regression, not a fix for this gamerule."
