@@ -4,7 +4,7 @@ title = "Foliage obstructs a village doorway and prevents residents reaching fre
 area = "gameplay"
 repro = "client"
 severity = "major"
-status = "open"
+status = "fixed"
 source = "Seed-24 native checkpoint 125406: oak leaves at (124,73,-276) obstruct the approach to the open house door at (123,72,-276). Removing only that leaf makes four original resident49 bed searches reach the free bed; original identities and the protected world remain unchanged. A later production generation-stage probe locates the obstruction in terrain-decoration foliage after the generated door and step. The Civ worktree candidate reserves doorway headroom through the existing village plans and clips interfering tree placement; three fresh native geometry runs preserve the door, stair and adjacent trunk with clear headroom. This is not completed resident movement, birth or full fresh civilization acceptance, which remains 0/3."
 regression = ["cargo:mc-worldgen:terrain::village_seed_tests::seed100_village_doors_open_onto_walkable_interiors", "cargo:mc-worldgen:terrain::village_seed_tests::seed24_village_entrance_keeps_headroom_after_decoration", "harness:scene-shot:native-village-exit-foliage", "harness:scene-shot:native-village-doorway-bed"]
 proving_refs = ["cargo:mc-worldgen:terrain::village_seed_tests::seed24_village_entrance_keeps_headroom_after_decoration", "harness:scene-shot:native-village-exit-foliage", "harness:scene-shot:native-village-doorway-bed"]
@@ -15,3 +15,4 @@ repro_check = [
   "The exact foliage-only reversal preserves the door and stair but puts oak leaves at 124 73 -276 (native vh5a4qnk, generator assertion village_seed_tests.rs:240); fixed sxbuq_kh receives air at the same cell. See CIVILIZATION-GENERATED-DOOR-TREE for the geometry promotion.",
   "The separate native route scene leaves the house, stairs and beds intact. The player opens the original door in both arms; one adult starts on the original path. Reversed dewcgzxg still sees oak leaves after 601 game ticks and sees no adult sleeping in the target house. Fixed 3mhoq6ag sees the same UUID go from 126.5 70.9375 -275.5 to sleeping in the original bed at 114 72 -278. This isolates access through the affected doorway; it does not prove village population growth or house certification.",
 ]
+promotion = "docs/bugs/promotions/VILLAGER-HOUSE-EXIT-FOLIAGE.json"
