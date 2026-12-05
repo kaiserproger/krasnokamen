@@ -1,0 +1,13 @@
+[[bug]]
+id = "HARNESS-JAVA-MATRIX-IGNORES-CAPABILITY-VERDICT"
+title = "A capability-only Java matrix reports an aggregate pass despite failed client profiles"
+area = "harness"
+severity = "major"
+status = "fixed"
+source = "PureTargetFabric/integrated-graphical/java-matrix-result.json, SHA-256 ac38aae7d78536175894e7b8e923ee10b2b2cdc14f055c6ca068e13f210ebd34: both pure target profiles fail at server stop, but details.verdict is pass with zero selected matrix cells. The individual capability flag is covered separately by HARNESS-JAVA-CAPABILITY-PASSED-AFTER-STOP-FAIL."
+repro = "script"
+regression = ["python:tools.harness.test_java_clients:JavaClientsTests.test_pure_capability_verdict_reports_failed_teardown_and_blocked_start"]
+failing_first = "reported"
+fix_commit = "ea60ac2417ab7af7902f02015b5f409c6ce6c692"
+repro_check = "Run a pure-target Java matrix selection with zero cells and observe its retained summary. A stop failure after Play reports changes, a missing publisher mod reports blocked, and a clean capability run reports pass. The exit diagnostic counts capability outcomes independently of cells. This does not change server shutdown limits or exercise the mod-specific behavior."
+promotion = "docs/bugs/promotions/HARNESS-JAVA-MATRIX-IGNORES-CAPABILITY-VERDICT.json"

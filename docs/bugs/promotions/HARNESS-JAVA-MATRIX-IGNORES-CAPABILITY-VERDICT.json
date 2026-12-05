@@ -1,0 +1,58 @@
+{
+  "id": "HARNESS-JAVA-MATRIX-IGNORES-CAPABILITY-VERDICT",
+  "verdict": "promoted",
+  "fix_commit": "ea60ac2417ab7af7902f02015b5f409c6ce6c692",
+  "fix_commit_full": "ea60ac2417ab7af7902f02015b5f409c6ce6c692",
+  "promoted_at": "2026-12-05T04:45:54+00:00",
+  "tree_head": "ea60ac2417ab7af7902f02015b5f409c6ce6c692",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "bcaf2476ae1b9afa2c3286f975eb93f68fc62027bf75aaefe52ae79b991b4f75",
+  "control_tree_head": "ea60ac2417ab7af7902f02015b5f409c6ce6c692",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": null,
+  "reversed_files": [
+    "tools/harness/backends/java_matrix.py"
+  ],
+  "kept_test_files": [
+    "tools/harness/test_java_clients.py"
+  ],
+  "negative_control": {
+    "python:tools.harness.test_java_clients:JavaClientsTests.test_pure_capability_verdict_reports_failed_teardown_and_blocked_start": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_java_clients.py",
+        "line": 308,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.harness.test_java_clients:JavaClientsTests.test_pure_capability_verdict_reports_failed_teardown_and_blocked_start": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19818,
+      "after": 19818,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83JavaCapabilitySummary/.analysis/validation/20261205T044104-ledger-promote-vahm0r71"
+}
