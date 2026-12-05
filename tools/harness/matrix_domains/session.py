@@ -71,27 +71,53 @@ def unsupported(capability: str) -> Adapter:
     return Adapter(refusal, refusal, refusal)
 
 
-_REJOIN_FIELDS = ('Inventory', 'Health', 'foodLevel', 'XpLevel', 'XpTotal',
-                  'XpP', 'active_effects', 'playerGameType', 'Pos', 'Rotation')
+_REJOIN_FIELDS = {'Inventory': 'inventory', 'Health': 'health', 'foodLevel': 'food',
+                  'XpLevel': 'experience_level', 'XpTotal': 'experience_total',
+                  'XpP': 'experience_progress', 'active_effects': 'active_effects',
+                  'playerGameType': 'game_mode', 'Pos': 'pos'}
+
+
+def _rejoin_identity(actor) -> tuple[str, int]:
+    snapshot = actor.snapshot()
+    if snapshot.get('in_play') is not True:
+        raise MissingCapability('observe:rejoin_play_identity')
+    return required(snapshot, 'uuid'), required(snapshot, 'entity_id')
+
+
+def _rejoin_image(ctx: MatrixContext, label: str, publication: dict, entity_id: int) -> dict:
+    row = publication['player']
+    image = {field: row[key] for field, key in _REJOIN_FIELDS.items()}
+    image['Rotation'] = [row['yaw'], row['pitch']]
+    evidence = {'batch': publication['batch'], 'tick': row['tick'], 'uuid': row['uuid'],
+                'dimension': row['dimension'], 'entity_id': entity_id, 'fields': image}
+    (ctx.artifact_dir / f'rejoin-{label}.json').write_text(json.dumps(evidence, indent=2) + '\n')
+    return image
 
 
 def _rejoin_setup(ctx: MatrixContext) -> None:
     actor = ctx.clients[0]
-    # Query support before modifying the fixture. Baseline is not an oracle.
-    player_data(ctx, _REJOIN_FIELDS)
-    require_method(actor, 'disconnect_snapshot', 'observe:leave_snapshot')
+    # Require the witness before mutating the fixture; a previous online image cannot replace a leave.
+    require_method(ctx.server, 'wait_for_player_publication', 'observe:leave_snapshot')
+    _rejoin_identity(actor)
+    ctx.server.ensure_loaded(((160, 79, 158), (800, 89, 162)))
+    for fill in ('fill 160 79 158 800 79 162 minecraft:stone',
+                 'fill 160 80 158 800 84 162 minecraft:air',
+                 'fill 160 85 158 162 89 162 minecraft:air'):
+        result = command(ctx, fill)
+        if not re.search(r'(?m)^(?:(?:Changed|Successfully filled) [1-9]\d* block\(s\)|'
+                         r'No blocks were changed)$', result):
+            raise AssertionError(f'rejoin fixture {fill} refused: {result}')
     command(ctx, f'clear {actor.name}')
     command(ctx, f'give {actor.name} minecraft:diamond 7')
     command(ctx, f'experience set {actor.name} 5 levels')
     command(ctx, f'effect give {actor.name} minecraft:speed infinite 0')
     command(ctx, 'gamerule naturalRegeneration false')
-    command(ctx, 'fill 160 79 158 800 79 162 minecraft:stone')
-    command(ctx, 'fill 160 80 158 800 84 162 minecraft:air')
-    command(ctx, 'fill 160 85 158 162 89 162 minecraft:air')
     command(ctx, f'spawnpoint {actor.name} 161 80 160')
-    actor.teleport_to(161.5, 88, 160.5)
-    ctx.wait_until(lambda: required(actor.snapshot(), 'health') < 20,
-                   description='received non-default health after actual fall')
+    # The release point is transient once gravity runs; the received landing proves the teleport.
+    command(ctx, f'tp {actor.name} 161.5 88 160.5')
+    ctx.wait_until(lambda: required(snap := actor.snapshot(), 'position') == [161.5, 80, 160.5]
+                   and required(snap, 'health') < 20,
+                   description='received non-default health after landing on the sprint floor')
     actor.look_at(800, 81.62, 160.5)
     # Shared physics input must really simulate the run; protocol currently
     # raises client:move_physics rather than teleporting or inventing hunger.
@@ -99,28 +125,36 @@ def _rejoin_setup(ctx: MatrixContext) -> None:
     ctx.wait_until(lambda: required(actor.snapshot(), 'food') < 20,
                    description='received hunger depletion from real sprinting',
                    timeout_seconds=90)
-    ctx.state['before'] = player_data(ctx, _REJOIN_FIELDS)
 
 
 def _rejoin_act(ctx: MatrixContext) -> None:
     actor = ctx.clients[0]
-    capture = require_method(actor, 'disconnect_snapshot', 'observe:leave_snapshot')
-    ctx.state['leave'] = capture(fields=_REJOIN_FIELDS)
+    capture = require_method(ctx.server, 'wait_for_player_publication', 'observe:leave_snapshot')
+    uuid_before, old_id = _rejoin_identity(actor)
+    dimension = 'minecraft:' + ctx.factors['dimension']
+    fence = ctx.server.dashboard_stats()['simulation_tick']
+    actor.disconnect()
+    leave = capture(uuid_before, dimension, after_tick=fence, removed_id=old_id)
+    ctx.state['leave'] = _rejoin_image(ctx, 'leave', leave, old_id)
     actor.reconnect()
+    uuid_after, new_id = _rejoin_identity(actor)
+    if uuid_after != uuid_before or new_id == old_id:
+        raise AssertionError(f'rejoin expected new Play entity for {uuid_before}/{old_id}, '
+                             f'got {uuid_after}/{new_id}')
+    restored = capture(uuid_before, dimension, after_tick=leave['player']['tick'])
+    ctx.state['after'] = _rejoin_image(ctx, 'restore', restored, new_id)
     ctx.boundary()
-    ctx.state['after'] = player_data(ctx, _REJOIN_FIELDS)
     ctx.state['rejoin_diamonds'] = inventory_count(
-        ctx.wait_until(lambda: actor.snapshot() if 'inventory' in actor.snapshot() else None,
+        ctx.wait_until(lambda: snap if (snap := actor.snapshot()).get('inventory') is not None else None,
                        description='received restored inventory'), 'minecraft:diamond')
 
 
 def _rejoin_oracle(ctx: MatrixContext) -> list[Check]:
     before = ctx.state['leave']
     after = ctx.state['after']
-    if not isinstance(before, dict) or any(field not in before for field in _REJOIN_FIELDS):
-        raise MissingCapability('observe:leave_snapshot')
     checks = [Check('rejoin.' + field, after[field] == before[field],
-                    {'before': before[field], 'after': after[field]}) for field in _REJOIN_FIELDS]
+                    {'before': before[field], 'after': after[field]})
+              for field in (*_REJOIN_FIELDS, 'Rotation')]
     checks.append(Check('rejoin.diamond_custody', ctx.state['rejoin_diamonds'] == 7,
                         ctx.state['rejoin_diamonds']))
     return checks

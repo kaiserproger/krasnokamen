@@ -552,6 +552,45 @@ seed = {self.seed}
             journal / '.transfer-publication', limit, ready, process=self._process,
         )
 
+    def wait_for_player_publication(
+        self, player_uuid: str, dimension: str, *, after_tick: int, removed_id: int | None = None,
+    ) -> dict[str, Any]:
+        """First authenticated image after the fence; a leave also needs its same-tick removal."""
+        journal = self.world_dir / 'journal'
+        seen: set[Path] = set()
+
+        def ready():
+            for path in sorted(journal.glob('batch-*.bin')):
+                span = wal_frame.span(path.name)
+                if span is None or span[1] <= after_tick or path in seen:
+                    continue
+                frame = wal_frame.read(path)
+                entries = frame.entries()
+                seen.add(path)
+                if dimension != 'minecraft:overworld':
+                    entries = [child for entry in entries if 'Dimension' in entry
+                               and entry['Dimension']['dimension'] == dimension
+                               for child in entry['Dimension']['entries']]
+                removals = None if removed_id is None else {
+                    row['tick'] for entry in entries if (row := entry.get('RemoveEntity'))
+                    and row['id'] == removed_id}
+                for entry in entries:
+                    row = entry.get('Player')
+                    if (row and row['uuid'] == player_uuid and row['dimension'] == dimension
+                            and frame.lo <= row['tick'] <= frame.hi and row['tick'] > after_tick
+                            and (removals is None or row['tick'] in removals)):
+                        return True, {'batch': path.name, 'player': row}
+            return False, None
+
+        try:
+            return runtime.wait_for_path_condition(
+                journal / '.player-publication', self.command_timeout_seconds, ready, process=self._process,
+            )
+        except TimeoutError as error:
+            boundary = f'leave of entity {removed_id}' if removed_id is not None else 'restore'
+            raise TimeoutError(f'no published {boundary} for {player_uuid} in {dimension} '
+                               f'after tick {after_tick} in {journal}') from error
+
     def kill9_restart(
         self, timeout: float | None = None, *,
         mutation_tick_bounds: tuple[int, int] | None = None,

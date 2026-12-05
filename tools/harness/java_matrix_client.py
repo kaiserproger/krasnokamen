@@ -12,7 +12,6 @@ from pathlib import Path
 import time
 from typing import Any, Callable, TypeVar
 
-from . import runtime
 from .matrix_api import MissingCapability
 
 T = TypeVar("T")
@@ -102,7 +101,8 @@ class JavaMatrixClient:
                 "food": player.get("food"), "xp": xp, "events": events,
                 "in_play": observed.get("in_play"), "raw": observed,
                 "connected": observed.get("connected"),
-                "uuid": player.get("entity_uuid"), "dimension": observed.get("dimension"),
+                "uuid": player.get("entity_uuid"), "entity_id": player.get("entity_id"),
+                "dimension": observed.get("dimension"),
                 "selected_hotbar": player.get("selected_hotbar_slot"),
                 "time": observed.get("time"), "screen": observed.get("screen"),
                 "connection": {"phase": "play" if observed.get("in_play") is True else
@@ -261,7 +261,9 @@ class JavaMatrixClient:
         self.wait_until(lambda: not self.snapshot()["in_play"], description="client disconnected")
 
     def reconnect(self) -> None:
-        runtime.wait_client_ready_for_connect(self.mcp, self.timeout_seconds)
+        # A normal disconnect leaves ProgressScreen, not the fresh-launch TitleScreen.
+        if self.call("minecraft_observe").get("in_play") is not False:
+            raise RuntimeError("Java matrix reconnect requires a disconnected client")
         self.call("minecraft_connect", {"server_addr": self.address})
         if getattr(self.mcp, "_matrix_platform", None) is not None:
             from .java_clients import _confirm_exact_permission
@@ -286,8 +288,13 @@ class JavaMatrixClient:
              sprint: bool = False) -> None:
         if forward not in (-1, 0, 1) or strafe not in (-1, 0, 1):
             raise MissingCapability("client:move:analog_input")
-        self.press_inputs(forward=forward > 0, backward=forward < 0,
-                          left=strafe > 0, right=strafe < 0, ticks=ticks, sprint=sprint)
+        if type(ticks) is not int or ticks <= 0:
+            raise ValueError("ticks must be a positive integer")
+        while ticks:
+            amount = min(ticks, 255)
+            self.press_inputs(forward=forward > 0, backward=forward < 0,
+                              left=strafe > 0, right=strafe < 0, ticks=amount, sprint=sprint)
+            ticks -= amount
 
     def jump(self, ticks: int = 1) -> None:
         self.press_inputs(jump=True, ticks=ticks)

@@ -88,9 +88,30 @@ class LifecycleOracles(unittest.TestCase):
         checks = persistence._player_oracle(context({
             'player_before': empty, 'player_after': empty, 'restored_ender_menu': {'slots': []}}))
         self.assertEqual([c.name for c in checks if not c.passed], ['player_roundtrip.diamond_custody'])
-        fields = {key: 'same' for key in session._REJOIN_FIELDS}
+        fields = {key: 'same' for key in (*session._REJOIN_FIELDS, 'Rotation')}
         checks = session._rejoin_oracle(context({'leave': fields, 'after': fields, 'rejoin_diamonds': 0}))
         self.assertEqual([c.name for c in checks if not c.passed], ['rejoin.diamond_custody'])
+
+    def test_rejoin_never_moves_into_a_refused_sprint_corridor(self):
+        for first_fill in ('Position is not loaded', 'Successfully filled 3205 block(s)',
+                           'Changed 3205 block(s)'):
+            with self.subTest(first_fill=first_fill):
+                def fixture_command(text):
+                    if 'fill 160 79 158' in text:
+                        return first_fill + '\n'
+                    if 'fill 160 80 158' in text:
+                        return 'Position is not loaded'
+                    self.fail(f'player changed after refused fixture: {text}')
+
+                ctx = context(query=fixture_command)
+                ctx.server.command = fixture_command
+                ctx.server.wait_for_player_publication = lambda *a, **kw: self.fail('fixture disconnected')
+                ctx.server.ensure_loaded = lambda area: None
+                ctx.clients = [SimpleNamespace(name='Matrix0', snapshot=lambda: {
+                    'in_play': True, 'uuid': 'actor', 'entity_id': 42})]
+                y = 79 if first_fill.startswith('Position') else 80
+                with self.assertRaisesRegex(AssertionError, f'rejoin fixture fill 160 {y} .* Position is not loaded'):
+                    session._rejoin_setup(ctx)
 
     def test_rcon_oracle_requires_auth_and_no_unauth_mutation(self):
         state = {'wrong_auth': {'id': -1, 'kind': 2, 'text': ''},

@@ -83,6 +83,45 @@ class JavaMatrixClientTest(unittest.TestCase):
         self.assertEqual([stack["slot"] for stack in normalized], [36, 44, 9, 35, 8, 5, 45])
         self.assertEqual(stacks[0]["slot"], 0)
 
+    def test_rejoin_can_leave_the_stock_disconnect_progress_screen(self):
+        address = "127.0.0.1:26200"
+        connected = False
+
+        def vanilla_session(tool, args=None):
+            nonlocal connected
+            if tool == "minecraft_observe":
+                return {"state_version": 80, "in_play": connected,
+                        "screen": {"class": "net.minecraft.client.gui.screens.ProgressScreen"}}
+            if tool == "minecraft_connect":
+                self.assertEqual(args["server_addr"], address)
+                connected = True
+                return {}
+            if tool == "minecraft_wait_for_play":
+                return {"in_play": connected}
+            self.fail(f"{tool} waits on startup state that will not change after disconnect")
+
+        mcp = Mock(call_tool=Mock(side_effect=vanilla_session), _matrix_platform=None)
+        client = self.client(mcp)
+        client.reconnect()
+        self.assertTrue(client.call("minecraft_observe")["in_play"])
+        with self.assertRaisesRegex(RuntimeError, "requires a disconnected client"):
+            client.reconnect()
+
+    def test_long_java_move_submits_every_tick_without_exceeding_the_mcp_limit(self):
+        active_ticks = 0
+
+        def vanilla_input(tool, args):
+            nonlocal active_ticks
+            if tool != "minecraft_press_inputs" or not 1 <= args["ticks"] <= 255:
+                raise ValueError(f"not a valid Java key press: {tool} {args}")
+            if set(args["keys"]) == {"forward", "sprint"}:
+                active_ticks += args["ticks"]
+            return {}
+
+        client = self.client(Mock(call_tool=Mock(side_effect=vanilla_input)))
+        client.move(forward=1, ticks=1200, sprint=True)
+        self.assertEqual(active_ticks, 1200)
+
     def fixture_client(self, *, fail_chunk=False):
         home = dict(x=192.5, y=77.0, z=-447.5, yaw=15.0, pitch=20.0, game_mode="creative")
         player = home.copy()

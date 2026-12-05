@@ -285,6 +285,42 @@ class LifecycleGuardTests(unittest.TestCase):
                     expected_item_id=1012, deposited_slot=0, container_slot_count=1)
 
 
+    def test_leave_image_requires_same_session_removal_in_the_same_world_and_tick(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            server = _harness(tmp)
+            journal = server.world_dir / 'journal'
+            journal.mkdir(parents=True)
+            player_uuid = '8d3a9195-2d6d-3e7d-925e-de516db9e30e'
+            dimension = 'minecraft:overworld'
+
+            def player(tick, uuid=player_uuid, world=dimension):
+                return {'Player': {'uuid': uuid, 'dimension': world, 'tick': tick, 'food': 17}}
+
+            def remove(tick, id=42):
+                return {'RemoveEntity': {'id': id, 'tick': tick}}
+
+            def write(lo, hi, rows, suffix=''):
+                name = wal_frame.batch_name(lo, hi)
+                payload = b'\n'.join(json.dumps(row).encode() for row in rows) + b'\n'
+                (journal / (name + suffix)).write_bytes(
+                    wal_frame.encode(lo, hi, payload, (b's' * 16, b'b' * 8, b'p' * 8)))
+                return name
+
+            write(10, 10, [player(10), remove(10)])  # stale session
+            write(11, 12, [player(11), remove(11, id=9), remove(12)])  # different entity or tick
+            write(13, 13, [player(13), {'Dimension': {
+                'dimension': 'minecraft:the_nether', 'entries': [remove(13)]}}])
+            write(14, 14, [player(14, uuid='other'), remove(14)])
+            write(15, 15, [player(15), remove(15)], '.tmp')  # unpublished
+            leave = write(16, 16, [player(16), remove(16)])
+            restore = write(17, 18, [player(17, uuid='other'), player(18)])
+            self.assertEqual(server.wait_for_player_publication(
+                player_uuid, dimension, after_tick=10, removed_id=42),
+                {'batch': leave, 'player': player(16)['Player']})
+            self.assertEqual(server.wait_for_player_publication(player_uuid, dimension, after_tick=16),
+                             {'batch': restore, 'player': player(18)['Player']})
+
+
 class PortLeaseTests(unittest.TestCase):
     def test_concurrent_reservations_get_distinct_ports(self) -> None:
         # Regression (red on ef508fc7): reserve_matrix_port used to bind-probe
