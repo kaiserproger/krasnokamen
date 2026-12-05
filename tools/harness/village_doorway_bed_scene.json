@@ -1,0 +1,174 @@
+{
+  "seed": 24,
+  "server_view_distance": 6,
+  "steps": [
+    {
+      "wait_play": true
+    },
+    {
+      "cmd": "gamemode creative"
+    },
+    {
+      "tp": [
+        125.5,
+        70.9375,
+        -275.5,
+        90,
+        12
+      ]
+    },
+    {
+      "wait_terrain": {
+        "name": "generated-door-terrain",
+        "args": {
+          "sections": [
+            [
+              7,
+              4,
+              -18
+            ]
+          ],
+          "timeout_seconds": 60
+        }
+      }
+    },
+    {
+      "assert_block": {
+        "name": "original_house_door",
+        "args": {
+          "x": 123,
+          "y": 72,
+          "z": -276
+        },
+        "expect": "minecraft:oak_door"
+      }
+    },
+    {
+      "assert_block": {
+        "name": "original_house_bed",
+        "args": {
+          "x": 114,
+          "y": 72,
+          "z": -278
+        },
+        "expect": "minecraft:white_bed"
+      }
+    },
+    {
+      "read_block": {
+        "name": "original_door_headroom",
+        "args": {
+          "x": 124,
+          "y": 73,
+          "z": -276
+        }
+      }
+    },
+    {
+      "use_item_on": {
+        "x": 123,
+        "y": 72,
+        "z": -276,
+        "face": "east",
+        "hand": "main_hand"
+      }
+    },
+    {
+      "cmd": "execute if block 123 72 -276 minecraft:oak_door[open=true] run say generated_house_door_open"
+    },
+    {
+      "wait_chat": "generated_house_door_open"
+    },
+    {
+      "cmd": "gamerule spawn_mobs false"
+    },
+    {
+      "cmd": "gamerule advance_time false"
+    },
+    {
+      "cmd": "gamerule random_tick_speed 0"
+    },
+    {
+      "cmd": "kill @e[type=minecraft:villager,distance=..64]"
+    },
+    {
+      "cmd": "time set 18000"
+    },
+    {
+      "cmd": "summon minecraft:villager 126.5 70.9375 -275.5"
+    },
+    {
+      "assert_entities": {
+        "name": "adult_starts_outside_the_generated_door",
+        "args": {
+          "radius": 16,
+          "limit": 128
+        },
+        "entity_type": "minecraft:villager",
+        "box": [
+          126,
+          70.9,
+          -276,
+          127,
+          72,
+          -275
+        ],
+        "baby": false,
+        "sleeping": false,
+        "min": 1,
+        "max": 1,
+        "wait_seconds": 10
+      }
+    },
+    {
+      "cmd": "tick sprint 600"
+    },
+    {
+      "wait_chat": "Sprint completed with"
+    },
+    {
+      "read_block": {
+        "name": "final_door_headroom",
+        "args": {
+          "x": 124,
+          "y": 73,
+          "z": -276
+        }
+      }
+    },
+    {
+      "tp": [
+        119.5,
+        72,
+        -277.5,
+        90,
+        12
+      ]
+    },
+    {
+      "shot": "resident-in-generated-house"
+    },
+    {
+      "assert_entities": {
+        "name": "resident_sleeps_in_generated_house",
+        "args": {
+          "radius": 16,
+          "limit": 128
+        },
+        "entity_type": "minecraft:villager",
+        "box": [
+          114,
+          72,
+          -280,
+          116,
+          73,
+          -277
+        ],
+        "baby": false,
+        "sleeping": true,
+        "min": 1,
+        "max": 1
+      }
+    }
+  ]
+}

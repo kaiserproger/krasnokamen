@@ -144,6 +144,7 @@ NAMED_FIXTURES = {
     "native-village-stair-penetration": "village_stair_penetration_scene.json",
     "native-village-received-seat": "village_stair_penetration_scene.json",
     "native-village-exit-foliage": "village_exit_foliage_scene.json",
+    "native-village-doorway-bed": "village_doorway_bed_scene.json",
     "native-entity-relative-trajectory": "entity_relative_trajectory_scene.json",
     "native-mob-yaw-knockback": "mob_yaw_knockback_scene.json",
     "native-battle-held-slot-reversal": "battle_held_slot_reversal_scene.json",
@@ -424,8 +425,8 @@ def run(
         console_fd = os.open(artifact / "console.fifo", os.O_RDWR)  # read+write: never blocks, never sees EOF
     server_stdin = subprocess.PIPE if ctx.scenario_id == "java-matrix-console-fence" else console_fd
     server_command = [str(binary), "--config", str(config)] + ([] if server_stdin is not None else ["--no-console"])
-    # Read the generated entrance before resident door cleanup or leaf decay can clear it.
-    if start_frozen or ctx.scenario_id == "native-village-exit-foliage":
+    # Look at the generated entrance before the simulation can change it.
+    if start_frozen or ctx.scenario_id in {"native-village-exit-foliage", "native-village-doorway-bed"}:
         server_command.append("--start-frozen")
     ctx.commands.append(server_command)
     ctx.cwds.append(str(runtime.REPO_ROOT))

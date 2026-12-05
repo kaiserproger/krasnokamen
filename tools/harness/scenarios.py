@@ -2163,6 +2163,16 @@ SCENARIOS: dict[str, Scenario] = {
         proves="the client's own block reads show the authored oak door and entrance stair retained, both outside-door headroom cells air, and the adjacent trunk still an oak log outside the clearance",
         limits="one generated village house on seed 24; decoration beyond the door plane is not inspected; no resident walk-out",
     ),
+    "native-village-doorway-bed": _entry(
+        id="native-village-doorway-bed",
+        summary="An adult outside the generated seed-24 doorway reaches an original bed at night",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-village-doorway-bed", requires=("xvfb",),
+        sources=("tools/harness/village_doorway_bed_scene.json",),
+        fixture="private frozen seed-24 world; the player opens the original door at (123,72,-276), then one adult starts on the original path outside",
+        proves="the client observes the adult outside, then sleeping in the original house after the bounded night sprint",
+        limits="one generated house and one isolated adult; not population or birth acceptance",
+    ),
     "native-kelp-ocean-floor": _entry(
         id="native-kelp-ocean-floor",
         summary="Water flowing beside and above kelp keeps the plant and drops no item",
