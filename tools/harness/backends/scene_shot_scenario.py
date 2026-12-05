@@ -112,6 +112,7 @@ NAMED_FIXTURES = {
     "native-use-pose": "use_pose_scene.json",
     "native-crossbow-pose": "crossbow_pose_scene.json",
     "native-structure-box": "structure_box_scene.json",
+    "native-test-instance-box": "test_instance_box_scene.json",
     "native-worn-head": "worn_head_scene.json",
     "native-player-head-registry": "player_head_registry_scene.json",
     "native-player-head": "player_head_scene.json",
@@ -681,6 +682,10 @@ def run(
                 check_crossbow_pose(probe, artifact)
             elif ctx.scenario_id == "native-structure-box":
                 check_structure_box(probe, artifact)
+            elif ctx.scenario_id == "native-test-instance-box":
+                from .test_instance_scene_checks import check_test_instance_box
+
+                check_test_instance_box(probe, artifact)
             elif ctx.scenario_id == "native-worn-head":
                 check_worn_head(probe, artifact)
             elif ctx.scenario_id == "native-element-emission":

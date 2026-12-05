@@ -1524,6 +1524,15 @@ SCENARIOS: dict[str, Scenario] = {
         proves="the structure block's overlay wireframe appears only when the received block entity asks for it (`structure_box_changed`), so a static block-entity scene draws the spectator-only overlay geometry",
         limits="one block entity, one camera and the wireframe only; the test-instance box and error markers, the `showair` block silhouettes and the box's exact vanilla colour stay unit-covered",
     ),
+    "native-test-instance-box": _entry(
+        id="native-test-instance-box", summary="A test-instance block draws its box and error marker",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-test-instance-box", requires=("xvfb",),
+        sources=("tools/harness/test_instance_box_scene.json", "tools/harness/backends/test_instance_scene_checks.py"),
+        fixture="private native spectator viewing the same test-instance block with an empty box, a visible box and then a test error",
+        proves="the box and error marker submit distinct geometry and appear in the rendered frame",
+        limits="one position and orientation; the test does not execute the in-game test runner",
+    ),
     "native-worn-head": _entry(
         id="native-worn-head", summary="A worn piglin head's ears angle down, not sideways",
         owner="core:harness", evidence="graphical", profile="scene-shot",
