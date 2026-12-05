@@ -244,27 +244,32 @@ def wool_reaches_a_wool_bill_without_a_shepherd(rows: list[dict[str, Any]]) -> b
 
 
 def funded_project_advances_within_a_day(rows: list[dict[str, Any]]) -> bool | None:
-    """CIVILIZATION-FUNDED-PLANNER-IDLE: a funded candidate is put to work. Red: a project
-    sits in `Prepared` at 0 done with the settlement revision unchanged for a full day
-    (the row's revision 15, cursor 0 through the funded idle interval)."""
-    if not rows:
-        return None
-    seen: dict[tuple[str, int, tuple[Any, ...]], tuple[int, int]] = {}
-    for index, row in enumerate(rows):
-        revision = row.get("revision")
+    """A funded non-street project moves from zero work within one game day."""
+    from .village_autonomy_qa import _project_key
+
+    waiting = {}
+    advanced = False
+    for row in rows:
+        previous, waiting = waiting, {}
+        tick, revision = _ticks(row), row.get("revision")
+        if tick is None:
+            continue
         for project in _projects(row):
-            if _phase(project) not in ("prepared", "building") or _done(project) > 0:
+            if (_blueprint(project) in STREET_BLUEPRINTS
+                    or _phase(project) not in ("prepared", "building")):
                 continue
-            key = (_blueprint(project), int(project.get("level") or 1), tuple(project.get("origin") or ()))
-            first = seen.setdefault(key, (index, _ticks(row) or 0))
-            ticks = _ticks(row) or 0
-            if ticks - first[1] >= DAY and revision == rows[first[0]].get("revision"):
+            key = (_project_key(project), _total(project))
+            since, unchanged_since, previous_revision = previous.get(key, (tick, tick, revision))
+            if _done(project) > 0:
+                # The structure ledger can advance without changing the town revision.
+                advanced |= 0 < tick - since <= DAY
+                continue
+            if revision is None or revision != previous_revision:
+                unchanged_since = tick
+            elif tick - unchanged_since >= DAY:
                 return False
-    for index, row in enumerate(rows):
-        for project in _projects(row):
-            if _phase(project) in ("prepared", "building") and _done(project) > 0:
-                return True
-    return None
+            waiting[key] = (since, unchanged_since, revision)
+    return True if advanced else None
 
 
 def no_worker_stranded_past_the_simulated_boundary(rows: list[dict[str, Any]]) -> bool | None:

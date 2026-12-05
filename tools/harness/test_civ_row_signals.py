@@ -105,6 +105,25 @@ class RowSignalTest(unittest.TestCase):
                sprint(DAY, projects=[house()], revision=15)]
         green = [*red[:2], sprint(DAY, projects=[house(done=5, phase="Building")], revision=16)]
         self.assert_red_green("funded_project_advances_within_a_day", red, green)
+        observe = signals.funded_project_advances_within_a_day
+        progressed = house(done=5, phase="Building")
+        self.assertIs(observe([*red[:2], sprint(DAY, projects=[progressed], revision=15)]), True)
+        other_lot = {**progressed, "origin": [141, 76, -215]}
+        other_level = {**progressed, "level": 2}
+        road = {**house(), "blueprint": "road"}
+        cases = {
+            "already worked": [sprint(0, projects=[progressed], revision=16),
+                               sprint(300, projects=[progressed], revision=17)],
+            "other lot": [red[0], sprint(300, projects=[other_lot], revision=16)],
+            "other level": [red[0], sprint(300, projects=[other_level], revision=16)],
+            "street work": [sprint(0, projects=[road]),
+                            sprint(300, projects=[{**road, "done": 5}], revision=16)],
+            "disappeared": [red[0], sprint(DAY // 2), red[-1]],
+            "after deadline": [red[0], sprint(DAY + 1, projects=[progressed], revision=16)],
+        }
+        for case, rows in cases.items():
+            with self.subTest(case=case):
+                self.assertIsNone(observe(rows))
 
     def test_no_worker_stranded_past_the_simulated_boundary(self):
         """CIVILIZATION-INACTIVE-SHEEP-TARGET: a resident 70 blocks out, no wool, for a day."""
