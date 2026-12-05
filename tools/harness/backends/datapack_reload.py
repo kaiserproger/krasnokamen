@@ -392,6 +392,20 @@ def scenario(probe: ProbeSteps, artifact: Path, world: Path, address: str,
         probe.fixture("datapack list available")
         says("skipped_worldgen_pack_is_listed_as_available", "available", WORLDGEN_ID)
 
+        enable_fence = "ExplicitWorldgenEnableBegin"
+        fenced(enable_fence)
+        probe.fixture(f"datapack enable {WORLDGEN_ID}")
+        refusal = "old packs and selection retained"
+        reply = probe.wait(
+            lambda state: chat_says_after(state.get("recent_chat", []), enable_fence,
+                                         WORLDGEN_RELOAD_ERROR, refusal),
+            "worldgen_activation_refused", timeout_seconds=30)
+        chat = reply.get("recent_chat", [])
+        probe.report["worldgen_activation_chat"] = chat
+        probe.check("worldgen_activation_refusal_names_target",
+                    chat_says_after(chat, enable_fence, f"Cannot enable datapack {WORLDGEN_ID}:",
+                                    WORLDGEN_RELOAD_ERROR, refusal))
+
     # Explicit selection must refuse the pack and report the complete unsupported list to the client.
     unsupported = packs_dir / UNSUPPORTED_PACK
     unsupported.mkdir()

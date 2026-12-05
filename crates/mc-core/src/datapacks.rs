@@ -1448,8 +1448,16 @@ fn run_job(
                     args: vec![id.clone()],
                 });
             }
+            let refused = |cause| {
+                let operation = match action {
+                    Action::Enable => "enable",
+                    Action::Disable => "disable",
+                };
+                Failure::Text(format!("Cannot {operation} datapack {id}: {cause}"))
+            };
+            let running = running_identity(current).map_err(refused)?;
             let (packs, registry) =
-                prepare_packs(packs, current, &running_identity(current)?, base)?;
+                prepare_packs(packs, current, &running, base).map_err(refused)?;
             Ok(Completed::Packs(Box::new(packs), registry))
         }
         Job::List(_) => Ok(Completed::Listing(PackSet::listing(root, &selection)?)),

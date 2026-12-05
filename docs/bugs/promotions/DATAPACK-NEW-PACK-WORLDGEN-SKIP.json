@@ -3,13 +3,13 @@
   "verdict": "promoted",
   "fix_commit": "patch:1addda259c7ce90796ede193820e42bbeeb4754e0593aa4e615cb7d4c09213e2",
   "fix_commit_full": "patch:1addda259c7ce90796ede193820e42bbeeb4754e0593aa4e615cb7d4c09213e2",
-  "promoted_at": "2026-11-30T18:20:38+00:00",
-  "tree_head": "2dc46ce0ac26bf8f96d12ed465b3b6dcaecee40f",
+  "promoted_at": "2026-12-05T02:38:17+00:00",
+  "tree_head": "279ba05d24508bb1c71c7a88bfdc5f0a3edd634a",
   "tree_dirty": false,
   "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
   "control_tree": "head",
-  "control_tree_sha256": "e2332525cbaf32d7f674d5e7c05a47ca8dcf2a4229acdb39755021a023b835db",
-  "control_tree_head": "2dc46ce0ac26bf8f96d12ed465b3b6dcaecee40f",
+  "control_tree_sha256": "d583c3d927ebea133adcd4c118d369054f6d73dbdbed79b948d974eeb714b4f5",
+  "control_tree_head": "279ba05d24508bb1c71c7a88bfdc5f0a3edd634a",
   "control": "reversed_fix_hunks",
   "control_b": null,
   "fix_patch_sha256": "1addda259c7ce90796ede193820e42bbeeb4754e0593aa4e615cb7d4c09213e2",
@@ -24,15 +24,15 @@
       "detail": "FAIL",
       "assertion": {
         "file": "crates/mc-core/src/datapacks_worldgen_tests.rs",
-        "line": 422,
+        "line": 428,
         "error": "panic",
         "class": "assertion"
       }
     },
     "harness:datapack-reload:native-datapack-reload": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-datapack-reload --client native --windowed exited 1; see /run/media/kaiserroman/games/solaris-work/wt/DatapackRepromote/.analysis/validation/20261130T181255-ledger-promote-7z1vrdrx/regressions-client-6.log",
-      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/DatapackRepromote/.analysis/validation/20261130T181255-ledger-promote-7z1vrdrx/client-artifacts/20261130T181855-native-datapack-reload-s3_7sfkm/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-datapack-reload --client native --windowed exited 1; see /run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83DatapackActivationTarget/.analysis/validation/20261205T023005-ledger-promote-_ptlhtc2/regressions-client-6.log",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83DatapackActivationTarget/.analysis/validation/20261205T023005-ledger-promote-_ptlhtc2/client-artifacts/20261205T023502-native-datapack-reload-ay8zy68o/result.json",
       "assertion": {
         "name": "new_worldgen_pack_skipped_and_named"
       }
@@ -42,19 +42,14 @@
     "cargo:mc-core:datapacks::worldgen::tests::start_skips_a_new_worldgen_pack_it_cannot_prepare_and_loads_the_rest": {
       "state": "green",
       "detail": ""
-    },
-    "harness:datapack-reload:native-datapack-reload": {
-      "state": "green",
-      "detail": "",
-      "receipt": "/run/media/kaiserroman/games/solaris-work/wt/DatapackRepromote/.analysis/validation/20261130T181255-ledger-promote-7z1vrdrx/client-artifacts/20261130T181957-native-datapack-reload-s6oqcg24/result.json"
     }
   },
   "client_receipt": {
-    "path": "/run/media/kaiserroman/games/solaris-work/solaris/.analysis/validation/20261130T155554-native-datapack-reload-cvo1e378/result.json",
-    "tree_head": "2dc46ce0ac26bf8f96d12ed465b3b6dcaecee40f",
+    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83DatapackActivationTarget/.analysis/validation/20261205T021026-native-datapack-reload-iucekh2e/result.json",
+    "tree_head": "279ba05d24508bb1c71c7a88bfdc5f0a3edd634a",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "server_binary_sha256": "4adde3dc954985bce61b79b7f404c74f787560a6c725eb81616b2bc5942e7f86",
+    "server_binary_sha256": "32715cb08d011da755e24b99de869b9071db167bb4a66848a94e96168809ac62",
     "covers": [
       "harness:datapack-reload:native-datapack-reload"
     ],
@@ -65,8 +60,8 @@
       "mc-core"
     ],
     "tests": {
-      "baseline": 11126,
-      "after": 11126,
+      "baseline": 11186,
+      "after": 11186,
       "lost": [],
       "newly_ignored": [],
       "added": []
@@ -79,5 +74,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/wt/DatapackRepromote/.analysis/validation/20261130T181255-ledger-promote-7z1vrdrx"
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83DatapackActivationTarget/.analysis/validation/20261205T023005-ledger-promote-_ptlhtc2"
 }

@@ -1,0 +1,14 @@
+[[bug]]
+id = "DATAPACK-ACTIVATION-REFUSAL-NO-TARGET"
+title = "The immutable-worldgen refusal for an explicit datapack activation does not identify the requested pack"
+area = "gameplay"
+repro = "client"
+severity = "minor"
+status = "fixed"
+source = "D83DatapackSkipBreaker native probe 8_vqttnq on 3fea054f4f, pinned server 9c33e89771 and client 2bdab1ec5c78: /datapack enable file/aaa_biome reported immutable generators and retained the old selection but named neither the action nor the target. The resource loaded; startup of the same world later rejected the missing biome tag during worldgen preparation. See receipts/D83DatapackSkipBreaker/biome-private/results/20261205T015725-datapack-reload-8_vqttnq/datapack-reload/scenario.json."
+regression = ["cargo:mc-core:datapacks::worldgen::tests::hot_worldgen_enable_disable_and_modified_reload_refuse_without_publication", "harness:datapack-reload:native-datapack-reload"]
+proving_assertions = { "harness:datapack-reload:native-datapack-reload" = "worldgen_activation_refusal_names_target" }
+fix_commit = "patch:a05523236fcbe8cc6cdb0f2f51ceb9287fb9916f25e4cdfce0a948c33a8f612d"
+failing_first = "reported"
+repro_check = "Issue an explicit enable for a newly discovered pack that would change the running generators. The same fresh reply must name the action, pack and immutable-generator refusal and confirm the saved selection was retained. The startup skip and reload warning remain separate behavior and must still pass. The Cargo check covers both enable and disable."
+promotion = "docs/bugs/promotions/DATAPACK-ACTIVATION-REFUSAL-NO-TARGET.json"

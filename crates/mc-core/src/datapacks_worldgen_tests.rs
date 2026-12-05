@@ -318,7 +318,7 @@ fn hot_worldgen_enable_disable_and_modified_reload_refuse_without_publication() 
         disabled: vec!["file/wg".into()],
     };
     let without = PackSet::load_known(&root, disabled.clone()).unwrap();
-    for (from, selected, job) in [
+    for (from, selected, job, operation) in [
         (
             &current,
             disabled,
@@ -326,6 +326,7 @@ fn hot_worldgen_enable_disable_and_modified_reload_refuse_without_publication() 
                 action: crate::datapacks::Action::Disable,
                 id: "file/wg".into(),
             },
+            "disable",
         ),
         (
             &without,
@@ -334,6 +335,7 @@ fn hot_worldgen_enable_disable_and_modified_reload_refuse_without_publication() 
                 action: crate::datapacks::Action::Enable,
                 id: "file/wg".into(),
             },
+            "enable",
         ),
     ] {
         let error = crate::datapacks::work(&root, selected, &job, Some(&base), from)
@@ -341,6 +343,10 @@ fn hot_worldgen_enable_disable_and_modified_reload_refuse_without_publication() 
             .unwrap()
             .into_text();
         assert!(error.contains("immutable generators"), "{error}");
+        assert!(
+            error.starts_with(&format!("Cannot {operation} datapack file/wg: ")),
+            "{error}"
+        );
     }
     write(
         &root.join("wg/data"),
