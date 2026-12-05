@@ -33,6 +33,14 @@ JAVA_CLIENT_LAUNCH = {"vanilla_java_26_1_2": (None, "vanilla"),
             "neoforge_krasnokamen_loader": ("neoforge", "loader"),
             "forge_krasnokamen_loader": ("forge", "loader")}
 PORT_RANGE = (26200, 26299)
+MATRIX_PATH = Path(__file__).resolve().parents[1] / "matrix_specs" / "matrix.yaml"
+STOCK_REJOIN_CELL = (
+    "bl:session.rejoin_restore_state/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0"
+)
+
+
+def frozen_matrix_sha() -> str:
+    return json.loads(MATRIX_PATH.with_name("MATRIX_FREEZE.json").read_text())["matrix_yaml_sha256"]
 
 
 def blockers(row: dict[str, Any]) -> list[str]:
@@ -213,7 +221,9 @@ def run(ctx: Any) -> dict[str, Any]:
     if not os.access(args.server_bin, os.X_OK):
         raise ValueError("--server-bin must be executable")
     args.run_dir.mkdir(parents=True, exist_ok=True)
-    matrix = yaml.safe_load(args.matrix.read_text())
+    matrix_bytes = args.matrix.read_bytes()
+    matrix_sha = hashlib.sha256(matrix_bytes).hexdigest()
+    matrix = yaml.safe_load(matrix_bytes)
     args.plugin_profiles = matrix.get("ledger_contract", {}).get("plugin_profiles", {})
     rows = [row for row in matrix["scenarios"] if row["context"]["client_kind"] in (args.client_kind or JAVA_KINDS)
             and (not args.id or row["id"] in args.id)]
@@ -222,11 +232,12 @@ def run(ctx: Any) -> dict[str, Any]:
     sha = fingerprint(args.server_bin)
     id_set_sha = hashlib.sha256("\n".join(sorted(row["id"] for row in matrix["scenarios"])).encode()).hexdigest()
     (args.run_dir / "invocation.json").write_text(json.dumps({
-        "argv": os.sys.argv, "server_sha": sha, "matrix_sha": fingerprint(args.matrix),
+        "argv": os.sys.argv, "server_sha": sha, "matrix_sha": matrix_sha,
         "selected": len(rows), "wave1_id_set_sha256": id_set_sha}, indent=2) + "\n")
     capabilities = run_capabilities(args, args.run_dir) if args.capabilities else {}
     counts: Counter[str] = Counter()
     findings = []
+    selected_cell = None
     for row in rows:
         directory = receipt_dir(args.run_dir, row["id"])
         (directory / "matrix-cell.json").write_text(json.dumps(row, indent=2) + "\n")
@@ -251,6 +262,12 @@ def run(ctx: Any) -> dict[str, Any]:
                       result["note"] + f"; evidence {directory / 'result.json'}",
                       plugin_set=result.get("plugin_set"))
         counts[result["status"]] += 1
+        if args.id == [STOCK_REJOIN_CELL] and len(rows) == 1 and not args.capabilities:
+            selected_cell = {
+                "id": result["id"], "status": result["status"], "run_dir": directory.name,
+                "enabled_plugins": result.get("enabled_plugins", []),
+                "checks": [{"name": check["name"], "passed": check["passed"]} for check in result["checks"]],
+            }
         if result["status"] == "fail":
             findings.append(dict(id=row["id"], note=result["note"], evidence=str(directory)))
     capability_counts = Counter(result["status"] for result in capabilities.values())
@@ -263,6 +280,8 @@ def run(ctx: Any) -> dict[str, Any]:
                    **{key: counts[key] for key in ("pass", "fail", "blocked")},
                    new_capabilities=["multi_client_N lifecycle", "verified client profiles", "shared MatrixClient verbs"],
                    capability_results=capabilities, top_bugs=findings)
+    if selected_cell is not None:
+        summary.update(matrix_sha=matrix_sha, cell=selected_cell)
     (args.run_dir / "summary.yaml").write_text(yaml.safe_dump(summary, sort_keys=False))
     bugs = ["# Java matrix findings", "", "Blocked cells are not passes.", ""]
     bugs += [f"## P2 {item['id']}\n\n{item['note']}\n\nEvidence: {item['evidence']}\n\nRepro: repeat invocation.json with --id {json.dumps(item['id'])}\n" for item in findings]

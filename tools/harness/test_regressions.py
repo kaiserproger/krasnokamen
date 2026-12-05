@@ -127,6 +127,39 @@ class RegressionLedgerTests(unittest.TestCase):
         receipt['details']['verdicts']['all'] = True
         regressions._profile_verdict(receipt, 'civilization-seed-qa', 'all')
 
+    def test_stock_java_rejoin_ref_requires_one_authenticated_frozen_cell(self):
+        from tools.harness.backends.java_matrix import STOCK_REJOIN_CELL, frozen_matrix_sha
+
+        self.assertEqual(regressions._parse_ref(f'harness:java-matrix:{STOCK_REJOIN_CELL}'),
+                         ('harness', 'java-matrix', STOCK_REJOIN_CELL))
+        with self.assertRaisesRegex(ValueError, 'unknown verdict'):
+            regressions._parse_ref('harness:java-matrix:all')
+        checks = [{'name': f'rejoin.{field}', 'passed': True} for field in (
+            'Inventory', 'Health', 'foodLevel', 'XpLevel', 'XpTotal', 'XpP', 'active_effects',
+            'playerGameType', 'Pos', 'Rotation', 'diamond_custody',
+        )]
+        cell = {'id': STOCK_REJOIN_CELL, 'status': 'pass', 'run_dir': 'cell',
+                'enabled_plugins': ['krasnokamen-auth'], 'checks': checks}
+        summary = {'verdict': 'pass', 'selected': 1, 'executed': 1, 'matrix_sha': frozen_matrix_sha(), 'cell': cell}
+        receipt = {'profile': 'java-matrix', 'client': 'java', 'status': 'passed',
+                   'details': {'java_matrix': summary}}
+        ref = f'harness:java-matrix:{STOCK_REJOIN_CELL}'
+        self.assertEqual(ledger._client_ref_states(receipt, [ref]), {ref: ledger.GREEN})
+        for wrong in ({'matrix_sha': 'foreign'}, {'selected': 2}, {'executed': 0},
+                      {'cell': {**cell, 'id': 'other'}}, {'cell': {**cell, 'enabled_plugins': []}},
+                      {'cell': {**cell, 'checks': checks[:-1]}}):
+            with self.subTest(wrong=wrong):
+                discarded = {**receipt, 'details': {'java_matrix': {**summary, **wrong}}}
+                self.assertEqual(ledger._client_ref_states(discarded, [ref]), {ref: None})
+        receipt['status'] = 'failed'
+        summary.update(verdict='changes')
+        cell['status'] = 'fail'
+        checks[-1]['passed'] = False
+        self.assertEqual(ledger._client_ref_states(receipt, [ref]), {ref: ledger.RED})
+        cell['checks'] = []  # A failed startup records no gameplay verdict.
+        self.assertFalse(ledger._failing_verdict(receipt, 'java-matrix', STOCK_REJOIN_CELL))
+        self.assertEqual(ledger._client_ref_states(receipt, [ref]), {ref: None})
+
     def test_native_matrix_rejects_unknown_verdict(self):
         from tools.harness.backends.native_matrix import frozen_native_rows, verdict_key
         rows = frozen_native_rows()

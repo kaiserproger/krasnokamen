@@ -16,7 +16,7 @@ import xml.etree.ElementTree as ET
 from . import client_build
 from .ledger_base_fixed import BASE_FIXED
 from tools.dev.wtlib import PINS
-from .runtime import REPO_ROOT
+from .runtime import REPO_ROOT, main_checkout
 
 REQUIRED = {'id', 'title', 'area', 'repro', 'severity', 'status', 'source', 'regression'}
 OPTIONAL = {'repro_check', 'failing_first', 'fix_commit', 'promotion', 'ingress_proof', 'proving_assertions',
@@ -428,6 +428,15 @@ _PROFILE_OVERRIDES = {
 def _profile_command(profile, verdict):
     from . import profiles
 
+    if profile == 'java-matrix':
+        from .backends.java_matrix import STOCK_REJOIN_CELL
+
+        if verdict != STOCK_REJOIN_CELL:
+            raise ValueError(f'unknown verdict {profile}:{verdict}')
+        # java-matrix owns its Xvfb window; the generic --windowed switch is native-only here.
+        return [sys.executable, '-m', 'tools.harness', 'run', profile, '--client', 'java',
+                '--timeout-seconds', '90', '--id', verdict]
+
     spec = profiles.PROFILES.get(profile)
     if profile not in _WINDOWED_PROFILES or not spec or spec.get('scope') != 'real-client':
         raise ValueError(f'unknown runnable profile {profile}')
@@ -501,7 +510,41 @@ class VerdictNotMet(RuntimeError):
         self.value = value
 
 
+_STOCK_REJOIN_CHECKS = (
+    'rejoin.Inventory', 'rejoin.Health', 'rejoin.foodLevel', 'rejoin.XpLevel', 'rejoin.XpTotal',
+    'rejoin.XpP', 'rejoin.active_effects', 'rejoin.playerGameType', 'rejoin.Pos',
+    'rejoin.Rotation', 'rejoin.diamond_custody',
+)
+
+
+def _java_rejoin_verdict(receipt, verdict):
+    from .backends.java_matrix import STOCK_REJOIN_CELL, frozen_matrix_sha
+
+    summary = receipt.get('details', {}).get('java_matrix') or {}
+    cell = summary.get('cell') or {}
+    checks = cell.get('checks', [])
+    if (receipt.get('profile') != 'java-matrix' or receipt.get('client') != 'java'
+            or verdict != STOCK_REJOIN_CELL or cell.get('id') != verdict
+            or summary.get('selected') != 1 or summary.get('executed') != 1
+            or summary.get('matrix_sha') != frozen_matrix_sha()
+            or not cell.get('run_dir') or 'krasnokamen-auth' not in cell.get('enabled_plugins', [])
+            or not isinstance(checks, list)
+            or not all(isinstance(check, dict) and type(check.get('passed')) is bool for check in checks)
+            or tuple(check.get('name') for check in checks) != _STOCK_REJOIN_CHECKS):
+        raise VerdictNotMet(f'java-matrix:{verdict} lacks the executed frozen rejoin cell and its checks', None)
+    passed = all(check['passed'] for check in checks)
+    state, aggregate, outer = ('pass', 'pass', 'passed') if passed else ('fail', 'changes', 'failed')
+    if (cell.get('status'), summary.get('verdict'), receipt.get('status')) != (state, aggregate, outer):
+        raise VerdictNotMet(f'java-matrix:{verdict} has inconsistent rejoin evidence', None)
+    if not passed:
+        failed = ', '.join(check['name'] for check in checks if check['passed'] is False)
+        raise VerdictNotMet(f'java-matrix:{verdict} failed {failed}', False)
+
+
 def _profile_verdict(receipt, profile, verdict):
+    if profile == 'java-matrix':
+        _java_rejoin_verdict(receipt, verdict)
+        return
     details = receipt.get('details', {})
     verdicts = details.get('verdicts')
     value = verdicts.get(verdict) if isinstance(verdicts, dict) else None
@@ -737,6 +780,17 @@ def _client_receipt(ctx, profiles, command, env, profile, check, is_profile, cwd
     from . import scenarios
 
     log_name = f'regressions-client-{len(ctx.logs)}.log'
+    if profile == 'java-matrix':
+        root = Path(cwd) if cwd is not None else REPO_ROOT
+        data_root = Path(env.get('KRASNOKAMEN_VANILLA_DATA_ROOT') or main_checkout(root) / 'data')
+        plugins = env.get('KRASNOKAMEN_MATRIX_PLUGINS_DIR')
+        if not plugins:
+            raise ValueError('java-matrix requires KRASNOKAMEN_MATRIX_PLUGINS_DIR with a built auth package')
+        command = [*command, '--server-bin', env['KRASNOKAMEN_SERVER_BINARY'],
+                   '--plugins-dir', str(Path(plugins).resolve()), '--clients', '1',
+                   '--matrix', str(root / 'tools/harness/matrix_specs/matrix.yaml'),
+                   '--ledger', str(ctx.artifact_dir / f'{Path(log_name).stem}-matrix.jsonl'),
+                   '--data-dir', str(data_root / 'vanilla')]
     failure = None
     xdg = _fresh_client_data(ctx, env, log_name)
     try:
