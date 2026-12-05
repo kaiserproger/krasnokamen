@@ -60,6 +60,9 @@
       "cmd": "setblock 1000 200 1000 minecraft:oak_stairs[half=bottom,facing=east]"
     },
     {
+      "cmd": "setblock 1000 203 1000 minecraft:glowstone"
+    },
+    {
       "cmd": "summon minecraft:villager 999.5 200 1000.5"
     },
     {
@@ -135,6 +138,15 @@
       }
     },
     {
+      "list_entities": {
+        "name": "seated-passenger",
+        "args": {
+          "radius": 16,
+          "limit": 32
+        }
+      }
+    },
+    {
       "shot": "stair-seat"
     },
     {
@@ -162,6 +174,35 @@
     },
     {
       "shot": "stair-seat-late"
+    },
+    {
+      "cmd": "setblock 1000 200 1000 minecraft:air"
+    },
+    {
+      "wait_ticks": 40
+    },
+    {
+      "assert_block": {
+        "name": "stairs_removed",
+        "args": {
+          "x": 1000,
+          "y": 200,
+          "z": 1000
+        },
+        "expect": "minecraft:air"
+      }
+    },
+    {
+      "list_entities": {
+        "name": "released-passenger",
+        "args": {
+          "radius": 16,
+          "limit": 32
+        }
+      }
+    },
+    {
+      "shot": "stair-release"
     }
   ]
 }

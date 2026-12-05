@@ -2143,6 +2143,15 @@ SCENARIOS: dict[str, Scenario] = {
         proves="the received villager's feet are at the stair-top standing position (stair y + 1) and never inside the stair block's volume across two samples",
         limits="one villager and one stair on a flat pad; does not assert the visual seat anchor or dismount",
     ),
+    "native-village-received-seat": _entry(
+        id="native-village-received-seat", summary="A native client draws a seated resident on the stair, not above it",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-village-received-seat", requires=("xvfb",),
+        sources=("tools/harness/village_stair_penetration_scene.json", "tools/harness/backends/resident_seat.py"),
+        fixture="one resident seats itself on an indoor bottom oak stair; the operator removes the stair to release it",
+        proves="a received marker carries the same resident whose body remains half a block higher; its submitted mesh follows the marker, then returns to the body after dismount",
+        limits="one adult and one stair seat; other mounts and reconnects are not covered",
+    ),
     "native-village-exit-foliage": _entry(
         id="native-village-exit-foliage",
         summary="A generated seed-24 village house keeps clear headroom outside its door after decoration",

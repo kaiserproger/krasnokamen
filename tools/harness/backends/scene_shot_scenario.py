@@ -142,6 +142,7 @@ NAMED_FIXTURES = {
     "native-v2-spear-jab-decode": "spear_jab_scene.json",
     "native-village-open-air-home": "village_open_air_home_scene.json",
     "native-village-stair-penetration": "village_stair_penetration_scene.json",
+    "native-village-received-seat": "village_stair_penetration_scene.json",
     "native-village-exit-foliage": "village_exit_foliage_scene.json",
     "native-entity-relative-trajectory": "entity_relative_trajectory_scene.json",
     "native-mob-yaw-knockback": "mob_yaw_knockback_scene.json",
@@ -550,6 +551,9 @@ def run(
                 "observed_version": before["state_version"], "timeout_seconds": probe.remaining(),
             })
             shots = script(probe, artifact, scenario["steps"], ctx.client)
+            if ctx.scenario_id == "native-village-received-seat":
+                from .resident_seat import check_resident_seat
+                check_resident_seat(probe, artifact)
             if ctx.scenario_id == "native-potion-impact":
                 if proxy.errors:
                     raise RuntimeError(f"potion wire observer failed: {proxy.errors}")
