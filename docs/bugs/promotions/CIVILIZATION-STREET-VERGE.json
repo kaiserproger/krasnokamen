@@ -1,0 +1,74 @@
+{
+  "id": "CIVILIZATION-STREET-VERGE",
+  "verdict": "promoted",
+  "fix_commit": "patch:5312ac4e8ca387b3caaf2fb2d6794615043dc40994edd57ea1dbda74fa34c959",
+  "fix_commit_full": "patch:5312ac4e8ca387b3caaf2fb2d6794615043dc40994edd57ea1dbda74fa34c959",
+  "promoted_at": "2026-12-05T01:04:13+00:00",
+  "tree_head": "1d4851a5d66dab943198041b20c462f2d5838810",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "9c90a3e63e80f07d319031c2d4a7d78d23387ca3c4fda5176ba781af34cfb450",
+  "control_tree_head": "1d4851a5d66dab943198041b20c462f2d5838810",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "5312ac4e8ca387b3caaf2fb2d6794615043dc40994edd57ea1dbda74fa34c959",
+  "reversed_files": [
+    "crates/mc-core/src/settlements/layout.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:settlements::construction::site_tests::funded_workshops_reach_lots_past_a_road_obstruction_via_the_verge": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/construction_tests.rs",
+        "line": 239,
+        "error": "panic",
+        "class": "unknown"
+      }
+    },
+    "harness:settlement-map-qa:verge_connected": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run settlement-map-qa --client native --windowed --timeout-seconds 3600 -- --scenario verge exited 1; see /run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83StreetVergePromote/.analysis/validation/20261205T005711-ledger-promote-8lo95869/regressions-client-6.log",
+      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83StreetVergePromote/.analysis/validation/20261205T005711-ledger-promote-8lo95869/client-artifacts/20261205T010153-settlement-map-qa-5jho3b6x/result.json"
+    }
+  },
+  "restored": {
+    "cargo:mc-core:settlements::construction::site_tests::funded_workshops_reach_lots_past_a_road_obstruction_via_the_verge": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83StreetVergePromote/.analysis/validation/20261205T004631-settlement-map-qa-bmc4jnp3/result.json",
+    "tree_head": "1d4851a5d66dab943198041b20c462f2d5838810",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "261faa879de4e5e5fcb06d567bc471384e106044d7738085b16950bac8362926",
+    "covers": [
+      "harness:settlement-map-qa:verge_connected"
+    ],
+    "profile": "settlement-map-qa"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11186,
+      "after": 11186,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83StreetVergePromote/.analysis/validation/20261205T005711-ledger-promote-8lo95869"
+}

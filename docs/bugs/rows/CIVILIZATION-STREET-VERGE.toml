@@ -4,9 +4,16 @@ title = "Generated village road obstructions hide legal construction frontage de
 area = "gameplay"
 repro = "manual"
 severity = "major"
-status = "open"
+status = "fixed"
 source = "/run/media/kaiserroman/games/solaris-work/receipts/civ-stall2/result.yaml"
 regression = ["cargo:mc-core:settlements::construction::site_tests::funded_workshops_reach_lots_past_a_road_obstruction_via_the_verge", "harness:settlement-map-qa:verge_connected"]
 fix_commit = "patch:5312ac4e8ca387b3caaf2fb2d6794615043dc40994edd57ea1dbda74fa34c959"
-proving_assertions = { "harness:settlement-map-qa:verge_connected" = "verge_project_admitted_on_the_status_page" }
-repro_check = "The old real control let the Mine bypass the wall. The corrected live fixture isolates one Mine lot and leaves only the verge around the obstacle. 20261205T003115-settlement-map-qa-j0o1b1py stops before setup with an independent harness import cycle, not a verge failure. After the harness fix, 20261205T003654-settlement-map-qa-5e_8tg7r admits the exact Mine at 131 200 8, places two foundation columns and leaves all nine wall blocks intact. The updated reverse hunk restores the full source line from the first parent of 898af4725. Still requires the exact production reversal to reach the original admission assertion and go red."
+proving_refs = ["cargo:mc-core:settlements::construction::site_tests::funded_workshops_reach_lots_past_a_road_obstruction_via_the_verge", "harness:settlement-map-qa:verge_connected"]
+proving_assertions = { "cargo:mc-core:settlements::construction::site_tests::funded_workshops_reach_lots_past_a_road_obstruction_via_the_verge" = "crates/mc-core/src/settlements/construction_tests.rs:239", "harness:settlement-map-qa:verge_connected" = "verge_project_admitted_on_the_status_page" }
+repro_check = [
+  "The old real control let the Mine bypass the wall. The corrected live fixture isolates one Mine lot and leaves only the verge around the obstacle. The updated reverse hunk restores the full source line from the first parent of 898af4725.",
+  "20261205T003115-settlement-map-qa-j0o1b1py stops before setup with the independent harness import cycle. After that harness fix, 5e_8tg7r admits the exact Mine at 131 200 8, places two foundation columns and leaves all nine wall blocks intact. The registered exact-tree restore bmc4jnp3 admits the same Mine, observes one foundation column, and preserves all nine wall blocks.",
+  "20261205T004656-ledger-promote-geop9ri8: the exact reverse reaches the bounded planning assertion after 64 passes with the order still waiting. The graphical control did not run because the fixed server pin was explicitly selected for the reversed tree; that tree needs its own registered pin.",
+  "The official exact reversal 5jho3b6x reaches the same native Status dialog: all nine obstacle blocks remain and the Mine stays pending with `waiting for a site`, no active card and no foundation changes. The scoped Cargo control also fails at the bounded planning check. Both restored refs pass.",
+]
+promotion = "docs/bugs/promotions/CIVILIZATION-STREET-VERGE.json"
