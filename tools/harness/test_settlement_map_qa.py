@@ -1,5 +1,7 @@
 import io
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -529,6 +531,30 @@ class VergeFixtureTests(unittest.TestCase):
         self.assertIn((1, 4), old)
         self.assertTrue(old.isdisjoint((1, z) for z in range(8, 19)))
         self.assertIn((1, 14), walk({"road", "plaza", "verge"}))
+
+
+class ColdVergeReadTests(unittest.TestCase):
+    def test_verge_reads_wall_block_in_a_fresh_harness_process(self):
+        # The suite imports Buildings QA elsewhere, which otherwise hides this startup order.
+        script = """
+import json
+from tools.harness.backends import settlement_map_qa
+from tools.harness.backends.buildings_qa_probe import _read
+
+class Probe:
+    def call(self, tool, args):
+        blocks = {(4, 201, -8): {"block_id": "minecraft:stone"}}
+        if tool != "minecraft_read_block":
+            raise ValueError(tool)
+        return {"block": blocks[args["x"], args["y"], args["z"]]}
+
+print(json.dumps(_read(Probe(), (4, 201, -8))))
+"""
+        opened = subprocess.run([sys.executable, "-B", "-c", script],
+                                cwd=Path(__file__).resolve().parents[2], capture_output=True,
+                                text=True, timeout=10)
+        self.assertEqual(opened.returncode, 0, opened.stderr)
+        self.assertEqual(json.loads(opened.stdout), {"block_id": "minecraft:stone"})
 
 
 class SelectedCardScenarioTests(unittest.TestCase):

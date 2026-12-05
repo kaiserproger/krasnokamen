@@ -17,7 +17,7 @@ visual-quality verdict.
 
 BUILDINGS_QA_SELECT chooses one member of BLUEPRINTS, or ALL (the default).
 
-Owner modules, by domain (each is imported below; ``__getattr__`` forwards their names):
+Owner modules, by domain (``__getattr__`` loads and forwards their names):
 - ``buildings_qa_consts``: the selectable blueprints, menu slots and fixture geometry.
 - ``buildings_qa_blueprint``: authored cells, rotation frame and orientation fits.
 - ``buildings_qa_probe``: client and report primitives (blocks, chat, census, chests).
@@ -30,8 +30,7 @@ Owner modules, by domain (each is imported below; ``__getattr__`` forwards their
 
 The tests patch the client/report seams on *this* module
 (``mock.patch.object(buildings_qa, "_read")``), so an owner module reaches them as
-``_qa.<name>`` and never binds them; ``tools/harness/test_owner_modules.py`` holds that
-line.
+``_qa.<name>`` and never binds them.
 
 ``re`` and ``native_client`` stay imported here because the gates read
 ``buildings_qa.re`` and patch ``buildings_qa.native_client.capture``.
@@ -40,38 +39,44 @@ line.
 from __future__ import annotations
 
 import re
+from functools import cache
 from typing import Any
 
 from . import native_client
 
-from . import (
-    buildings_qa_blueprint,
-    buildings_qa_build,
-    buildings_qa_consts,
-    buildings_qa_flows,
-    buildings_qa_functions,
-    buildings_qa_probe,
-    buildings_qa_project,
-    buildings_qa_scenarios,
-    buildings_qa_verify,
-)
 
-_OWNER_MODULES = (
-    buildings_qa_consts,
-    buildings_qa_blueprint,
-    buildings_qa_probe,
-    buildings_qa_project,
-    buildings_qa_build,
-    buildings_qa_scenarios,
-    buildings_qa_flows,
-    buildings_qa_verify,
-    buildings_qa_functions,
-)
+@cache
+def _owner_modules():
+    # Other profiles import the probe helpers directly. Loading owners before the first
+    # forwarded call would ask those partially imported modules for their functions.
+    from . import (
+        buildings_qa_blueprint,
+        buildings_qa_build,
+        buildings_qa_consts,
+        buildings_qa_flows,
+        buildings_qa_functions,
+        buildings_qa_probe,
+        buildings_qa_project,
+        buildings_qa_scenarios,
+        buildings_qa_verify,
+    )
+
+    return (
+        buildings_qa_consts,
+        buildings_qa_blueprint,
+        buildings_qa_probe,
+        buildings_qa_project,
+        buildings_qa_build,
+        buildings_qa_scenarios,
+        buildings_qa_flows,
+        buildings_qa_verify,
+        buildings_qa_functions,
+    )
 
 
 def __getattr__(name: str) -> Any:
     """Forward a name from the one owner module that defines it (tests patch names here)."""
-    for module in _OWNER_MODULES:
+    for module in _owner_modules():
         try:
             return getattr(module, name)
         except AttributeError:
