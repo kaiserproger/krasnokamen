@@ -1,8 +1,8 @@
 # DIMENSION-SWITCH-KNOCKBACK-DISCONNECT — fix-hunk map
 
 Fix commit `5810902c7` (2026-11-15). The production patch is the behaviour half only,
-`patch:27ac5e8f6ab948317e0e344fd7ae3d3f3dc86ed2aa069874aab6e7bcb55ac58f`
-(`git diff 5810902c7^..5810902c7 -- crates/mc-edge/src/server/pump.rs`), 14 removed lines.
+`patch:383a4233a210b3ee010c8360f98ddbbe77ffafb24dba2c0441860ad01e924632`
+in `docs/bugs/fix-patches/`, with the 14 deleted lines from `5810902c7^1`.
 
 | file | what it does |
 |---|---|
@@ -15,15 +15,14 @@ itself, and the docs commits that came with `5810902c7`.
 ## Control
 
 The pump hunk reverses cleanly on HEAD (`git apply -R --check` passes). Reversing it restores the old
-disconnect branch, so `explosion_queue_tests::same_tick_dimension_switch_discards_only_old_world_knockback`
-must red at its `skipped-explosion-knockback` / connection-survives assertion. (Seen or not: recorded
-with the receipt in HANDOFF-17.)
+disconnect branch: the same-tick edge test fails its connection-survival assertion. The real writer's
+old-world fence remains a preservation check, green on both trees.
 
 ## Real-client scene
 
-`native-v2-dimension-switch-knockback` — an explosion knocks the player back on the same tick a portal
-teleport switches dimension; the connection survives, the client stays in the new dimension, no
-old-world knockback. Fuse alignment: `/tick freeze`, then `/tick step` until the TNT's fuse is one tick
-from the detonation that coincides with the portal's travel tick; the portal cooldown and the client's
-own dimension change are read from the client state (`dimension`), the connection from the absence of a
-disconnect in the server log and the client staying in `playing`.
+`native-v2-dimension-switch-knockback` drives one native player through the prewarmed Nether return.
+From a frozen setup, the first simulated tick opens the return portal and the last tick of the
+default Survival contact window detonates TNT. The player is within damage range but the portal
+is outside block-destruction range. Pass: same player in Overworld Play, reduced but positive
+health, the exact simulated tick budget, and a fresh chat echo. The red control must log
+`dimension-switch-explosion-knockback` for the closed connection.

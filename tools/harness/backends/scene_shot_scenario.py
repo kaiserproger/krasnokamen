@@ -140,6 +140,7 @@ NAMED_FIXTURES = {
     "native-village-occupied-bed": "village_occupied_bed_scene.json",
     "native-bed-occupied-state": "bed_occupied_state_scene.json",
     "native-v2-spear-jab-decode": "spear_jab_scene.json",
+    "native-v2-dimension-switch-knockback": "dimension_switch_knockback_scene.json",
     "native-village-open-air-home": "village_open_air_home_scene.json",
     "native-village-stair-penetration": "village_stair_penetration_scene.json",
     "native-village-received-seat": "village_stair_penetration_scene.json",
@@ -347,6 +348,12 @@ def run(
         from .basin_builder import execute as script
     if ctx.scenario_id == "native-gameplay-toasts":
         from .gameplay_toasts import run as script
+    if ctx.scenario_id == "native-v2-dimension-switch-knockback":
+        from . import dimension_switch_knockback
+
+        scenario["world"] = dimension_switch_knockback.world_fixture(ctx.artifact_dir)
+        script = dimension_switch_knockback.execute
+        start_frozen = True
     if ctx.scenario_id == "scene-shot-requires-subject":
         script = _missing_subject_then_capture
     binary_text = os.environ.get("KRASNOKAMEN_SERVER_BINARY")

@@ -2173,6 +2173,17 @@ SCENARIOS: dict[str, Scenario] = {
         proves="the client observes the adult outside, then sleeping in the original house after the bounded night sprint",
         limits="one generated house and one isolated adult; not population or birth acceptance",
     ),
+    "native-v2-dimension-switch-knockback": _entry(
+        id="native-v2-dimension-switch-knockback",
+        summary="A live Nether portal return during a TNT hit preserves the player's connection",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-v2-dimension-switch-knockback", requires=("xvfb",),
+        sources=("tools/harness/dimension_switch_knockback_scene.json",
+                 "tools/harness/backends/dimension_switch_knockback.py"),
+        fixture="one native player, prewarmed portal pair, and a frozen tick batch matching the Survival contact window to the TNT fuse",
+        proves="the same injured player enters Overworld Play through the portal and receives a fresh chat reply without reconnecting",
+        limits="one local native player, one Nether return, one TNT hit; no lagged-writer or Java claim",
+    ),
     "native-kelp-ocean-floor": _entry(
         id="native-kelp-ocean-floor",
         summary="Water flowing beside and above kelp keeps the plant and drops no item",
