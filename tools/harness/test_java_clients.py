@@ -259,6 +259,57 @@ class JavaClientsTests(unittest.TestCase):
         receipt = json.loads((self.artifact / "capability-fabric_svc_pure" / "result.json").read_text())
         self.assertFalse(receipt["passed"])
 
+    def test_pure_capability_verdict_reports_failed_teardown_and_blocked_start(self) -> None:
+        from contextlib import contextmanager
+
+        import yaml
+
+        self.artifact.mkdir()
+
+        matrix = self.artifact / "capabilities.yaml"
+        matrix.write_text("scenarios: []\n")
+        kind = "fabric_svc_pure"
+        server = SimpleNamespace(port=25567, enabled_plugins=[])
+        session = mock.Mock()
+        session.call_tool.return_value = {"in_play": True, "state_version": 1}
+
+        @contextmanager
+        def group(*_args):
+            yield [session]
+
+        for verdict, status, error in (("changes", "fail", "1 failed and 0 blocked capabilities"),
+                                       ("blocked", "blocked", "0 failed and 1 blocked capabilities"),
+                                       ("pass", "pass", None)):
+            with self.subTest(verdict=verdict):
+                @contextmanager
+                def instance(*_args):
+                    if status == "blocked":
+                        raise FileNotFoundError("publisher mod missing")
+                    yield server
+                    if status == "fail":
+                        raise RuntimeError("server stop failed")
+
+                ctx = SimpleNamespace(
+                    extra_args=["--capabilities", "--client-kind", kind, "--clients", "1",
+                                "--matrix", str(matrix), "--ledger", str(self.artifact / "cells.jsonl"),
+                                "--data-dir", str(self.artifact)],
+                    client="java", platform=None, server_bin=Path(os.sys.executable),
+                    plugins_dir=self.artifact, artifact_dir=self.artifact / status,
+                    timeout_seconds=20, client_evidence={},
+                )
+                with mock.patch.object(java_matrix, "server_instance", instance), \
+                        mock.patch.object(java_matrix, "group", group):
+                    if error is None:
+                        self.assertEqual(java_matrix.run(ctx)["verdict"], verdict)
+                    else:
+                        with self.assertRaises(RuntimeError) as raised:
+                            java_matrix.run(ctx)
+                summary = yaml.safe_load((ctx.artifact_dir / "summary.yaml").read_text())
+                self.assertEqual(summary["verdict"], verdict)
+                self.assertEqual(ctx.client_evidence["java_matrix"]["verdict"], verdict)
+                if error is not None:
+                    self.assertIn(error, str(raised.exception))
+
     def test_group_uses_distinct_identities_dirs_ports_tokens(self) -> None:
         self._start_patches()
         address = "127.0.0.1:25567"

@@ -253,7 +253,11 @@ def run(ctx: Any) -> dict[str, Any]:
         counts[result["status"]] += 1
         if result["status"] == "fail":
             findings.append(dict(id=row["id"], note=result["note"], evidence=str(directory)))
-    summary = dict(verdict="blocked" if counts["blocked"] else "changes" if counts["fail"] else "pass",
+    capability_counts = Counter(result["status"] for result in capabilities.values())
+    blocked = counts["blocked"] or capability_counts["blocked"]
+    failed = counts["fail"] or capability_counts["fail"]
+    verdict = "blocked" if blocked else "changes" if failed else "pass"
+    summary = dict(verdict=verdict,
                    selected=len(rows), executed=counts["pass"] + counts["fail"],
                    wave1_id_set_sha256=id_set_sha,
                    **{key: counts[key] for key in ("pass", "fail", "blocked")},
@@ -266,6 +270,10 @@ def run(ctx: Any) -> dict[str, Any]:
         bugs.append("No executed product assertion failed. See capability receipts and cell results for blockers.")
     (args.run_dir / "bugs.md").write_text("\n".join(bugs) + "\n")
     ctx.client_evidence["java_matrix"] = summary
-    if counts["blocked"] or counts["fail"] or any(not result["passed"] for result in capabilities.values()):
-        raise RuntimeError(f"Java matrix: {counts['fail']} failed, {counts['blocked']} blocked; see {args.run_dir / 'summary.yaml'}")
+    if verdict != "pass":
+        raise RuntimeError(
+            f"Java matrix: {counts['fail']} failed and {counts['blocked']} blocked cells; "
+            f"{capability_counts['fail']} failed and {capability_counts['blocked']} blocked capabilities; "
+            f"see {args.run_dir / 'summary.yaml'}"
+        )
     return summary
