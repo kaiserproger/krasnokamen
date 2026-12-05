@@ -473,6 +473,56 @@ class CivilizationEvidenceTests(unittest.TestCase):
                 qa.scenario(probe, detail, "artifact", Mock(), server_log, read_container or Mock())
         return detail
 
+    def test_new_house_milestone_captures_exact_bed_through_closed_entrance(self):
+        # Exercise the scenario's dispatch, not just the entrance helper. The
+        # certificate follows a previously observed authored House L1 project.
+        house = {"id": 4294967311, "kind": "house", "level": 1, "natural": False,
+                 "min": [1, 70, 1], "max": [7, 74, 7]}
+        project = {"blueprint": "house", "level": 1, "origin": [1, 70, 1],
+                   "phase": "Building", "done": 260, "total": 261}
+        closed_door = {"block_id": "minecraft:oak_door", "x": 4, "y": 71, "z": 7,
+                       "properties": {"half": "lower", "facing": "north", "open": "false"}}
+        bed = {"block_id": "minecraft:white_bed", "x": 2, "y": 71, "z": 2}
+        bed_cell = (2, 71, 2)
+        bed_hit = {"type": "block", "x": 2, "y": 71, "z": 2}
+        outside = {"x": 4.5, "y": 71.0, "z": 9.5}
+        received = {"player": outside, "target": {}}
+        door_open = False
+        open_halves = set()
+
+        def client_call(method, args):
+            nonlocal door_open
+            if method == "minecraft_read_block":
+                return closed_door
+            if method == "minecraft_use_item_on" and (args["x"], args["y"], args["z"]) == (4, 71, 7):
+                door_open = True
+            if method == "minecraft_wait_for_block_state" and door_open:
+                open_halves.add(args["properties"]["half"])
+            if method == "minecraft_navigate_to_block":
+                cell = tuple(args[axis] for axis in ("x", "y", "z"))
+                if cell == bed_cell and open_halves != {"lower", "upper"}:
+                    raise RuntimeError("bed route blocked by the closed entrance")
+                received["player"] = {"x": cell[0] + 0.5, "y": float(cell[1]), "z": cell[2] + 0.5}
+            if method == "minecraft_look":
+                received["target"] = bed_hit
+            return {}
+
+        def planner(probe, detail, _chest, _reader, capture, **_kwargs):
+            capture()
+            if not detail["snapshots"]:
+                return {"buildings_now": [], "projects": [project]}
+            probe.call.side_effect = client_call
+            probe.observe.side_effect = lambda: received
+            return {"buildings_now": [], "projects": []}
+
+        scans = iter([[], [{"building": house, "blocks": [closed_door, bed]}]])
+        sprint = Mock(side_effect=["", RuntimeError("completion event awaited")])
+
+        detail = self.observe(sprint, planner=planner, building_scan=lambda *_: next(scans))
+        self.assertTrue(detail["verdicts"]["new_house"])
+        self.assertEqual(detail["milestones"]["new_house"]["screenshot"]["observed_target"], bed_hit)
+        self.assertEqual(received["player"], outside)
+
     def test_canonical_farm_verdict_requires_a_full_day_from_the_material_card(self):
         observed_game_tick = 1000
         status = {
@@ -640,7 +690,10 @@ class CivilizationEvidenceTests(unittest.TestCase):
                 {"id": "dialog/body/1", "role": "text",
                  "label": f"Farm:\nDirt {next(dirt)}/30 — awaiting production"}]}
 
-        detail = self.observe(lambda *_: "", "one full game day", planner=planner)
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "server.log"
+            log.write_text("")
+            detail = self.observe(lambda *_: "", "one full game day", planner=planner, server_log=log)
         self.assertEqual(detail["stop"]["since_sprint_tick"], 0)
         self.assertEqual(detail["stop"]["at_sprint_tick"], qa.STALL_TICKS)
         self.assertIs(detail["verdicts"].get("new_house"), False)
