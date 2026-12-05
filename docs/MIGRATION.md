@@ -247,25 +247,33 @@ as official Java 26.1.2 DFU preserves it. It is not an inventory authority.
 
 ### A world from Solaris 1.0.0-rc.5 or older
 
-This build refuses to open a world written before the Krasnokamen rename and
-names the way out: stop it, export it with that release's own binary
-(`solaris world export-anvil`, `solaris-v2` from source) and import the export
-here. The old release writes its own NBT fields as `solaris:*` and `Solaris*`;
-import renames only the exact known legacy keys in their owning player, entity,
-chunk, block-entity or metadata compounds to this build's `krasnokamen:*` and
-`Krasnokamen*` names (counted as `pre_rename_keys` and listed under
-`normalizations`). Foreign keys and opaque nested compounds are not renamed,
-even if their names contain `solaris` or match a legacy key owned elsewhere.
+This build does not open a native world written before the Krasnokamen rename.
+Stop the old server, export with that release's own binary (`solaris world
+export-anvil`, or `solaris-v2` from source), and rehearse the import into a new
+directory. An export can pass while the import refuses: if any chunk carries
+`SolarisSimLastTick` or `SolarisSimDebt`, this build lacks the historical
+held-time information it needs to import safely. Even zero remaining debt
+does not bypass that check. Keep the stopped source intact; do not remove
+those fields or chunks to force an import.
+
+For accepted exports, the importer renames only the exact known legacy keys in
+their owning player, entity, chunk, block-entity or metadata compounds to this
+build's `krasnokamen:*` and `Krasnokamen*` names. The receipt counts these as
+`pre_rename_keys` and lists them under `normalizations`. Foreign keys and opaque
+nested compounds are not renamed, even if their names contain `solaris` or
+match a legacy key owned elsewhere.
 Typed item-stack envelopes also enter the vanilla `minecraft:bees` component's
 `entity_data`, including inventories, containers, dropped items, player equipment,
 the carried cursor and crafting grid. The owned `HiveEntity` JSON image also
-migrates RC5's scalar mount `rider` to `riders`, so native bees survive placement
-and release. Conflicting rider forms refuse import; current native schema checks
-remain strict. Unrelated components and JSON strings stay opaque.
-Regression coverage uses an RC5-serialized synthetic fixture: a bee built in a
-test running RC5 code, embedded in a current player export with the old outer
-NBT key. This is not a real RC5 save/world import. That remains a stage-3
-validation gap pending a representative RC5 save/export.
+migrates RC5's scalar mount `rider` to `riders`. Conflicting rider forms refuse
+import; current native schema checks remain strict. Unrelated components and
+JSON strings stay opaque.
+
+Bee placement and release have passed on a synthetic RC5-serialized fixture.
+An actual RC5 player picked up an occupied nest and the stopped world's export
+retained it. The subsequent import refused a chunk's legacy simulation clock
+before that player's inventory could be restored. Live placement and release
+after a real RC5 import remain unverified.
 A player rider stored on a vehicle as `solaris:Rider` becomes
 `krasnokamen:Riders`. A field present under both names refuses the import.
 String values in the old `solaris:` namespace stay as they are and are listed under `known_gaps`. Plugin

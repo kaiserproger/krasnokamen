@@ -7,11 +7,9 @@ status = "open"
 source = "Split from RC5-HIVE-ITEM-BEE-STATE (independent review of the ledger batch): its regressions use a synthetic RC5 bee image captured with RC5 code and embedded in a current player export (pre_rename_bee_tests.rs), not a real RC5 save. Main's decision (Stage2X SLICES.md:184-185): the real RC5 world import stays a stage-3 check."
 repro = "manual"
 regression = []
-failing_first = "not recorded"
-repro_check = "Import an actual RC5 world whose player carries a bee hive or bee nest item (inventory, equipment, cursor and crafting grid), place the item and release the bee; the occupants must survive. Needs a real RC5 save; no unit test closes it."
-# 2026-11-26 (D123PackReceipts): no pin exists at the RC5 core tag `7edb728fd` and none at the RC5
-# client tag `17d73c3741` (searched every `pins/*/manifest.json`), and the row registers no check at
-# all. Proving it means: pin-release both tags, create the world with the RC5 server and the RC5
-# client, put a hive in custody (inventory, equipment, cursor and crafting grid), stop, restart on
-# the candidate and assert the occupants survive - plus a registered ref. Both builds and the
-# authoring session are outside this lane's remaining budget.
+failing_first = "reported"
+repro_check = [
+  "A real RC5 client (17d73c3741) on the shipped RC5 server (7edb728fd) silk-broke and picked up a nest containing one named bee that had collected nectar from a poppy and entered the nest. The RC5 server stopped cleanly. Its own export-anvil passed with 209 chunks and one player; that player's NBT contains minecraft:bees and solaris:HiveEntity. See receipts/D83RC5Hive/author-06/author-result.json and convert-01/export-receipt.json.",
+  "The current server (9c33e89771) refused that export before player import: overworld chunk (-3, -4) carries SolarisSimLastTick=34 and SolarisSimDebt=0 but no historical held-time witness. See receipts/D83RC5Hive/convert-01/import-receipt.json. The earlier RC5 import rehearsal passed with zero chunks and zero players and does not cover this case.",
+  "Still required: import an actual RC5 world with an occupied hive or nest in player inventory, equipment, cursor and crafting grid; place it and witness the original bee release. Do not remove clock fields/chunks, count the refusal as a bee test, or treat a synthetic fixture as closure.",
+]
