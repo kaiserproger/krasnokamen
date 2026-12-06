@@ -3,9 +3,15 @@ id = "HARNESS-VELOCITY-RESET-UNHANDLED"
 title = "Listed-head scene logs an unhandled forwarding exception on connection reset"
 area = "harness"
 severity = "minor"
-repro = "client"
-status = "open"
+repro = "source"
+status = "fixed"
 source = "The isolated native listed-head run on core 0c0462853 produced a ConnectionResetError in tools/harness/backends/velocity_forwarder.py:238 or :240. The run with client 5abb479c still reached its intended negative assertion, and the run with 7c181dac passed despite an unhandled client_connected_cb exception. See receipts/D83RenderProofLanding/pairs.05ScAV10/listed-control/run.log and listed-restore/run.log."
-regression = []
+# The exception was emitted by the harness after the scene checks. Neither client showed a corresponding symptom.
+regression = ["python:tools.harness.test_velocity_forwarder:ForwardingRelayTests.test_peer_reset_ends_both_relay_directions"]
 failing_first = "reported"
-repro_check = "Run the signed listed-head scene through the private forwarding proxy and inspect the connection-task result as the client stops. Neither endpoint exiting should leave an unobserved exception. Preserve intentional startup and forwarding failures as failures; the two retained scene verdicts do not show data loss or a player-visible error."
+fix_commit = "a90a2ac4baf568cf6dc3f773b453f91b9b2603cc"
+repro_check = [
+  "Open a real loopback connection through the relay, wait for the backend's bytes, and reset the client socket. The backend must see EOF and the accepted relay task must finish without a peer-reset exception.",
+  "The signed login test also half-closes after sending a payload and receives the backend's reply after EOF. Setup and login failures are outside the relay's peer-close handling.",
+]
+promotion = "docs/bugs/promotions/HARNESS-VELOCITY-RESET-UNHANDLED.json"
