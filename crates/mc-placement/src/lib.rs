@@ -8,6 +8,8 @@ use mc_data::Identifier;
 use mc_physics::mth;
 use mc_world::{Block, BlockPos, BlockRegistry, BlockStateId};
 
+mod torch;
+
 /// Horizontal directions in vanilla `Direction.from2DDataValue` order.
 const HORIZONTAL: [Face; 4] = [Face::South, Face::West, Face::North, Face::East];
 
@@ -215,6 +217,14 @@ pub fn place(
     }
     if !(reads.replaceable)(current) {
         return None;
+    }
+    if torch::is_standing(id.path()) {
+        let mut cells = vec![(
+            target,
+            torch::placement(blocks, item_block, click, target, reads)?,
+        )];
+        shape_updates(blocks, &mut cells, reads.block_at)?;
+        return Some(cells);
     }
     // Hanging signs use the ceiling variant below and the bar-ended wall
     // variant on other faces; ordinary standing blocks cannot hang below.
@@ -734,17 +744,8 @@ pub fn support(
         return None;
     }
     let floor = path.ends_with("_door")
-        || matches!(
-            path,
-            "torch"
-                | "soul_torch"
-                | "redstone_torch"
-                | "copper_torch"
-                | "snow"
-                | "redstone_wire"
-                | "repeater"
-                | "comparator"
-        )
+        || torch::is_standing(path)
+        || matches!(path, "snow" | "redstone_wire" | "repeater" | "comparator")
         || [
             "minecraft:rails",
             "minecraft:wool_carpets",
@@ -946,20 +947,11 @@ pub fn supported(
         SturdyFace::North
     };
     if at.y < pos.y
-        && blocks.by_id(BlockStateId(state)).is_some_and(|placed| {
-            matches!(
-                placed.block.id.path(),
-                "torch" | "soul_torch" | "redstone_torch" | "copper_torch"
-            )
-        })
+        && blocks
+            .by_id(BlockStateId(state))
+            .is_some_and(|placed| torch::is_standing(placed.block.id.path()))
     {
-        return mc_data::block_facts::has_center_sturdy_face(
-            id,
-            &block.block.id,
-            &block.properties,
-            face,
-        ) || block.block.id.path().ends_with("_fence")
-            || block.block.id.path().ends_with("_wall");
+        return torch::floor_supported(block);
     }
     has_full_sturdy_face(id, &block.block.id, &block.properties, face)
 }

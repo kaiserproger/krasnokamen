@@ -327,8 +327,40 @@ fn torches_stand_on_floors_and_hang_on_walls_only() {
     );
     assert_eq!(
         world.place("minecraft:torch", (0, 2, 0), Face::Down, 0.0, 0.0),
-        None
+        Some(vec![((0, 2, 0), world.state("minecraft:torch", &[]))])
     );
+}
+
+#[test]
+fn side_click_into_air_uses_the_nearest_supported_torch_attachment() {
+    let mut world = World::new();
+    let stone = world.registry.states.stone;
+    let air = world.registry.states.air;
+    for (floor, wall) in [
+        ("minecraft:torch", "minecraft:wall_torch"),
+        ("minecraft:soul_torch", "minecraft:soul_wall_torch"),
+        ("minecraft:redstone_torch", "minecraft:redstone_wall_torch"),
+    ] {
+        world.extra.insert((0, 0, 0), stone);
+        assert_eq!(
+            world.place(floor, (0, 1, 0), Face::East, 0.5, 0.0),
+            Some(vec![((0, 1, 0), world.state(floor, &[]))]),
+            "{floor} should use the floor below the clicked air"
+        );
+        world.extra.insert((0, 1, 1), stone);
+        assert_eq!(
+            world.place(floor, (0, 1, 0), Face::East, 0.5, 0.0),
+            Some(vec![((0, 1, 0), world.state(wall, &[("facing", "north")]))]),
+            "{floor} should prefer the wall in the look direction"
+        );
+        world.extra.remove(&(0, 1, 1));
+        world.extra.insert((0, 0, 0), air);
+        assert_eq!(
+            world.place(floor, (0, 1, 0), Face::East, 0.5, 0.0),
+            None,
+            "{floor} must not place without support"
+        );
+    }
 }
 
 /// Doors and beds claim two cells, or none when the second is taken.
