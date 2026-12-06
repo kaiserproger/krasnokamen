@@ -1,0 +1,58 @@
+{
+  "id": "HARNESS-VELOCITY-RESET-UNHANDLED",
+  "verdict": "promoted",
+  "fix_commit": "a90a2ac4baf568cf6dc3f773b453f91b9b2603cc",
+  "fix_commit_full": "a90a2ac4baf568cf6dc3f773b453f91b9b2603cc",
+  "promoted_at": "2026-12-06T23:40:24+00:00",
+  "tree_head": "a90a2ac4baf568cf6dc3f773b453f91b9b2603cc",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "4c1b5341521c00833eb9a0232279b7e8282b6d647ecc767e975a6d87bf58516c",
+  "control_tree_head": "a90a2ac4baf568cf6dc3f773b453f91b9b2603cc",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": null,
+  "reversed_files": [
+    "tools/harness/backends/velocity_forwarder.py"
+  ],
+  "kept_test_files": [
+    "tools/harness/test_velocity_forwarder.py"
+  ],
+  "negative_control": {
+    "python:tools.harness.test_velocity_forwarder:ForwardingRelayTests.test_peer_reset_ends_both_relay_directions": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_velocity_forwarder.py",
+        "line": 201,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.harness.test_velocity_forwarder:ForwardingRelayTests.test_peer_reset_ends_both_relay_directions": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19820,
+      "after": 19820,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83VelocityRelay/.analysis/validation/20261206T233853-ledger-promote-r2cxwxog"
+}
