@@ -1,0 +1,70 @@
+{
+  "id": "PLAYER-HEAD-UNLISTED-PROFILE-TEXTURE",
+  "verdict": "promoted",
+  "fix_commit": "client:78fb611f0b7c1610d856659df36e2ee69411eaae",
+  "fix_commit_full": "78fb611f0b7c1610d856659df36e2ee69411eaae",
+  "promoted_at": "2026-12-06T22:53:21+00:00",
+  "tree_head": "5104cd3877ea8a08805ea08da69f9b6935dc592b",
+  "tree_dirty": true,
+  "tree_sha256": "5b9b9ab8280e7b9b14c532d525a70d371f34c7507a6a947484a50764933e8096",
+  "client_fix": true,
+  "control_tree": "client",
+  "control": "client_receipt_pair",
+  "negative_control": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83UnlistedHeadLanding/original-pair.aiQRVdoH/Pre/validation/20261206T224958-native-player-head-unlisted-x1bq19vx/result.json",
+    "client_head": "8a7817c8b0fb0a31a9054e88c9a85a3caf9f4f5c",
+    "server_binary_sha256": "88d4d0b9221b1e79c3a892ffdb8340af0ecfc2a4c9e4719d3c2a656071e052dd",
+    "red": [
+      "harness:scene-shot:native-player-head-unlisted"
+    ],
+    "states": {
+      "harness:scene-shot:native-player-head-unlisted": "red"
+    }
+  },
+  "restored": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83UnlistedHeadLanding/original-pair.aiQRVdoH/Post/validation/20261206T225033-native-player-head-unlisted-_mh6buf3/result.json",
+    "client_head": "78fb611f0b7c1610d856659df36e2ee69411eaae",
+    "server_binary_sha256": "88d4d0b9221b1e79c3a892ffdb8340af0ecfc2a4c9e4719d3c2a656071e052dd",
+    "green": [
+      "harness:scene-shot:native-player-head-unlisted"
+    ],
+    "states": {
+      "harness:scene-shot:native-player-head-unlisted": "green"
+    },
+    "tree_head": "5104cd3877ea8a08805ea08da69f9b6935dc592b",
+    "tree_dirty": true,
+    "tree_sha256": "5b9b9ab8280e7b9b14c532d525a70d371f34c7507a6a947484a50764933e8096"
+  },
+  "client_receipt": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83UnlistedHeadLanding/original-pair.aiQRVdoH/Post/validation/20261206T225033-native-player-head-unlisted-_mh6buf3/result.json",
+    "client_head": "78fb611f0b7c1610d856659df36e2ee69411eaae",
+    "server_binary_sha256": "88d4d0b9221b1e79c3a892ffdb8340af0ecfc2a4c9e4719d3c2a656071e052dd",
+    "green": [
+      "harness:scene-shot:native-player-head-unlisted"
+    ],
+    "states": {
+      "harness:scene-shot:native-player-head-unlisted": "green"
+    },
+    "tree_head": "5104cd3877ea8a08805ea08da69f9b6935dc592b",
+    "tree_dirty": true,
+    "tree_sha256": "5b9b9ab8280e7b9b14c532d525a70d371f34c7507a6a947484a50764933e8096"
+  },
+  "client_control_delta": {
+    "fix_patch_id": "df8a7e5dca45dd7e6e7d1418ba4f35bafd181a31",
+    "paths": [
+      "assets/krasnokamen/models/entity/dragon_skull.json",
+      "assets/krasnokamen/models/entity/piglin_head.json",
+      "src/entities.rs",
+      "src/entities/presentation.rs",
+      "src/entities/profiles.rs",
+      "src/entities/render_blocks.rs",
+      "src/profile_textures.rs",
+      "src/profile_textures/heads.rs",
+      "src/protocol/content.rs",
+      "src/session.rs",
+      "src/session/profile_textures.rs"
+    ]
+  },
+  "candidate_refs": {},
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83UnlistedHeadLanding/.analysis/validation/20261206T225320-ledger-promote-3puv8nhz"
+}

@@ -1579,6 +1579,42 @@ def check_player_head(probe: ProbeSteps, artifact: Path) -> None:
     probe.check("worn_head_back_unchanged", added_back_hat <= 100)
 
 
+def check_player_head_unlisted(probe: ProbeSteps, artifact: Path) -> None:
+    """Compare the same three surfaces with an unresolved name and an embedded skin."""
+    regions = {
+        "inventory": (405, 542, 446, 583),
+        "placed": (661, 352, 679, 425),
+        "worn": (656, 309, 680, 375),
+    }
+    shots = _qa._load_shots(probe, artifact, tuple(
+        f"{variant}-{surface}" for surface in regions for variant in ("default", "notch")
+    ))
+    for variant in ("default", "notch"):
+        state = json.loads((artifact / f"{variant}-inventory-input.json").read_text())
+        screen = state.get("screen") or {}
+        slots = (state.get("container") or {}).get("slots", [])
+        probe.check(f"unlisted_{variant}_inventory_has_head", (
+            screen.get("class") == "net.minecraft.client.gui.screens.inventory.InventoryScreen"
+            and any(row["slot"] == 36 and row["item_id"] == "minecraft:player_head"
+                    and row["count"] == 1 for row in slots)
+        ))
+    results = {}
+    for surface, box in regions.items():
+        default, steve = shots[f"default-{surface}"]
+        embedded, notch = shots[f"notch-{surface}"]
+        probe.check(f"unlisted_{surface}_camera_matches", all(
+            default[key] == embedded[key] for key in ("camera_position", "yaw", "pitch")
+        ) and not default["offscreen_only"] and not embedded["offscreen_only"])
+        # These crops sample the item or head itself, not the selection name, chat, or hand.
+        area = (box[2] - box[0]) * (box[3] - box[1])
+        changed = _changed(steve, notch, box)
+        results[surface] = {"roi": box, "area": area, "changed_pixels": changed}
+    probe.report["unlisted_head_surfaces"] = results
+    probe.check("unlisted_head_texture_reaches_all_surfaces", all(
+        5 * row["changed_pixels"] >= 2 * row["area"] for row in results.values()
+    ))
+
+
 def check_player_head_registry(probe: ProbeSteps, artifact: Path) -> None:
     """PLAYER-HEAD-FAILED-PROFILE-REGISTRY-EXHAUSTION: 261 malformed profiles must not deny a
     newly demanded valid one.

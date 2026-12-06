@@ -3,9 +3,15 @@ id = "PLAYER-HEAD-UNLISTED-PROFILE-TEXTURE"
 title = "Player heads carrying their own skin texture render as default Steve on the native client (worn, placed and in the inventory)"
 area = "client"
 severity = "major"
-status = "open"
+status = "fixed"
 source = "Stage3 HeadBreaker paired 26.3 oracle: a player head whose profile carries an unsigned public Notch texture property renders Notch on vanilla Java but default Steve on native client 8a7817c8 — worn 2/2 (wt/HeadBreaker/.analysis/validation/20261115T024204-scene-shot-eq64ic2g vs Java 20261115T024245-scene-shot-m2w97kz3), placed block and inventory icon (native 20261115T024502-scene-shot-shky3rd4 vs Java 20261115T024547-scene-shot-t2xl43sp); comparison receipts/HeadBreaker/profile-surfaces-comparison.png. src/entities/profiles.rs:171-215 resolves only listed (tab-list) profiles"
 repro = "client"
-regression = []
+regression = ["harness:scene-shot:native-player-head-unlisted"]
+proving_assertions = { "harness:scene-shot:native-player-head-unlisted" = "unlisted_head_texture_reaches_all_surfaces" }
 failing_first = "reported"
-repro_check = "Pre-fix client 0a0ed7e4 renders Steve for placed and inventory surfaces (20261115T024646-scene-shot-o_aczqke); profile_nbt_readback.json records the exact embedded Notch texture value on the server. Client 78fb611f adds standalone texture-property resolution; published 6da8e563 still resolves an embedded unsigned property before considering PlayerInfo and publishes its skin for item and placed-head rendering. The existing Notch fixture fits the command limit (250 characters; no signature), and the separate registry-exhaustion receipts observe a different published skin on the worn surface using this fixture (see PLAYER-HEAD-FAILED-PROFILE-REGISTRY-EXHAUSTION.hunks.md). That is not a fix-only pair for standalone resolution and proves neither placed nor inventory pixels. Signed, listed deadmau5 forwarding is separate evidence. Exact fix-only real-client proof for worn, placed and inventory remains missing."
+fix_commit = "client:78fb611f0b7c1610d856659df36e2ee69411eaae"
+repro_check = [
+  "Give the real survival client a player head carrying the original unsigned public Notch property. Compare with an ordinary head in the inventory, on the same stone pedestal and on the same front-facing wearer. Require valid captures, matching cameras, confirmed head presence and a texture difference on all three surfaces. Listed forwarding and registry exhaustion are separate rows.",
+  "On the same core fingerprint and server pin, clean client 8a7817c8 failed only unlisted_head_texture_reaches_all_surfaces (x1bq19vx); its child 78fb611f passed every assertion (_mh6buf3). Both legs used the same cached public texture bytes. Receipt: receipts/D83UnlistedHeadLanding/original-pair.aiQRVdoH/VERIFIED-ORIGINAL-HEAD-PAIR.sha256 (e39e8e7236d735d9ec740b5f902d57198f29a7130953bde4d1661385840eb862).",
+]
+promotion = "docs/bugs/promotions/PLAYER-HEAD-UNLISTED-PROFILE-TEXTURE.json"

@@ -1380,6 +1380,15 @@ SCENARIOS: dict[str, Scenario] = {
         proves="the worn head carrying the valid profile changes the frame region against the offline default-skin head worn in the same frame after the flood",
         limits="one fixture and one camera per shot; the network fetch of the public texture is a real fetch, and a mismatched Notch appearance is not asserted",
     ),
+    "native-player-head-unlisted": _entry(
+        id="native-player-head-unlisted", summary="An embedded unsigned head profile reaches inventory, placed and worn rendering",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-player-head-unlisted", requires=("xvfb",),
+        sources=("tools/harness/player_head_unlisted_scene.json", "tools/harness/backends/scene_shot_checks.py"),
+        fixture="one windowed native client uses an offline-name head and the original unsigned Notch property",
+        proves="the survival inventory icon, placed block and worn head each change from the default skin",
+        limits="one public skin and one fixed camera per surface; requires the public skin origin on a cache miss",
+    ),
     "native-elytra": _entry(
         id="native-elytra", summary="A worn elytra draws its wings on the third-person avatar's back",
         owner="core:harness", evidence="graphical", profile="scene-shot",

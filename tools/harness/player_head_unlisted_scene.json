@@ -1,0 +1,314 @@
+{
+  "seed": 100,
+  "username": "UnlistedHead",
+  "client_settings": {
+    "render_distance": 4,
+    "graphics_preset": "low",
+    "fov": 70
+  },
+  "steps": [
+    {
+      "wait_play": true
+    },
+    {
+      "cmd": "gamemode creative"
+    },
+    {
+      "cmd": "gamerule spawn_mobs false"
+    },
+    {
+      "cmd": "gamerule advance_time false"
+    },
+    {
+      "cmd": "time set 6000"
+    },
+    {
+      "cmd": "weather clear"
+    },
+    {
+      "cmd": "fill 123 79 -5 134 79 8 minecraft:stone"
+    },
+    {
+      "wait_chat": "Successfully filled"
+    },
+    {
+      "cmd": "setblock 128 80 3 minecraft:stone"
+    },
+    {
+      "wait_chat": "Changed 1 block(s)"
+    },
+    {
+      "assert_block": {
+        "name": "pedestal_is_stone",
+        "args": {
+          "x": 128,
+          "y": 80,
+          "z": 3
+        },
+        "expect": "minecraft:stone"
+      }
+    },
+    {
+      "tp": [
+        128.5,
+        80,
+        0.5,
+        0,
+        0
+      ]
+    },
+    {
+      "assert_block": {
+        "name": "player_platform_is_stone",
+        "args": {
+          "x": 128,
+          "y": 79,
+          "z": 0
+        },
+        "expect": "minecraft:stone"
+      }
+    },
+    {
+      "cmd": "gamerule send_command_feedback false"
+    },
+    {
+      "hotbar": {
+        "slot": 0
+      }
+    },
+    {
+      "cmd": "clear @s"
+    },
+    {
+      "cmd": "give @s player_head[profile={name:\"zzunresolved\"}]"
+    },
+    {
+      "cmd": "gamemode survival"
+    },
+    {
+      "wait_ticks": 100
+    },
+    {
+      "key": {
+        "keys": [
+          "key.keyboard.e"
+        ],
+        "ticks": 1
+      }
+    },
+    {
+      "wait_screen": "InventoryScreen"
+    },
+    {
+      "observe": "default-inventory-input"
+    },
+    {
+      "shot": "default-inventory"
+    },
+    {
+      "key": {
+        "keys": [
+          "key.keyboard.e"
+        ],
+        "ticks": 1
+      }
+    },
+    {
+      "cmd": "gamemode creative"
+    },
+    {
+      "look": {
+        "yaw_deg": 0,
+        "pitch_deg": 4
+      }
+    },
+    {
+      "use_item_on": {
+        "x": 128,
+        "y": 80,
+        "z": 3,
+        "face": "up",
+        "hand": "main_hand"
+      }
+    },
+    {
+      "wait_ticks": 20
+    },
+    {
+      "assert_block": {
+        "name": "default_placed_head_on_pedestal",
+        "args": {
+          "x": 128,
+          "y": 81,
+          "z": 3
+        },
+        "expect": "minecraft:player_head"
+      }
+    },
+    {
+      "shot": "default-placed"
+    },
+    {
+      "cmd": "setblock 128 81 3 air"
+    },
+    {
+      "cmd": "item replace entity @s armor.head from entity @s weapon.mainhand"
+    },
+    {
+      "look": {
+        "yaw_deg": 0,
+        "pitch_deg": 0
+      }
+    },
+    {
+      "key": {
+        "keys": [
+          "key.keyboard.f5"
+        ],
+        "ticks": 1
+      }
+    },
+    {
+      "key": {
+        "keys": [
+          "key.keyboard.f5"
+        ],
+        "ticks": 1
+      }
+    },
+    {
+      "wait_ticks": 20
+    },
+    {
+      "shot": "default-worn"
+    },
+    {
+      "key": {
+        "keys": [
+          "key.keyboard.f5"
+        ],
+        "ticks": 1
+      }
+    },
+    {
+      "cmd": "item replace entity @s armor.head with air"
+    },
+    {
+      "cmd": "clear @s"
+    },
+    {
+      "cmd": "give @s player_head[profile={properties:[{name:\"textures\",value:\"eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvMjkyMDA5YTQ5MjViNThmMDJjNzdkYWRjM2VjZWYwN2VhNGM3NDcyZjY0ZTBmZGMzMmNlNTUyMjQ4OTM2MjY4MCJ9fX0=\"}]}]"
+    },
+    {
+      "cmd": "gamemode survival"
+    },
+    {
+      "wait_ticks": 100
+    },
+    {
+      "key": {
+        "keys": [
+          "key.keyboard.e"
+        ],
+        "ticks": 1
+      }
+    },
+    {
+      "wait_screen": "InventoryScreen"
+    },
+    {
+      "observe": "notch-inventory-input"
+    },
+    {
+      "shot": "notch-inventory"
+    },
+    {
+      "key": {
+        "keys": [
+          "key.keyboard.e"
+        ],
+        "ticks": 1
+      }
+    },
+    {
+      "cmd": "gamemode creative"
+    },
+    {
+      "look": {
+        "yaw_deg": 0,
+        "pitch_deg": 4
+      }
+    },
+    {
+      "use_item_on": {
+        "x": 128,
+        "y": 80,
+        "z": 3,
+        "face": "up",
+        "hand": "main_hand"
+      }
+    },
+    {
+      "wait_ticks": 20
+    },
+    {
+      "assert_block": {
+        "name": "notch_placed_head_on_pedestal",
+        "args": {
+          "x": 128,
+          "y": 81,
+          "z": 3
+        },
+        "expect": "minecraft:player_head"
+      }
+    },
+    {
+      "shot": "notch-placed"
+    },
+    {
+      "cmd": "setblock 128 81 3 air"
+    },
+    {
+      "cmd": "item replace entity @s armor.head from entity @s weapon.mainhand"
+    },
+    {
+      "look": {
+        "yaw_deg": 0,
+        "pitch_deg": 0
+      }
+    },
+    {
+      "key": {
+        "keys": [
+          "key.keyboard.f5"
+        ],
+        "ticks": 1
+      }
+    },
+    {
+      "key": {
+        "keys": [
+          "key.keyboard.f5"
+        ],
+        "ticks": 1
+      }
+    },
+    {
+      "wait_ticks": 20
+    },
+    {
+      "shot": "notch-worn"
+    },
+    {
+      "key": {
+        "keys": [
+          "key.keyboard.f5"
+        ],
+        "ticks": 1
+      }
+    },
+    {
+      "cmd": "item replace entity @s armor.head with air"
+    }
+  ]
+}
