@@ -1,0 +1,21 @@
+[[bug]]
+id = "PLACE-TORCH-SUPPORTED-CLICK-KEEPS-PHANTOM-DEBIT"
+title = "Torch use on a replaceable cell with floor support fails server placement and leaves a phantom client debit"
+area = "blocks"
+severity = "minor"
+status = "fixed"
+repro = "client"
+regression = [
+  "cargo:mc-placement:tests::side_click_into_air_uses_the_nearest_supported_torch_attachment",
+  "harness:java-matrix:bl:block_place.torch_variants/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0",
+]
+failing_first = "reported"
+fix_commit = "16de6126548137d16ca3c9750213434ffecd9807"
+source = "D83 vanilla Java 26.1.2 versus Krasnokamen pin 32715cb08d01; proof owner: D83TorchSupportedClick (mc-placement)."
+repro_check = [
+  "Survival, one vanilla Java 26.1.2 player. Give one torch, soul torch or redstone torch. With air at clicked (0,144,0) and adjacent (1,144,0), and stone below clicked (0,143,0), send USE_ITEM_ON targeting clicked face east. Mojang 26.1.2 places the floor variant in the clicked cell, leaves adjacent air, and consumes one on client and server. Change only the support to air: Mojang leaves clicked and adjacent air and keeps one on both sides. All six stock cases and server exit 0: receipts/D83ActionAckAgent/agent-verdict.KlGDoqnI/send-boundary/torch-oracle.rfvbkiKy/VERIFIED.sha256 (SHA-256 070916ff3837ff165082009471d8e43406e47f0737310647ba4437066dc6a336).",
+  "Krasnokamen on server 32715cb08d01 returned applied ACKs 3, 6, 9 for the three supported clicks and the Java client observed 1 to 0. After clean stop, t414 still held one redstone torch in the player slot, clicked and adjacent were air, and there were no item entities: receipts/D83ActionAckAgent/agent-verdict.KlGDoqnI/send-boundary/registered-cells.V2tg7q1V/torch-world-probe.json (SHA-256 6c43e96e561233d0696af5a4939973063608c6eee64b47463c9b70a769f3b3b3). This is client/server disagreement, not server item loss. The API directly targeted the air cell; a physical raycast reproduction was not run.",
+  "Private D83 exact server pair 32715cb08d01 to 88d4d0b9221b, Java 26.1.2: all three supported clicks changed from server air plus inventory one (client air plus zero) to a floor torch at clicked with inventory zero on both sides. All three no-support cases still keep one on both sides. The spawn-protected click returns a local Success and applied ACK 7, then shows air and one torch on both sides with no server debit. Both servers stopped with exit 0. The exact old-source test fails wall state 4930 versus floor state 4926, restored mc-placement 22/22, fmt and code-health pass. Receipt: receipts/D83TorchSupportedClick/ssd-resume.AVQiecLN/VERIFIED-TORCH.sha256 (SHA-256 a0165017e6c79435a1e995b4b85c96bde19878c147fd06a9326eadc86156cbdc). The supplemental restore stages its high-altitude teleport in spectator and returns to survival before the tested actions: the first restore missed the transient y=160 sample.",
+  "The frozen matrix ref retains ordinary floor and wall placement, tests survival use with and without floor support for all three items, and checks the actual server inventory plus client state after the use ACK. The same harness and client on server 32715cb08d01 failed only the three named torch_supported checks; server 88d4d0b9221b passed 12/12, both stopped with exit 0, and the canonical receipt classifier recorded RED and GREEN respectively. Receipt: receipts/D83TorchMatrixProof/frozen-proof.T3mWMX8K/VERIFIED-CANONICAL-INPUTS.sha256 (SHA-256 3b54b0bde7a7f9bad32fee62c7309f729d1f1a463fc7bd39af977b4bfc657a25).",
+]
+promotion = "docs/bugs/promotions/PLACE-TORCH-SUPPORTED-CLICK-KEEPS-PHANTOM-DEBIT.json"
