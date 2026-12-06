@@ -1,0 +1,11 @@
+[[bug]]
+id = "HARNESS-VELOCITY-RESET-UNHANDLED"
+title = "Listed-head scene logs an unhandled forwarding exception on connection reset"
+area = "harness"
+severity = "minor"
+repro = "client"
+status = "open"
+source = "The isolated native listed-head run on core 0c0462853 produced a ConnectionResetError in tools/harness/backends/velocity_forwarder.py:238 or :240. The run with client 5abb479c still reached its intended negative assertion, and the run with 7c181dac passed despite an unhandled client_connected_cb exception. See receipts/D83RenderProofLanding/pairs.05ScAV10/listed-control/run.log and listed-restore/run.log."
+regression = []
+failing_first = "reported"
+repro_check = "Run the signed listed-head scene through the private forwarding proxy and inspect the connection-task result as the client stops. Neither endpoint exiting should leave an unobserved exception. Preserve intentional startup and forwarding failures as failures; the two retained scene verdicts do not show data loss or a player-visible error."

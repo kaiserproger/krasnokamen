@@ -4,10 +4,14 @@ title = "`player_head` items ignore the `profile` component (GUI, hand, ground, 
 area = "client"
 repro = "source"
 severity = "major"
-status = "open"
+status = "fixed"
 source = "/run/media/kaiserroman/games/solaris-work/scenarios/terra-armada-20261101/model-audit/model-review-sonnet-20261102.md:24"
 regression = ["client:krasnokamen-client:entities::render_blocks::village_tests::player_head_item_uses_listed_profile_skin", "harness:scene-shot:native-player-head-item-listed"]
 proving_refs = ["harness:scene-shot:native-player-head-item-listed"]
 proving_assertions = { "harness:scene-shot:native-player-head-item-listed" = "player_head_item_listed_skin" }
 fix_commit = "client:55359db760ec7725b8efcfc5dd5ce85a9d3949d7"
-repro_check = "2026-11-29 frozen core 42275d17e: historical client 4380b088^ and 4380b088 both fail player_head_item_listed_skin (ClientSceneFrozen receipts 20261129T084856-native-player-head-item-listed-hor6nrwn and 20261129T084925-native-player-head-item-listed-7y47ucfc). Both clients have no session caller to drain or publish PlayerInfo texture requests; 4380b088 adds the item lookup but can never see a published roster skin. Client 78fb611f wires publication. The same signed fixture and unchanged held-item oracle passed on client 7c181dac with frozen core 0d181ee36c79 (ClientRenderingBatch receipt 20261203T022958-native-player-head-item-listed-joksdrgv; 26919 changed pixels, 23498 blue hood pixels, 0 idle). Source and pin audit confirms 5abb479c is the matching fix-only control, but no run on that pin reported the named red for this green. The green is held-item evidence only and does not bind the current published core."
+repro_check = [
+  "Historical clients 4380b088^ and 4380b088 both failed the signed roster-skin scene on core 42275d17e. The latter had item lookup code but no session path to publish the decoded texture. 78fb611f added publication; the clean re-land of held-item baking isolates the remaining renderer difference.",
+  "On core 0c0462853, change the first-person held item from an unresolved head to a signed listed profile. The exact bake control 5abb479c failed player_head_item_listed_skin with zero changed pixels. Client 7c181dac passed with 26919 changed and 23498 blue pixels, zero idle changes, and an unchanged camera. Receipts: receipts/D83RenderProofLanding/pairs.05ScAV10/VERIFIED-RENDER-PAIRS.sha256 (2c02e289). The real-client proof covers the held item, not other item surfaces or a texture download.",
+]
+promotion = "docs/bugs/promotions/MODEL-PLAYER-HEAD-PROFILE.json"
