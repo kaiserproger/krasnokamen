@@ -1,0 +1,83 @@
+{
+  "id": "HARNESS-CIV-OBSERVER-ABORT-MISGRADED-RED",
+  "verdict": "promoted",
+  "fix_commit": "patch:2a0721d9cb7eb4cd9966e1cf52e8fdeb9dfaba4a1ed0dde9d4a0a65221097cd7",
+  "fix_commit_full": "patch:2a0721d9cb7eb4cd9966e1cf52e8fdeb9dfaba4a1ed0dde9d4a0a65221097cd7",
+  "promoted_at": "2026-12-06T19:35:29+00:00",
+  "tree_head": "a1f29e4948edb1db625212f7ca9afbca4ba23c03",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "9e4e1ad7b1c6a6c23acee85282ec50bdf94c28030341b5e8dc0e79fac4b49c57",
+  "control_tree_head": "a1f29e4948edb1db625212f7ca9afbca4ba23c03",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "2a0721d9cb7eb4cd9966e1cf52e8fdeb9dfaba4a1ed0dde9d4a0a65221097cd7",
+  "reversed_files": [
+    "tools/harness/backends/civilization_seed_qa.py",
+    "tools/harness/backends/village_autonomy_qa.py"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "python:tools.harness.test_civilization_seed_qa:CivilizationEvidenceTests.test_terminal_missing_iron_requires_observed_recipe_counters": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_civilization_seed_qa.py",
+        "line": 805,
+        "error": "AssertionError"
+      }
+    },
+    "python:tools.harness.test_civilization_seed_qa:CivilizationEvidenceTests.test_unloaded_observer_chunk_does_not_report_missing_milestones": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_civilization_seed_qa.py",
+        "line": 780,
+        "error": "AssertionError"
+      }
+    },
+    "python:tools.harness.test_village_autonomy_qa:VillageAutonomyQaTests.test_rejected_civilization_launch_does_not_fail_unobserved_milestones": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_village_autonomy_qa.py",
+        "line": 58,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.harness.test_civilization_seed_qa:CivilizationEvidenceTests.test_terminal_missing_iron_requires_observed_recipe_counters": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_civilization_seed_qa:CivilizationEvidenceTests.test_unloaded_observer_chunk_does_not_report_missing_milestones": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_village_autonomy_qa:VillageAutonomyQaTests.test_rejected_civilization_launch_does_not_fail_unobserved_milestones": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19820,
+      "after": 19820,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83ReadyProofIntegration/.analysis/validation/20261206T193355-ledger-promote-bgchrtjl"
+}
