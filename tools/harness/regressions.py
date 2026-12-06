@@ -429,9 +429,9 @@ def _profile_command(profile, verdict):
     from . import profiles
 
     if profile == 'java-matrix':
-        from .backends.java_matrix import STOCK_REJOIN_CELL
+        from .backends.java_matrix import FROZEN_LEDGER_CELLS
 
-        if verdict != STOCK_REJOIN_CELL:
+        if verdict not in FROZEN_LEDGER_CELLS:
             raise ValueError(f'unknown verdict {profile}:{verdict}')
         # java-matrix owns its Xvfb window; the generic --windowed switch is native-only here.
         return [sys.executable, '-m', 'tools.harness', 'run', profile, '--client', 'java',
@@ -515,35 +515,46 @@ _STOCK_REJOIN_CHECKS = (
     'rejoin.XpP', 'rejoin.active_effects', 'rejoin.playerGameType', 'rejoin.Pos',
     'rejoin.Rotation', 'rejoin.diamond_custody',
 )
+_STOCK_TORCH_CHECKS = tuple(
+    name
+    for item, wall in (('torch', 'wall_torch'), ('soul_torch', 'soul_wall_torch'),
+                       ('redstone_torch', 'redstone_wall_torch'))
+    for name in (f'block:(1, 144, 0):{item}', f'block:(1, 144, 0):{wall}[facing=east]',
+                 f'torch_supported:{item}', f'torch_unsupported:{item}')
+)
 
 
-def _java_rejoin_verdict(receipt, verdict):
-    from .backends.java_matrix import STOCK_REJOIN_CELL, frozen_matrix_sha
+def _java_matrix_verdict(receipt, verdict):
+    from .backends.java_matrix import STOCK_REJOIN_CELL, STOCK_TORCH_CELL, frozen_matrix_sha
+
+    required = {STOCK_REJOIN_CELL: _STOCK_REJOIN_CHECKS, STOCK_TORCH_CELL: _STOCK_TORCH_CHECKS}.get(verdict)
 
     summary = receipt.get('details', {}).get('java_matrix') or {}
     cell = summary.get('cell') or {}
     checks = cell.get('checks', [])
     if (receipt.get('profile') != 'java-matrix' or receipt.get('client') != 'java'
-            or verdict != STOCK_REJOIN_CELL or cell.get('id') != verdict
+            or required is None or cell.get('id') != verdict
             or summary.get('selected') != 1 or summary.get('executed') != 1
             or summary.get('matrix_sha') != frozen_matrix_sha()
             or not cell.get('run_dir') or 'krasnokamen-auth' not in cell.get('enabled_plugins', [])
             or not isinstance(checks, list)
             or not all(isinstance(check, dict) and type(check.get('passed')) is bool for check in checks)
-            or tuple(check.get('name') for check in checks) != _STOCK_REJOIN_CHECKS):
-        raise VerdictNotMet(f'java-matrix:{verdict} lacks the executed frozen rejoin cell and its checks', None)
+            or tuple(check.get('name') for check in checks) != required):
+        raise VerdictNotMet(f'java-matrix:{verdict} lacks the executed frozen cell and its checks', None)
     passed = all(check['passed'] for check in checks)
     state, aggregate, outer = ('pass', 'pass', 'passed') if passed else ('fail', 'changes', 'failed')
     if (cell.get('status'), summary.get('verdict'), receipt.get('status')) != (state, aggregate, outer):
-        raise VerdictNotMet(f'java-matrix:{verdict} has inconsistent rejoin evidence', None)
+        raise VerdictNotMet(f'java-matrix:{verdict} has inconsistent cell evidence', None)
     if not passed:
-        failed = ', '.join(check['name'] for check in checks if check['passed'] is False)
-        raise VerdictNotMet(f'java-matrix:{verdict} failed {failed}', False)
+        failed = [check['name'] for check in checks if not check['passed']]
+        # The torch row's control must break supported-click placement or custody, not a setup check.
+        target_failure = verdict != STOCK_TORCH_CELL or any(name.startswith('torch_supported:') for name in failed)
+        raise VerdictNotMet(f'java-matrix:{verdict} failed {", ".join(failed)}', False if target_failure else None)
 
 
 def _profile_verdict(receipt, profile, verdict):
     if profile == 'java-matrix':
-        _java_rejoin_verdict(receipt, verdict)
+        _java_matrix_verdict(receipt, verdict)
         return
     details = receipt.get('details', {})
     verdicts = details.get('verdicts')

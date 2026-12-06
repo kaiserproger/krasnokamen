@@ -160,6 +160,36 @@ class RegressionLedgerTests(unittest.TestCase):
         self.assertFalse(ledger._failing_verdict(receipt, 'java-matrix', STOCK_REJOIN_CELL))
         self.assertEqual(ledger._client_ref_states(receipt, [ref]), {ref: None})
 
+    def test_stock_torch_control_distinguishes_supported_click_from_other_failure(self):
+        from tools.harness.backends.java_matrix import STOCK_TORCH_CELL, frozen_matrix_sha
+
+        checks = [{'name': name, 'passed': True} for name in (
+            'block:(1, 144, 0):torch', 'block:(1, 144, 0):wall_torch[facing=east]',
+            'torch_supported:torch', 'torch_unsupported:torch',
+            'block:(1, 144, 0):soul_torch', 'block:(1, 144, 0):soul_wall_torch[facing=east]',
+            'torch_supported:soul_torch', 'torch_unsupported:soul_torch',
+            'block:(1, 144, 0):redstone_torch', 'block:(1, 144, 0):redstone_wall_torch[facing=east]',
+            'torch_supported:redstone_torch', 'torch_unsupported:redstone_torch',
+        )]
+        cell = {'id': STOCK_TORCH_CELL, 'status': 'pass', 'run_dir': 'cell',
+                'enabled_plugins': ['krasnokamen-auth'], 'checks': checks}
+        summary = {'verdict': 'pass', 'selected': 1, 'executed': 1, 'matrix_sha': frozen_matrix_sha(), 'cell': cell}
+        receipt = {'profile': 'java-matrix', 'client': 'java', 'status': 'passed',
+                   'details': {'java_matrix': summary}}
+        ref = f'harness:java-matrix:{STOCK_TORCH_CELL}'
+        self.assertEqual(regressions._check_command('java-matrix', STOCK_TORCH_CELL)[0][-2:],
+                         ['--id', STOCK_TORCH_CELL])
+        self.assertEqual(ledger._client_ref_states(receipt, [ref]), {ref: ledger.GREEN})
+        receipt['status'] = 'failed'
+        summary['verdict'] = 'changes'
+        cell['status'] = 'fail'
+        checks[3]['passed'] = False
+        self.assertEqual(ledger._client_ref_states(receipt, [ref]), {ref: None})
+        checks[2]['passed'] = False
+        self.assertEqual(ledger._client_ref_states(receipt, [ref]), {ref: ledger.RED})
+        cell['checks'] = checks[:-1]
+        self.assertEqual(ledger._client_ref_states(receipt, [ref]), {ref: None})
+
     def test_native_matrix_rejects_unknown_verdict(self):
         from tools.harness.backends.native_matrix import frozen_native_rows, verdict_key
         rows = frozen_native_rows()

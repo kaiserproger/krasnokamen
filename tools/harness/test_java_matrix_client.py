@@ -36,6 +36,9 @@ class JavaMatrixClientTest(unittest.TestCase):
 
     def test_block_ack_uses_exact_applied_sequence_and_never_the_event_version(self):
         self.assertNotIn("block_ack_sequence", JavaMatrixClient.normalize({"state_version": 84}))
+        after_reconnect = JavaMatrixClient.normalize({"state_version": 85, "prediction_level_generation": 4})
+        self.assertIn("block_ack_sequence", after_reconnect)
+        self.assertIsNone(after_reconnect["block_ack_sequence"])
         for ack in (None, 0, 37):
             with self.subTest(ack=ack):
                 snapshot = JavaMatrixClient.normalize({"state_version": 84, "block_ack_sequence": ack})
@@ -45,6 +48,20 @@ class JavaMatrixClientTest(unittest.TestCase):
             with self.subTest(invalid=invalid):
                 with self.assertRaisesRegex(MissingCapability, "block_ack_sequence"):
                     JavaMatrixClient.normalize({"block_ack_sequence": invalid})
+
+    def test_block_actions_return_only_their_own_submitted_sequence(self):
+        mcp = Mock()
+        client = self.client(mcp)
+        for method, token in ((client.use_item_on, 0), (client.break_block, 18)):
+            with self.subTest(method=method.__name__):
+                mcp.call_tool.return_value = {"submitted_sequence": token, "block_ack_sequence": 99}
+                self.assertEqual(method((1, 64, 2)), token)
+                mcp.call_tool.return_value = {"block_ack_sequence": 99, "state_version": 100}
+                self.assertIsNone(method((1, 64, 2)))
+                for invalid in (True, "18", -1):
+                    mcp.call_tool.return_value = {"submitted_sequence": invalid}
+                    with self.assertRaisesRegex(MissingCapability, "submitted_block_action_sequence"):
+                        method((1, 64, 2))
 
     def test_respawn_dispatches_real_mcp_action(self):
         mcp = Mock()

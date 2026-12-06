@@ -37,6 +37,10 @@ MATRIX_PATH = Path(__file__).resolve().parents[1] / "matrix_specs" / "matrix.yam
 STOCK_REJOIN_CELL = (
     "bl:session.rejoin_restore_state/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0"
 )
+STOCK_TORCH_CELL = (
+    "bl:block_place.torch_variants/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0"
+)
+FROZEN_LEDGER_CELLS = frozenset({STOCK_REJOIN_CELL, STOCK_TORCH_CELL})
 
 
 def frozen_matrix_sha() -> str:
@@ -262,7 +266,7 @@ def run(ctx: Any) -> dict[str, Any]:
                       result["note"] + f"; evidence {directory / 'result.json'}",
                       plugin_set=result.get("plugin_set"))
         counts[result["status"]] += 1
-        if args.id == [STOCK_REJOIN_CELL] and len(rows) == 1 and not args.capabilities:
+        if args.id and len(rows) == 1 and row["id"] in FROZEN_LEDGER_CELLS and not args.capabilities:
             selected_cell = {
                 "id": result["id"], "status": result["status"], "run_dir": directory.name,
                 "enabled_plugins": result.get("enabled_plugins", []),

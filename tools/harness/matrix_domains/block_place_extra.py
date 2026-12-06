@@ -2,7 +2,7 @@
 and each block's Usage/Block_states section. No command performs the tested placement.
 """
 from ._blocks import (POS, actor, adapter, block, block_is, call, check, command,
-                      count, equip, fixture, mine, observed, require_modes, setblock,
+                      count, data, equip, fixture, mine, observed, require_modes, setblock,
                       ticks, use, wait_action_ack)
 
 
@@ -94,13 +94,46 @@ def attached_switches(ctx):
 
 
 def torch_variants(ctx):
-    require_modes(ctx,'survival','creative')
-    for item, wall in [('torch','wall_torch'),('soul_torch','soul_wall_torch'),('redstone_torch','redstone_wall_torch')]:
-        setblock(ctx,'air'); equip(ctx,item,3); use(ctx,(1,143,0)); block(ctx,POS,item)
-        setblock(ctx,'air'); setblock(ctx,'stone',(0,144,0)); use(ctx,(0,144,0),'east')
-        block(ctx,POS,f'{wall}[facing=east]')
-        setblock(ctx,'air'); setblock(ctx,'air',(0,144,0)); before=count(ctx,item)
-        use(ctx,(0,144,0),'east'); block(ctx,POS,'air'); check(ctx,'torch_invalid_support',count(ctx,item)==before)
+    require_modes(ctx, 'survival', 'creative')
+    clicked, below = (0, 144, 0), (0, 143, 0)
+    creative = ctx.factors['game_mode'] == 'creative'
+    for item, wall in [('torch', 'wall_torch'), ('soul_torch', 'soul_wall_torch'),
+                       ('redstone_torch', 'redstone_wall_torch')]:
+        setblock(ctx, 'air')
+        equip(ctx, item)
+        use(ctx, (1, 143, 0))
+        block(ctx, POS, item)
+        setblock(ctx, 'air')
+        setblock(ctx, 'stone', clicked)
+        equip(ctx, item)
+        use(ctx, clicked, 'east')
+        block(ctx, POS, f'{wall}[facing=east]')
+
+        for supported in (True, False):
+            setblock(ctx, 'air')
+            setblock(ctx, 'air', clicked)
+            setblock(ctx, 'stone' if supported else 'air', below)
+            equip(ctx, item)
+            use(ctx, clicked, 'east')
+            expected = item if supported else 'air'
+            retained = not supported or creative
+            client = actor(ctx)
+            server_inventory = data(ctx, f'entity {client.name}', 'Inventory')
+            server_retained = (f'id: "minecraft:{item}"' in server_inventory and
+                               'count: 1' in server_inventory and server_inventory.count('Slot:') == 1)
+            observed_state = {
+                'server_clicked': block_is(ctx, clicked, expected),
+                'server_adjacent_air': block_is(ctx, POS, 'air'),
+                'client_clicked': call(client, 'read_block_state', clicked)['block_id'],
+                'client_count': count(ctx, item),
+                'server_inventory': server_inventory,
+            }
+            passed = (observed_state['server_clicked'] and observed_state['server_adjacent_air']
+                      and observed_state['client_clicked'] == f'minecraft:{expected}'
+                      and observed_state['client_count'] == int(retained)
+                      and (server_retained if retained else server_inventory == '[]'))
+            support = 'supported' if supported else 'unsupported'
+            check(ctx, f'torch_{support}:{item}', passed, observed_state)
 
 
 def signs_all_kinds(ctx):

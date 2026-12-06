@@ -108,8 +108,8 @@ class JavaMatrixClient:
                 "connection": {"phase": "play" if observed.get("in_play") is True else
                                "disconnected" if observed.get("disconnect_reason") is not None else None,
                                "disconnect_reason": observed.get("disconnect_reason")}}
-        if "block_ack_sequence" in observed:
-            ack = observed["block_ack_sequence"]
+        if "block_ack_sequence" in observed or "prediction_level_generation" in observed:
+            ack = observed.get("block_ack_sequence")
             if ack is not None and (type(ack) is not int or ack < 0):
                 raise MissingCapability("snapshot:block_ack_sequence:invalid_receipt")
             result["block_ack_sequence"] = ack
@@ -194,14 +194,22 @@ class JavaMatrixClient:
         self.call("minecraft_look", {"yaw_deg": round(math.degrees(math.atan2(-dx, dz))),
                                      "pitch_deg": round(-math.degrees(math.atan2(dy, math.hypot(dx, dz))))})
 
+    @staticmethod
+    def _submitted_block_sequence(response: dict[str, Any]) -> int | None:
+        sequence = response.get("submitted_sequence")
+        if sequence is not None and (type(sequence) is not int or sequence < 0):
+            raise MissingCapability("client:submitted_block_action_sequence:invalid_receipt")
+        return sequence
+
     def use_item_on(self, position: tuple[int, int, int], face: str = "up",
-                    hand: str = "main", cursor: tuple[float, float, float] = (.5, .5, .5)) -> None:
+                    hand: str = "main", cursor: tuple[float, float, float] = (.5, .5, .5)) -> int | None:
         if cursor != (.5, .5, .5):
             raise MissingCapability("client:use_item_on:custom_cursor")
         if hand not in {"main", "off"}:
             raise ValueError("hand must be main or off")
-        self.call("minecraft_use_item_on", dict(zip(("x", "y", "z"), position)) |
-                  {"face": face, "hand": "main_hand" if hand == "main" else "off_hand"})
+        response = self.call("minecraft_use_item_on", dict(zip(("x", "y", "z"), position)) |
+                             {"face": face, "hand": "main_hand" if hand == "main" else "off_hand"})
+        return self._submitted_block_sequence(response)
 
     def attack(self, entity_id: int) -> None:
         result = self.call("minecraft_list_entities", {"radius": 128, "limit": 512})
@@ -332,12 +340,13 @@ class JavaMatrixClient:
             "entity_type": entity["entity_type"], "hand": "main_hand" if hand == "main" else "off_hand"})
 
     def break_block(self, position: tuple[int, int, int], face: str = "up",
-                    phase: str = "complete") -> None:
+                    phase: str = "complete") -> int | None:
         if phase != "complete":
             raise MissingCapability("client:break_block:" + phase)
-        self.call("minecraft_break_block", dict(zip(("x", "y", "z"), position)) |
-                  {"face": face, "expected_drop_item_id": "minecraft:air",
-                   "expected_drop_count": 0, "timeout_seconds": min(self.timeout_seconds, 120)})
+        response = self.call("minecraft_break_block", dict(zip(("x", "y", "z"), position)) |
+                             {"face": face, "expected_drop_item_id": "minecraft:air",
+                              "expected_drop_count": 0, "timeout_seconds": min(self.timeout_seconds, 120)})
+        return self._submitted_block_sequence(response)
 
     def container_button(self, button: int) -> None:
         self.call("minecraft_click_container_button", {"button_id": button,
