@@ -322,48 +322,62 @@ def menus(steps: ProbeSteps, origin: tuple[int, int, int]) -> None:
 
 def camera(steps: ProbeSteps, origin: tuple[int, int, int]) -> None:
     from PIL import Image, ImageChops
+
+    from .native_v2 import _block
+
     x, y, z = origin
+    destination = [x + 3.5, y + 4, z + .5]
+    _block(steps, {"x": x + 3, "y": y - 1, "z": z}, "minecraft:obsidian")
     steps.fixture("tick freeze")
     _echo(steps, "freeze_ordered")
     before = steps.observe()
     steps.check("camera_server_is_frozen", before["tick_path"]["server_frozen"] is True)
     first = _shot(steps, "frozen-before-teleport")
-    steps.fixture(f"tp @s {x + 3.5} {y} {z + 0.5} 90 0")
-    after = steps.wait(lambda s: abs(s["player"]["x"] - x - 3.5) < .05,
+    steps.fixture(f"tp @s {destination[0]} {destination[1]} {destination[2]} 90 0")
+    after = steps.wait(lambda s: s["player"]["server_position"] == destination,
                        "frozen_teleport_received", wait_for_play=True)
-    # Capture before asking the client to wait: the historical early return
-    # stops the clock needed by minecraft_wait_ticks but leaves MCP and rendering up.
     teleport = _shot(steps, "frozen-teleport-received")
+    # The packet alone moves the camera to the teleport. Landing on the
+    # prepared floor requires local ticks while the server stays frozen.
+    floor_eye = first["camera_position"][1]
+
+    def at_landing_eye(position: list[float]) -> bool:
+        return abs(position[0] - destination[0]) < .05 and abs(position[1] - floor_eye) < .35
+
     target = after["client_tick"] + 1
     try:
-        current = steps.wait(lambda s: s["client_tick"] >= target, "frozen_local_tick",
-                             timeout_seconds=5, record=False)
+        current = steps.wait(lambda s: s["player"]["on_ground"]
+                             and at_landing_eye(s["player"]["camera_position"]),
+                             "frozen_camera_landing", timeout_seconds=5, record=False)
     except TimeoutError:
         current = steps.observe()
+    second = _shot(steps, "frozen-after-teleport")
     steps.report["frozen_teleport"] = {
         "client_ticks": [after["client_tick"], current["client_tick"]],
         "world_ticks": [before["tick_path"]["world_tick"], current["tick_path"]["world_tick"]],
-        "received_x": after["player"]["x"],
-        "captured_position": teleport["camera_position"],
+        "received_position": after["player"]["server_position"],
+        "first_captured_position": teleport["camera_position"],
+        "last_captured_position": second["camera_position"],
+        "floor_eye": floor_eye,
     }
     steps.check("camera_world_stays_frozen",
                 current["tick_path"]["server_frozen"] is True
                 and current["tick_path"]["world_tick"] == before["tick_path"]["world_tick"])
+    steps.check("frozen_captured_camera_lands_after_teleport",
+                second["frame_id"] != teleport["frame_id"]
+                and at_landing_eye(second["camera_position"]))
     steps.check("frozen_teleport_keeps_client_clock_live", current["client_tick"] >= target)
     steps.call("minecraft_wait_ticks", {"ticks": 3})
     current = steps.observe()
     steps.check("frozen_client_clock_advances", current["client_tick"] > before["client_tick"])
-    steps.check("frozen_camera_tracks_teleport", abs(current["player"]["camera_position"][0] - x - 3.5) < .05)
-    second = _shot(steps, "frozen-after-teleport")
+    steps.check("frozen_camera_tracks_teleport",
+                abs(current["player"]["camera_position"][0] - destination[0]) < .05)
     steps.check("frozen_new_frame", first["frame_id"] != second["frame_id"])
     with Image.open(first["retained_path"]) as a, Image.open(second["retained_path"]) as b:
         steps.check("frozen_camera_changes_pixels", ImageChops.difference(a.convert("RGB"), b.convert("RGB")).getbbox() is not None)
-    # Same fixed world/camera: only HUD state differs between these frames.
     steps.check("frozen_captured_camera_tracks_teleport",
-                abs(second["camera_position"][0] - x - 3.5) < .05)
-    # NATIVE-FREEZE-CAMERA: vanilla draws a frozen entity at partial tick 1 (its current
-    # tick), so a mob that took one stepped tick must be drawn one step on, not on the
-    # previous tick. Probe first: record the drawn and the received x.
+                abs(second["camera_position"][0] - destination[0]) < .05)
+    # Separate diagnostic for entity partial ticks; not a local camera assertion.
     steps.fixture(f"summon minecraft:zombie {x + 4.5} {y} {z + 4.5} {{PersistenceRequired:1b}}")
 
     # `minecraft_observe` publishes no entity list (it carries player/screen state only), so the

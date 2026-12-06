@@ -1,0 +1,59 @@
+{
+  "id": "EXECUTE-CONDITIONAL-COUNT-MALFORMED-FEEDBACK",
+  "verdict": "promoted",
+  "fix_commit": "patch:cacf0abf9155b1f95b39245ad415cd9d296f3b51c12443700e2da7caa1a4242f",
+  "fix_commit_full": "patch:cacf0abf9155b1f95b39245ad415cd9d296f3b51c12443700e2da7caa1a4242f",
+  "promoted_at": "2026-12-06T22:19:11+00:00",
+  "tree_head": "5104cd3877ea8a08805ea08da69f9b6935dc592b",
+  "tree_dirty": true,
+  "tree_sha256": "c86a347fc19f01b06921f4036670d1746c98c2985a53ecc9d116e5061e4a3ea4",
+  "control_tree": "head",
+  "control_tree_sha256": "0994a6fff2e23194a3cf976e8bb69c818a6b101ace545d228c59f709c8be1cf3",
+  "control_tree_head": "5104cd3877ea8a08805ea08da69f9b6935dc592b",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "cacf0abf9155b1f95b39245ad415cd9d296f3b51c12443700e2da7caa1a4242f",
+  "reversed_files": [
+    "crates/mc-core/src/command_context.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "harness:admin-commands:all": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run admin-commands --client native --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83FreezeCameraLanding/.analysis/validation/20261206T221631-ledger-promote-a3pkt4yz/regressions-client-4.log",
+      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83FreezeCameraLanding/.analysis/validation/20261206T221631-ledger-promote-a3pkt4yz/client-artifacts/20261206T221836-admin-commands-k49xrpz6/result.json"
+    }
+  },
+  "restored": {},
+  "client_receipt": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83FreezeCameraLanding/count-exact.kmBCAxdk/restore/admin proof \u25b7/20261206T220803-admin-commands-fns9htjf/result.json",
+    "tree_head": "5104cd3877ea8a08805ea08da69f9b6935dc592b",
+    "tree_dirty": true,
+    "tree_sha256": "c86a347fc19f01b06921f4036670d1746c98c2985a53ecc9d116e5061e4a3ea4",
+    "server_binary_sha256": "a4264d9d52299deb7ac6d0024a2d6ec840e6af5b09ce3c2d5f802c579a121475",
+    "covers": [
+      "harness:admin-commands:all"
+    ],
+    "profile": "admin-commands"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11186,
+      "after": 11186,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83FreezeCameraLanding/.analysis/validation/20261206T221631-ledger-promote-a3pkt4yz"
+}

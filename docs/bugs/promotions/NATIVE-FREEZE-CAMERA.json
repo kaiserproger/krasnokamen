@@ -1,0 +1,144 @@
+{
+  "id": "NATIVE-FREEZE-CAMERA",
+  "verdict": "promoted",
+  "fix_commit": "client:e227649e20ad0e7097c3c9f353dd996eb1b2eaa5",
+  "fix_commit_full": "e227649e20ad0e7097c3c9f353dd996eb1b2eaa5",
+  "promoted_at": "2026-12-06T21:55:44+00:00",
+  "tree_head": "5104cd3877ea8a08805ea08da69f9b6935dc592b",
+  "tree_dirty": true,
+  "tree_sha256": "e3a9f1d1306d7534b91cc52b6481f1898ba855c217f4b875b9181487dbf36354",
+  "client_fix": true,
+  "control_tree": "client",
+  "control": "client_receipt_pair",
+  "negative_control": {
+    "receipts": [
+      {
+        "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83FreezeCameraLanding/.analysis/freeze-camera-proof.e460i8JN/control-camera/20261206T215256-native-v2-input-camera-i6qomwa_/result.json",
+        "client_head": "7cb358659dfdde0c73232cc7a80894f8411b0f4b",
+        "server_binary_sha256": "a4264d9d52299deb7ac6d0024a2d6ec840e6af5b09ce3c2d5f802c579a121475",
+        "red": [
+          "harness:entities:native-v2-input-camera"
+        ],
+        "states": {
+          "harness:entities:native-v2-input-camera": "red",
+          "harness:admin-commands:all": null
+        }
+      },
+      {
+        "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83FreezeCameraLanding/.analysis/freeze-camera-proof.e460i8JN/control-admin/20261206T215313-admin-commands-xrgcfyi5/result.json",
+        "client_head": "7cb358659dfdde0c73232cc7a80894f8411b0f4b",
+        "server_binary_sha256": "a4264d9d52299deb7ac6d0024a2d6ec840e6af5b09ce3c2d5f802c579a121475",
+        "red": [
+          "harness:admin-commands:all"
+        ],
+        "states": {
+          "harness:entities:native-v2-input-camera": null,
+          "harness:admin-commands:all": "red"
+        }
+      }
+    ],
+    "client_head": "7cb358659dfdde0c73232cc7a80894f8411b0f4b",
+    "red": [
+      "harness:admin-commands:all",
+      "harness:entities:native-v2-input-camera"
+    ],
+    "states": {
+      "harness:entities:native-v2-input-camera": "red",
+      "harness:admin-commands:all": "red"
+    }
+  },
+  "restored": {
+    "receipts": [
+      {
+        "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83FreezeCameraLanding/.analysis/freeze-camera-proof.e460i8JN/restore-camera/20261206T215334-native-v2-input-camera-ssqjjo9o/result.json",
+        "client_head": "58277e6db4e02a7aba80dba7b1423f6e8728d67e",
+        "server_binary_sha256": "a4264d9d52299deb7ac6d0024a2d6ec840e6af5b09ce3c2d5f802c579a121475",
+        "green": [
+          "harness:entities:native-v2-input-camera"
+        ],
+        "states": {
+          "harness:entities:native-v2-input-camera": "green",
+          "harness:admin-commands:all": null
+        },
+        "tree_head": "5104cd3877ea8a08805ea08da69f9b6935dc592b",
+        "tree_dirty": true,
+        "tree_sha256": "e3a9f1d1306d7534b91cc52b6481f1898ba855c217f4b875b9181487dbf36354"
+      },
+      {
+        "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83FreezeCameraLanding/.analysis/freeze-camera-proof.e460i8JN/restore-admin/20261206T215349-admin-commands-zd3oai2i/result.json",
+        "client_head": "58277e6db4e02a7aba80dba7b1423f6e8728d67e",
+        "server_binary_sha256": "a4264d9d52299deb7ac6d0024a2d6ec840e6af5b09ce3c2d5f802c579a121475",
+        "green": [
+          "harness:admin-commands:all"
+        ],
+        "states": {
+          "harness:entities:native-v2-input-camera": null,
+          "harness:admin-commands:all": "green"
+        },
+        "tree_head": "5104cd3877ea8a08805ea08da69f9b6935dc592b",
+        "tree_dirty": true,
+        "tree_sha256": "e3a9f1d1306d7534b91cc52b6481f1898ba855c217f4b875b9181487dbf36354"
+      }
+    ],
+    "client_head": "58277e6db4e02a7aba80dba7b1423f6e8728d67e",
+    "green": [
+      "harness:admin-commands:all",
+      "harness:entities:native-v2-input-camera"
+    ],
+    "states": {
+      "harness:entities:native-v2-input-camera": "green",
+      "harness:admin-commands:all": "green"
+    }
+  },
+  "client_receipt": {
+    "receipts": [
+      {
+        "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83FreezeCameraLanding/.analysis/freeze-camera-proof.e460i8JN/restore-camera/20261206T215334-native-v2-input-camera-ssqjjo9o/result.json",
+        "client_head": "58277e6db4e02a7aba80dba7b1423f6e8728d67e",
+        "server_binary_sha256": "a4264d9d52299deb7ac6d0024a2d6ec840e6af5b09ce3c2d5f802c579a121475",
+        "green": [
+          "harness:entities:native-v2-input-camera"
+        ],
+        "states": {
+          "harness:entities:native-v2-input-camera": "green",
+          "harness:admin-commands:all": null
+        },
+        "tree_head": "5104cd3877ea8a08805ea08da69f9b6935dc592b",
+        "tree_dirty": true,
+        "tree_sha256": "e3a9f1d1306d7534b91cc52b6481f1898ba855c217f4b875b9181487dbf36354"
+      },
+      {
+        "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83FreezeCameraLanding/.analysis/freeze-camera-proof.e460i8JN/restore-admin/20261206T215349-admin-commands-zd3oai2i/result.json",
+        "client_head": "58277e6db4e02a7aba80dba7b1423f6e8728d67e",
+        "server_binary_sha256": "a4264d9d52299deb7ac6d0024a2d6ec840e6af5b09ce3c2d5f802c579a121475",
+        "green": [
+          "harness:admin-commands:all"
+        ],
+        "states": {
+          "harness:entities:native-v2-input-camera": null,
+          "harness:admin-commands:all": "green"
+        },
+        "tree_head": "5104cd3877ea8a08805ea08da69f9b6935dc592b",
+        "tree_dirty": true,
+        "tree_sha256": "e3a9f1d1306d7534b91cc52b6481f1898ba855c217f4b875b9181487dbf36354"
+      }
+    ],
+    "client_head": "58277e6db4e02a7aba80dba7b1423f6e8728d67e",
+    "green": [
+      "harness:admin-commands:all",
+      "harness:entities:native-v2-input-camera"
+    ],
+    "states": {
+      "harness:entities:native-v2-input-camera": "green",
+      "harness:admin-commands:all": "green"
+    }
+  },
+  "client_control_delta": {
+    "fix_patch_id": "f634ce2b66770d587d5f760a9b3547330560d546",
+    "paths": [
+      "src/session.rs"
+    ]
+  },
+  "candidate_refs": {},
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83FreezeCameraLanding/.analysis/validation/20261206T215544-ledger-promote-6hp8w8m6"
+}

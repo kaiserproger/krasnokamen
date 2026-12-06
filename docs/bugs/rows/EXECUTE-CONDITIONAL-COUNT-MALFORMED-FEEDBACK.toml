@@ -1,0 +1,18 @@
+[[bug]]
+id = "EXECUTE-CONDITIONAL-COUNT-MALFORMED-FEEDBACK"
+title = "A successful execute if entity command does not show its match count"
+area = "gameplay"
+severity = "minor"
+repro = "client"
+status = "fixed"
+source = "D83 admin restore on the 5104 landing tree (20261206T214155-admin-commands-vo5z8zr9): the native client advanced while frozen and the world stepped exactly five ticks, but the admin profile then failed at predicate_selects_native_calf. The existing isolated count control records the same missing feedback: receipts/D83FleetAdminProof/count-control.Ut86dlUL/graphical-red.v6l_uqnu/disposition.json."
+regression = ["harness:admin-commands:all"]
+proving_assertions = { "harness:admin-commands:all" = "predicate_selects_native_calf" }
+fix_commit = "patch:cacf0abf9155b1f95b39245ad415cd9d296f3b51c12443700e2da7caa1a4242f"
+failing_first = "observed"
+repro_check = [
+  "Send execute if entity for a selector matching one named calf and require exactly one Test passed. Count: 1 reply between the command's ordered chat markers. Verify the stored count, inverted predicate, no-target and unknown-predicate behaviour. The fix changes the translated component argument, not selector or scoreboard semantics.",
+  "The exact production inverse failed predicate_selects_native_calf after the end marker; restoration passed all 89 native admin checks, including with an external artifact directory containing spaces and a Unicode character. Receipts: receipts/D83FreezeCameraLanding/count-inverse-native.3ySQVmPV/VERIFIED-INVERSE-NATIVE.sha256 (28c313b58e72555bb2e7598ed634000aea4d9c45dba24033141c1e43c4b8db95), and count-exact.kmBCAxdk/restore.result.",
+  "Two stock Java 26.3 clients on the byte-identical restored server observed exactly Count: 11 and stored score 11 for the operator. The no-match and malformed commands retained their distinct error replies, and the observer had no reply between each pair of markers. Receipt: receipts/D83FreezeCameraLanding/count-java.KdxMknVt/VERIFIED-EXACT-COUNT.sha256 (90705198551785573bfd093b9bcace6320b9e32a220a936bd43bebbf0f9a2c7d).",
+]
+promotion = "docs/bugs/promotions/EXECUTE-CONDITIONAL-COUNT-MALFORMED-FEEDBACK.json"

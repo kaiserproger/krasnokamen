@@ -1,0 +1,13 @@
+diff --git a/crates/mc-core/src/command_context.rs b/crates/mc-core/src/command_context.rs
+index b5f020773..96d5c859b 100644
+--- a/crates/mc-core/src/command_context.rs
++++ b/crates/mc-core/src/command_context.rs
+@@ -777,7 +777,7 @@ fn execute_branches(
+                                 "commands.execute.conditional.pass"
+                             },
+                             if numeric && subcommand == "if" {
+-                                vec![mc_nbt::Tag::String(value.to_string())]
++                                vec![mc_command_feedback::text(value)]
+                             } else {
+                                 Vec::new()
+                             },

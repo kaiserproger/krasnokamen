@@ -777,7 +777,7 @@ fn execute_branches(
                                 "commands.execute.conditional.pass"
                             },
                             if numeric && subcommand == "if" {
-                                vec![mc_nbt::Tag::String(value.to_string())]
+                                vec![mc_command_feedback::text(value)]
                             } else {
                                 Vec::new()
                             },

@@ -37,6 +37,15 @@ def _chat(state: dict[str, Any]) -> list[str]:
     return [line for line in state.get("recent_chat", []) if isinstance(line, str)]
 
 
+def _fenced_chat(chat: list[str], start: str, end: str) -> list[str]:
+    """Chat is newest first; neither an older nor an unrelated later reply counts."""
+    start_index = next((i for i, line in enumerate(chat) if line == start), None)
+    end_index = next((i for i, line in enumerate(chat) if line == end), None)
+    if start_index is None or end_index is None or end_index >= start_index:
+        raise RuntimeError(f"admin command has no ordered reply fence: {start}, {end}")
+    return chat[end_index + 1:start_index]
+
+
 def _nodes(state: dict[str, Any], prefix: str) -> list[dict[str, Any]]:
     return [n for n in state.get("ui_nodes", []) if str(n.get("id", "")).startswith(prefix)]
 
@@ -59,7 +68,7 @@ def validate_args(ctx: ProfileContext) -> float:
 
 def run(ctx: ProfileContext) -> dict[str, Any]:
     timeout = validate_args(ctx)
-    artifact = ctx.artifact_dir
+    artifact = ctx.artifact_dir.resolve()
     override = os.environ.get("KRASNOKAMEN_SERVER_BINARY")
     if not override:
         raise RuntimeError("admin-commands requires KRASNOKAMEN_SERVER_BINARY (a krasnokamen built from this tree)")
@@ -73,8 +82,9 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
     replacements = (
         ("port = 25565", f"port = {server_port}"),
         ('world_dir = ".analysis/test-world-v12"',
-         f'world_dir = "{(artifact / "world").relative_to(runtime.REPO_ROOT).as_posix()}"'),
-        ('directory = "plugins"', f"directory = {json.dumps(str(artifact / 'plugins'))}"),
+         f'world_dir = {json.dumps(str(artifact / "world"), ensure_ascii=False)}'),
+        ('directory = "plugins"',
+         f'directory = {json.dumps(str(artifact / "plugins"), ensure_ascii=False)}'),
         ("seed = 0", "seed = 81"),
     )
     for old_tok, new_tok in replacements:
@@ -117,13 +127,23 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
 
             marks = [0]
 
-            def say(command: str, expect: str, label: str) -> list[str]:
-                """Run one player command; wait for a NEW chat line containing `expect`."""
+            def say(command: str, expect: str, label: str, *, synchronous: bool = False) -> list[str]:
+                """Wait for a new reply; a synchronous command can fence a missing reply."""
                 marks[0] += 1
+                marker = f"MARK-{marks[0]}"
                 probe.call("minecraft_send_chat",
-                           {"message": f'tellraw @s {{"text":"MARK-{marks[0]}"}}', "command": True})
-                probe.wait(lambda s: any(f"MARK-{marks[0]}" in l for l in _chat(s)), "marker_arrives")
+                           {"message": f'tellraw @s {{"text":"{marker}"}}', "command": True})
+                probe.wait(lambda s: marker in _chat(s), "marker_arrives")
                 probe.call("minecraft_send_chat", {"message": command, "command": True})
+                if synchronous:
+                    end = f"END-{marks[0]}"
+                    probe.call("minecraft_send_chat",
+                               {"message": f'tellraw @s {{"text":"{end}"}}', "command": True})
+                    state = probe.wait(lambda s: end in _chat(s), label + "_reply_fence")
+                    replies = [line for line in _fenced_chat(_chat(state), marker, end)
+                               if line == expect]
+                    probe.check(label, len(replies) == 1)
+                    return replies
                 return after_mark_pending(expect, label)
 
             def after_mark_pending(expect: str, label: str) -> list[str]:
@@ -332,7 +352,9 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
                 ],
             }))
             say("datapack list available", "command_proof", "pack_list_discovers_functions")
-            say('datapack enable "file/command_proof" first', "selection applied",
+            # The enable feedback is emitted after the new packs are installed.
+            say('datapack enable "file/command_proof" first',
+                "Enabling data pack [file/command_proof (world)]",
                 "pack_enable_publishes_before_success")
             say('datapack enable "file/command_proof" last', "already enabled",
                 "pack_enable_rejects_duplicate")
@@ -345,12 +367,12 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
             probe.fixture('summon minecraft:cow ~2 ~ ~ {CustomName:"PredicateCalf",Age:-24000,NoAI:1b}')
             probe.fixture('summon minecraft:cow ~4 ~ ~ {CustomName:"PredicateAdult",Age:0,NoAI:1b}')
             say("execute store result score predicates packproof run execute if entity "
-                "@e[type=minecraft:cow,predicate=proof:calf]", "Test passed",
-                "predicate_selects_native_calf")
+                "@e[type=minecraft:cow,predicate=proof:calf]", "Test passed. Count: 1",
+                "predicate_selects_native_calf", synchronous=True)
             score("predicates", 1, "predicate_count_is_typed")
             say("execute store result score predicates packproof run execute if entity "
-                "@e[name=PredicateAdult,predicate=!proof:calf]", "Test passed",
-                "inverted_predicate_selects_adult")
+                "@e[name=PredicateAdult,predicate=!proof:calf]", "Test passed. Count: 1",
+                "inverted_predicate_selects_adult", synchronous=True)
             score("predicates", 1, "inverted_predicate_count_is_typed")
             say("execute store success score predicates packproof run execute if entity "
                 "@e[name=PredicateCalf,predicate=proof:calf,predicate=!proof:calf]",
@@ -358,27 +380,29 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
             score("predicates", 0, "contradictory_predicates_fail")
             say("execute store success score predicates packproof run kill "
                 "@e[name=PredicateCalf,predicate=!proof:missing]",
-                "Unknown predicate proof:missing", "unknown_predicate_is_an_error")
+                "No entity was found", "unknown_predicate_selects_no_target")
             score("predicates", 0, "unknown_predicate_failure_is_typed")
             say("execute if entity @e[name=PredicateCalf,predicate=proof:calf]",
-                "Test passed", "unknown_predicate_did_not_kill_target")
+                "Test passed. Count: 1", "unknown_predicate_did_not_kill_target", synchronous=True)
             shot("selector-predicate-results")
 
-            debug_dir = artifact / "world" / "debug"
+            debug_dir = artifact / "debug"
 
             def trace(command: str, label: str) -> str:
                 before_reports = set(debug_dir.glob("debug-trace-*.txt"))
-                say(command, "debug-trace-", label)
+                replies = say(command, "debug-trace-", label)
                 reports = set(debug_dir.glob("debug-trace-*.txt")) - before_reports
                 probe.check(f"{label}_one_published_report", len(reports) == 1)
                 report = next(iter(reports))
+                probe.check(f"{label}_names_published_report",
+                            any(report.name in line for line in replies))
                 probe.report[label] = str(report)
                 return report.read_text()
 
             traced = trace("debug function proof:outer", "debug_nested_trace")
             probe.check("debug_trace_uses_interpreter",
                         all(part in traced for part in
-                            ("[F] proof:outer", "[F] proof:inner", "[C]", "[R]", "[M]",
+                            ("[F]proof:outer", "[F]proof:inner", "[C]", "[R =", "[M]",
                              "TRACE-INNER", "datapack list enabled", "resumed packproof 9")))
             score("traced", 7, "debug_trace_mutation_applied")
             score("resumed", 9, "debug_trace_resumes_after_async_command")
@@ -397,24 +421,28 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
             score("created", 1, "pack_create_result_is_final")
             score("success", 1, "pack_create_success_is_final")
             say('execute store success score success packproof run datapack create created_proof '
-                '"Must not overwrite"', "Creating datapack", "pack_create_duplicate_fails")
+                '"Must not overwrite"', "Pack with name 'created_proof' already exists",
+                "pack_create_duplicate_fails")
             score("success", 0, "pack_create_failure_store")
             probe.check("pack_create_does_not_overwrite",
                         json.loads((packs / "created_proof" / "pack.mcmeta").read_text()) == created)
 
-            before_profiles = set(debug_dir.glob("profile-results-*.txt"))
             say("debug start", "Started tick profiling", "debug_profiler_start")
             say("debug start", "already started", "debug_profiler_duplicate_start")
             client_ticks(4, "debug_profiler_elapsed_ticks")
-            say("debug stop", "Stopped tick profiling", "debug_profiler_stop")
-            profiles = set(debug_dir.glob("profile-results-*.txt")) - before_profiles
-            probe.check("debug_profiler_publishes_independent_report", len(profiles) == 1)
-            profile = next(iter(profiles))
-            probe.check("debug_profiler_report_has_measurements",
-                        all(part in profile.read_text() for part in
-                            ("Time span:", "Tick span:", "Average TPS:")))
-            probe.report["debug_profile"] = str(profile)
-            say("debug stop", "hasn't started", "debug_profiler_duplicate_stop")
+            # /debug stop returns measurements in chat; unlike /debug function, it writes no report.
+            stopped = say("execute store success score profiler packproof run debug stop",
+                          "Stopped tick profiling", "debug_profiler_stop")[0]
+            measurements = re.search(
+                r"after (\d+\.\d+) second\(s\) and (\d+) tick\(s\) "
+                r"\((\d+\.\d+) tick\(s\) per second\)", stopped)
+            probe.check("debug_profiler_reports_measurements",
+                        measurements is not None and all(float(value) > 0 for value in measurements.groups()))
+            probe.report["debug_profile"] = stopped
+            score("profiler", 1, "debug_profiler_stop_succeeded")
+            say("execute store success score profiler packproof run debug stop",
+                "hasn't started", "debug_profiler_duplicate_stop")
+            score("profiler", 0, "debug_profiler_duplicate_stop_refused")
             shot("datapack-debug-results")
 
             # Permission checks are last: the source cannot issue tellraw markers after deop.
