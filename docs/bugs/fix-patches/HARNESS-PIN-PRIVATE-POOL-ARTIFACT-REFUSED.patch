@@ -1,0 +1,48 @@
+diff --git a/tools/dev/pin-release b/tools/dev/pin-release
+index 6cc1ff9a3..d1ab9c063 100755
+--- a/tools/dev/pin-release
++++ b/tools/dev/pin-release
+@@ -395,10 +395,16 @@ def build(top: Path, kind: str, rust_target: str | None, incremental: bool, targ
+         raise w.ToolError(f"build failed (exit {proc.returncode}); nothing pinned")
+     if artifact is None or not artifact.is_file():
+         raise w.ToolError(f"cargo reported no {spec['bin'] or spec['package']} executable; nothing pinned")
++    artifact = artifact.resolve()
++    try:
++        relative = artifact.relative_to(target)
++    except ValueError:
++        raise w.ToolError(
++            f"Cargo produced {artifact} outside its leased target {target}; nothing pinned"
++        ) from None
+     if rust_target is None and not spec.get("test"):
+         host = host_target(top)
+         name = spec["bin"] + (".exe" if "windows" in host.split("-") else "")
+-        relative = artifact.resolve().relative_to(artifact_slot(artifact).resolve())
+         if relative.parts not in (("release", name), (host, "release", name)):
+             raise w.ToolError(
+                 f"Cargo produced {artifact}, not a native {host} artifact; "
+@@ -421,16 +427,6 @@ def host_target(top: Path) -> str:
+     raise w.ToolError("rustc did not report its host target")
+ 
+ 
+-def artifact_slot(artifact: Path) -> Path:
+-    try:
+-        relative = artifact.resolve().relative_to(w.TARGETS.resolve())
+-    except ValueError:
+-        raise w.ToolError(f"{artifact} is not in a pooled target slot; nothing pinned") from None
+-    if not relative.parts or not relative.parts[0].startswith("slot-"):
+-        raise w.ToolError(f"{artifact} is not in a pooled target slot; nothing pinned")
+-    return w.TARGETS / relative.parts[0]
+-
+-
+ def ledger_fingerprint(top: Path) -> dict:
+     """tools/harness/ledger.py's own tree_fingerprint() of `top`, imported from that tree.
+ 
+@@ -535,8 +531,6 @@ def main() -> None:
+         try:
+             with target_lease(top, incremental) as slot:
+                 cmd, artifact = build(top, kind, args.target, incremental, slot)
+-                if artifact_slot(artifact).resolve() != slot:
+-                    raise w.ToolError(f"Cargo produced {artifact} outside its leased target {slot}; nothing pinned")
+                 env_deps = (build_env_deps(build_env_names(artifact, slot), build_env(incremental))
+                             if inputs else None)
+                 stage.mkdir()

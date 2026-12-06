@@ -273,11 +273,23 @@ case = os.environ.get("PIN_TEST_BUILD")
 slot = Path(os.environ["CARGO_TARGET_DIR"])
 if case == "wrong-slot":
     slot = slot.with_name("slot-b")
-artifact = slot / "release/krasnokamen"
+target = Path(sys.argv[sys.argv.index("--target") + 1]) if "--target" in sys.argv else Path()
+is_test = sys.argv[1] == "test"
+name = "mc_core-0123456789abcdef" if is_test else "krasnokamen"
+relative = target / "release" / ("deps" if is_test else "") / name
+artifact = slot / relative
 artifact.parent.mkdir(parents=True, exist_ok=True)
-artifact.write_text(str(Path.cwd()))
-print(json.dumps({"reason": "compiler-artifact", "target": {"name": "krasnokamen", "kind": ["bin"]},
-                  "executable": str(artifact)}))
+if case in ("symlink-in", "symlink-out"):
+    actual = (artifact.parent / "actual" / name if case == "symlink-in"
+              else slot.with_name("slot-b") / relative)
+    actual.parent.mkdir(parents=True, exist_ok=True)
+    actual.write_text(str(Path.cwd()))
+    artifact.symlink_to(actual)
+else:
+    artifact.write_text(str(Path.cwd()))
+print(json.dumps({"reason": "compiler-artifact",
+                  "target": {"name": "mc_core" if is_test else name, "kind": ["lib" if is_test else "bin"]},
+                  "profile": {"test": is_test}, "executable": str(artifact)}))
 if case == "fail":
     sys.exit(42)
 if case == "change-tree":
@@ -305,16 +317,17 @@ if case == "change-tree":
 
     @staticmethod
     def init_project(tree):
-        crate = tree / "crates/mc-edge"
-        crate.mkdir(parents=True)
-        (crate / "Cargo.toml").write_text("# synthetic server manifest\n")
+        for package in ("mc-edge", "mc-core"):
+            crate = tree / "crates" / package
+            crate.mkdir(parents=True)
+            (crate / "Cargo.toml").write_text(f"# synthetic {package} manifest\n")
         git(tree, "init", "-q")
         git(tree, "add", ".")
         git(tree, "commit", "-qm", "synthetic server")
 
-    def run_pin(self, entry, tree, **extra_env):
+    def run_pin(self, entry, tree, *args, **extra_env):
         return subprocess.run(
-            [sys.executable, "-B", str(entry / "tools/dev/pin-release"), str(tree)],
+            [sys.executable, "-B", str(entry / "tools/dev/pin-release"), str(tree), *args],
             env=self.env | extra_env, capture_output=True, text=True, timeout=10,
         )
 
@@ -372,6 +385,50 @@ if case == "change-tree":
             capture_output=True, text=True, timeout=10)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(done.stdout.strip(), str(override / "slot-a"))
+
+    def test_pin_accepts_the_exact_lease_in_a_private_target_pool(self):
+        override = self.root / "override pool"
+        env = {"KRASNOKAMEN_SLOT_TARGETS": str(override)}
+
+        done = self.run_pin(self.main, self.linked, **env)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        final = Path(done.stdout.strip().removeprefix("KRASNOKAMEN_SERVER_BINARY="))
+        self.assertEqual(final.parent.parent, self.runtime / "pins")
+        artifact = override / "slot-a/release/krasnokamen"
+        self.assertEqual(final.read_bytes(), artifact.read_bytes())
+        manifest = json.loads((final.parent / "manifest.json").read_text())
+        self.assertEqual(manifest["binary_sha256"], pin.w.sha256_file(artifact))
+        self.assertFalse(any(self.targets.iterdir()))
+
+        wrong = self.run_pin(self.main, self.main, **env, PIN_TEST_BUILD="wrong-slot")
+        self.assertEqual(wrong.returncode, 1, wrong.stderr)
+        self.assertIn("outside its leased target", wrong.stderr)
+        self.assertEqual(wrong.stdout, "")
+        self.assertEqual([p for p in final.parent.parent.iterdir() if p.is_dir()], [final.parent])
+
+    def test_pin_core_tests_through_a_pool_alias_does_not_publish_an_artifact_symlink(self):
+        pool = self.root / "real pool"
+        pool.mkdir()
+        alias = self.root / "pool alias"
+        alias.symlink_to(pool, target_is_directory=True)
+        done = self.run_pin(self.main, self.linked, "--core-tests",
+                            KRASNOKAMEN_SLOT_TARGETS=str(alias), PIN_TEST_BUILD="symlink-in")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        final = Path(done.stdout.strip().removeprefix("KRASNOKAMEN_CORE_TESTS_BINARY="))
+        self.assertFalse(final.is_symlink())
+        artifact = pool / "slot-a/release/deps/mc_core-0123456789abcdef"
+        artifact.resolve().unlink()
+        self.assertEqual(final.read_text(), str(self.linked))
+
+    def test_pin_rejects_artifacts_outside_the_lease_for_all_kinds(self):
+        for args, case in (((), "symlink-out"), (("--target", LINUX), "wrong-slot"),
+                           (("--core-tests",), "wrong-slot")):
+            with self.subTest(args=args, case=case):
+                done = self.run_pin(self.main, self.linked, *args, PIN_TEST_BUILD=case)
+                self.assertEqual(done.returncode, 1, done.stderr)
+                self.assertIn("outside its leased target", done.stderr)
+                self.assertEqual(done.stdout, "")
+                self.assertFalse(any(path.is_dir() for path in (self.runtime / "pins").iterdir()))
 
     def test_exhaustion_guard_checks_the_same_pool(self):
         runner = self.tools / "guard-runner.sh"
@@ -608,13 +665,13 @@ class ReuseTests(unittest.TestCase):
             pin.existing_pin(directory, "core-tests", LINUX, True)
 
     def test_core_tests_build_runs_no_tests_and_takes_the_test_executable(self):
-        slot = self.root / "targets" / "slot-a" / "release"
-        artifact = slot / "mc_core-0123456789abcdef"
+        slot = self.root / "targets" / "slot-a"
+        artifact = slot / "release/deps/mc_core-0123456789abcdef"
         artifact.parent.mkdir(parents=True)
         artifact.write_bytes(b"test executable")
         messages = [
             {"reason": "compiler-artifact", "target": {"name": "mc_core", "kind": ["lib"]},
-             "profile": {"test": False}, "executable": str(slot / "libmc_core.rlib")},
+             "profile": {"test": False}, "executable": str(slot / "release/libmc_core.rlib")},
             {"reason": "compiler-artifact", "target": {"name": "mc_core", "kind": ["lib"]},
              "profile": {"test": True}, "executable": str(artifact)},
         ]
@@ -631,7 +688,7 @@ class ReuseTests(unittest.TestCase):
                 return False
 
         with patch.object(pin.subprocess, "Popen", Fake):
-            cmd, built = pin.build(self.top, "core-tests", None, False, slot.parent)
+            cmd, built = pin.build(self.top, "core-tests", None, False, slot)
         self.assertEqual(built, artifact)
         self.assertEqual(cmd[cmd.index("test"):cmd.index("test") + 6],
                          ["test", "--release", "--locked", "--no-run", "-p", "mc-core"])
