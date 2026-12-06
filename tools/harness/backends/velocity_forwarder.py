@@ -238,6 +238,17 @@ class ForwardingProxy:
         while data := await reader.read(65536):
             writer.write(data)
             await writer.drain()
+        writer.write_eof()
+
+    async def _relay(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter,
+                     upstream_reader: asyncio.StreamReader, upstream_writer: asyncio.StreamWriter) -> None:
+        try:
+            async with asyncio.TaskGroup() as streams:
+                streams.create_task(self._splice(upstream_reader, writer))
+                streams.create_task(self._splice(reader, upstream_writer))
+        except* (BrokenPipeError, ConnectionResetError):
+            # A peer closed the relay. TaskGroup has already joined both directions.
+            pass
 
     async def _connection(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         self.downstreams.append(writer)
@@ -251,10 +262,7 @@ class ForwardingProxy:
                 upstream_reader, upstream_writer = await asyncio.open_connection("127.0.0.1", self.target_port)
                 upstream_writer.write(handshake)
                 await upstream_writer.drain()
-                await asyncio.gather(
-                    self._splice(upstream_reader, writer),
-                    self._splice(reader, upstream_writer),
-                )
+                await self._relay(reader, writer, upstream_reader, upstream_writer)
                 return
             login_start = await self._read_frame(reader)
             # The scene player keeps its own name and UUID (the operator fixture lists the
@@ -279,10 +287,7 @@ class ForwardingProxy:
                 await writer.drain()
                 if packet_id == LOGIN_SET_COMPRESSION:
                     break
-            await asyncio.gather(
-                self._splice(upstream_reader, writer),
-                self._splice(reader, upstream_writer),
-            )
+            await self._relay(reader, writer, upstream_reader, upstream_writer)
         finally:
             if writer in self.downstreams:
                 self.downstreams.remove(writer)

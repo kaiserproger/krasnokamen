@@ -11,6 +11,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import socket
+import struct
 import threading
 import unittest
 from pathlib import Path
@@ -96,7 +99,9 @@ class ForwardingProxyTests(unittest.TestCase):
             success = vf.varint(2) + bytes([1]) + b"opaque-play"
             writer.write(vf.varint(len(success)) + success)
             await writer.drain()
-            await asyncio.sleep(0.2)
+            seen["play_tail"] = await reader.read()
+            writer.write(b"reply-after-eof")
+            await writer.drain()
             writer.close()
 
         loop = asyncio.new_event_loop()
@@ -127,6 +132,10 @@ class ForwardingProxyTests(unittest.TestCase):
                 received.append(data)
                 if b"opaque-play" in b"".join(received):
                     break
+            writer.write(b"play-tail")
+            await writer.drain()
+            writer.write_eof()
+            seen["reply_after_eof"] = await reader.read()
             writer.close()
 
         try:
@@ -144,7 +153,55 @@ class ForwardingProxyTests(unittest.TestCase):
         self.assertEqual(decoded["uuid"], "00000000-0000-0000-0000-000000000000")
         self.assertEqual(decoded["properties"], fixture("velocity_jeb.json")["properties"])
         self.assertIn(b"opaque-play", b"".join(received), "the post-login stream is relayed")
+        self.assertEqual(seen["play_tail"], b"play-tail")
+        self.assertEqual(seen["reply_after_eof"], b"reply-after-eof")
         self.assertEqual(proxy.forwarded, 1)
+
+
+class ForwardingRelayTests(unittest.IsolatedAsyncioTestCase):
+    async def test_peer_reset_ends_both_relay_directions(self):
+        loop = asyncio.get_running_loop()
+        upstream_closed = loop.create_future()
+        relay_closed = loop.create_future()
+
+        async def backend(reader, writer):
+            try:
+                await vf.read_frame(reader)
+                writer.write(b"relaying")
+                await writer.drain()
+                upstream_closed.set_result(await reader.read())
+            finally:
+                writer.close()
+                await writer.wait_closed()
+
+        async with await asyncio.start_server(backend, "127.0.0.1", 0) as server:
+            proxy = vf.ForwardingProxy(server.sockets[0].getsockname()[1], "", {})
+            self.addCleanup(proxy.loop.close)
+
+            async def relay(reader, writer):
+                try:
+                    await proxy._connection(reader, writer)
+                except (BrokenPipeError, ConnectionResetError) as error:
+                    relay_closed.set_result(error)
+                else:
+                    relay_closed.set_result(None)
+
+            async with await asyncio.start_server(relay, "127.0.0.1", 0) as listener:
+                reader, writer = await asyncio.open_connection(*listener.sockets[0].getsockname())
+                try:
+                    hs = (vf.varint(0) + vf.varint(765) + vf.string("127.0.0.1")
+                          + bytes([0x63, 0xDD]) + vf.varint(1))
+                    writer.write(vf.varint(len(hs)) + hs)
+                    await writer.drain()
+                    self.assertEqual(await asyncio.wait_for(reader.readexactly(8), 5), b"relaying")
+                    linger = struct.pack("HH" if os.name == "nt" else "ii", 1, 0)
+                    writer.get_extra_info("socket").setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, linger)
+                    writer.transport.abort()
+                    self.assertEqual(await asyncio.wait_for(upstream_closed, 5), b"")
+                    self.assertIsNone(await asyncio.wait_for(relay_closed, 5))
+                finally:
+                    writer.close()
+                    await writer.wait_closed()
 
 
 if __name__ == "__main__":
