@@ -1,0 +1,73 @@
+{
+  "id": "CLIENT-HELD-TRIDENT-ORIENTATION",
+  "verdict": "promoted",
+  "fix_commit": "client:bb5b65d94f123c680b46daff7fa9cf694e77d9f8",
+  "fix_commit_full": "bb5b65d94f123c680b46daff7fa9cf694e77d9f8",
+  "promoted_at": "2026-12-06T23:37:10+00:00",
+  "tree_head": "a02b00c5ae1eaac3b6c2f72107c5ffaea6a2447c",
+  "tree_dirty": true,
+  "tree_sha256": "18bc712e92e93d7cdce98f8d391325d2268b66e27fbece187cdf359c6dece8dd",
+  "client_fix": true,
+  "control_tree": "client",
+  "control": "client_receipt_pair",
+  "negative_control": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83TridentRigLanding/player-proof.T0O0SSDE/control/validation/20261206T233409-native-use-pose-on33j8y0/result.json",
+    "client_head": "b32b3839e93c1afc3256affe136df584178bd25a",
+    "server_binary_sha256": "a4264d9d52299deb7ac6d0024a2d6ec840e6af5b09ce3c2d5f802c579a121475",
+    "red": [
+      "harness:scene-shot:native-use-pose"
+    ],
+    "states": {
+      "harness:scene-shot:native-use-pose": "red"
+    }
+  },
+  "restored": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83TridentRigLanding/player-proof.T0O0SSDE/restore-1/validation/20261206T233431-native-use-pose-nt8kxvpm/result.json",
+    "client_head": "bb5b65d94f123c680b46daff7fa9cf694e77d9f8",
+    "server_binary_sha256": "a4264d9d52299deb7ac6d0024a2d6ec840e6af5b09ce3c2d5f802c579a121475",
+    "green": [
+      "harness:scene-shot:native-use-pose"
+    ],
+    "states": {
+      "harness:scene-shot:native-use-pose": "green"
+    },
+    "tree_head": "a02b00c5ae1eaac3b6c2f72107c5ffaea6a2447c",
+    "tree_dirty": true,
+    "tree_sha256": "18bc712e92e93d7cdce98f8d391325d2268b66e27fbece187cdf359c6dece8dd"
+  },
+  "client_receipt": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83TridentRigLanding/player-proof.T0O0SSDE/restore-1/validation/20261206T233431-native-use-pose-nt8kxvpm/result.json",
+    "client_head": "bb5b65d94f123c680b46daff7fa9cf694e77d9f8",
+    "server_binary_sha256": "a4264d9d52299deb7ac6d0024a2d6ec840e6af5b09ce3c2d5f802c579a121475",
+    "green": [
+      "harness:scene-shot:native-use-pose"
+    ],
+    "states": {
+      "harness:scene-shot:native-use-pose": "green"
+    },
+    "tree_head": "a02b00c5ae1eaac3b6c2f72107c5ffaea6a2447c",
+    "tree_dirty": true,
+    "tree_sha256": "18bc712e92e93d7cdce98f8d391325d2268b66e27fbece187cdf359c6dece8dd"
+  },
+  "client_control_delta": {
+    "fix_patch_id": "9a4e6610c9cd3f66b82f417f4782e201c8d54feb",
+    "paths": [
+      "assets/krasnokamen/models/entity/trident.json"
+    ]
+  },
+  "candidate_refs": {
+    "client:krasnokamen-client:entities::presentation::tests::authored_trident_prongs_join_crossbar_at_shaft_tip": {
+      "state": "green",
+      "detail": ""
+    },
+    "client:krasnokamen-client:entities::presentation::tests::held_trident_preserves_coordinates_for_the_resource_item_graph": {
+      "state": "green",
+      "detail": ""
+    },
+    "client:krasnokamen-client:entities::presentation::tests::trident_and_arrow_authored_axes_follow_same_projectile_orientation": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83TridentRigLanding/.analysis/validation/20261206T233642-ledger-promote-tnap6aah"
+}

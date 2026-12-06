@@ -1512,7 +1512,7 @@ SCENARIOS: dict[str, Scenario] = {
         scenario_id="native-use-pose", requires=("xvfb",),
         sources=("tools/harness/use_pose_scene.json", "tools/harness/backends/scene_shot_checks.py"),
         fixture="private native client, own avatar in third person on a stone pad at noon: a bow, a spyglass and a trident held idle and then with the use action held",
-        proves="the trident's use pose raises the arm overhead out of the torso silhouette (`trident_use_pose_raised`), and the drawn-bow and using-spyglass frames differ (`use_poses_differ_by_item`), so per-item use poses replace the single generic raise",
+        proves="the trident's use pose raises the arm overhead (`trident_use_pose_raised`), the drawn-bow and using-spyglass frames differ (`use_poses_differ_by_item`), and the held trident submits the indices of its five authored cuboids (`trident_held_authored_face_count`)",
         limits="one avatar, one camera and three items; the remaining actions (crossbow charge/hold, spear, horn, brush) and the rideable variants stay unit-covered by the animation tests",
     ),
     "native-crossbow-pose": _entry(

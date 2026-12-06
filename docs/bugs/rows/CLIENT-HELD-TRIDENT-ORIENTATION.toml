@@ -3,7 +3,7 @@ id = "CLIENT-HELD-TRIDENT-ORIENTATION"
 title = "Shared trident geometry uses the wrong shaft and held-grip frame"
 area = "client"
 severity = "minor"
-status = "open"
+status = "fixed"
 source = "ClientQ04 paired actual-window 26.3 third-person frames, native pin 90c4850a282a-db192b2f versus Java, retain UUID ending 0fa400000004 and show the held trident displaced above its Java placement even after the candidate-only extra half-turn was removed. Main explicitly required local TridentModel.createLayer data, retained as ClientQ04Variants/javap-trident-model-create-layer-26.3.txt: neutral pivots, one 1x25x1 shaft at Y=2..27 and four base/spike boxes replace the baseline negative-Y planar approximation. In-hand placement remains owned by the supplied item graph and display transforms, not an eye-fitted offset. Actual baseline-asset reversion fails geometry, held-grip and thrown-axis regressions (2 passed, 3 failed): ClientQ04Variants/trident-layer-baseline-negative.json. The earlier baseline-angle guess stays withdrawn. Client tests: entities::presentation::tests::authored_trident_prongs_join_crossbar_at_shaft_tip, entities::presentation::tests::held_trident_preserves_coordinates_for_the_resource_item_graph, entities::presentation::tests::trident_and_arrow_authored_axes_follow_same_projectile_orientation."
 repro = "client"
 regression = [
@@ -12,5 +12,12 @@ regression = [
   "client:krasnokamen-client:entities::presentation::tests::authored_trident_prongs_join_crossbar_at_shaft_tip",
   "harness:scene-shot:native-use-pose",
 ]
-proving_assertions = { "client:krasnokamen-client:entities::presentation::tests::held_trident_preserves_coordinates_for_the_resource_item_graph" = "held shaft Y span (0.125, 1.6875) = createLayer Y 2..27 with the identity item conversion", "client:krasnokamen-client:entities::presentation::tests::trident_and_arrow_authored_axes_follow_same_projectile_orientation" = "thrown shaft Y span (0.125, 1.6875)", "client:krasnokamen-client:entities::presentation::tests::authored_trident_prongs_join_crossbar_at_shaft_tip" = "pole is one 1x25x1 cube at Y 2..27 with the base and three spikes", "harness:scene-shot:native-use-pose" = "trident_use_pose_raised (1809 px right of the 800 floor); the item-layer diagonal 1.979 is reported, not asserted" }
+proving_refs = ["harness:scene-shot:native-use-pose"]
+proving_assertions = { "harness:scene-shot:native-use-pose" = "trident_held_authored_face_count" }
+fix_commit = "client:bb5b65d94f123c680b46daff7fa9cf694e77d9f8"
 failing_first = "reported"
+repro_check = [
+  "The same real windowed third-person scene submitted one held trident layer. The clean baseline asset on b32b3839 submitted 216 indices and failed trident_held_authored_face_count after the use-pose checks passed. Its direct child bb5b65d9 changed only the authored asset, submitted 180 indices, and passed in all three fresh runs on the same server.",
+  "Visual review of the recorded control and first restore confirms the raised hand and the restored shaft projecting beyond it. Bow and spyglass remain distinguishable in the same camera. The frame count is not a grip-angle or shaft-length measurement; the registered rig-frame tests check the shaft, prongs and projectile axis. Receipt: receipts/D83TridentRigLanding/player-proof.T0O0SSDE/VERIFIED-TRIDENT-PAIR.sha256 (1afef0b3).",
+]
+promotion = "docs/bugs/promotions/CLIENT-HELD-TRIDENT-ORIENTATION.json"

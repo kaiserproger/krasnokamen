@@ -1217,16 +1217,8 @@ def check_use_pose(probe: ProbeSteps, artifact: Path) -> None:
     probe.report["use_pose_trident_raised_changed"] = raised
     probe.check("trident_use_pose_raised", max(raised.values()) > 800)
     probe.check("use_poses_differ_by_item", probe.report["use_pose_drawn_vs_spyglass_changed"] > 2500)
-    # CLIENT-HELD-TRIDENT-ORIENTATION: the drawn trident's own item layer, in the frame's world
-    # coordinates, reported and not asserted. The item matrix is rigid (the third-person display
-    # transform has scale 1), so the AABB diagonal is a lower bound on the rig's true diameter:
-    # source `TridentModel.createLayer` spans Y -4..27 = 31/16 = 1.9375 blocks (the shaft 2..27 and
-    # the middle spike to -4), the pre-fix planar approximation Y -22..8 = 30/16 = 1.875. Measured
-    # 2026-11-28 on the createLayer asset: 1.991, i.e. above its own diameter by the box's rotation
-    # slack, which is wider than the 0.0625-block difference between the two authored rigs. A frame
-    # number therefore cannot separate the two rigs honestly; the row's proving assertions are the
-    # rig-frame tests `held_trident_preserves_coordinates_for_the_resource_item_graph` and
-    # `authored_trident_prongs_join_crossbar_at_shaft_tip`.
+    # The world-space AABB is diagnostic; rig-frame tests establish shaft
+    # and prong coordinates independent of the rendered item rotation.
     item_layers = [
         layer for layer in
         (shots["trident-hold-hold"][0].get("entity_extraction") or {}).get("entity_layer_geometry") or []
@@ -1239,6 +1231,10 @@ def check_use_pose(probe: ProbeSteps, artifact: Path) -> None:
         probe.report["trident_held_aabb_lo"] = [round(value, 3) for value in lo]
         probe.report["trident_held_aabb_hi"] = [round(value, 3) for value in hi]
         probe.report["trident_held_aabb_diagonal"] = round(math.dist(lo, hi), 3)
+    # This fixture submits just the held trident to ItemCutout. Its five
+    # authored cuboids contribute six indexed quads each.
+    probe.check("trident_held_authored_face_count",
+                len(item_layers) == 1 and item_layers[0]["indices"] == 5 * 6 * 6)
     probe.report["visual_review_required"] = [
         "Inspect trident-idle / trident-hold-hold for the overhead pose and bow-draw-hold / "
         "spyglass-use-hold for the per-item difference."
