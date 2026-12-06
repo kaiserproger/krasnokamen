@@ -1,0 +1,56 @@
+{
+  "id": "HARNESS-PIN-PRIVATE-POOL-ARTIFACT-REFUSED",
+  "verdict": "promoted",
+  "fix_commit": "patch:1599276a436a9eb2bf2e83d604c504f1d4fd36c315fe9addd8e4ce35e70484a0",
+  "fix_commit_full": "patch:1599276a436a9eb2bf2e83d604c504f1d4fd36c315fe9addd8e4ce35e70484a0",
+  "promoted_at": "2026-12-06T12:15:42+00:00",
+  "tree_head": "071d08bc386ca33f616306c865f50d3f1fb7f983",
+  "tree_dirty": true,
+  "tree_sha256": "1c3f823d6c81b4a515219f74f49d8b127b2ce823f1d75298a8d372f58c52283b",
+  "control_tree": "head",
+  "control_tree_sha256": "b7a4c431b1f22308ce6e338701ba8bf29805f84260014531b68c9c60a9153b2e",
+  "control_tree_head": "071d08bc386ca33f616306c865f50d3f1fb7f983",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "1599276a436a9eb2bf2e83d604c504f1d4fd36c315fe9addd8e4ce35e70484a0",
+  "reversed_files": [
+    "tools/dev/pin-release"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "python:tools.dev.test_pin_release:RuntimeTargetPoolTests.test_pin_accepts_the_exact_lease_in_a_private_target_pool": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/dev/test_pin_release.py",
+        "line": 394,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.dev.test_pin_release:RuntimeTargetPoolTests.test_pin_accepts_the_exact_lease_in_a_private_target_pool": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19820,
+      "after": 19820,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83ReadyProofIntegration/.analysis/validation/20261206T121350-ledger-promote-sonr61kx"
+}

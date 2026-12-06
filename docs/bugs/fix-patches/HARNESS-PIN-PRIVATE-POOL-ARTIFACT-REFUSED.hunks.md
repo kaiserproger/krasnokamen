@@ -7,4 +7,4 @@ The forward patch is the complete production diff of `tools/dev/pin-release` fro
 
 The retained regression `RuntimeTargetPoolTests.test_pin_accepts_the_exact_lease_in_a_private_target_pool` drives the real pin entry point and private slot selector. It fails on the exact pre-image at the first successful-capture assertion, which reports `not in a pooled target slot`. The fixture and test come through the reversal unchanged. The integration's alias and wrong-slot cases check capture invariants; they are not counted as additional failing-first controls.
 
-The patch is prepared for `ledger promote`; only the integrated scoped preflight and narrow control have run. The row remains open.
+The [promotion](../promotions/HARNESS-PIN-PRIVATE-POOL-ARTIFACT-REFUSED.json) records the exact inverse failing at the private-pool capture assertion, the restore passing, and no tests lost.
