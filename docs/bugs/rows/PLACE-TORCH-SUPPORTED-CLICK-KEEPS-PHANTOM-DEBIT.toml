@@ -1,7 +1,7 @@
 [[bug]]
 id = "PLACE-TORCH-SUPPORTED-CLICK-KEEPS-PHANTOM-DEBIT"
 title = "Torch use on a replaceable cell with floor support fails server placement and leaves a phantom client debit"
-area = "blocks"
+area = "gameplay"
 severity = "minor"
 status = "fixed"
 repro = "client"

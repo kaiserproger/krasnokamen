@@ -4,7 +4,7 @@ title = "The civilization gate reports an unobserved milestone as failed after o
 area = "harness"
 severity = "major"
 status = "open"
-repro = "python"
+repro = "script"
 source = "Run 20261129T101421-civilization-seed-qa-46gack6b stopped on an unloaded client chunk; the ledger graded both iron_smelted and new_house red. The full gate initializes unobserved milestones false and reports them as false during ordinary samples, making an observation error look like completed evidence. The terminal bound also labels iron missing when a newly built furnace's RecipesUsed read was refused; empty Items alone does not rule out collection by a resident."
 regression = [
     "python:tools.harness.test_civilization_seed_qa:CivilizationEvidenceTests.test_unloaded_observer_chunk_does_not_report_missing_milestones",
