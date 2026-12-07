@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-DRY-RESPAWN-SPRINT-STATE-MISMATCH"
+title = "Dry respawn publishes sprinting while the client reports stopped"
+area = "gameplay"
+severity = "minor"
+status = "open"
+repro = "client"
+source = "Historical physical-input follow-up at receipts/D83SprintSwimParity/EDGE-FINDINGS.md:7 observed the frozen d9151c2affd1e5e2ba522a7e06aa29353946991f3a457a9bd31e0db04e9af56c candidate after genuine underwater sprint, death and a real Horizon Respawn. At the first actually living dry spawn, accepted position was [2.5,144,4.5], health20, pose0 and standing eye, but authoritative metadata still carried sprint-only0x08 while the client reported sprinting=false. Persistent swimming was refuted in that case: this is a distinct sprint-state mismatch. The stock passive trace was not reset-aware for its recreated entity, so it is not a valid stock comparison of this boundary. This observation is not fresh V3 acceptance or proof that the current candidate still reproduces it."
+regression = []
+failing_first = "reported"
+repro_check = "Repeat matched physical underwater sprint, death and genuine dry Respawn on frozen current and stock26.3 servers with the same actor identity and a real observer. Fence observation to an actually living recreated entity and accepted changed spawn position, not an old loaded/dead state. Compare reset-aware authoritative sprint metadata with the actor's actual sprint state in the same post-respawn window. Register a reactive executable regression before any promotion; no such regression is currently assigned to this intake."
