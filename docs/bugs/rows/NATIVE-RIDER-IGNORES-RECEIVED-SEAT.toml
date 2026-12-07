@@ -4,9 +4,15 @@ title = "The native renderer places a seated resident at its collision-safe body
 area = "client"
 repro = "client"
 severity = "major"
-status = "open"
+status = "fixed"
 source = "After the core seating candidate keeps the resident's physical body safely above a stair, the native client leaves a visible height gap because its entity consumers ignore the received parent attachment. The SourceNext candidate shares the existing vehicle attachment rules without lowering the core body. Isolated native observations retain received body Y 202 while presented bounds begin at marker Y 201.5, then restore the same UUID's received body after dismount and work travel. Independent marker and reconnect observations pass in three fresh worlds; other parent branches, graphics coverage and negative controls remain incomplete. Client fix 895c63f3 is in wt/ClientBattleIntegration; the 26.3 javap chain (ClientLevel.tickPassenger -> rideTick -> positionRider = vehicle position + PASSENGER attachment - rider VEHICLE attachment; marker armor stand fixed(0,0) attachments are zero) is in receipts/ClientEntityParity/javap/seat-chain.txt."
 regression = ["harness:scene-shot:native-village-received-seat"]
 proving_assertions = { "harness:scene-shot:native-village-received-seat" = "resident_mesh_uses_received_seat" }
+fix_commit = "client:1894386f0562094326836b005de403a60756416f"
 failing_first = "reported"
-repro_check = "A private native scene seats an adult on a real bottom stair and releases the same resident by removing the stair. In both arms the body stays at Y 201 and the incoming invisible marker and presentation bounds begin at Y 200.5; the same resident's bounds return to its body after release. Restoring the literal historical draw-root transform from 895c63f3's parent raises the submitted mesh by half a block despite correct presentation bounds. The fixed client draws the resident on the stair. See receipts/D83ResidentSeat for the matched frame geometry, screenshots, and exact isolated reversal. The full historical client commit has unrelated changes, so this render-root isolation is not a canonical promotion pair."
+repro_check = [
+    "A native scene seats an adult on a real bottom stair and releases the same resident by removing the stair. The received body stays at Y 201 while the invisible marker and presented bounds begin at Y 200.5. Both arms release the same resident they seat, without changing the collision body. Earlier dirty render-root isolation: receipts/D83ResidentSeat.",
+    "The clean control 29247c850f restores only the literal draw-root lookup from the parent of 895c63f3. Its child 1894386f05 restores the published client tree byte-for-byte. Both use one registered core 0c592b5be pin and the unchanged scene. At the stair, the rendered head relative to release shifts by +0.453 blocks on the control (only resident_mesh_uses_received_seat fails) versus -0.068 on restore. Bodies and markers are unchanged, and the actual mounted frames confirm the visible gap disappears.",
+    "See receipts/D83SeatTransformExact/clean-pair.mbKRcKO1/VERIFIED-RESIDENT-SEAT-PAIR.sha256 (seal f6d2ac6a). The same restore passes six seat rig tests. The graphical pair covers one adult stair marker and release, not every vehicle or parent type.",
+]
+promotion = "docs/bugs/promotions/NATIVE-RIDER-IGNORES-RECEIVED-SEAT.json"
