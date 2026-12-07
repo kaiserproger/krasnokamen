@@ -1,0 +1,11 @@
+[[bug]]
+id = "HARNESS-PYTHON-REF-IMPORTS-FOREIGN-CANDIDATE"
+title = "A Python proof ref can pass by importing a module outside its candidate"
+area = "harness"
+severity = "major"
+status = "open"
+repro = "script"
+source = "The real _run_python child inherits external PYTHONPATH. In the independent V7 scoped run, a scratch candidate with no tools tree reported GREEN for python:tools.harness.test_plan:InnovationTests.test_new_workspace_dependency_is_innovation because PYTHONPATH named the invoking checkout. Both inherited LedgerToolTests and ToolingReversalTests failed their missing-candidate assertion at test_regressions.py:2326. Evidence: receipts/D83QualityLanding/explicit-v7-review.o2mKbESo/scoped-python-and-direct-callers.log, failures at lines 592-607. Removing PYTHONPATH from the test runner restores its normal environment but does not fix the product's child environment. This is proof-integrity failure, not evidence of candidate isolation."
+regression = []
+repro_check = "Create an empty scratch candidate and an external passing unittest module with a registered ref. Put the foreign module on inherited PYTHONPATH and call ledger.run_refs on the candidate. Require UNRUNNABLE for the absent candidate module, never GREEN from the foreign module; a real candidate-local assertion must still execute and distinguish red from green."
+failing_first = "reported"

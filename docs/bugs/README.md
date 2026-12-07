@@ -487,11 +487,20 @@ defect-injection patch in `control_b_patch` (repo-relative, normally
 `docs/bugs/test-only/<ID>-defect.patch`). Promotion runs two controls and records both in
 `promote.json` (`control: "test_hunks"`, `control_b`):
 
-- **A, the old oracle**: reverse the fix's test-file hunks onto the candidate and require a registered
-  ref to go red. Only a real assertion failure counts; a removed test is unrunnable, never red.
+- **A, the old oracle**: reverse the fix's test-file hunks onto the candidate. For each proving ref,
+  `control_a_assertions` names the expected `path:line` in that reversed tree. The observed failure
+  must match it, and that source line must contain one unambiguous assertion. Another assertion in
+  the same test is not evidence; a fixture failure or a removed test never counts.
 - **B, the defect injection**: apply `control_b_patch` — a minimal mutation of the production behaviour
   the test claims to guard — to the restored candidate, require a registered ref red, then restore and
   require every ref green. A control that stays green refuses promotion.
+
+`control_a_assertions = { "cargo:<crate>:<test>" = "crates/<crate>/src/<test>.rs:82" }`
+uses control A's coordinates. A named `proving_assertions` location uses candidate coordinates for
+control B; the actual control diff maps the observed line back to the candidate. A and B can name
+different assertions. New promotion or reproof of a test-only row needs an A location for every
+proving ref. Historical rows and receipts remain readable and unchanged; add current bindings when
+reproving them.
 
 The gate also refuses the flag when the fix commit changes any production file, when a changed test file
 holds no test one of the row's refs runs, when the defect patch is missing or does not apply, and when
@@ -507,6 +516,8 @@ the row lacks `repro_check`. Stricter still:
 - **Red means an observed assertion failure in a changed test file.** Cargo's `panicked at <path>` must
   name a reversed test file; a python innermost traceback frame must be a changed test file and an
   `AssertionError`. A production-code panic or a build failure is unrunnable, never red.
+  Comments and string literals do not count as assertions; a source line with multiple possible
+  assertions, a missing location or unreadable source refuses.
 - **The same test must flip both ways.** `control_b.proving` is the non-empty intersection of control
   A's red refs and control B's red refs, and each proving ref's test must be defined in a reversed
   file (python by module path, cargo by `crates/<crate>/` plus module path). Coverage is by that exact
@@ -699,11 +710,16 @@ an elided client test that passes with and without the fix) names the refs that 
 the others cannot flip (LEDGER-CONTROL-COVERS-ONE-REF).
 
 A test-only row's control B must additionally red **inside a hunk the fix reversed**: the gate reads
-the diff the reversal actually applied (git offsets the hunk once the file has grown) and requires
-the red line, together with the operator starting there, to overlap a changed line; a red elsewhere in
-the same file is another assertion and refuses with the range printed. `control_a_files` narrows what
-control A reverses and never what the gate checks: every non-doc path of a test-only fix commit must
-be a test file, and `_promotion_errors` refuses a receipt whose `reversed_files` differ from the row's
+the actual reversal diff and maps the observed control line to the candidate. A named
+`proving_assertions` location must match that mapped line. The operator beginning on that line may
+span a changed line. Both controls require one assertion on the observed source line; another
+assertion on that line cannot establish which oracle failed. For Rust, the captured panic column
+must also point to the start of that assertion macro, rather than to a failing argument or fixture.
+The row still names `path:line`; the column comes from the actual panic output. Missing columns are
+refused. A non-ASCII character before the Rust macro on the same line is also refused because its
+display width is not reliably determined; put the macro on a separate ASCII-indented line.
+`control_a_files` narrows what control A reverses and never what the gate checks: every non-doc path
+must be a test file, and `_promotion_errors` refuses a receipt whose `reversed_files` differ from the row's
 `control_a_files`.
 
 Patch-mode rows (`fix_commit = "patch:<sha256>"`) are re-audited by reversing their committed

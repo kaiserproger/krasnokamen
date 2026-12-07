@@ -11,6 +11,7 @@ a registered ref runs and what its receipt must show).
 from __future__ import annotations
 
 import argparse
+import ast
 from collections import Counter, defaultdict
 import contextlib
 import functools
@@ -31,7 +32,7 @@ import threading
 import time
 import tomllib
 
-from . import client_build, regressions
+from . import client_build, control_diff, regressions
 from .quirk_parity import guard as oracle_guard
 from .runtime import REPO_ROOT, main_checkout, sibling_root
 
@@ -302,15 +303,19 @@ _FIXTURE_PANICS = (
     re.compile(r'\btest_registry\('),
     re.compile(r'\bfixture_store\('),
 )
-_ASSERT_MACRO = re.compile(r'\b(?:assert(?:_eq|_ne)?!|debug_assert(?:_eq|_ne)?!)')
-_ASSERT_LINE = re.compile(r'\b(?:assert(?:_eq|_ne)?!|debug_assert(?:_eq|_ne)?!|panic!\s*\()')
+_RUST_ASSERT = r'(?:assert(?:_eq|_ne)?|debug_assert(?:_eq|_ne)?)\s*!\s*[\(\[\{]'
+_ASSERT_MACRO = re.compile(rf'\b{_RUST_ASSERT}')
+_ASSERT_OPERATOR = re.compile(
+    r'(?<![A-Za-z0-9_#])(?:::)?(?:(?:r#)?[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*'
+    r'(?:assert(?:_[A-Za-z0-9_]+)?|debug_assert(?:_[A-Za-z0-9_]+)?|panic)\s*!\s*[\(\[\{]')
+_ASSERT_LINE = re.compile(rf'\b(?:{_RUST_ASSERT}|panic\s*!\s*[\(\[\{{])')
 # A source line that *begins* with an assert macro is the assertion itself whatever message it
 # carries: `assert!(cond, "custom text")` panics with that text, not with "assertion failed"
 # (REVIEW-wave2-10 minor 4). `panic!` is deliberately not line-start evidence: a setup
 # `panic!("world fixture missing")` on its own line must keep the message rule below, or a fixture
 # death would pass as a proving red (REVIEW-wave2-11 minor-6). The message-based rule also stays
 # for an assert nested inside an `expect(...)`, where the line belongs to the unwrap.
-_ASSERT_LINE_START = re.compile(r'^\s*(?:assert(?:_eq|_ne)?!|debug_assert(?:_eq|_ne)?!)')
+_ASSERT_LINE_START = re.compile(rf'^\s*{_RUST_ASSERT}')
 _ASSERT_MESSAGE = re.compile(r'^(assertion|assert\b|explicit panic|panicked at)', re.IGNORECASE)
 _UNWRAP_LINE = re.compile(r'\.(?:unwrap|expect)\s*\(')
 
@@ -319,12 +324,7 @@ UNPROVEN_PANIC = 'unproven-panic'
 
 
 def _panic_locations(text):
-    """{(crate, test name): (file, line, message)} of the panics nextest captured.
-
-    A negative control is red only at an assertion: `panicked at <path>:<line>` is where the panic
-    happened, and the message plus that source line is what later decides whether it was an
-    assertion or a fixture. Key by the full nextest test name within the package;
-    different modules may have tests with the same final component."""
+    """{(crate, test name): (file, line, message, column)} of captured panics."""
     locations = {}
     current = None
     ambiguous = set()
@@ -339,7 +339,9 @@ def _panic_locations(text):
         if match is None or current is None or current in ambiguous:
             continue
         message = lines[index + 1].strip() if index + 1 < len(lines) else ''
-        location = (match.group(1), int(match.group(2)), message)
+        column_match = re.match(r':([1-9][0-9]*)(?=[:\s]|$)', line[match.end():])
+        column = int(column_match.group(1)) if column_match else None
+        location = (match.group(1), int(match.group(2)), message, column)
         if current in locations and locations[current] != location:
             del locations[current]
             ambiguous.add(current)
@@ -496,6 +498,8 @@ def _run_cargo(ctx, tests, tree):
             if location:
                 assertion = {'file': location[0], 'line': location[1], 'error': 'panic',
                              'class': _panic_class(tree, location[:2], location[2])}
+                if location[3] is not None:
+                    assertion['column'] = location[3]
             results[test] = (RED, status, assertion)
         else:
             results[test] = (UNRUNNABLE, f'{status}; see log', None)
@@ -1145,8 +1149,8 @@ _RUST_RAW_STRING = re.compile(r'(?:br|rb|r)(#*)"')
 _RUST_CHAR = re.compile(r"(?:b)?'(?:\\.|[^'\\\n])'")
 
 
-def _rust_test_ranges(source, *, all_items=False):
-    """Line ranges of cfg(test) modules (or all test items), masking Rust literals and comments."""
+def _mask_rust(source):
+    """Mask Rust literals and comments while preserving line and column offsets."""
     masked = list(source)
     pos = 0
     while pos < len(source):
@@ -1191,7 +1195,12 @@ def _rust_test_ranges(source, *, all_items=False):
         for index in range(start, pos):
             if source[index] != '\n':
                 masked[index] = ' '
-    code = ''.join(masked)
+    return ''.join(masked)
+
+
+def _rust_test_ranges(source, *, all_items=False):
+    """Line ranges of cfg(test) modules (or all test items), masking Rust literals and comments."""
+    code = _mask_rust(source)
     ranges = []
     for match in (_RUST_TEST_ITEM if all_items else _CFG_TEST_MOD).finditer(code):
         depth = int(code[match.end() - 1] == '{')
@@ -1226,7 +1235,7 @@ def _hunk_changed_lines(hunk):
 
 def non_test_patch(root, commit):
     """The fix commit's non-test hunks: (patch text, reversed files, kept test files)."""
-    _, diff = _git(root, 'diff', '--no-renames', '--no-color', f'{commit}^1', commit)
+    _, diff = _git(root, 'diff', *control_diff.DIFF_OPTIONS, f'{commit}^1', commit)
     return _split_non_test(diff, lambda path: _git(root, 'show', f'{commit}:{path}')[1])
 
 
@@ -1595,13 +1604,14 @@ def _require_same_client_binary(ident, control, restored):
                       + '; '.join(bad) + '): the red would not be attributable to the reversed fix')
 
 
-def _classify_control(ident, control, row, tree):
+def _classify_control(ident, control, row, tree, *, expected=None, mapped=None):
     """Rewrite a control's entries so a fixture panic or an unnamed panic cannot pass as red.
 
     (a) `fixture-failure`: a confirmed fixture/setup panic — the registered test's body never ran.
     (c) `unproven-panic`: a panic at a line that is not an assert macro; the row must name that exact
     `file:line` in `proving_assertions` for it to count. Python AssertionErrors are unaffected."""
-    named = row.get('proving_assertions') if isinstance(row.get('proving_assertions'), dict) else {}
+    named = (row.get('proving_assertions') if isinstance(row.get('proving_assertions'), dict) else {}) \
+        if expected is None else expected
     out = {}
     for ref, entry in control.items():
         if entry.get('state') != RED:
@@ -1618,10 +1628,23 @@ def _classify_control(ident, control, row, tree):
                 continue
             out[ref] = entry
             continue
+        file, line = _relative_assertion(tree, assertion)
+        candidate_line = control_diff.candidate_line(mapped, file, line) if mapped is not None else line
+        location = f'{file}:{candidate_line}'
+        named_location = ref in named and (ref.startswith('cargo:')
+                          or (ref.startswith('python:') and isinstance(named[ref], str)
+                              and re.search(r':[1-9][0-9]*$', named[ref])))
+        is_assertion = ((ref.startswith('cargo:') and assertion.get('class') == 'assertion')
+                        or (ref.startswith('python:') and assertion.get('error') == 'AssertionError'))
+        if named_location and is_assertion:
+            if candidate_line is None or named[ref] != location:
+                out[ref] = {**entry, 'state': UNPROVEN_PANIC,
+                            'detail': entry.get('detail', '') + f' | observed assertion does not match {named[ref]!r}'}
+                continue
         if assertion.get('error') == 'AssertionError' or assertion.get('class') == 'assertion':
             out[ref] = entry
             continue
-        location = f"{assertion.get('file')}:{assertion.get('line')}"
+        location = f'{file}:{candidate_line}'
         if not assertion:
             # Naming a location cannot prove that an unlocated Cargo failure reached it.
             if ref.startswith('cargo:'):
@@ -1632,7 +1655,7 @@ def _classify_control(ident, control, row, tree):
         elif assertion.get('class') == 'fixture':
             out[ref] = {**entry, 'state': FIXTURE_FAILURE,
                         'detail': entry.get('detail', '') + f' | fixture panic at {location}'}
-        elif named.get(ref) == location:
+        elif candidate_line is not None and named.get(ref) == location:
             out[ref] = entry
         else:
             out[ref] = {**entry, 'state': UNPROVEN_PANIC,
@@ -1659,6 +1682,99 @@ def _assertion_in_files(entry, control_dir, test_files):
     except ValueError:
         return False
     return relative in test_files and error == 'AssertionError'
+
+
+def _relative_assertion(tree, assertion):
+    """Normalize an observed source location without allowing it outside the control tree."""
+    file, line = assertion.get('file'), assertion.get('line')
+    if not isinstance(file, str) or not isinstance(line, int) or line < 1:
+        return None, None
+    root = Path(tree).resolve()
+    try:
+        path = Path(file)
+        relative = (path if path.is_absolute() else root / path).resolve().relative_to(root)
+    except (OSError, ValueError):
+        return None, None
+    return relative.as_posix(), line
+
+
+def _source_has_one_assertion(tree, file, line, column=None):
+    """Require one source assertion and, for Rust, its observed macro-start column."""
+    try:
+        source = (Path(tree) / file).read_text(errors='surrogateescape')
+        if file.endswith('.rs'):
+            code = _mask_rust(source)
+            lines = code.splitlines(keepends=True)
+            if not 1 <= line <= len(lines):
+                return False
+            start = sum(len(lines[index]) for index in range(line - 1))
+            end = start + len(lines[line - 1])
+            match_on_line = None
+            for match in _ASSERT_OPERATOR.finditer(code, start):
+                if match.start() >= end:
+                    break
+                if match_on_line is not None:
+                    return False
+                match_on_line = match
+            if match_on_line is None or not isinstance(column, int) or column < 1:
+                return False
+            prefix = source[start:match_on_line.start()]
+            if not prefix.isascii():
+                return False  # rustc uses Unicode display width, not character or byte offsets.
+            return column == 1 + len(prefix) + 3 * prefix.count('\t')
+        if file.endswith('.py'):
+            parsed = ast.parse(source)
+            def is_assertion(node):
+                if isinstance(node, ast.Assert):
+                    return True
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                    return node.func.attr.startswith('assert') or node.func.attr == 'fail'
+                if isinstance(node, ast.Raise):
+                    exc = node.exc.func if isinstance(node.exc, ast.Call) else node.exc
+                    return isinstance(exc, ast.Name) and exc.id == 'AssertionError'
+                return False
+            return sum(1 for node in ast.walk(parsed)
+                       if getattr(node, 'lineno', None) == line and is_assertion(node)) == 1
+    except (OSError, SyntaxError, UnicodeError, Refused):
+        return False
+    return False
+
+
+def _strict_control_a(control, row, tree):
+    """Require the observed old oracle, not another assertion in the same test or file."""
+    expected = row['control_a_assertions']
+    out = dict(control)
+    for ref in proving_refs(row):
+        entry = out.get(ref) or {'state': UNRUNNABLE, 'detail': 'no result'}
+        if entry.get('state') != RED:
+            continue
+        assertion = entry.get('assertion') or {}
+        file, line = _relative_assertion(tree, assertion)
+        valid_class = (assertion.get('class') == 'assertion' if ref.startswith('cargo:')
+                       else assertion.get('error') == 'AssertionError')
+        if (not valid_class or file is None or f'{file}:{line}' != expected[ref]
+                or not _source_has_one_assertion(tree, file, line, assertion.get('column'))):
+            out[ref] = {**entry, 'state': UNPROVEN_PANIC,
+                        'detail': entry.get('detail', '') + ' | control A did not observe its unique named assertion'}
+    return out
+
+
+def _strict_control_b(control, row, tree):
+    """Control B must observe its own unique assertion, not an operand panic or neighbour."""
+    out = dict(control)
+    for ref in proving_refs(row):
+        entry = out.get(ref) or {'state': UNRUNNABLE, 'detail': 'no result'}
+        if entry.get('state') != RED:
+            continue
+        assertion = entry.get('assertion') or {}
+        file, line = _relative_assertion(tree, assertion)
+        valid_class = (assertion.get('class') == 'assertion' if ref.startswith('cargo:')
+                       else assertion.get('error') == 'AssertionError')
+        if (not valid_class or file is None
+                or not _source_has_one_assertion(tree, file, line, assertion.get('column'))):
+            out[ref] = {**entry, 'state': UNPROVEN_PANIC,
+                        'detail': entry.get('detail', '') + ' | control B did not observe its unique assertion'}
+    return out
 
 
 def _check_defect_patch(ident, defect, candidate, patch_path):
@@ -1897,7 +2013,8 @@ def _one_off_build_env(tree):
 def _dirty_parts(root):
     """(binary diff of tracked changes, untracked file names) of the tree; docs/bugs and the ignored
     .analysis are not part of the candidate."""
-    _, diff = _git(root, 'diff', 'HEAD', '--binary', '--', '.', ':!docs/bugs', ':!.analysis')
+    _, diff = _git(root, 'diff', 'HEAD', '--binary', *control_diff.DIFF_OPTIONS,
+                   '--', '.', ':!docs/bugs', ':!.analysis')
     _, others = _git(root, 'ls-files', '--others', '--exclude-standard', '--', '.', ':!docs/bugs', ':!.analysis')
     return diff, sorted(others.splitlines())
 
@@ -1906,7 +2023,7 @@ def _dirty_test_paths(tree, *, cached=False):
     """Test and build inputs changed from HEAD in the index or the worktree."""
     paths = ('--', '.', ':!docs/bugs', ':!.analysis')
     base = ('--cached', 'HEAD') if cached else ('HEAD',)
-    _, names = _git(tree, 'diff', *base, '--name-only', '--no-renames', '-z', *paths)
+    _, names = _git(tree, 'diff', *base, '--name-only', *control_diff.DIFF_OPTIONS, '-z', *paths)
     untracked = '' if cached else _git(tree, 'ls-files', '--others', '--exclude-standard', '-z', *paths)[1]
 
     def test_items(text):
@@ -2472,7 +2589,7 @@ def _check_client_control_delta(root, control_head, restore_head, fix_full):
     """Require the control-to-restore production patch to be exactly the fix's production patch."""
     repo = client_repo(root)
     fix_patch, fix_paths, _ = non_test_patch(repo, fix_full)
-    _, delta = _git(repo, 'diff', '--no-renames', '--no-color', control_head, restore_head)
+    _, delta = _git(repo, 'diff', *control_diff.DIFF_OPTIONS, control_head, restore_head)
     actual, actual_paths, _ = _split_non_test(delta, lambda path: _git(repo, 'show', f'{restore_head}:{path}')[1])
     expected_id, actual_id = (_verbatim_patch_id(repo, patch) for patch in (fix_patch, actual))
     if expected_id is None or expected_id != actual_id:
@@ -3040,7 +3157,7 @@ def _loader_control_patch(repo, fix_full, control_files):
     production change this row's python guard does not depend on (reversing those breaks the run or
     proves another row). Each listed path must be a non-test file the commit changes; the patch is
     exactly those chunks, so the a/- side is still the commit's own pre-image."""
-    _, diff = _git(repo, 'diff', '--no-renames', '--no-color', f'{fix_full}^1', fix_full)
+    _, diff = _git(repo, 'diff', *control_diff.DIFF_OPTIONS, f'{fix_full}^1', fix_full)
     chunks, changed = {}, set()
     for chunk in re.split(r'(?m)^(?=diff --git )', diff):
         if not chunk:
@@ -3217,6 +3334,9 @@ def promote(ident, *, root=REPO_ROOT, client_receipt=None, client_control_receip
     script_error = regressions._script_proof_error(row, require_checks=True)
     if script_error:
         raise Refused(f'{ident}: {script_error}')
+    a_error = regressions._control_a_assertions_error(row, required=row.get('test_only_fix') is True)
+    if a_error:
+        raise Refused(f'{ident}: {a_error}')
     if row['status'] == 'fixed' and not dry_run:
         raise Refused(f'{ident} is already fixed (only --dry-run may re-audit a fixed row)')
     tree_now = tree_fingerprint(root)
@@ -3324,7 +3444,7 @@ def promote(ident, *, root=REPO_ROOT, client_receipt=None, client_control_receip
         raise Refused(f'{ident}: --fix-patch is only for a fix_commit of the form patch:<sha256>')
     if not patch_mode:
         if test_only:
-            _, diff = _git(root, 'diff', '--no-renames', '--no-color', f'{full}^1', full)
+            _, diff = _git(root, 'diff', *control_diff.DIFF_OPTIONS, f'{full}^1', full)
             patch, reversed_files = _split_test_hunks(diff, row.get('control_a_files'))
             test_files = []
             if not patch:
@@ -3377,7 +3497,7 @@ def promote(ident, *, root=REPO_ROOT, client_receipt=None, client_control_receip
             if missing:
                 raise Refused(f"{ident}: test_only_fix has no ref whose test is defined in {', '.join(missing)} "
                               '(every changed test file must hold the exact test the row registers)')
-            _check_defect_patch(ident, defect, candidate, defect_rel)
+            defect_files = _check_defect_patch(ident, defect, candidate, defect_rel)
         if patch_mode:
             # An uncommitted fix: the supplied patch, split like a commit; its identity is the hash of
             # its non-test hunks, and it must still apply in reverse on the exact candidate.
@@ -3407,7 +3527,7 @@ def promote(ident, *, root=REPO_ROOT, client_receipt=None, client_control_receip
         else:
             parent = f'{full}^1' if _git(root, 'rev-parse', '--verify', '--quiet', f'{full}^1', check=False)[0] == 0 \
                 else oracle_guard.EMPTY_TREE
-            _, fix_diff = _git(root, 'diff', '--binary', '--no-renames', '--no-color', parent, full,
+            _, fix_diff = _git(root, 'diff', '--binary', *control_diff.DIFF_OPTIONS, parent, full,
                                '--', '.', ':!docs/bugs', ':!.analysis')
         try:
             test_guard = oracle_guard.promotion_guard(
@@ -3423,7 +3543,15 @@ def promote(ident, *, root=REPO_ROOT, client_receipt=None, client_control_receip
         # to exactly this fingerprint, so a reverse-applied-looking tree with other edits cannot pass
         # (review B1). Read before control B resets the tree.
         control_fingerprint = tree_fingerprint(control_dir)
-        control = _classify_control(ident, runner(ctx, refs, control_dir, True), row, control_dir)
+        try:
+            applied, control_mapping = control_diff.capture(control_dir, reversed_files)
+        except control_diff.DiffError as error:
+            raise Refused(f'{ident}: control A: {error}') from error
+        expected_a = row['control_a_assertions'] if test_only else None
+        control = _classify_control(ident, runner(ctx, refs, control_dir, True), row, control_dir,
+                                    expected=expected_a, mapped=None if test_only else control_mapping)
+        if test_only:
+            control = _strict_control_a(control, row, control_dir)
         valid_red = {ref for ref, entry in control.items()
                      if entry['state'] == RED and _assertion_in_files(entry, control_dir, reversed_files)} \
             if test_only else {ref for ref, entry in control.items() if entry['state'] == RED}
@@ -3456,13 +3584,20 @@ def promote(ident, *, root=REPO_ROOT, client_receipt=None, client_control_receip
             # read before the tree is reset for control B (git applies at an offset once a file grows).
             # Context lines do not count: the red must sit on a changed line, or on an operator that
             # starts at the red line and spans one (a multi-line assert), or be named by the row.
-            _, applied = _git(control_dir, 'diff', '-U0', '--no-renames', '--no-color')
+            # `applied` was captured before running control A.
             changed = _changed_old_lines(applied)
             _materialize(root, candidate, tree_now)
+            _git(candidate, 'add', '-A')
             if _git(candidate, 'apply', '--check', '--whitespace=nowarn', '-', stdin=defect, check=False)[0]:
                 raise Refused(f"{ident}: control_b_patch {row['control_b_patch']} does not apply on the tree being promoted")
             _git(candidate, 'apply', '--whitespace=nowarn', '-', stdin=defect)
-            defect_control = _classify_control(ident, runner(ctx, refs, candidate, True), row, candidate)
+            try:
+                _, defect_mapping = control_diff.capture(candidate, defect_files)
+            except control_diff.DiffError as error:
+                raise Refused(f'{ident}: control B: {error}') from error
+            defect_control = _classify_control(ident, runner(ctx, refs, candidate, True), row, candidate,
+                                               mapped=defect_mapping)
+            defect_control = _strict_control_b(defect_control, row, candidate)
             def in_changed(entry, ref):
                 assertion = entry.get('assertion') or {}
                 file, line = assertion.get('file'), assertion.get('line')
@@ -3473,14 +3608,18 @@ def promote(ident, *, root=REPO_ROOT, client_receipt=None, client_control_receip
                         file = Path(file).resolve().relative_to(Path(candidate).resolve()).as_posix()
                     except ValueError:
                         return False
+                candidate_line = control_diff.candidate_line(defect_mapping, file, line)
+                if candidate_line is None:
+                    return False
                 lines = changed.get(file, set())
-                if line in lines:
+                if candidate_line in lines:
                     return True
                 span = _operator_span(candidate, file, line)
-                if span and any(first <= changed_line <= span[1] for changed_line in lines
-                                for first in [span[0]]):
+                candidate_end = control_diff.candidate_line(defect_mapping, file, span[1]) if span else None
+                if candidate_end is not None and any(candidate_line <= changed_line <= candidate_end
+                                                     for changed_line in lines):
                     return True
-                return row_named.get(ref) == f'{file}:{line}'
+                return row_named.get(ref) == f'{file}:{candidate_line}'
 
             row_named = row.get('proving_assertions') if isinstance(row.get('proving_assertions'), dict) else {}
             valid_b = {ref for ref, entry in defect_control.items()
@@ -3531,6 +3670,8 @@ def promote(ident, *, root=REPO_ROOT, client_receipt=None, client_control_receip
         'negative_control': control, 'restored': restored, 'client_receipt': receipt_info,
         'test_guard': test_guard, 'artifact_dir': str(ctx.artifact_dir),
     }
+    if test_only:
+        receipt['control_a_assertions'] = {ref: row['control_a_assertions'][ref] for ref in proving_refs(row)}
     (ctx.artifact_dir / 'promote.json').write_text(json.dumps(receipt, indent=2) + '\n')
     if dry_run:
         return receipt

@@ -27,7 +27,7 @@ OPTIONAL = {'repro_check', 'failing_first', 'fix_commit', 'promotion', 'ingress_
             # A fix whose every hunk is in test files: the corrected oracle IS the guard. The promotion
             # runs two controls (docs/bugs/README.md): the pre-fix test hunks restored must go red on
             # current code, and a committed defect-injection patch must turn the corrected test red.
-            'test_only_fix', 'control_b_patch', 'control_b_sha256', 'control_a_files',
+            'test_only_fix', 'control_b_patch', 'control_b_sha256', 'control_a_files', 'control_a_assertions',
             # A loader:<sha> row names the production files whose hunks its control reverses.
             'control_files',
             # A client-test:<sha> row registers no graphical ref; this field says why no scene can flip.
@@ -182,6 +182,30 @@ def _promotion_errors(ident, bug):
         if not isinstance(reversed_files, list) or sorted(reversed_files) != sorted(narrowed):
             return [f'{ident}: control_a_files {sorted(narrowed)} but the receipt reversed {reversed_files}']
     return []
+
+def _control_a_assertions_error(row, *, required=False):
+    """Validate optional A locations; promotion additionally requires every proving ref."""
+    locations = row.get('control_a_assertions')
+    if locations is None and not required and 'control_a_assertions' not in row:
+        return None
+    if row.get('test_only_fix') is not True:
+        return 'control_a_assertions is only for a row with test_only_fix = true'
+    if not isinstance(locations, dict) or not locations:
+        return 'control_a_assertions must map registered refs to reversed-tree path:line'
+    refs = row.get('regression')
+    if not isinstance(refs, list):
+        return 'control_a_assertions needs registered regression refs'
+    for ref, location in locations.items():
+        match = re.fullmatch(r'([^:\\\x00-\x1f]+):([1-9][0-9]*)', location) if isinstance(location, str) else None
+        if (ref not in refs or match is None or match.group(1).startswith('/')
+                or any(part in ('', '.', '..') for part in match.group(1).split('/'))):
+            return 'control_a_assertions must map registered refs to repo-relative path:positive-line'
+    if required:
+        proving = row.get('proving_refs', refs)
+        if not isinstance(proving, list) or not proving or any(not isinstance(ref, str) or ref not in locations for ref in proving):
+            return 'control_a_assertions must name every proving ref before promotion'
+    return None
+
 
 
 def _nextest_listing(text):
@@ -988,6 +1012,9 @@ def run(ctx, *, cargo_junit: Path | None = None):
         if not isinstance(refs, list) or any(not isinstance(ref, str) for ref in refs):
             errors.append(f'{ident}: regression must be a list of check refs')
             continue
+        a_error = _control_a_assertions_error(bug)
+        if a_error:
+            errors.append(f'{ident}: {a_error}')
         build_error = client_build.row_error(bug)
         if build_error:
             errors.append(f'{ident}: {build_error}')

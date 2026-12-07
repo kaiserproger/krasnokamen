@@ -13,6 +13,21 @@ The native-health lane reported "31 unit tests passed" and asked Main to squash-
 
 A wrong module-path filter produced two `running 0 tests` passes during the 2026-12-02 test-only integrations; compilation succeeded, but neither named test ran. Treat a zero-test filtered run as no test evidence: list the matching tests, use the actual module path, and require a positive executed-test count. Check: the log names the intended test and reports at least one passed, not merely exit status 0.
 
+**One physical line was mistaken for one assertion.** A pre-landing control-A matcher accepted
+`assert!(true); assert ! [false];` as one assertion: Rust permits spaces, comments and newlines
+between macro tokens, and parentheses, brackets or braces as delimiters. Count assertion starts
+in masked source rather than punctuation-adjacent names. Check: spaced single-macro positives
+for all three delimiters, and refusals for a same-line or newline-spanning second assertion. A
+single macro can also panic while evaluating an argument: its actual panic column must match
+the macro call, not an indexing or unwrap operand inside it.
+
+**A configured Git diff hid changed source.** External diff and textconv drivers returned empty
+machine-read output for a changed file. Disable both for fingerprints and patch producers;
+coordinate readers also fix prefixes and zero context, validate the whole diff, and refuse empty
+output or omitted touched paths. Check: a known changed file stays visible with both drivers
+configured, while unknown output and untracked control paths refuse rather than map as identity.
+
+
 **A fix patch's "before" side was invented, so its control proved nothing.**
 In the D123 promotions (2026-11-24) several stored patches carried a synthetic
 a/-side: a stub written for the control instead of the real pre-fix code, and

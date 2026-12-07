@@ -975,6 +975,10 @@ class TestOnlyFixTests(unittest.TestCase):
         defect_sha = hashlib.sha256((root / defect_path).read_bytes()).hexdigest() if write_patch else None
         self.git(root, 'add', '-A') if write_patch else None
         self.git(root, 'commit', '-qm', 'defect patch') if write_patch else None
+        selected_refs = refs or [self.REF, self.REF_OTHER]
+        a_locations = {ref: ('tools/harness/test_other.py:3' if ref == self.REF_OTHER
+                             else 'tools/harness/test_example.py:3') for ref in selected_refs}
+        a_table = ', '.join(f'{json.dumps(ref)} = {json.dumps(path)}' for ref, path in a_locations.items())
         ledger.write_rows(root, f'''[[bug]]
 id = "BUG"
 title = "t"
@@ -983,11 +987,12 @@ repro = "source"
 severity = "major"
 status = "open"
 source = "x"
-regression = {json.dumps(refs or [self.REF, self.REF_OTHER])}
+regression = {json.dumps(selected_refs)}
 {"proving_refs = " + json.dumps([self.REF] if proving == "auto" else proving) if proving is not None else ""}
 fix_commit = "{self.fix}"
 repro_check = "old oracle asserted value == old; vanilla 26.3 data says ok"
 test_only_fix = true
+control_a_assertions = {{ {a_table} }}
 control_b_patch = "{defect_path}"
 {("control_a_files = " + json.dumps(control_a_files)) if control_a_files else ""}
 {"" if sha_override else f'control_b_sha256 = "{defect_sha}"' if defect_sha else ""}
@@ -1047,6 +1052,7 @@ control_b_patch = "{defect_path}"
         self.assertEqual(receipt['control_b']['proving'], [self.REF])
         self.assertEqual(receipt['control_b']['negative_control'][self.REF]['state'], ledger.RED)
         self.assertEqual(receipt['negative_control'][self.REF]['state'], ledger.RED)
+        self.assertEqual(receipt['control_a_assertions'], {self.REF: 'tools/harness/test_example.py:3'})
         self.assertEqual(receipt['restored'][self.REF]['state'], ledger.GREEN)
         # A gone: the old oracle, B: the injected defect, restore: the corrected test on current code.
         self.assertEqual([entry['red'] for entry in runner.seen], [True, True, False])
@@ -1055,6 +1061,26 @@ control_b_patch = "{defect_path}"
         self.assertTrue(runner.seen[1]['defect'])
         written = next(row for row in ledger.load_rows(root) if row['id'] == 'BUG')
         self.assertEqual(written['status'], 'fixed')
+
+    def test_test_only_promotion_requires_a_binding_before_control_worktrees(self):
+        root = self.scratch()
+        path = ledger.row_path(root, 'BUG')
+        path.write_text('\n'.join(line for line in path.read_text().splitlines()
+                                  if not line.startswith('control_a_assertions = ')) + '\n')
+        runner = self.runner()
+        with patch.object(ledger, '_worktree') as worktree:
+            with self.assertRaisesRegex(ledger.Refused, 'control_a_assertions'):
+                self.promote(root, runner)
+        worktree.assert_not_called()
+        self.assertEqual(runner.seen, [])
+
+    def test_test_only_promotion_rejects_a_different_assertion(self):
+        root = self.scratch()
+        ledger.edit(root, 'BUG', [f'control_a_assertions = {{ "{self.REF}" = "tools/harness/test_example.py:2", '
+                                  f'"{self.REF_OTHER}" = "tools/harness/test_other.py:3" }}'])
+        runner = self.runner()
+        with self.assertRaisesRegex(ledger.Refused, 'did not go red at an assertion'):
+            self.promote(root, runner)
 
     def test_a_fix_commit_with_production_hunks_is_refused(self):
         root = self.scratch(production_hunk=True)
@@ -1130,7 +1156,8 @@ control_b_patch = "{defect_path}"
     def test_refs_that_do_not_run_the_changed_test_file_are_refused(self):
         root = self.scratch(covered=False)
         # The fix corrected tools/harness/test_other.py; the row names only the other file's test.
-        ledger.edit(root, 'BUG', [f'regression = ["{self.REF}"]'])
+        ledger.edit(root, 'BUG', [f'regression = ["{self.REF}"]',
+                                  f'control_a_assertions = {{ "{self.REF}" = "tools/harness/test_example.py:3" }}'])
         self.git(root, 'add', '-A')
         self.git(root, 'commit', '-qm', 'row names one file')
         runner = self.runner()
@@ -1623,7 +1650,7 @@ class TestOnlyEvidenceTests(unittest.TestCase):
         # Preserve the full module path: a leaf name collides within a crate.
         self.assertEqual(ledger._panic_locations(text),
                          {('mc-edge', 'host_telemetry_tests::bad'): ('crates/mc-edge/src/host_telemetry_tests.rs', 120,
-                                                                    'assertion `left == right` failed')})
+                                                                    'assertion `left == right` failed', 5)})
         two_modules = ('        FAIL [   0.123s] mc-edge tests::shared\n'
                        "thread 'tests::shared' panicked at crates/mc-edge/src/tests.rs:10:1:\n"
                        'assertion failed\n'
@@ -1631,8 +1658,8 @@ class TestOnlyEvidenceTests(unittest.TestCase):
                        "thread 'other::shared' panicked at crates/mc-core/src/other.rs:20:1:\n"
                        'assertion failed\n')
         self.assertEqual(ledger._panic_locations(two_modules), {
-            ('mc-edge', 'tests::shared'): ('crates/mc-edge/src/tests.rs', 10, 'assertion failed'),
-            ('mc-core', 'other::shared'): ('crates/mc-core/src/other.rs', 20, 'assertion failed')})
+            ('mc-edge', 'tests::shared'): ('crates/mc-edge/src/tests.rs', 10, 'assertion failed', 1),
+            ('mc-core', 'other::shared'): ('crates/mc-core/src/other.rs', 20, 'assertion failed', 1)})
 
     def test_cargo_panics_preserve_identical_leaf_names_and_repeated_lines(self):
         same_leaf = (
@@ -1643,8 +1670,8 @@ class TestOnlyEvidenceTests(unittest.TestCase):
             "thread 'second::shared' panicked at crates/mc-core/src/tick_tests.rs:8:9:\n"
             'assertion failed\n')
         locations = ledger._panic_locations(same_leaf)
-        self.assertEqual(locations[('mc-core', 'first::shared')][1:], (2, 'registry loads'))
-        self.assertEqual(locations[('mc-core', 'second::shared')][1:], (8, 'assertion failed'))
+        self.assertEqual(locations[('mc-core', 'first::shared')][1:], (2, 'registry loads', 9))
+        self.assertEqual(locations[('mc-core', 'second::shared')][1:], (8, 'assertion failed', 9))
 
         repeated_line = (
             '        FAIL [   0.123s] mc-core tests::shared\n'
@@ -1824,6 +1851,7 @@ class TestOnlyEvidenceTests(unittest.TestCase):
                 'tools/other/test_x.py')
             self.assertIsNone(ledger._ref_test_file(
                 root, 'python:tools.harness.test_other:ExampleTests.test_guard', plants))
+
 
 
 class ClientRefTests(unittest.TestCase):

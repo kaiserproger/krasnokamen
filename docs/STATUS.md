@@ -245,15 +245,22 @@ pitfalls, this page, `DECISIONS.md`).
 
 ## Work queue
 
-The owner's open GitHub issues are the queue:
+The [bug ledger](bugs/README.md) is the only work queue. Read current counts instead of
+keeping a copied cursor here:
+
+```sh
+python3 -m tools.harness ledger list
+```
+
+Test-only proof controls are **Tested** with distinct old-oracle A and candidate B bindings,
+source-aware assertion checks and canonical Git diffs. The [promotion contract](bugs/README.md)
+keeps historical rows and receipts readable without rewriting them.
+
+The owner's GitHub issues are intake, not a second queue. Main checks them before commits:
 
 ```sh
 gh issue list -R kaiserproger/krasnokamen --author kaiserproger --state open
 ```
-
-Known bugs, with status and regression checks, are rows under
-[`bugs/rows/`](bugs/README.md): 198 open (82 client, 73 gameplay, 43 harness)
-and 548 fixed on `973e6e60` (`python3 -m tools.harness ledger list --status open`).
 
 ## Open transitions
 
