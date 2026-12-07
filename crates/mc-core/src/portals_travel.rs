@@ -469,6 +469,16 @@ pub(crate) fn finish_with(
     let dimensions: Vec<_> = std::iter::once(state.dimension)
         .chain(state.other_dimensions.keys().copied())
         .collect();
+    // Local ticks have returned the global rules to the root. Each dimension's
+    // portal pass must use that same final pair, including returns from Nether.
+    let survival_delay = crate::command_rules::integer(
+        state,
+        crate::command_rules::IntRule::PLAYERS_NETHER_PORTAL_DEFAULT_DELAY,
+    ) as u32;
+    let creative_delay = crate::command_rules::integer(
+        state,
+        crate::command_rules::IntRule::PLAYERS_NETHER_PORTAL_CREATIVE_DELAY,
+    ) as u32;
     let mut due = Vec::new();
     for dimension in dimensions {
         let world = world_mut(state, dimension);
@@ -573,22 +583,11 @@ pub(crate) fn finish_with(
                 // banks, so a later sub-cell dip into the shape rescans.
                 stamp_negative(&mut *world, index, id, covered, touch.is_some(), saw_block);
             }
-            // `delay` only gates Nether travel and `denied` only resets Nether
-            // contact in the Overworld: idle, decaying and End/Gateway entities
-            // skip both gamerule scans (same values when read, only later).
             let delay = if matches!(touch, Some((Kind::Nether, _))) {
-                if let Some(player) = world.players.get(&id) {
-                    crate::command_rules::integer(
-                        world,
-                        if player.creative() {
-                            crate::command_rules::IntRule::PLAYERS_NETHER_PORTAL_CREATIVE_DELAY
-                        } else {
-                            crate::command_rules::IntRule::PLAYERS_NETHER_PORTAL_DEFAULT_DELAY
-                        },
-                    )
-                    .max(0) as u32
-                } else {
-                    0
+                match world.players.get(&id) {
+                    Some(player) if player.creative() => creative_delay,
+                    Some(_) => survival_delay,
+                    None => 0,
                 }
             } else {
                 0

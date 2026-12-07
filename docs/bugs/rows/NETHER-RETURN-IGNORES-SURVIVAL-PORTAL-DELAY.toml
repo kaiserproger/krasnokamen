@@ -3,13 +3,24 @@ id = "NETHER-RETURN-IGNORES-SURVIVAL-PORTAL-DELAY"
 title = "A Nether return ignores the configured Survival and Creative portal delays"
 area = "gameplay"
 severity = "major"
-status = "open"
+status = "fixed"
 source = "The native portal scene accepted players_nether_portal_default_delay=0 in the Nether but the player remained in the Nether after ignition and a one-step TNT hit. Overworld loading began another 79 and 83 native client ticks later on two server pins. See D83PortalKnockbackWitness/first-control-separation.json (SHA-256 49e7bfeb54e736b50a6c5c58f2bff809e49130189a28ebc68458b1c958f7de53), z_1d2no6 and 3i2r24js. These are client-observed intervals, not exact server contact counts."
 repro = "client"
-regression = []
+regression = [
+    "cargo:mc-core:portals::tests::nether_return_uses_global_delays_set_in_that_dimension",
+    "harness:scene-shot:native-nether-return-survival-delay",
+    "harness:scene-shot:native-nether-return-creative-delay",
+]
+proving_assertions = { "harness:scene-shot:native-nether-return-survival-delay" = "configured_return_delay_observed", "harness:scene-shot:native-nether-return-creative-delay" = "configured_return_delay_observed" }
+fix_commit = "patch:8c5594b1de6e63da88a7b16ee52f8600c59b2a1c1e071f1275fbc56835209e59"
 failing_first = "reported"
 repro_check = [
     "The coordinator moves the global gamerules back to the root in dimensions_tick::run_tick before portals_travel::finish. Both mode branches then look up the delay in the source dimension's local rule map. Read both delays from the shared authority, not separate copies.",
     "In cr0tarpn, a full dimension-tick test without TNT confirmed the player's mode and the configured rule in the root before contact. With identical preloaded return portals, Survival stock/0 transferred on ticks 81/81 (expected 81/1), and Creative stock/3 on ticks 1/1 (expected 1/4). See receipts/D83NetherPortalDelayRow/no-blast-global-delays.sha256. This is a failing test, not proof of a fix or a live Creative result.",
-    "The stock-delay TNT scene is a separate disconnect regression. This row still needs a correction reviewed for the dimension tick and a live test that isolates portal delay from the blast.",
+    "With the root's rules captured after all local ticks, the full dimension-tick test observes [81, 1, 1, 4] for Survival stock/0 and Creative stock/3; the true pre-image with the identical test observes [81, 81, 1, 1]. See receipts/D83PortalGlobalRules/focused.Pf2Onzah/VERIFIED-FOCUSED.sha256 and named-rust-control.zbIroUJj/VERIFIED-NAMED-RED.sha256.",
+    "Private live no-TNT pair: both modes failed only configured_return_delay_observed on the base and passed on the candidate. At one simulated tick and 24 observed client ticks, Survival delay 0 moved from Nether on the base to Overworld on the candidate; Creative delay 240 moved from Overworld on the base to Nether on the candidate, then reached Overworld on that same connection after a bounded sprint. See receipts/D83PortalGlobalRules/no-blast-control.0iFWYdAt/VERIFIED-PORTAL-DELAY.sha256 and no-blast-restore.9NcMpJtO/VERIFIED-PORTAL-DELAY.sha256. The live witness does not count server contact ticks.",
+    "The stock-delay TNT scene is a separate disconnect regression. Independent dimension-tick review and canonical promotion cover only the delay rule; both registered no-TNT scenes go red without the fix and pass on restore.",
+    "Java 26.3 clients on stock and candidate matched 10/10 measured exposure windows on each of three fresh seeds (81, 82, 83). The portal stayed lit for an observed game-time interval; the shorter window held the player in the Nether and the longer returned the same UUID at full health. Delay to first successful exposure: stock Survival 80→81, stock Creative 0→1, custom Survival 0→1, and custom delay 3→4 in both modes. See receipts/D83PortalGlobalRules/{window.sUZxiwny,window.vJJYy1Kg,window.8T6szXIe}/VERIFIED-PORTAL-WINDOW.sha256.",
+    "In the two-client Java 26.3 comparison (seed 81), the lit portal returned Creative delay 3 while Survival delay 1200 stayed in the Nether, even though game time stayed frozen across 18 client ticks. Survival disconnected, rejoined with the same UUID and health in the Nether after the portal closed, then returned on a new exposure at delay 3 while Creative stayed connected. See receipts/D83PortalGlobalRules/window.37pjrh0Q/VERIFIED-PORTAL-WINDOW.sha256.",
 ]
+promotion = "docs/bugs/promotions/NETHER-RETURN-IGNORES-SURVIVAL-PORTAL-DELAY.json"

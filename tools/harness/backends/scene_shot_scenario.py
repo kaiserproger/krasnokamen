@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import time
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -144,6 +145,8 @@ NAMED_FIXTURES = {
     "native-bed-occupied-state": "bed_occupied_state_scene.json",
     "native-v2-spear-jab-decode": "spear_jab_scene.json",
     "native-v2-dimension-switch-knockback": "dimension_switch_knockback_scene.json",
+    "native-nether-return-survival-delay": "dimension_switch_knockback_scene.json",
+    "native-nether-return-creative-delay": "dimension_switch_knockback_scene.json",
     "native-village-open-air-home": "village_open_air_home_scene.json",
     "native-village-stair-penetration": "village_stair_penetration_scene.json",
     "native-village-received-seat": "village_stair_penetration_scene.json",
@@ -351,11 +354,14 @@ def run(
         from .basin_builder import execute as script
     if ctx.scenario_id == "native-gameplay-toasts":
         from .gameplay_toasts import run as script
-    if ctx.scenario_id == "native-v2-dimension-switch-knockback":
+    if ctx.scenario_id in ("native-v2-dimension-switch-knockback",
+                           "native-nether-return-survival-delay", "native-nether-return-creative-delay"):
         from . import dimension_switch_knockback
 
         scenario["world"] = dimension_switch_knockback.world_fixture(ctx.artifact_dir)
-        script = dimension_switch_knockback.execute
+        script = (dimension_switch_knockback.execute if ctx.scenario_id == "native-v2-dimension-switch-knockback"
+                  else partial(dimension_switch_knockback.execute_delay,
+                               creative=ctx.scenario_id == "native-nether-return-creative-delay"))
         start_frozen = True
     if ctx.scenario_id == "scene-shot-requires-subject":
         script = _missing_subject_then_capture

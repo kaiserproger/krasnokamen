@@ -1,0 +1,104 @@
+{
+  "id": "NETHER-RETURN-IGNORES-SURVIVAL-PORTAL-DELAY",
+  "verdict": "promoted",
+  "fix_commit": "patch:8c5594b1de6e63da88a7b16ee52f8600c59b2a1c1e071f1275fbc56835209e59",
+  "fix_commit_full": "patch:8c5594b1de6e63da88a7b16ee52f8600c59b2a1c1e071f1275fbc56835209e59",
+  "promoted_at": "2026-12-07T04:00:53+00:00",
+  "tree_head": "808744fe9eb64f6d2536d3ec160b8af2859df49a",
+  "tree_dirty": true,
+  "tree_sha256": "8c5594b1de6e63da88a7b16ee52f8600c59b2a1c1e071f1275fbc56835209e59",
+  "control_tree": "head",
+  "control_tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree_head": "808744fe9eb64f6d2536d3ec160b8af2859df49a",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "8c5594b1de6e63da88a7b16ee52f8600c59b2a1c1e071f1275fbc56835209e59",
+  "reversed_files": [
+    "crates/mc-core/src/portals_travel.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:portals::tests::nether_return_uses_global_delays_set_in_that_dimension": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/portals_tests.rs",
+        "line": 464,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "harness:scene-shot:native-nether-return-survival-delay": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-nether-return-survival-delay --client native --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83PortalGlobalRules/.analysis/validation/20261207T035739-ledger-promote-oiz738vu/regressions-client-6.log",
+      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83PortalGlobalRules/.analysis/validation/20261207T035739-ledger-promote-oiz738vu/client-artifacts/20261207T040006-native-nether-return-survival-delay-m7ktpkr9/result.json",
+      "assertion": {
+        "name": "configured_return_delay_observed"
+      }
+    },
+    "harness:scene-shot:native-nether-return-creative-delay": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-nether-return-creative-delay --client native --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83PortalGlobalRules/.analysis/validation/20261207T035739-ledger-promote-oiz738vu/regressions-client-7.log",
+      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83PortalGlobalRules/.analysis/validation/20261207T035739-ledger-promote-oiz738vu/client-artifacts/20261207T040020-native-nether-return-creative-delay-rils_lm2/result.json",
+      "assertion": {
+        "name": "configured_return_delay_observed"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:portals::tests::nether_return_uses_global_delays_set_in_that_dimension": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "receipts": [
+      {
+        "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83PortalGlobalRules/registered.FvZ573iP/validation/20261207T034555-native-nether-return-survival-delay-tdqrbykf/result.json",
+        "tree_head": "808744fe9eb64f6d2536d3ec160b8af2859df49a",
+        "tree_dirty": true,
+        "tree_sha256": "8c5594b1de6e63da88a7b16ee52f8600c59b2a1c1e071f1275fbc56835209e59",
+        "server_binary_sha256": "095b125ecc98a2b19e2d5ba1c9d4ec3e4c535428d67be44255582ea61c8fbe46",
+        "covers": [
+          "harness:scene-shot:native-nether-return-survival-delay"
+        ],
+        "profile": "scene-shot"
+      },
+      {
+        "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83PortalGlobalRules/registered.FvZ573iP/validation/20261207T034610-native-nether-return-creative-delay-87uv_eqb/result.json",
+        "tree_head": "808744fe9eb64f6d2536d3ec160b8af2859df49a",
+        "tree_dirty": true,
+        "tree_sha256": "8c5594b1de6e63da88a7b16ee52f8600c59b2a1c1e071f1275fbc56835209e59",
+        "server_binary_sha256": "095b125ecc98a2b19e2d5ba1c9d4ec3e4c535428d67be44255582ea61c8fbe46",
+        "covers": [
+          "harness:scene-shot:native-nether-return-creative-delay"
+        ],
+        "profile": "scene-shot"
+      }
+    ],
+    "covers": [
+      "harness:scene-shot:native-nether-return-creative-delay",
+      "harness:scene-shot:native-nether-return-survival-delay"
+    ]
+  },
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11188,
+      "after": 11188,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83PortalGlobalRules/.analysis/validation/20261207T035739-ledger-promote-oiz738vu"
+}

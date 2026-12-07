@@ -391,6 +391,89 @@ fn player_timer_scaling_link_and_cooldown() {
 }
 
 #[test]
+fn nether_return_uses_global_delays_set_in_that_dimension() {
+    use crate::command_rules::{IntRule, integer};
+
+    let first_return_tick = |creative, configured_delay| {
+        let (mut state, id) = worlds();
+        load(&mut state, [36.0, 70.0, 36.0], 9);
+        state.tickets.insert(
+            "test:return-search".into(),
+            (mc_world::ChunkPos { x: 2, z: 2 }, 9),
+        );
+        let destination = frame(
+            &mut state,
+            BlockPos {
+                x: 36,
+                y: 70,
+                z: 36,
+            },
+            2,
+            3,
+            true,
+        );
+        light(&mut state, destination);
+        dimensions_travel::change_dimension(
+            &mut state,
+            id,
+            Dimension::Nether,
+            [4.5, 70.0, 4.5],
+            [0.0, 0.0],
+            &mut BTreeMap::new(),
+        )
+        .unwrap();
+        let (mode, name, rule, stock) = if creative {
+            (
+                "creative",
+                "players_nether_portal_creative_delay",
+                IntRule::PLAYERS_NETHER_PORTAL_CREATIVE_DELAY,
+                0,
+            )
+        } else {
+            (
+                "survival",
+                "players_nether_portal_default_delay",
+                IntRule::PLAYERS_NETHER_PORTAL_DEFAULT_DELAY,
+                80,
+            )
+        };
+        let delay_command = match configured_delay {
+            Some(delay) => format!("gamerule {name} {delay}"),
+            None => format!("gamerule {name}"),
+        };
+        let commands =
+            [format!("gamemode {mode}"), delay_command].map(|command| PlayerInput::Command {
+                connection: ConnectionId(1),
+                command,
+                permission_level: 4,
+            });
+        crate::tick::run_tick(&mut state, &commands);
+        assert_eq!(integer(&state, rule), configured_delay.unwrap_or(stock));
+        let nether = state.other_dimensions.get_mut(&Dimension::Nether).unwrap();
+        assert_eq!(nether.players[&id].creative(), creative);
+        let source = frame(nether, BlockPos { x: 4, y: 70, z: 4 }, 2, 3, true);
+        light(nether, source);
+        let slot = nether.entities.slot_of(id).unwrap();
+        nether.entities.set_pos(slot, [4.5, 70.0, 4.5]);
+        nether.entities.set_vel(slot, [0.0; 3]);
+        (1..=81).find(|_| {
+            crate::tick::run_tick(&mut state, &[]);
+            dimensions_travel::locate(&state, id).unwrap().0 == Dimension::Overworld
+        })
+    };
+    assert_eq!(
+        [
+            first_return_tick(false, None),
+            first_return_tick(false, Some(0)),
+            first_return_tick(true, None),
+            first_return_tick(true, Some(3)),
+        ],
+        [Some(81), Some(1), Some(1), Some(4)],
+        "preloaded return portals should honor the Survival and Creative rules set in the Nether"
+    );
+}
+
+#[test]
 fn items_and_mobs_wait_for_destination_then_transfer_once() {
     let (mut state, _) = worlds();
     let source = frame(&mut state, BlockPos { x: 4, y: 70, z: 4 }, 2, 3, true);
