@@ -800,7 +800,8 @@ fn swing_and_spectator_inputs_keep_working() {
     let mut s = session();
     assert_eq!(
         serverbound(&mut s, "minecraft:swing", &[1]).unwrap(),
-        Some(Vec::new())
+        Some(vec![1]),
+        "the off-hand choice survives legacy swing translation"
     );
     let out = serverbound(&mut s, "minecraft:spectate_entity", &[7])
         .unwrap()
