@@ -1,0 +1,60 @@
+{
+  "id": "NATIVE-CAMEL-RIDER-OFF-SADDLE",
+  "verdict": "promoted",
+  "fix_commit": "client:770c1aae31b504490c1f497c080bd19393398538",
+  "fix_commit_full": "770c1aae31b504490c1f497c080bd19393398538",
+  "promoted_at": "2026-12-07T03:09:31+00:00",
+  "tree_head": "63600dd44224300d3aaeb02f65898ea7329aaf17",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "client_fix": true,
+  "control_tree": "client",
+  "control": "client_receipt_pair",
+  "negative_control": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83CamelExactPivot/canonical-pair.T2CWsukL/control/results/20261207T030737-native-v2-camel-saddle-attachment-m6ius4mz/result.json",
+    "client_head": "438a742fdb2edeaefdc5c7a2bf83e13a865d75bb",
+    "server_binary_sha256": "a4264d9d52299deb7ac6d0024a2d6ec840e6af5b09ce3c2d5f802c579a121475",
+    "red": [
+      "harness:entities:native-v2-camel-saddle-attachment"
+    ],
+    "states": {
+      "harness:entities:native-v2-camel-saddle-attachment": "red"
+    }
+  },
+  "restored": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83CamelExactPivot/canonical-pair.T2CWsukL/restore/results/20261207T030750-native-v2-camel-saddle-attachment-4onbd77i/result.json",
+    "client_head": "770c1aae31b504490c1f497c080bd19393398538",
+    "server_binary_sha256": "a4264d9d52299deb7ac6d0024a2d6ec840e6af5b09ce3c2d5f802c579a121475",
+    "green": [
+      "harness:entities:native-v2-camel-saddle-attachment"
+    ],
+    "states": {
+      "harness:entities:native-v2-camel-saddle-attachment": "green"
+    },
+    "tree_head": "63600dd44224300d3aaeb02f65898ea7329aaf17",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "client_receipt": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83CamelExactPivot/canonical-pair.T2CWsukL/restore/results/20261207T030750-native-v2-camel-saddle-attachment-4onbd77i/result.json",
+    "client_head": "770c1aae31b504490c1f497c080bd19393398538",
+    "server_binary_sha256": "a4264d9d52299deb7ac6d0024a2d6ec840e6af5b09ce3c2d5f802c579a121475",
+    "green": [
+      "harness:entities:native-v2-camel-saddle-attachment"
+    ],
+    "states": {
+      "harness:entities:native-v2-camel-saddle-attachment": "green"
+    },
+    "tree_head": "63600dd44224300d3aaeb02f65898ea7329aaf17",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "client_control_delta": {
+    "fix_patch_id": "68c7347310e65da3206df2cceb84bf1df7b8a65b",
+    "paths": [
+      "assets/krasnokamen/models/entity/camel_saddle_equipment.json"
+    ]
+  },
+  "candidate_refs": {},
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83CamelProofLanding/.analysis/validation/20261207T030931-ledger-promote-v6dym6zs"
+}
