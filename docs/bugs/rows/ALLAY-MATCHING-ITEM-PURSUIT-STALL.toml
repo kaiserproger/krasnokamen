@@ -1,0 +1,13 @@
+[[bug]]
+id = "ALLAY-MATCHING-ITEM-PURSUIT-STALL"
+title = "An Allay given a sample fails to collect a distant player-dropped matching item because pursuit stops between searches"
+area = "gameplay"
+repro = "client"
+severity = "major"
+status = "open"
+source = "Private Java survival repro: receipts/AllayPickupLive/live-baseline.y8cRWf1t/run/incident.json and VERIFIED-ALLAY-BASELINE.sha256; stock Java 26.3 comparison: receipts/AllayPickupLive/stock-oracle.2ngjlkhS/VERIFIED-STOCK-ALLAY.sha256. A player gives the Allay rotten flesh by real use, then physically drops one from the same selected stack at a distance. The deployed binary dc9b7f12e1b32cd018543d05a3fd0e86bff0a6d874d00fa5558322446960370d retained the original item with an empty Allay inventory through sampled tick 240; stock observed that item enter the Allay inventory at sampled tick 80. The deployed binary includes other live changes, so this is not a baseline run of public 69f2f6ea."
+regression = ["cargo:mc-core:allay::tests::allays_follow_a_distant_item_between_searches_without_duplicate_pickup", "cargo:mc-core:allay::tests::allay_abandons_item_when_the_sample_changes", "cargo:mc-core:allay::tests::allay_reacquires_item_after_round_trip_between_dimensions", "harness:scene-shot:native-allay-sample-pickup"]
+proving_refs = ["harness:scene-shot:native-allay-sample-pickup"]
+proving_assertions = { "harness:scene-shot:native-allay-sample-pickup" = "matching_original_item_entered_allay" }
+failing_first = "reported"
+repro_check = "Prior composed candidate evidence: receipts/AllayPickupLive/candidate-java.IIgrPcII/VERIFIED-CANDIDATE.sha256 records the matching sample's original dropped UUID absent and rotten flesh in Allay inventory first at sampled tick 80, with return to the player's selected stack; wrong stone sample and no sample both retained the thrown flesh through tick 600 and never stored it. receipts/AllayPickupLive/horizon-pair.bGj4EWez/SEALED-HORIZON-PAIR.sha256 records a Horizon survival actor and Java witness baseline/candidate pair: baseline no collection by tick 240, candidate first sampled collection tick 80 and return. These are the prior composed binary, not proof of the port on 69f2f6ea. The new registered native scene is prepared but has not run; it records the original item UUID, actor selected slot and stack counts, sample mainhand, Allay inventory and final player count through fresh console replies."

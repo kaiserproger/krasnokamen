@@ -132,6 +132,147 @@ fn allay_collects_matching_items_and_delivers_to_player() {
     assert_eq!(changes.entities_spawned.len(), 1);
     assert_eq!(changes.entities_removed, vec![matching]);
 }
+
+#[test]
+fn allays_follow_a_distant_item_between_searches_without_duplicate_pickup() {
+    let mut state = state(None);
+    let allays = [
+        mob(&mut state, "minecraft:allay", [4.5, 201.0, 6.5]),
+        mob(&mut state, "minecraft:allay", [4.5, 201.0, 6.5]),
+    ];
+    let held = item(&state, "minecraft:rotten_flesh", 1);
+    for id in allays {
+        let slot = state.entities.slot_of(id).unwrap();
+        state.entities.row_mut(slot).allay.as_mut().unwrap().held = held.clone();
+    }
+    let stack = item(&state, "minecraft:rotten_flesh", 2);
+    let ground = crate::tick::spawn_item_entity(&mut state, [8.5, 201.0, 6.5], stack);
+    let slot = state.entities.slot_of(ground).unwrap();
+    state.entities.body_mut(slot).pickup_delay = 0;
+    let mut changes = ChangeSet::default();
+    state.tick = 20;
+    run(&mut state, &mut changes);
+    let first_step = state
+        .entities
+        .pos(state.entities.slot_of(allays[0]).unwrap());
+    state.tick = 21;
+    run(&mut state, &mut changes);
+    let second_step = state
+        .entities
+        .pos(state.entities.slot_of(allays[0]).unwrap());
+    assert!(
+        second_step[0] > first_step[0],
+        "allay stopped between searches"
+    );
+    for tick in 22..=80 {
+        state.tick = tick;
+        run(&mut state, &mut changes);
+    }
+    assert!(state.entities.slot_of(ground).is_none());
+    assert_eq!(changes.entities_removed, vec![ground]);
+    assert_eq!(
+        allays
+            .iter()
+            .map(|id| {
+                state
+                    .entities
+                    .row(state.entities.slot_of(*id).unwrap())
+                    .allay
+                    .as_ref()
+                    .unwrap()
+                    .inventory
+                    .count
+            })
+            .sum::<i32>(),
+        2,
+    );
+}
+
+#[test]
+fn allay_abandons_item_when_the_sample_changes() {
+    let mut state = state(None);
+    let allay = mob(&mut state, "minecraft:allay", [4.5, 201.0, 6.5]);
+    let slot = state.entities.slot_of(allay).unwrap();
+    let flesh = item(&state, "minecraft:rotten_flesh", 1);
+    state.entities.row_mut(slot).allay.as_mut().unwrap().held = flesh.clone();
+    let ground = crate::tick::spawn_item_entity(&mut state, [8.5, 201.0, 6.5], flesh);
+    let ground_slot = state.entities.slot_of(ground).unwrap();
+    state.entities.body_mut(ground_slot).pickup_delay = 0;
+    let mut changes = ChangeSet::default();
+    state.tick = 20;
+    run(&mut state, &mut changes);
+    let before = state.entities.pos(slot);
+    state.tick = 21;
+    run(&mut state, &mut changes);
+    let after = state.entities.pos(slot);
+    assert!(after[0] > before[0]);
+    let stone = item(&state, "minecraft:stone", 1);
+    state.entities.row_mut(slot).allay.as_mut().unwrap().held = stone;
+    for tick in 22..=80 {
+        state.tick = tick;
+        run(&mut state, &mut changes);
+    }
+    assert_eq!(state.entities.pos(slot), after);
+    assert!(state.entities.slot_of(ground).is_some());
+    assert!(
+        state
+            .entities
+            .row(slot)
+            .allay
+            .as_ref()
+            .unwrap()
+            .inventory
+            .is_empty()
+    );
+}
+
+#[test]
+fn allay_reacquires_item_after_round_trip_between_dimensions() {
+    use crate::dimensions::Dimension;
+    let mut state = state(None);
+    let mut nether = crate::bees::tests::state(None);
+    nether.dimension = Dimension::Nether;
+    state
+        .other_dimensions
+        .insert(Dimension::Nether, Box::new(nether));
+    let allay = mob(&mut state, "minecraft:allay", [4.5, 201.0, 6.5]);
+    let slot = state.entities.slot_of(allay).unwrap();
+    let flesh = item(&state, "minecraft:rotten_flesh", 1);
+    state.entities.row_mut(slot).allay.as_mut().unwrap().held = flesh.clone();
+    let ground = crate::tick::spawn_item_entity(&mut state, [8.5, 201.0, 6.5], flesh);
+    let ground_slot = state.entities.slot_of(ground).unwrap();
+    state.entities.body_mut(ground_slot).pickup_delay = 0;
+    state.tick = 20;
+    run(&mut state, &mut ChangeSet::default());
+    let before = state.entities.pos(state.entities.slot_of(allay).unwrap());
+    let mut changes = std::collections::BTreeMap::new();
+    crate::dimensions::travel::change_dimension(
+        &mut state,
+        allay,
+        Dimension::Nether,
+        before,
+        [0.0; 2],
+        &mut changes,
+    )
+    .unwrap();
+    crate::dimensions::travel::change_dimension(
+        &mut state,
+        allay,
+        Dimension::Overworld,
+        before,
+        [0.0; 2],
+        &mut changes,
+    )
+    .unwrap();
+    state.tick = 21;
+    run(&mut state, &mut ChangeSet::default());
+    let slot = state.entities.slot_of(allay).unwrap();
+    assert_eq!(state.entities.pos(slot), before);
+    state.tick = 40;
+    run(&mut state, &mut ChangeSet::default());
+    assert!(state.entities.pos(slot)[0] > before[0]);
+}
+
 #[test]
 fn dancing_duplication_consumes_once_and_cooldown_survives_journal_image() {
     let mut state = state(None);

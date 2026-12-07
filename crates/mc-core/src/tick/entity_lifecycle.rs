@@ -11,6 +11,7 @@ impl TickState {
         self.open_containers.remove(&id);
         let kind = body.kind;
         let movement = body.movement;
+        self.allay_targets.remove(&id);
         if self.entities.row(slot).projectile.is_some()
             || movement == mc_blueprint::MovementClass::Projectile
         {

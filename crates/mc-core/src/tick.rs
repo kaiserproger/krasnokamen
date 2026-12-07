@@ -268,6 +268,8 @@ pub struct TickState {
     pub(crate) spawn_protection: u32,
     pub(crate) spawn_operators: std::collections::BTreeSet<uuid::Uuid>,
     pub(crate) brushing: crate::brushing::Brushing,
+    /// Allay search results are transient and revalidated against live item rows.
+    pub(crate) allay_targets: HashMap<EntityId, EntityId>,
     /// Dragon eggs whose vanilla target lies in a chunk that is not resident yet
     /// (`vanilla_interact::dragon_egg`): the click requested the target through the
     /// normal demand path (`desired_chunks`) and the move completes once the chunk is
