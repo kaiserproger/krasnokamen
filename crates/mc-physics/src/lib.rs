@@ -764,6 +764,13 @@ pub fn step_entity<S: BlockSampler>(
         || !bounded_displacement(raw_displacement)
         || !jump_displacement.is_finite()
         || jump_displacement.abs() > MAX_DISPLACEMENT_PER_STEP
+        || collision_scan_target(
+            WorldAabb::for_body(body),
+            raw_displacement,
+            config.step_height.max(0.0),
+            f64::from(sampler.max_collision_box_y()) / 16.0,
+        )
+        .is_none()
     {
         return rejected_step(body, false, raw_displacement);
     }
@@ -1076,6 +1083,35 @@ struct SweepHit {
     blocked_z: bool,
 }
 
+fn collision_scan_target(
+    body: WorldAabb,
+    desired: Vec3,
+    step_height: f64,
+    max_local_y: f64,
+) -> Option<[CellRange; 3]> {
+    if max_local_y <= 0.0 {
+        return None;
+    }
+    let target = [
+        CellRange::new(
+            floor_i32(body.min_x + desired.x.min(0.0)),
+            ceil_i32(body.max_x + desired.x.max(0.0)) - 1,
+        ),
+        CellRange::new(
+            floor_i32(body.min_y + desired.y.min(-step_height) - max_local_y) + 1,
+            ceil_i32(body.max_y + desired.y.max(step_height)) - 1,
+        ),
+        CellRange::new(
+            floor_i32(body.min_z + desired.z.min(0.0)),
+            ceil_i32(body.max_z + desired.z.max(0.0)) - 1,
+        ),
+    ];
+    let swept = inclusive_range_len(target[0].min, target[0].max)
+        .checked_mul(inclusive_range_len(target[1].min, target[1].max))?
+        .checked_mul(inclusive_range_len(target[2].min, target[2].max))?;
+    (swept <= MAX_COLLISION_SCAN_CELLS).then_some(target)
+}
+
 /// Gather collision candidates from the cells an expanded body actually enters.
 ///
 /// The old broad-phase visited the complete rectangular bounding volume.  A
@@ -1093,9 +1129,6 @@ fn collision_boxes_for_motion<S: BlockSampler>(
     // Fill in place: returning this inline buffer copies over 1.5 KiB per scan.
     boxes.clear();
     let max_local_y = f64::from(sampler.max_collision_box_y()) / 16.0;
-    if max_local_y <= 0.0 {
-        return None;
-    }
 
     let mut ranges = [
         CellRange::new(floor_i32(body.min_x), ceil_i32(body.max_x) - 1),
@@ -1105,20 +1138,7 @@ fn collision_boxes_for_motion<S: BlockSampler>(
         ),
         CellRange::new(floor_i32(body.min_z), ceil_i32(body.max_z) - 1),
     ];
-    let target = [
-        CellRange::new(
-            floor_i32(body.min_x + desired.x.min(0.0)),
-            ceil_i32(body.max_x + desired.x.max(0.0)) - 1,
-        ),
-        CellRange::new(
-            floor_i32(body.min_y + desired.y.min(-step_height) - max_local_y) + 1,
-            ceil_i32(body.max_y + desired.y.max(step_height)) - 1,
-        ),
-        CellRange::new(
-            floor_i32(body.min_z + desired.z.min(0.0)),
-            ceil_i32(body.max_z + desired.z.max(0.0)) - 1,
-        ),
-    ];
+    let target = collision_scan_target(body, desired, step_height, max_local_y)?;
     let lower = [
         body.min_x,
         body.min_y - step_height - max_local_y,
@@ -1126,14 +1146,6 @@ fn collision_boxes_for_motion<S: BlockSampler>(
     ];
     let upper = [body.max_x, body.max_y + step_height, body.max_z];
     let displacement = [desired.x, desired.y, desired.z];
-    // Reject an oversized swept volume before sampling anything: the
-    // per-cell walk below only enforces the cap once a cell is visited.
-    let swept = inclusive_range_len(target[0].min, target[0].max)
-        .checked_mul(inclusive_range_len(target[1].min, target[1].max))?
-        .checked_mul(inclusive_range_len(target[2].min, target[2].max))?;
-    if swept > MAX_COLLISION_SCAN_CELLS {
-        return None;
-    }
     let mut scanned = 0;
     scan_collision_range(sampler, ranges, boxes, &mut scanned)?;
 
