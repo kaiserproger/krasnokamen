@@ -1,0 +1,14 @@
+[[bug]]
+id = "PLAYER-DESCENT-EDGE-FALL-DAMAGE"
+title = "Sprinting down oak stairs or jumping down short terraces can deal fall damage"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+failing_first = "reported"
+source = "Owner reported fall damage while sprinting down stairs and jumping down ordinary terrain. Isolated stock Java 26.3 vs deployed server dc9b7f12e1b3: Java lost 2 health sprinting down oak stairs and both Java and Horizon lost 1 health sprint-jumping down stone terraces; stock lost none. Both pins charged 3 health for the six-block drop. See receipts/D83StairDescent/pair.dazwEjrh/OBSERVED-DESCENT-PAIR.sha256. Proof owner: D83 descent lane."
+regression = ["cargo:mc-core:tick_tests::movement_tests::edge_landing_splits_a_descent_only_when_the_sweep_touches_the_ledge", "cargo:mc-core:tick_tests::movement_tests::four_block_fall_landing_exactly_on_the_floor_still_damages"]
+repro_check = [
+  "With natural regeneration disabled, use both clients to sprint down eight oak stairs, sprint and sprint-jump down short stone terraces, and then fall six blocks onto flat stone. Require complete traversals and compare authoritative Health and the wire DamageEvent, not the movement packet's grounded bit alone.",
+  "When a descending movement stops exactly at the ledge in the vertical sweep and then leaves it horizontally in the same packet, validate that actual contact. A grounded claim above the ledge must not clear the ongoing fall.",
+]

@@ -403,6 +403,31 @@ fn four_block_fall_landing_exactly_on_the_floor_still_damages() {
 }
 
 #[test]
+fn edge_landing_splits_a_descent_only_when_the_sweep_touches_the_ledge() {
+    for (height_above_ledge, expected_health) in [(0.0, 20.0), (0.125, 19.0)] {
+        let (mut state, player, [x, y, z]) = flat_player_fixture();
+        let slot = state.entities.slot_of(player).unwrap();
+        state.entities.row_mut(slot).protected_until = 0;
+        let [bx, by, bz] = [x, y, z].map(|coord| coord.floor() as i32);
+        let stone = state.world.block_at(bx, by - 1, bz).unwrap();
+        state.world.set_block(bx, by + 1, bz, stone);
+        state.world.fold_overlay();
+        state.entities.set_pos(slot, [x, y + 4.0, z + 0.35]);
+        state.entities.set_ground(slot, false);
+
+        run_tick(&mut state, &[movement([x, y + 2.35, z + 0.60])]);
+        let edge = [x, y + 2.0 + height_above_ledge, z + 0.85];
+        run_tick(&mut state, &[grounded_movement(edge)]);
+        assert_eq!(state.entities.pos(slot), edge, "edge crossing is accepted");
+        run_tick(&mut state, &[grounded_movement([x, y, z + 1.10])]);
+        assert_eq!(
+            state.players[&player].vitals.health, expected_health,
+            "touching an edge splits the fall, but a ground claim above it does not"
+        );
+    }
+}
+
+#[test]
 fn permitted_airborne_states_do_not_trip_airtime() {
     for kind in [
         "water",
