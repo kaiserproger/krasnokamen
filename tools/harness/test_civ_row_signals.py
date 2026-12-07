@@ -165,6 +165,21 @@ class RowSignalTest(unittest.TestCase):
         green = [*red[:2], sprint(DAY, projects=[road, {**stalled, "done": 3, "phase": "Building"}],
                                   storage={"minecraft:oak_log": 32})]
         self.assert_red_green("street_completion_releases_the_builder", red, green)
+        observe = signals.street_completion_releases_the_builder
+        existing = {**stalled, "done": 3, "phase": "Building"}
+        bank = {"minecraft:oak_log": 32}
+        complete = sprint(0, projects=[road, existing], storage=bank)
+        with self.subTest(case="old work is flat"):
+            self.assertIs(observe([complete, sprint(DAY, projects=[existing], storage=bank)]), False)
+        cases = {
+            "other lot": sprint(300, projects=[{**existing, "origin": [141, 76, -215]}], storage=bank),
+            "other level": sprint(300, projects=[{**existing, "level": 2}], storage=bank),
+            "stock only": sprint(DAY, projects=[existing], storage={"minecraft:oak_log": 33}),
+            "bank not observed": {**sprint(DAY, projects=[existing]), "storage": None},
+        }
+        for case, row in cases.items():
+            with self.subTest(case=case):
+                self.assertIsNone(observe([complete, row]))
 
     def test_unobserved_is_not_evidence(self):
         """A surface the run never recorded answers None, never red."""

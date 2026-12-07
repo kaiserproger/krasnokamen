@@ -347,38 +347,39 @@ def natural_forest_site_is_felled_and_housing_grows(rows: list[dict[str, Any]]) 
 
 
 def street_completion_releases_the_builder(rows: list[dict[str, Any]]) -> bool | None:
-    """CIVILIZATION-STREET-BUILDER-RETENTION: after a street/lamp/meadow project completes
-    the only reachable adult is free for extraction and wool. Red: a full day after that
-    completion with no non-street project progress and no stock movement."""
-    if not rows:
-        return None
-    completed_at: list[int] = []
-    for index, row in enumerate(rows):
-        if any(_blueprint(project) in STREET_BLUEPRINTS and _complete(project)
-               for project in _projects(row)):
-            completed_at.append(index)
-    if not completed_at:
-        return None
-    cut = completed_at[0]
-    after = rows[cut:]
-    if len(after) < 2:
+    """Track non-street work after an observed street completion, not old progress."""
+    from .village_autonomy_qa import _project_key
+
+    def work(row: dict[str, Any]) -> dict[tuple[Any, ...], int]:
+        return {(_project_key(project), _total(project)): _done(project)
+                for project in _projects(row) if _blueprint(project) not in STREET_BLUEPRINTS}
+
+    cut = next((index for index, row in enumerate(rows)
+                if any(_blueprint(project) in STREET_BLUEPRINTS and _complete(project)
+                       for project in _projects(row))), None)
+    if cut is None or (start := _ticks(rows[cut])) is None:
         return None
 
-    def moved(before: dict[str, Any], after_row: dict[str, Any]) -> bool:
-        for project in _projects(after_row):
-            if _blueprint(project) in STREET_BLUEPRINTS:
-                continue
-            if _done(project) > 0:
-                return True
-        return _logs(_storage(after_row)) > _logs(_storage(before)) or \
-            _count(_storage(after_row), re.compile(r"(?:^|:)(?:\w+_)?wool$")) > \
-            _count(_storage(before), re.compile(r"(?:^|:)(?:\w+_)?wool$"))
-
-    if any(moved(after[index], after[index + 1]) for index in range(len(after) - 1)):
-        return True
-    for run in _days(after):
-        if not any(moved(run[0], row) for row in run[1:]):
-            return False
+    previous = work(rows[cut])
+    stock = rows[cut].get("storage")
+    flat_stock = isinstance(stock, dict)
+    wool = re.compile(r"(?:^|:)(?:\w+_)?wool$")
+    for row in rows[cut + 1:]:
+        tick = _ticks(row)
+        if tick is None or tick <= start:
+            return None
+        current = work(row)
+        if any(key in previous and done > previous[key] for key, done in current.items()):
+            return True if tick - start <= DAY else None
+        previous = current
+        observed = row.get("storage")
+        flat_stock = (flat_stock and isinstance(observed, dict)
+                      and _logs(observed) <= _logs(stock)
+                      and _count(observed, wool) <= _count(stock, wool))
+        if tick - start >= DAY:
+            # Stock movement alone neither proves this builder was released nor
+            # matches the reported full day with no subsequent work or haul.
+            return False if flat_stock else None
     return None
 
 
