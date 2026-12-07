@@ -1,0 +1,58 @@
+{
+  "id": "HARNESS-MEM-RUN-LONG-TMPDIR-GUARD-SOCKET",
+  "verdict": "promoted",
+  "fix_commit": "0eec523d5dd327c77565d8a89478bc5dc326e5a1",
+  "fix_commit_full": "0eec523d5dd327c77565d8a89478bc5dc326e5a1",
+  "promoted_at": "2026-12-07T01:29:49+00:00",
+  "tree_head": "0eec523d5dd327c77565d8a89478bc5dc326e5a1",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "2ad427acba7078bc5bc5319ad19b6586a8976effc3817f10b7f2fe9625348489",
+  "control_tree_head": "0eec523d5dd327c77565d8a89478bc5dc326e5a1",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": null,
+  "reversed_files": [
+    "tools/dev/mem-run.sh"
+  ],
+  "kept_test_files": [
+    "tools/dev/test_mem_run_term.py"
+  ],
+  "negative_control": {
+    "python:tools.dev.test_mem_run_term:CancelledScopeTests.test_long_tmpdir_does_not_prevent_guardian_start": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/dev/test_mem_run_term.py",
+        "line": 235,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.dev.test_mem_run_term:CancelledScopeTests.test_long_tmpdir_does_not_prevent_guardian_start": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19820,
+      "after": 19820,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83GuardianTmpPath/.analysis/validation/20261207T012805-ledger-promote-87ujz575"
+}

@@ -1,0 +1,13 @@
+[[bug]]
+id = "HARNESS-MEM-RUN-LONG-TMPDIR-GUARD-SOCKET"
+title = "A long TMPDIR prevents mem-run's scope guardian from starting"
+area = "harness"
+repro = "source"
+severity = "minor"
+status = "fixed"
+source = "The nested Cargo admission for the fresh seed-24 iron promotion at 744c852f8573 failed after 10 seconds with 'mem-run: failed to start scope guardian' and exit 75 while the systemd user bus was available. The guardian's AF_UNIX socket was below the invoking command's long TMPDIR. A separate socket bind at that path length returned 'AF_UNIX path too long'; default TMPDIR let the same control reach the registered tests. See ledger-0-guard-list.log in .analysis/validation/20261207T003044-ledger-promote-11jtvxjn and the subsequent run 20261207T003239-ledger-promote-fbfslbj4."
+failing_first = "reported"
+fix_commit = "0eec523d5dd327c77565d8a89478bc5dc326e5a1"
+regression = ["python:tools.dev.test_mem_run_term:CancelledScopeTests.test_long_tmpdir_does_not_prevent_guardian_start"]
+repro_check = "Real isolated scope with long TMPDIR: on the true preimage 744c852f8573 plus only the new test, the command exits 75 before executing the child. The restored runner lets the actual child write inside the supplied long TMPDIR. The full affected test_mem_run_term module passes 5/5, including all cancellation checks. See receipts/D83GuardianTmpPath/VERIFIED-SCOPE-CONTROL.sha256."
+promotion = "docs/bugs/promotions/HARNESS-MEM-RUN-LONG-TMPDIR-GUARD-SOCKET.json"
