@@ -55,12 +55,14 @@ pub(crate) mod merchant;
 pub(crate) mod mining;
 mod passive_follow;
 pub(crate) mod phase_laps;
+mod sampling;
 pub(crate) mod spectator;
 mod state;
 mod stations;
 mod system_graph;
 use entity_phase::*;
 use phase_laps::Laps;
+use sampling::emit_collision_boxes;
 mod players;
 pub(crate) use players::*;
 mod containers;
@@ -594,109 +596,12 @@ pub(crate) struct TickSampler<'a> {
     pub(crate) registry: &'a CoreRegistry,
 }
 
-impl mc_physics::BlockSampler for TickSampler<'_> {
-    fn material_at(&self, x: i32, y: i32, z: i32) -> mc_physics::BlockMaterial {
-        match self.world.physics_block_at(x, y, z) {
-            Some(state) => self.registry.materials.classify(state),
-            // Missing chunk blocks movement. It classifies as a full solid block, so it stops a
-            // body and also holds one up: the move resolver's `grounded` is true on it.
-            None => mc_physics::BlockMaterial::Solid,
-        }
-    }
-
-    fn max_collision_box_y(&self) -> u8 {
-        self.registry.max_collision_box_y
-    }
-
-    fn stationary_downward_clip(
-        &self,
-        body: mc_physics::EntityBody,
-        displacement_y: f64,
-        max_scan_cells: usize,
-        max_candidates: usize,
-    ) -> Option<f64> {
-        mc_physics::stationary_support_clip(
-            self,
-            body,
-            displacement_y,
-            max_scan_cells,
-            max_candidates,
-            self.registry.max_collision_boxes_per_cell,
-        )
-    }
-
-    fn collision_boxes_at(
-        &self,
-        x: i32,
-        y: i32,
-        z: i32,
-        emit: &mut dyn FnMut(mc_physics::BlockCollisionBox),
-    ) {
-        emit_collision_boxes(self.registry, self.world.physics_block_at(x, y, z), emit);
-    }
-}
-
 /// Worker-thread sampler for the entity phase: missing columns resolve as
 /// [`BlockMaterial::Solid`] so unloaded chunks block motion and never form
 /// a floor. Shares the tick's read state by reference (no locks, no copies).
 struct WorkerSampler<'a> {
     block_at: &'a dyn Fn(i32, i32, i32) -> Option<u32>,
     registry: &'a CoreRegistry,
-}
-
-impl mc_physics::BlockSampler for WorkerSampler<'_> {
-    fn material_at(&self, x: i32, y: i32, z: i32) -> mc_physics::BlockMaterial {
-        match (self.block_at)(x, y, z) {
-            Some(state) => self.registry.materials.classify(state),
-            None => mc_physics::BlockMaterial::Solid,
-        }
-    }
-
-    fn max_collision_box_y(&self) -> u8 {
-        self.registry.max_collision_box_y
-    }
-
-    fn stationary_downward_clip(
-        &self,
-        body: mc_physics::EntityBody,
-        displacement_y: f64,
-        max_scan_cells: usize,
-        max_candidates: usize,
-    ) -> Option<f64> {
-        mc_physics::stationary_support_clip(
-            self,
-            body,
-            displacement_y,
-            max_scan_cells,
-            max_candidates,
-            self.registry.max_collision_boxes_per_cell,
-        )
-    }
-
-    fn collision_boxes_at(
-        &self,
-        x: i32,
-        y: i32,
-        z: i32,
-        emit: &mut dyn FnMut(mc_physics::BlockCollisionBox),
-    ) {
-        emit_collision_boxes(self.registry, (self.block_at)(x, y, z), emit);
-    }
-}
-
-fn emit_collision_boxes(
-    registry: &CoreRegistry,
-    state: Option<u32>,
-    emit: &mut dyn FnMut(mc_physics::BlockCollisionBox),
-) {
-    if let Some(boxes) = state.and_then(|state| registry.collision_boxes.get(state as usize)) {
-        for &collision_box in boxes {
-            emit(collision_box);
-        }
-    } else {
-        // Unknown states and missing chunks remain conservative obstacles.
-        emit(mc_physics::BlockCollisionBox::FULL_BLOCK);
-    }
 }
 
 #[cfg(test)]

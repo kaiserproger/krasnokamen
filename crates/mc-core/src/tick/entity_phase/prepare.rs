@@ -679,6 +679,8 @@ fn read_row_with(
         hunts_living: blueprint.is_some_and(|bp| bp.capabilities.hunts_living),
         is_slime_size_one,
         climbs_walls: blueprint.is_some_and(|blueprint| blueprint.capabilities.climbs_walls),
+        floats_in_fluid: blueprint.is_some_and(|bp| bp.capabilities.floats_in_fluid)
+            && !fields.no_ai(),
         head_follows_body: blueprint
             .is_some_and(|blueprint| blueprint.capabilities.head_follows_body),
         hops: hops && !fields.no_ai(),

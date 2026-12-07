@@ -799,6 +799,12 @@ def run_horizon_lod_live(ctx: ProfileContext) -> dict[str, Any]:
     return horizon_lod_live.run(ctx)
 
 
+def run_fauna_float(ctx: ProfileContext) -> dict[str, Any]:
+    from .backends import fauna_float
+
+    return fauna_float.run(ctx)
+
+
 def run_item_merge(ctx: ProfileContext) -> dict[str, Any]:
     """Real item consolidation followed by hopper transfer observed from a chest."""
     from .backends import item_merge
@@ -1559,6 +1565,11 @@ PROFILES: dict[str, dict[str, Any]] = {
         "description": "Real Horizon client (offscreen, harness Xvfb) at view 4 / LOD 64 draws far terrain from our server; OFF control with clean game folders",
         "run": run_horizon_lod_live,
     },
+    "fauna-float": {
+        "scope": "real-client",
+        "description": "Java and Horizon witness land animals in deep, shallow and diagonal water",
+        "run": run_fauna_float,
+    },
     "item-merge": {
         "scope": "functional-native",
         "description": "Live identical item merge, hopper pickup, and chest stack contents over the protocol wire",
@@ -1759,6 +1770,7 @@ PROFILE_PREREQUISITES = {
     "pause-empty": (("optional_server_binary",), (), (), ()),
     "horizon-lod": (("optional_server_binary",), (), (), ()),
     "horizon-lod-live": (("optional_server_binary", "xvfb"), (), (), ()),
+    "fauna-float": (("server_binary", "xvfb"), (), (), ()),
     "settlement-quickwins-horizon": (("optional_server_binary", "xvfb"), (), (), ()),
     "item-merge": (("optional_server_binary",), (), (), ()),
     "graves": (("optional_server_binary", "plugins_dir"), (), (), ()),

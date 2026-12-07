@@ -302,6 +302,16 @@ pub(crate) fn run(state: &mut TickState, intents: &mut Vec<Intent>) {
                 hop_lift: 0.0,
                 hop_aggressive: false,
                 climbs_walls: false,
+                floats_in_fluid: match state.entities.body(slot).kind {
+                    EntityKind::Mob { type_id } => {
+                        state
+                            .registry
+                            .blueprint(type_id)
+                            .is_some_and(|bp| bp.capabilities.floats_in_fluid)
+                            && !row.controls.no_ai
+                    }
+                    _ => false,
+                },
                 aquatic_control: mc_blueprint::species::AquaticControl::Other,
                 air_supply: state.entities.body(slot).air_supply,
                 levitation: 0.0,

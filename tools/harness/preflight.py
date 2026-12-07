@@ -26,6 +26,7 @@ _ARGUMENT_VALIDATORS = {
     'composter-chance': 'composter_chance',
     'chat-visibility': 'chat_visibility',
     'datapack-reload': 'datapack_reload',
+    'fauna-float': 'fauna_float',
     'dialogs': 'dialogs',
     'dh-gate': 'dh_gate',
     'claim-only-qa': 'claim_only_qa',

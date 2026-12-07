@@ -100,6 +100,7 @@ fn fall(state: &mut TickState, slot: EntitySlot) {
             hop_lift: 0.0,
             hop_aggressive: false,
             climbs_walls: false,
+            floats_in_fluid: false,
             aquatic_control,
             air_supply: body.air_supply,
             levitation: row

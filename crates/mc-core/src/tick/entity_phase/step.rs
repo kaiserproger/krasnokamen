@@ -222,6 +222,19 @@ pub(in crate::tick) fn step_entity(
             && row.vel == [0.0; 3]
             && row.levitation <= 0.0
             && row.horizontal_impulse == [0.0; 2]
+            && !(row.floats_in_fluid
+                && mc_physics::fluid_reaches_swim_threshold(
+                    mc_physics::EntityBody {
+                        position: mc_physics::Vec3::new(row.pos[0], row.pos[1], row.pos[2]),
+                        velocity: mc_physics::Vec3::ZERO,
+                        aabb: mc_physics::Aabb {
+                            half_width: row.half_width,
+                            height: row.height,
+                        },
+                        on_ground: true,
+                    },
+                    &WorkerSampler { block_at, registry },
+                ))
             && unchanged_entity_footprint(
                 row.pos,
                 row.half_width,
@@ -577,6 +590,7 @@ pub(in crate::tick) fn step_entity(
             hop_lift: hop.map_or(0.0, |(_, lift)| lift),
             hop_aggressive: row.hop_aggressive,
             climbs_walls: row.climbs_walls,
+            floats_in_fluid: row.floats_in_fluid,
             aquatic_control: row.aquatic_control,
             air_supply: row.air_supply,
             levitation: row.levitation,

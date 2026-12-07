@@ -1222,7 +1222,7 @@ fn body_overlaps_fluid_samples_two_distinct_columns_in_order() {
 }
 
 #[test]
-fn body_overlaps_fluid_samples_four_distinct_columns_without_duplicates() {
+fn wide_body_detects_fluid_inside_its_dry_corners() {
     let body = EntityBody {
         position: Vec3::new(0.5, 64.0, 0.5),
         velocity: Vec3::ZERO,
@@ -1233,34 +1233,40 @@ fn body_overlaps_fluid_samples_four_distinct_columns_without_duplicates() {
         on_ground: false,
     };
 
-    let miss = FluidRecordingSampler::all_air();
-    assert!(!body_overlaps_fluid(body, &miss));
-    assert_eq!(
-        miss.sampled(),
-        vec![
-            (-1, 64, -1),
-            (-1, 65, -1),
-            (-1, 64, 1),
-            (-1, 65, 1),
-            (1, 64, -1),
-            (1, 65, -1),
-            (1, 64, 1),
-            (1, 65, 1),
-        ]
-    );
+    let center = FluidRecordingSampler::with_fluid_at(0, 64, 0);
+    assert!(body_overlaps_fluid(body, &center));
+    assert!(fluid_reaches_swim_threshold(body, &center));
+    let outside = FluidRecordingSampler::with_fluid_at(2, 64, 0);
+    assert!(!body_overlaps_fluid(body, &outside));
+    assert!(!fluid_reaches_swim_threshold(body, &outside));
+}
 
-    let hit = FluidRecordingSampler::with_fluid_at(1, 64, -1);
-    assert!(body_overlaps_fluid(body, &hit));
-    assert_eq!(
-        hit.sampled(),
-        vec![
-            (-1, 64, -1),
-            (-1, 65, -1),
-            (-1, 64, 1),
-            (-1, 65, 1),
-            (1, 64, -1),
-        ]
-    );
+#[test]
+fn a_dry_center_is_not_enough_to_reject_deep_water_at_the_side() {
+    let body = EntityBody {
+        position: Vec3::new(0.95, 64.0, 0.5),
+        velocity: Vec3::ZERO,
+        aabb: Aabb {
+            half_width: 0.45,
+            height: 1.4,
+        },
+        on_ground: false,
+    };
+    let bank = FluidRecordingSampler::with_fluid_at(1, 64, 0);
+    assert!(body_overlaps_fluid(body, &bank));
+    assert!(fluid_reaches_swim_threshold(body, &bank));
+    let above_bank = EntityBody {
+        position: Vec3::new(0.95, 64.75, 0.5),
+        ..body
+    };
+    assert!(body_overlaps_fluid(above_bank, &bank));
+    assert!(!fluid_reaches_swim_threshold(above_bank, &bank));
+    let tangent = EntityBody {
+        position: Vec3::new(0.55, 64.0, 0.5),
+        ..body
+    };
+    assert!(!body_overlaps_fluid(tangent, &bank));
+    assert!(!fluid_reaches_swim_threshold(tangent, &bank));
 }
 
 #[test]

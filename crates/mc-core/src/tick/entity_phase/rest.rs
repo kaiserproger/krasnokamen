@@ -120,6 +120,32 @@ pub(in crate::tick) fn early_entity_rest(
             return false;
         }
     }
+    if let EntityKind::Mob { type_id } = body.kind
+        && view
+            .registry
+            .blueprint(type_id)
+            .is_some_and(|bp| bp.capabilities.floats_in_fluid)
+        && !view.entities.row(slot).controls.no_ai
+    {
+        let pos = view.positions[slot.0 as usize];
+        let reader = view.world.physics_reader();
+        let sampler = WorkerSampler {
+            block_at: &|x, y, z| reader.block_at(x, y, z),
+            registry: view.registry,
+        };
+        let physics_body = mc_physics::EntityBody {
+            position: mc_physics::Vec3::new(pos[0], pos[1], pos[2]),
+            velocity: mc_physics::Vec3::ZERO,
+            aabb: mc_physics::Aabb {
+                half_width: body.half_width,
+                height: body.height,
+            },
+            on_ground: true,
+        };
+        if mc_physics::fluid_reaches_swim_threshold(physics_body, &sampler) {
+            return false;
+        }
+    }
     if view.hostile.targets.contains_key(&body.id)
         || body
             .hurt_at()
@@ -301,6 +327,7 @@ pub(in crate::tick) fn idle_wander_motion_unchanged(view: &PrepView, slot: Entit
             hop_lift: 0.0,
             hop_aggressive: false,
             climbs_walls: capabilities.climbs_walls,
+            floats_in_fluid: capabilities.floats_in_fluid && !row.controls.no_ai,
             aquatic_control: capabilities.aquatic,
             air_supply: body.air_supply,
             levitation: effects.map_or(0.0, |effects| {

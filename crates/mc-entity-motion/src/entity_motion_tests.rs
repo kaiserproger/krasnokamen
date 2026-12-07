@@ -37,6 +37,7 @@ fn input(movement: MovementClass, position: Vec3) -> MotionInput {
         hop_lift: 0.0,
         hop_aggressive: false,
         climbs_walls: false,
+        floats_in_fluid: false,
         aquatic_control: AquaticControl::Other,
         air_supply: 300,
         levitation: 0.0,
@@ -45,6 +46,25 @@ fn input(movement: MovementClass, position: Vec3) -> MotionInput {
         id: 1,
         tick: 0,
     }
+}
+
+#[test]
+fn flying_float_goal_lifts_in_water_without_lifting_in_air() {
+    let water = Habitat(|_, _, _| BlockMaterial::Water);
+    let air = Habitat(|_, _, _| BlockMaterial::Air);
+    let mut state = input(MovementClass::Flyer, Vec3::new(0.5, 0.0, 0.5));
+    state.floats_in_fluid = true;
+    // Pick an active float tick without depending on the hash's chosen value.
+    let tick = (0..100)
+        .find(|&tick| crate::unit(state.id, tick) < 0.8)
+        .unwrap();
+    state.tick = tick;
+    let wet = step(state, &water, |_, _| true);
+    let mut dry_state = input(MovementClass::Flyer, Vec3::new(0.5, 0.0, 0.5));
+    dry_state.floats_in_fluid = true;
+    dry_state.tick = tick;
+    let dry = step(dry_state, &air, |_, _| true);
+    assert!(wet.body.position.y > dry.body.position.y + 0.03);
 }
 
 #[test]
