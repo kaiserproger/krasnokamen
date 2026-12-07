@@ -27,6 +27,13 @@ coordinate readers also fix prefixes and zero context, validate the whole diff, 
 output or omitted touched paths. Check: a known changed file stays visible with both drivers
 configured, while unknown output and untracked control paths refuse rather than map as identity.
 
+**A Python proof imported another checkout.** An inherited `PYTHONPATH` made a missing-candidate
+test green by importing the invoking checkout. Clear it in the unittest child; put a check's real
+module and runtime inputs inside its candidate instead of restoring the foreign import in a fixture.
+Check: an external passing module cannot satisfy a missing candidate ref, while candidate-local
+relative imports still produce an observed red assertion and a green restore.
+
+
 
 **A fix patch's "before" side was invented, so its control proved nothing.**
 In the D123 promotions (2026-11-24) several stored patches carried a synthetic

@@ -737,6 +737,7 @@ def _run_python(ctx, tests, tree):
     for module, test in sorted(tests):
         argv = [sys.executable, '-m', 'unittest', f'{module}.{test}']
         env = {**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'}
+        env.pop('PYTHONPATH', None)
         ok, text = _exec(ctx, argv, f'python-{test.rsplit(".", 1)[-1][:24]}', tree, env)
         summary = re.search(r'(?m)^Ran (\d+) tests? in ', text)
         skipped = re.search(r'\bskipped=(\d+)', text)

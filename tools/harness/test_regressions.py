@@ -543,7 +543,17 @@ regression = ["{ref}"]
 '''
             ledger.write_rows(root, example)
             ctx = profiles.ProfileContext(root)
-            source = str(Path(__file__).resolve().parents[2])
+            source = Path(__file__).resolve().parents[2] / 'tools/dev'
+            candidate_tools = root / 'tools'
+            candidate_dev = candidate_tools / 'dev'
+            candidate_dev.mkdir(parents=True)
+            (candidate_tools / '__init__.py').write_text('')
+            (candidate_dev / '__init__.py').write_text('')
+            for name in ('test_scene_slot.py', 'test_build_tokens.py', 'scene-slot.sh', 'mem-run.sh',
+                         'slot-select.sh', 'slot-gc', 'heavy-watchdog.py', 'mem-run-guard.py',
+                         'slot-lock.py', 'sccache.sh', 'release-build-policy.sh',
+                         'measurement-window.py', 'measurement-windows', 'reserved_cpus.py'):
+                shutil.copy2(source / name, candidate_dev / name)
             selector = ref.removeprefix('python:').replace(':', '.')
             run_command = profiles._run_command
 
@@ -553,7 +563,6 @@ regression = ["{ref}"]
 
             with patch.object(regressions, 'REPO_ROOT', root), \
                  patch.object(regressions, 'BASE_FIXED', frozenset({'SCRIPT'})), \
-                 patch.dict(os.environ, {'PYTHONPATH': source}), \
                  patch.object(profiles, '_run_command', side_effect=run_python_only) as command:
                 try:
                     result = regressions.run(ctx)
@@ -2324,6 +2333,39 @@ class LedgerToolTests(unittest.TestCase):
         out = ledger.run_refs(ctx, ['python:tools.harness.test_plan:InnovationTests.test_new_workspace_dependency_is_innovation'], root, False)
         state = out['python:tools.harness.test_plan:InnovationTests.test_new_workspace_dependency_is_innovation']['state']
         self.assertIn(state, (ledger.UNRUNNABLE, ledger.RED))
+
+    def test_python_ref_never_imports_from_inherited_pythonpath(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            candidate, foreign = root / 'candidate', root / 'foreign'
+            candidate.mkdir()
+            foreign_package = foreign / 'oracleproof'
+            foreign_package.mkdir(parents=True)
+            (foreign_package / '__init__.py').write_text('')
+            (foreign_package / 'test_guard.py').write_text(
+                'import unittest\nclass Guard(unittest.TestCase):\n'
+                '    def test_value(self):\n        self.assertTrue(True)\n')
+            ref = 'python:oracleproof.test_guard:Guard.test_value'
+            artifacts = root / 'artifacts'
+            artifacts.mkdir()
+            ctx = profiles.ProfileContext(artifacts)
+            with patch.dict(os.environ, {'PYTHONPATH': str(foreign)}):
+                missing = ledger.run_refs(ctx, [ref], candidate, False)
+                self.assertEqual(missing[ref]['state'], ledger.UNRUNNABLE)
+                package = candidate / 'oracleproof'
+                package.mkdir()
+                (package / '__init__.py').write_text('')
+                (package / 'value.py').write_text('SOURCE = "candidate"\n')
+                test_file = package / 'test_guard.py'
+                test_file.write_text(
+                    'import unittest\nfrom .value import SOURCE\n'
+                    'class Guard(unittest.TestCase):\n'
+                    '    def test_value(self):\n        self.assertEqual(SOURCE, "foreign")\n')
+                red = ledger.run_refs(ctx, [ref], candidate, False)
+                self.assertEqual(red[ref]['state'], ledger.RED)
+                test_file.write_text(test_file.read_text().replace('"foreign"', '"candidate"'))
+                green = ledger.run_refs(ctx, [ref], candidate, False)
+                self.assertEqual(green[ref]['state'], ledger.GREEN)
 
     def test_client_fix_rejects_unrelated_assertion_and_accepts_proving_assertion(self):
         self.client_repo()
