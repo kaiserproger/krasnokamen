@@ -26,8 +26,11 @@ class JavaP5Tests(unittest.TestCase):
                   mock.patch.object(client_probes, "_server_binary", return_value=artifact / "server"),
                   mock.patch.object(client_probes.runtime, "REPO_ROOT", artifact),
                   mock.patch.object(client_probes, "prepare_operator_fixture", side_effect=RuntimeError("stop"))):
-                with self.assertRaisesRegex(RuntimeError, "stop"):
-                    client_probes.run(ctx, "entities")
+                try:
+                    with self.assertRaisesRegex(RuntimeError, "stop"):
+                        client_probes.run(ctx, "entities")
+                except FileNotFoundError as error:
+                    self.fail(f"towns configuration read unrelated backend source: {error}")
             self.assertIn("spawn_protection = 0", (artifact / "server.toml").read_text())
 
     def test_town_readback_rejects_a_stale_pre_command_reply(self) -> None:

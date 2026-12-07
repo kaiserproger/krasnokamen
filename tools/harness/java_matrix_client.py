@@ -321,8 +321,9 @@ class JavaMatrixClient:
         self.call("minecraft_press_inputs", {"keys": ["use"], "ticks": ticks})
 
     def release_use_item(self) -> None:
-        # One real client tick with all ordinary keys released, not a sleep.
-        self.call("minecraft_press_inputs", {"keys": [], "ticks": 1})
+        # pressInputs releases the held keys in its finally block; let the
+        # client process that release without submitting an empty key list.
+        self.wait_ticks(1)
 
     def interact_entity(self, entity_id: int, hand: str = "main", secondary: bool = False,
                         location: tuple[float, float, float] | None = None) -> None:

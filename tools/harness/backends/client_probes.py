@@ -69,14 +69,29 @@ def run_core_subset(client: Any, artifact_dir: Path, timeout: float) -> dict[str
 def run(ctx: ProfileContext, kind: str) -> dict[str, Any]:
     if kind not in {"inventory", "entities", "core-client", "native-lifecycle"}:
         raise ValueError(f"unknown shared client probe: {kind}")
+    if ctx.scenario_id == "java-sprint-swim":
+        if kind != "entities":
+            raise ValueError("java-sprint-swim requires the entities profile")
+        from . import java_sprint_swim
+
+        return java_sprint_swim.run(ctx)
     v2_scenario = ctx.scenario_id in native_v2.NATIVE_SCENARIO_IDS
     auth_scenario = ctx.scenario_id == native_auth_budget.SCENARIO
     p5_scenario = ctx.scenario_id in java_p5.SCENARIO_IDS
-    from . import java_protocol_pot
+    from . import java_food_held_use, java_peer_respawn, java_protocol_pot, java_respawn_inventory
 
     protocol_pot = ctx.scenario_id == java_protocol_pot.SCENARIO
     if protocol_pot and (ctx.client != "java" or kind != "inventory"):
         raise ValueError("creative pot echo requires --client java and inventory")
+    respawn_inventory = ctx.scenario_id == java_respawn_inventory.SCENARIO
+    peer_respawn = ctx.scenario_id == java_peer_respawn.SCENARIO
+    if (respawn_inventory or peer_respawn) and (ctx.client != "java" or kind != "inventory"
+                              or os.environ.get("KRASNOKAMEN_JAVA_VERSION") != "26.3"):
+        raise ValueError("respawn inventory requires inventory --client java with KRASNOKAMEN_JAVA_VERSION=26.3")
+    food_scenario = ctx.scenario_id == java_food_held_use.SCENARIO
+    if food_scenario and (ctx.client != "java" or kind != "entities"
+                          or os.environ.get("KRASNOKAMEN_JAVA_VERSION") != "26.3"):
+        raise ValueError("held food requires entities --client java with KRASNOKAMEN_JAVA_VERSION=26.3")
     if p5_scenario:
         if ctx.client != "java" or kind != "entities":
             raise ValueError("java-v2-p5 scenarios require --client java and entities")
@@ -160,6 +175,12 @@ def run(ctx: ProfileContext, kind: str) -> dict[str, Any]:
         required = java_p5.REQUIRED_TOOLS
     if protocol_pot:
         required = java_protocol_pot.REQUIRED_TOOLS
+    if respawn_inventory:
+        required = java_respawn_inventory.REQUIRED_TOOLS
+    if peer_respawn:
+        required = java_peer_respawn.REQUIRED_TOOLS
+    if food_scenario:
+        required = java_food_held_use.REQUIRED_TOOLS
     if ctx.scenario_id in ("java-v2-p5-craft-drag", "java-v2-p5-craft-drag-paced",
                            "java-v2-p5-shift-double-click"):
         required = required | {"minecraft_open_inventory"}
@@ -201,6 +222,8 @@ def run(ctx: ProfileContext, kind: str) -> dict[str, Any]:
     if ctx.scenario_id == "native-v2-command-rows":
         town_spawn_setting += "enable_command_block = true\n"
     auth_setting = "require_plugin_login = true\n" if auth_scenario else ""
+    content = Path(os.environ.get("KRASNOKAMEN_SERVER_VANILLA_DATA_DIR",
+                                  runtime.REPO_ROOT / "data/vanilla")).resolve()
     config.write_text(f'''[server]
 name = "shared-{kind}-probe"
 motd = "Shared Python MCP gameplay probe"
@@ -215,7 +238,7 @@ online_mode = false
 directory = {json.dumps(str(plugin_dir))}
 [data]
 world_dir = {world_dir_toml(artifact)}
-vanilla_data_dir = {json.dumps(os.environ.get("KRASNOKAMEN_SERVER_VANILLA_DATA_DIR", "data/vanilla"))}
+vanilla_data_dir = {json.dumps(str(content))}
 seed = 81
 ''')
     prepare_operator_fixture(ctx, operators)
@@ -254,8 +277,7 @@ seed = 81
                                "java-v2-p5-shift-double-click"):
             from .shift_correction_wire import CorrectionWire
 
-            data = Path(os.environ["KRASNOKAMEN_SERVER_VANILLA_DATA_DIR"])
-            report = (data.parent / "26.1.2" if ctx.client == "java" else data) / "reports" / "packets.json"
+            report = (content.parent / "26.1.2" if ctx.client == "java" else content) / "reports" / "packets.json"
             wire_trace = CorrectionWire(port, artifact, report)
             evidence["correction_wire_trace"] = str(wire_trace.receipt_path)
         if ctx.client == "native":
@@ -475,7 +497,10 @@ seed = 81
                 evidence["creative_wire_trace"] = str(artifact / "creative-wire.json")
             xvfb, display, display_log = runtime.start_xvfb(artifact)
             token, mcp_port = secrets.token_urlsafe(32), runtime.reserve_port()
-            if p5_scenario or protocol_pot:
+            java_profile = ("loader" if ctx.scenario_id == "java-blocking-attack"
+                            else "vanilla" if respawn_inventory or peer_respawn or food_scenario
+                            or ctx.scenario_id == "java-v2-p5-shift-double-click" else None)
+            if p5_scenario or protocol_pot or food_scenario:
                 game_dir = artifact / "game"
                 game_dir.mkdir(parents=True, exist_ok=True)
                 (game_dir / "options.txt").write_text(
@@ -485,10 +510,9 @@ seed = 81
                 game_dir=artifact / "game", log_path=artifact / "client.log", token=token,
                 mcp_port=mcp_port, username=username, display=display,
                 platform="fabric" if ctx.scenario_id == "java-blocking-attack" else None,
-                client_profile=("loader" if ctx.scenario_id == "java-blocking-attack"
-                                else "vanilla" if ctx.scenario_id == "java-v2-p5-shift-double-click" else None),
-                window_size=(640, 480) if ctx.scenario_id == "java-v2-p5-shift-double-click" else None)
-            if ctx.scenario_id == "java-v2-p5-shift-double-click":
+                client_profile=java_profile,
+                window_size=(640, 480) if food_scenario or ctx.scenario_id == "java-v2-p5-shift-double-click" else None)
+            if java_profile == "vanilla":
                 agent_jar = runtime._agent_jar_path()
                 with agent_jar.open("rb") as source:
                     evidence.update(java_client_profile="vanilla", java_version=os.environ.get("KRASNOKAMEN_JAVA_VERSION", "26.1.2"),
@@ -579,6 +603,24 @@ seed = 81
             mcp.p4_window = java_p5.acquire_window(display, startup_timeout)
             evidence["java_window"] = mcp.p4_window
             result = java_protocol_pot.run(mcp, artifact, timeout)
+        elif peer_respawn:
+            try:
+                result = java_peer_respawn.run(mcp, artifact, timeout, port, content)
+            except Exception as error:
+                ctx.failure_scenario = failure_scenario(artifact, ctx.scenario_id, error)
+                raise
+        elif respawn_inventory:
+            try:
+                result = java_respawn_inventory.run(mcp, artifact, timeout)
+            except Exception as error:
+                ctx.failure_scenario = failure_scenario(artifact, ctx.scenario_id, error)
+                raise
+        elif food_scenario:
+            try:
+                result = java_food_held_use.run(mcp, artifact, timeout, port, content)
+            except Exception as error:
+                ctx.failure_scenario = failure_scenario(artifact, ctx.scenario_id, error)
+                raise
         elif kind == "inventory":
             with ProbeSteps(mcp, artifact / "inventory-fixture", startup_timeout, "inventory-operator-fixture") as setup:
                 setup.fixture("debug give minecraft:apple 2 1")

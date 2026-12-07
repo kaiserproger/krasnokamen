@@ -12,7 +12,6 @@ from .menu_observer import holds, observe_menu
 from .native_craft_drag import Pointer
 from .native_promotion_wire import read_nbt
 from .probe_steps import ProbeSteps
-from .village_autonomy_qa import _snbt_fields
 
 SCENARIO = "java-protocol-pot-creative-echo"
 REQUIRED_TOOLS = frozenset({
@@ -40,6 +39,8 @@ def creative_packet_observer(report_path: Path, artifact: Path):
 
 def dropped_pot(steps: ProbeSteps) -> dict[str, Any]:
     """Query the real dropped entity; no inventory fixture supplies this result."""
+    from .village_autonomy_qa import _snbt_fields
+
     marker = "pot-drop-" + uuid.uuid4().hex
     steps.call("minecraft_send_chat", {"message": marker, "command": False})
     steps.wait(lambda state: any(marker in line for line in state["recent_chat"]),
@@ -62,6 +63,8 @@ def dropped_pot(steps: ProbeSteps) -> dict[str, Any]:
 
 
 def run(client: Any, artifact: Path, timeout: float) -> dict[str, Any]:
+    from .village_autonomy_qa import _snbt_fields
+
     with ProbeSteps(client, artifact / SCENARIO, timeout, SCENARIO) as steps:
         steps.fixture("gamemode creative @s")
         steps.fixture("clear @s")
