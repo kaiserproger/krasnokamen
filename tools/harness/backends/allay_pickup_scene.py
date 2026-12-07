@@ -42,13 +42,14 @@ def _row(probe: ProbeSteps, entity_uuid: str) -> dict[str, Any] | None:
     return next((row for row in rows if row["entity_uuid"] == entity_uuid), None)
 
 
-def _stack(probe: ProbeSteps, console: FifoConsole, actor: str, slot: int, count: int, label: str) -> None:
-    state = probe.wait(lambda s: s.get("selected_item", {}).get("item_id") == FLESH
-                       and s["selected_item"].get("count") == count, label + "_client")
+def _stack(probe: ProbeSteps, console: FifoConsole, actor: str, slot: int, item: str, count: int,
+           label: str) -> None:
+    state = probe.wait(lambda s: (stack := s.get("selected_item") or {}).get("item_id") == item
+                       and stack.get("count") == count, label + "_client")
     selected = _console(probe, console, f"data get entity {actor} SelectedItemSlot")
     stack = _console(probe, console, f"data get entity {actor} Inventory[{{Slot:{slot}b}}]")
     probe.check(label, bool(re.search(r"data:\s*" + str(slot) + r"\s*$", selected, re.MULTILINE))
-                and FLESH in stack and bool(re.search(r"count:\s*" + str(count) + r"\b", stack)))
+                and item in stack and bool(re.search(r"count:\s*" + str(count) + r"\b", stack)))
     probe.report.setdefault("stack_witnesses", {})[label] = {
         "client": state["selected_item"], "server_selected": selected, "server_stack": stack}
 
@@ -96,10 +97,11 @@ def execute(probe: ProbeSteps, artifact: Path, _steps: list, _client: str) -> li
         probe.wait(visible, case + "_allay_visible")
         probe.call("minecraft_set_hotbar_slot", {"slot": 0})
         if case != "no_sample":
-            identity = {key: target[0][key] for key in ("entity_id", "entity_uuid", "entity_type")}
-            probe.call("minecraft_interact_entity", {**identity, "hand": "main_hand"})
             remaining = 7 if case == "matching" else 0
             sample_item = FLESH if case == "matching" else "minecraft:stone"
+            _stack(probe, console, actor, 0, sample_item, remaining + 1, case + "_before_sample_use")
+            identity = {key: target[0][key] for key in ("entity_id", "entity_uuid", "entity_type")}
+            probe.call("minecraft_interact_entity", {**identity, "hand": "main_hand"})
             probe.call("minecraft_wait_for_inventory", {
                 "item_id": sample_item, "count": remaining, "timeout_seconds": probe.remaining(),
             })
@@ -110,7 +112,7 @@ def execute(probe: ProbeSteps, artifact: Path, _steps: list, _client: str) -> li
         slot = 1 if case == "wrong_sample" else 0
         before = 7 if case == "matching" else 8
         probe.call("minecraft_set_hotbar_slot", {"slot": slot})
-        _stack(probe, console, actor, slot, before, case + "_before_drop")
+        _stack(probe, console, actor, slot, FLESH, before, case + "_before_drop")
         _console(probe, console, f"tp {actor} {x+.5} {y} {z+6.5}")
         _at(probe, x+.5, y, z+6.5, case + "_drop_position")
         target_now = _row(probe, allay)
@@ -120,7 +122,7 @@ def execute(probe: ProbeSteps, artifact: Path, _steps: list, _client: str) -> li
         # In this window the one exact hotbar debit must create the sole item.
         probe.check(case + "_no_competing_item", not _items(probe))
         probe.call("minecraft_drop_selected_item", {"item_id": FLESH, "count": 1})
-        _stack(probe, console, actor, slot, before - 1, case + "_after_drop")
+        _stack(probe, console, actor, slot, FLESH, before - 1, case + "_after_drop")
         dropped: list[dict[str, Any]] = []
         def find_drop(_state: dict[str, Any]) -> bool:
             found = _items(probe)
@@ -157,13 +159,13 @@ def execute(probe: ProbeSteps, artifact: Path, _steps: list, _client: str) -> li
                                       "ground": ground, "distance_at_drop": distance, "phases": phases}
         if case == "matching":
             probe.check("matching_original_item_entered_allay", bool(collected))
-            _stack(probe, console, actor, slot, before, "matching_returned_to_same_player")
+            _stack(probe, console, actor, slot, FLESH, before, "matching_returned_to_same_player")
             returned = _console(probe, console, f"data get entity {allay}")
             probe.report["cases"][case]["after_return"] = returned
             probe.check("matching_sample_remains_and_cargo_empty_after_return",
                         _has_sample(returned, FLESH) and EMPTY_CARGO in returned)
         else:
-            _stack(probe, console, actor, slot, before - 1, case + "_player_stack_unchanged")
+            _stack(probe, console, actor, slot, FLESH, before - 1, case + "_player_stack_unchanged")
         _console(probe, console, f"kill {allay}")
         if case != "matching":
             _console(probe, console, f"kill {item}")
