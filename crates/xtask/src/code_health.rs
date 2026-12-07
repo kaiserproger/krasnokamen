@@ -9,6 +9,10 @@ mod module_graph;
 mod ownership_rules;
 mod ratchet;
 
+#[cfg(test)]
+#[path = "code_health/ownership_tests.rs"]
+mod ownership_tests;
+
 use ownership_rules::{LOWER_CRATE_OWNERSHIP, OwnershipRule};
 
 const PLUGIN_API_CRATES: &[&str] = &["mc-script"];
@@ -250,7 +254,7 @@ fn scan_rust_file(path: &Path, findings: &mut Vec<Finding>) {
     scan_player_combat_boundary(path, &lines, findings);
     scan_survival_mining_boundary(path, &lines, findings);
     scan_lower_crate_transport_leaks(path, &lines, findings);
-    scan_domain_type_ownership(path, &lines, findings);
+    scan_domain_type_ownership(path, &source, findings);
     scan_api_leaks(path, &lines, findings);
 }
 
@@ -662,27 +666,54 @@ fn scan_lower_crate_transport_leaks(path: &Path, lines: &[&str], findings: &mut 
     }
 }
 
-fn scan_domain_type_ownership(path: &Path, lines: &[&str], findings: &mut Vec<Finding>) {
+fn scan_domain_type_ownership(path: &Path, source: &str, findings: &mut Vec<Finding>) {
     let normalized = path.to_string_lossy().replace('\\', "/");
-    let forbidden = ["ItemStack", "GameMode", "Direction", "InteractionHand"];
-
-    if normalized.ends_with("/crates/mc-protocol/src/packets/play.rs") {
-        for (index, line) in lines.iter().enumerate() {
-            let code = line.split("//").next().unwrap_or_default().trim();
-            for name in forbidden {
-                if code.starts_with(&format!("pub struct {name}"))
-                    || code.starts_with(&format!("pub enum {name}"))
-                {
-                    findings.push(Finding {
-                        path: path.to_path_buf(),
-                        line: index + 1,
-                        message: format!(
-                            "protocol layer redefines domain gameplay type `{name}` instead of adapting it"
-                        ),
-                    });
+    if !normalized.ends_with("/crates/mc-protocol/src/packets/play.rs") {
+        return;
+    }
+    let file = match syn::parse_file(source) {
+        Ok(file) => file,
+        Err(error) => {
+            findings.push(Finding {
+                path: path.to_path_buf(),
+                line: error.span().start().line,
+                message: format!("cannot inspect protocol domain ownership: {error}"),
+            });
+            return;
+        }
+    };
+    fn scan(path: &Path, items: &[syn::Item], findings: &mut Vec<Finding>) {
+        for item in items {
+            let (name, attrs) = match item {
+                syn::Item::Struct(item) => (&item.ident, &item.attrs),
+                syn::Item::Enum(item) => (&item.ident, &item.attrs),
+                syn::Item::Mod(module) => {
+                    if !core_ast::is_test_only(&module.attrs)
+                        && let Some((_, items)) = &module.content
+                    {
+                        scan(path, items, findings);
+                    }
+                    continue;
                 }
+                _ => continue,
+            };
+            if !core_ast::is_test_only(attrs)
+                && ["ItemStack", "GameMode", "Direction", "InteractionHand"]
+                    .iter()
+                    .any(|expected| name == expected)
+            {
+                findings.push(Finding {
+                    path: path.to_path_buf(),
+                    line: name.span().start().line,
+                    message: format!(
+                        "protocol layer redefines domain gameplay type `{name}` instead of adapting it"
+                    ),
+                });
             }
         }
+    }
+    if !core_ast::is_test_only(&file.attrs) {
+        scan(path, &file.items, findings);
     }
 }
 

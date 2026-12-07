@@ -86,6 +86,10 @@ the client runner's filter and must execute at least one test with none failed.
 Unknown or ignored tests are unrunnable, never green. A successful discovery/list
 only proves the selector exists, not that its test executed or passed.
 
+For `ledger probe` and `ledger promote`, a `cargo:` ref is unrunnable when its
+package and exact test path match more than one runnable nextest target; ignored
+targets do not count.
+
 `fix_commit` (optional until promotion) is the lowercase hex id of the commit
 that fixes the row; `promotion` is set only by `ledger promote`, see
 [the `fixed` rule](#the-fixed-rule-single-home).
@@ -682,10 +686,10 @@ three classes before `valid_red`/`valid_b` are computed:
   `core_journal_backpressure_tests.rs`), because the row's own test calls it. A line inside an inline
   `#[cfg(test)] mod` of a production file counts too (`settlements/ui_text.rs`'s `assert_ne!`); an
   assert in the production code beside it does not.
-- **(c) `unproven-panic` — refused unless named.** Any other panic (a helper without an assert macro,
-  a `-> Result<()>` test failing through `?` with no panic line at all): the row must name it as
-  `proving_assertions = { "<ref>" = "path:line" }` and the recorded location must equal that value.
-  A red without any panic location on a cargo ref is class (c) too.
+- **(c) `unproven-panic` — refused unless observed and named.** For another panic with a recorded
+  `path:line`, the row may name that same location in `proving_assertions = { "<ref>" = "path:line" }`.
+  A cargo failure without a recorded panic location is refused even if the row names a location:
+  a test returning `Err` through `?` has not proved that the named assertion ran.
 
 **Every ref the row claims as proof must be red on the control.** By default that is every ref in
 `regression`: one red ref cannot carry a second check that stayed green, and a crashed, timed-out or

@@ -401,8 +401,10 @@ functions applies only after 1.0 ships.
 ## Code-health ratchets
 
 `cargo run -p xtask -- code-health` (harness `run code-health`) measures
-`mc-core` production code with `syn`, never text: comments, attributes,
-`#[cfg(test)]`/`#[test]` items and `*_tests.rs` files are outside every number.
+`mc-core` production code with `syn`, never text: comments are not counted by
+syntax counters, though diagnostic line totals include them. Items and files
+gated by `#[cfg(test)]`/`#[test]` are outside the production counters.
+Attributes are inspected only for dead-code lint suppressions.
 `--root <dir>` measures another checkout read-only. Crates split out of
 `mc-core` (`split_crates` in `ratchet.rs`, [ADR 0021](decisions/0021-build-time-and-crate-split.md#d124d128-crate-cuts-hub-value-types-down-then-domain-crates))
 keep counting toward the anti-pattern ceilings, so a move never loosens one;
@@ -416,12 +418,16 @@ they rise above their ceiling in `crates/xtask/src/code_health/ratchet.rs`:
 - string literals starting with `minecraft:`;
 - `==`/`!=` with a `.path()` call on either side;
 - `panic!`;
+- `allow`/`expect` attributes suppressing `dead_code`, `unused`, or `warnings`
+  (including inside `cfg_attr`; conditions are not evaluated). The only existing
+  exception is `StoredProgress::vertical` in `villager/lumber.rs`, retained for
+  old saved records; adding a suppression elsewhere fails even if it is removed;
 - `.push(..)` on `merge_block_writes`;
 - production items plus non-item statements per hot file (`tick/entity_phase.rs`,
   `settlements/construction.rs`, `tick.rs`, `entities.rs` under
   `crates/mc-core/src`): item statements count once, inline modules belong to
   their file, external module declarations to the parent;
-- `.project` and `.pending_order` field expressions outside
+- `.projects` and `.orders` field expressions outside
   `settlements/construction*.rs` and its children: a syntactic proxy for
   `SettlementRecord`, so unrelated same-named fields count too.
 
@@ -433,11 +439,18 @@ paths are not covered). Passing one metric never compensates for failing the
 other. Code-health also runs owner-boundary tripwires (lower-crate ownership,
 block-placement semantics, boundary-leak scans, harness catalogue ownership, API
 manifests); each failure names the rule that moved.
+The protocol/domain type ownership check parses exact struct/enum identifiers
+in `mc-protocol/src/packets/play.rs` and its inline production modules, regardless
+of visibility or formatting. It does not cover external module files or expanded macros.
 
 Macro bodies that parse as comma-separated expressions (`format!`, `matches!`,
 `assert!`) are visited like code; other bodies are read token by token only for
 vanilla ids, panics and merge-block-write pushes. Hot-file counts and
 construction field expressions do not expand opaque macros.
+Dead-code suppression counts are not a dead-code or duplicate-implementation
+analysis: public unused APIs, macro expansions and command-line lint overrides
+are outside their scope. Legitimate conditional or externally used code can
+require a documented ceiling change.
 
 Current values and the reason for every change are the comments on the
 constants; the report prints them. A value below its ceiling prints

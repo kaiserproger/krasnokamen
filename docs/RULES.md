@@ -47,7 +47,7 @@ Design choices are in [DECISIONS.md](../DECISIONS.md), mistakes already made in
 
 ## Code
 
-- Each fact has one owner and each problem is fixed where it starts: no duplicate paths, shims, aliases or legacy branches; migrate the callers and delete the old ([DECISIONS P6](../DECISIONS.md#product)).
+- Each fact has one owner: before code changes identify that owner and callers, reuse its mechanism or explain the semantic difference. No duplicate paths, shims, aliases or legacy branches: migrate callers and delete the old path in the same change. The closeout names the owner, reused or removed paths, and the observable failure each new test catches; green tests or structural checks alone do not prove absence of duplication or architectural drift ([DECISIONS P6](../DECISIONS.md#product)). (2026-12-07)
 - Never mask a cause with a fallback, retry, default or guard; no sleeps or polling in place of a real signal, in code, tests, harness or agent work: launch a job once and consume its completion once.
 - Nothing speculative or dead: no unused abstractions, flags, stubs, placeholders or fake success.
 - Vanilla facts come from local jars, data, probes or minecraft.wiki, never from memory ([DECISIONS C1–C3](../DECISIONS.md#content-and-protocol)).

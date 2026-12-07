@@ -953,7 +953,8 @@ class GraphicalControlBackfillTests(unittest.TestCase):
             'tree': {'head': self.fix, 'sha256': self.promotion['control_tree_sha256']}}))
         receipt = self.base / 'result.json'
         receipt.write_text(json.dumps({
-            'status': 'failed', 'tree': {'head': self.fix, 'sha256': self.promotion['control_tree_sha256']},
+            'status': 'failed', 'profile': 'scene-shot',
+            'tree': {'head': self.fix, 'sha256': self.promotion['control_tree_sha256']},
             'server_binary': {'sha256': server_sha},
             'client_binary': {'path': str(binary), 'sha256': digest,
                               'manifest_path': str(self.base / 'manifest.json'), 'head': client_head,

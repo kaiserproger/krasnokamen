@@ -1,10 +1,10 @@
 //! Structural facts about `mc-core` production code, read with `syn`.
 //!
 //! The walk follows `mod` declarations (`#[path]` included) from `lib.rs`, so
-//! only compiled files count. Test code is skipped: items under `#[cfg(test)]`
-//! or `#[cfg(all(test, ..))]`, `#[test]` functions, and module files named
-//! `*_tests.rs` or `tests.rs`. Comments never reach `syn`, and attributes (doc
-//! comments included) are not visited.
+//! only reachable files count. Test code is skipped only when an item or file
+//! is gated by `#[cfg(test)]`, `#[cfg(all(test, ..))]`, or `#[test]`; a file
+//! name alone does not make production code test-only. Attributes are inspected
+//! only for dead-code lint suppressions; comments do not reach `syn`.
 //!
 //! `syn` does not look inside macro invocations. A macro body that parses as
 //! comma-separated expressions (`format!`, `matches!`, `assert!`, ...) is
@@ -39,15 +39,18 @@ pub(super) enum Counter {
     MergeBlockWritePush,
     /// `.projects`/`.orders` outside the construction owner and its children.
     ConstructionFieldAccess,
+    /// An attribute suppressing the compiler's dead-code warning.
+    DeadCodeSuppression,
 }
 
 impl Counter {
-    pub(super) const ALL: [Counter; 5] = [
+    pub(super) const ALL: [Counter; 6] = [
         Counter::VanillaIdLiteral,
         Counter::PathEquality,
         Counter::Panic,
         Counter::MergeBlockWritePush,
         Counter::ConstructionFieldAccess,
+        Counter::DeadCodeSuppression,
     ];
 }
 
@@ -107,10 +110,12 @@ pub(super) fn collect(src: &Path) -> Result<CoreFacts, String> {
     for item in &file.items {
         match item {
             Item::Mod(module) if !is_test_only(&module.attrs) => {
-                // A missing file is reported by the walk below.
+                // A missing or unparsable file is reported by the walk below.
                 let test_file = module.content.is_none()
-                    && module_file(&lib, src, false, module)
-                        .is_ok_and(|(path, _)| is_test_file(&path));
+                    && module_file(&lib, src, false, module).is_ok_and(|(path, _)| {
+                        is_test_file(&path)
+                            && parse(&path).is_ok_and(|(file, _)| is_test_only(&file.attrs))
+                    });
                 if !test_file {
                     modules.insert(module.ident.to_string(), 0);
                 }
@@ -156,6 +161,9 @@ pub(super) fn collect(src: &Path) -> Result<CoreFacts, String> {
         test_lines: Vec::new(),
         errors: &mut errors,
         domain_refs: super::domain_boundary::Index::default(),
+        legacy_struct: false,
+        legacy_suppression_seen: false,
+        block_depth: 0,
         field: None,
     };
     collector.walk_file(&file, lines, &lib, src.to_path_buf());
@@ -187,7 +195,7 @@ fn is_test_file(path: &Path) -> bool {
 }
 
 /// `#[cfg(test)]`, `#[cfg(all(.., test, ..))]` or `#[test]`.
-fn is_test_only(attrs: &[Attribute]) -> bool {
+pub(super) fn is_test_only(attrs: &[Attribute]) -> bool {
     attrs.iter().any(|attr| {
         let path = attr.path();
         path.segments
@@ -204,6 +212,24 @@ fn requires_test(meta: &Meta) -> bool {
             .parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)
             .is_ok_and(|items| items.iter().any(requires_test)),
         _ => false,
+    }
+}
+
+/// Count lint suppressions, including conditional ones, without evaluating cfg.
+fn dead_code_suppressions(meta: &Meta) -> usize {
+    match meta {
+        Meta::List(list) if list.path.is_ident("allow") || list.path.is_ident("expect") => list
+            .parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)
+            .map(|items| {
+                items.iter().filter(|item| matches!(item, Meta::Path(path)
+                    if path.is_ident("dead_code") || path.is_ident("unused") || path.is_ident("warnings"))).count()
+            })
+            .unwrap_or(0),
+        Meta::List(list) if list.path.is_ident("cfg_attr") => list
+            .parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)
+            .map(|items| items.iter().skip(1).map(dead_code_suppressions).sum())
+            .unwrap_or(0),
+        _ => 0,
     }
 }
 
@@ -325,6 +351,9 @@ struct Collector<'a> {
     errors: &'a mut Vec<String>,
     domain_refs: super::domain_boundary::Index,
     field: Option<String>,
+    legacy_struct: bool,
+    legacy_suppression_seen: bool,
+    block_depth: usize,
 }
 
 impl Collector<'_> {
@@ -345,6 +374,9 @@ impl Collector<'_> {
                     .and_then(|name| name.to_str())
                     .is_some_and(|name| name.starts_with("construction") && name.ends_with(".rs"))
         });
+        for attr in &file.attrs {
+            self.visit_attribute(attr);
+        }
         for item in &file.items {
             self.visit_item(item);
         }
@@ -601,7 +633,21 @@ fn is_panic_path(path: &syn::Path) -> bool {
 }
 
 impl<'ast> Visit<'ast> for Collector<'_> {
-    fn visit_attribute(&mut self, _: &'ast Attribute) {}
+    fn visit_attribute(&mut self, attr: &'ast Attribute) {
+        let mut count = dead_code_suppressions(&attr.meta);
+        let legacy_field = self.legacy_struct && self.field.as_deref() == Some("vertical");
+        let directly_allows_dead_code = matches!(&attr.meta, Meta::List(list)
+            if list.path.is_ident("allow")
+                && list.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)
+                    .is_ok_and(|items| items.iter().any(|item|
+                        matches!(item, Meta::Path(path) if path.is_ident("dead_code")))));
+        if legacy_field && directly_allows_dead_code && !self.legacy_suppression_seen {
+            // Old saved records include this field; deny_unknown_fields must still accept it.
+            self.legacy_suppression_seen = true;
+            count -= 1;
+        }
+        self.facts[self.current].counts[Counter::DeadCodeSuppression as usize] += count;
+    }
 
     fn visit_visibility(&mut self, _: &'ast Visibility) {}
 
@@ -648,6 +694,22 @@ impl<'ast> Visit<'ast> for Collector<'_> {
         }
         self.file_nodes += 1;
         visit::visit_foreign_item(self, item);
+    }
+
+    fn visit_item_struct(&mut self, item: &'ast syn::ItemStruct) {
+        let previous = self.legacy_struct;
+        self.legacy_struct = item.ident == "StoredProgress"
+            && self.file.ends_with("crates/mc-core/src/villager/lumber.rs")
+            && self.scope == ["villager", "lumber"]
+            && self.block_depth == 0;
+        visit::visit_item_struct(self, item);
+        self.legacy_struct = previous;
+    }
+
+    fn visit_block(&mut self, block: &'ast syn::Block) {
+        self.block_depth += 1;
+        visit::visit_block(self, block);
+        self.block_depth -= 1;
     }
 
     fn visit_field(&mut self, field: &'ast Field) {
@@ -711,10 +773,13 @@ impl<'ast> Visit<'ast> for Collector<'_> {
             match self.resolver.modules.get(&name) {
                 Some(&index) => self.current = index,
                 None => {
-                    self.skip(module.span()); // A `*_tests.rs` file.
+                    self.skip(module.span()); // A file gated by `#![cfg(test)]`.
                     return;
                 }
             }
+        }
+        for attr in &module.attrs {
+            self.visit_attribute(attr);
         }
         let in_construction = self.in_construction;
         self.in_construction |=
@@ -734,7 +799,6 @@ impl<'ast> Visit<'ast> for Collector<'_> {
                 self.scope.pop();
             }
             None => match module_file(&self.file, &self.child_dir, self.inline_depth > 0, module) {
-                Ok((path, _)) if is_test_file(&path) => self.skip(module.span()),
                 Ok((path, child_dir)) => match parse(&path) {
                     Ok((file, lines)) => {
                         if !is_test_only(&file.attrs) {
@@ -764,6 +828,9 @@ impl<'ast> Visit<'ast> for Collector<'_> {
     }
 
     fn visit_item_use(&mut self, item: &'ast ItemUse) {
+        for attr in &item.attrs {
+            self.visit_attribute(attr);
+        }
         if item.leading_colon.is_none() {
             self.use_tree(&item.tree, &mut Vec::new());
         }

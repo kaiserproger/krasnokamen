@@ -174,7 +174,7 @@ fn uses_a() {
         &[
             (
                 "lib.rs",
-                "mod a;\nmod b;\n#[cfg(test)]\nmod a_tests;\nmod helpers_tests;\n",
+                "mod a;\nmod b;\n#[cfg(test)]\nmod a_tests;\n#[cfg(test)]\nmod helpers_tests;\n",
             ),
             ("a.rs", a),
             ("b.rs", b),
@@ -197,6 +197,40 @@ fn uses_a() {
 }
 
 #[test]
+fn production_module_cannot_hide_behind_a_test_filename() {
+    let fixture = Fixture::new(
+        "production-test-filename",
+        &[
+            (
+                "lib.rs",
+                "#[path = \"legacy_tests.rs\"] pub mod legacy;\n#[cfg(test)] mod safe_tests;",
+            ),
+            (
+                "legacy_tests.rs",
+                "#![allow(dead_code)]\npub fn obsolete() {}",
+            ),
+            ("safe_tests.rs", "#![allow(dead_code)]\nfn helper() {}"),
+        ],
+    );
+    let facts = fixture.facts();
+    assert_eq!(facts.total(Counter::DeadCodeSuppression), 1);
+    let ceilings = Ceilings {
+        dead_code_suppressions: 0,
+        hot_files: &[],
+        split_crates: &[],
+        ..super::CEILINGS
+    };
+    let mut findings = Vec::new();
+    check(&fixture.0, &ceilings, &mut findings);
+    assert!(
+        findings.iter().any(|f| f
+            .message
+            .contains("dead-code lint suppressions: 1 is above its ceiling 0")),
+        "{findings:?}"
+    );
+}
+
+#[test]
 fn comments_and_attributes_are_not_counted() {
     let a = "\
 // let x = \"minecraft:line_comment\";
@@ -209,6 +243,130 @@ pub fn f() -> &'static str {
 ";
     let fixture = Fixture::new("comments", &[("lib.rs", "mod a;\n"), ("a.rs", a)]);
     assert_eq!(fixture.facts().total(Counter::VanillaIdLiteral), 1);
+}
+
+#[test]
+fn dead_code_suppressions_are_ratcheted_in_production_and_split_crates() {
+    let fixture = Fixture::new(
+        "dead-code-suppressions",
+        &[
+            (
+                "lib.rs",
+                "#![allow(dead_code)]\nmod a;\n#[cfg(test)] mod tests;\n",
+            ),
+            ("tests.rs", "#![allow(dead_code)]\nfn helper() {}"),
+            (
+                "a.rs",
+                r#"
+                #[allow(dead_code, unused_variables)] fn a() {}
+                #[cfg_attr(feature = "x", allow(unused))] fn b() {}
+                #[expect(warnings)] fn c() {}
+                #[allow(unused_variables)] fn d() {}
+                #[cfg(test)] #[allow(dead_code)] fn test_only() {}
+                struct S { #[allow(dead_code)] field: u8 }
+            "#,
+            ),
+        ],
+    );
+    let split = fixture.0.join("crates/mc-split/src");
+    fs::create_dir_all(&split).unwrap();
+    fs::write(split.join("lib.rs"), "#![allow(dead_code)]\n").unwrap();
+    let ceilings = Ceilings {
+        dead_code_suppressions: 6,
+        hot_files: &[],
+        split_crates: &["mc-split"],
+        ..super::CEILINGS
+    };
+    let mut findings = Vec::new();
+    check(&fixture.0, &ceilings, &mut findings);
+    assert!(findings.is_empty(), "{findings:?}");
+
+    // Two new suppressions inside one cfg_attr must both count.
+    fs::write(
+        split.join("lib.rs"),
+        "#![allow(dead_code)]\n#[cfg_attr(not(test), allow(dead_code, unused))] fn hidden() {}\n",
+    )
+    .unwrap();
+    check(&fixture.0, &ceilings, &mut findings);
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert!(
+        findings[0]
+            .message
+            .contains("dead-code lint suppressions: 8 is above its ceiling 6"),
+        "{findings:?}"
+    );
+}
+
+#[test]
+fn legacy_field_exception_cannot_be_traded_for_a_new_suppression() {
+    let fixture = Fixture::new(
+        "legacy-suppression",
+        &[
+            ("lib.rs", "mod villager;"),
+            ("villager.rs", "mod lumber;"),
+            (
+                "villager/lumber.rs",
+                "struct StoredProgress { #[allow(dead_code)] vertical: u32 }",
+            ),
+        ],
+    );
+    let ceilings = Ceilings {
+        dead_code_suppressions: 0,
+        hot_files: &[],
+        split_crates: &[],
+        ..super::CEILINGS
+    };
+    let mut findings = Vec::new();
+    check(&fixture.0, &ceilings, &mut findings);
+    assert!(findings.is_empty(), "{findings:?}");
+
+    // Moving the suppression away from the legacy field must fail at the same total.
+    fs::write(
+        fixture.0.join("crates/mc-core/src/villager/lumber.rs"),
+        "struct StoredProgress { vertical: u32 }\n#[allow(dead_code)] fn new_unused() {}",
+    )
+    .unwrap();
+    check(&fixture.0, &ceilings, &mut findings);
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert!(
+        findings[0]
+            .message
+            .contains("dead-code lint suppressions: 1 is above its ceiling 0")
+    );
+
+    // The legacy field may not hide a second, wider suppression either.
+    fs::write(
+        fixture.0.join("crates/mc-core/src/villager/lumber.rs"),
+        "struct StoredProgress { #[allow(dead_code, unused)] vertical: u32 }",
+    )
+    .unwrap();
+    findings.clear();
+    check(&fixture.0, &ceilings, &mut findings);
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert!(
+        findings[0]
+            .message
+            .contains("dead-code lint suppressions: 1 is above its ceiling 0")
+    );
+
+    for shadow in [
+        "mod abandoned { struct StoredProgress { #[allow(dead_code)] vertical: u32 } }",
+        "fn abandoned() { struct StoredProgress { #[allow(dead_code)] vertical: u32 } }",
+    ] {
+        fs::write(
+            fixture.0.join("crates/mc-core/src/villager/lumber.rs"),
+            shadow,
+        )
+        .unwrap();
+        findings.clear();
+        check(&fixture.0, &ceilings, &mut findings);
+        assert_eq!(findings.len(), 1, "{shadow}: {findings:?}");
+        assert!(
+            findings[0]
+                .message
+                .contains("dead-code lint suppressions: 1 is above its ceiling 0")
+        );
+    }
 }
 
 #[test]
@@ -299,6 +457,7 @@ fn a_ratchet_above_its_ceiling_fails() {
         panics: 1,
         merge_block_write_pushes: 0,
         construction_field_accesses: 0,
+        dead_code_suppressions: 0,
         hot_files: &[],
         split_crates: &[],
     };
@@ -369,6 +528,7 @@ fn split_crate_code_keeps_counting_toward_the_ceilings() {
         panics: 0,
         merge_block_write_pushes: 0,
         construction_field_accesses: 0,
+        dead_code_suppressions: 0,
         hot_files: &[],
         split_crates: &["mc-split"],
     };
@@ -412,7 +572,7 @@ fn hot_file_counts_ignore_layout_and_test_code() {
     let fixture = Fixture::new(
         "hot-file-filter",
         &[
-            ("lib.rs", "mod a; mod b; mod ignored_tests;"),
+            ("lib.rs", "mod a; mod b; #[cfg(test)] mod ignored_tests;"),
             (
                 "a.rs",
                 r#"

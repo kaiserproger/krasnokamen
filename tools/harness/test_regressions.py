@@ -1515,14 +1515,15 @@ class FixturePanicTests(unittest.TestCase):
             ledger._panic_class(root, ('crates/mc-core/src/ui_text.rs', 2),
                                 'assertion `left != right` failed'), 'unknown')
 
-    def test_a_cargo_red_without_a_panic_line_needs_the_row_to_name_it(self):
-        # N3a: a `-> Result<()>` test fails through `?` with no panic line; that is not an assertion.
-        entry = {'state': ledger.RED, 'detail': 'FAIL'}
-        refused = ledger._classify_control('B', {'cargo:mc-core:x::t': entry}, {}, Path('/nonexistent'))
-        self.assertEqual(refused['cargo:mc-core:x::t']['state'], ledger.UNPROVEN_PANIC)
-        named = {'proving_assertions': {'cargo:mc-core:x::t': 'crates/mc-core/src/x_tests.rs:1'}}
-        self.assertEqual(ledger._classify_control('B', {'cargo:mc-core:x::t': entry}, named,
-                                                  Path('/nonexistent'))['cargo:mc-core:x::t']['state'], ledger.RED)
+    def test_a_cargo_red_without_a_panic_location_is_never_proving(self):
+        ref = 'cargo:mc-core:x::t'
+        for assertion in (None, {}):
+            for named in ({}, {ref: 'crates/mc-core/src/x_tests.rs:1'}, {ref: 'invented'}):
+                with self.subTest(assertion=assertion, named=named):
+                    entry = {'state': ledger.RED, 'detail': 'FAIL', 'assertion': assertion}
+                    result = ledger._classify_control('B', {ref: entry},
+                                                      {'proving_assertions': named}, Path('/nonexistent'))
+                    self.assertEqual(result[ref]['state'], ledger.UNPROVEN_PANIC)
 
     def test_an_assert_macro_is_a_red_even_in_a_shared_helper(self):
         root = self.tree()
@@ -1571,6 +1572,9 @@ class FixturePanicTests(unittest.TestCase):
         self.assertEqual(unproven['state'], ledger.UNPROVEN_PANIC)
         named = {'proving_assertions': {'r': f'{location[0]}:{location[1]}'}}
         self.assertEqual(ledger._classify_control('B', {'r': entry}, named, root)['r']['state'], ledger.RED)
+        mismatch = {'proving_assertions': {'r': f'{location[0]}:999'}}
+        self.assertEqual(ledger._classify_control('B', {'r': entry}, mismatch, root)['r']['state'],
+                         ledger.UNPROVEN_PANIC)
 
     def test_a_fixture_panic_entry_refuses_at_the_promote_boundary(self):
         root = self.tree()
@@ -1578,6 +1582,9 @@ class FixturePanicTests(unittest.TestCase):
                  'assertion': {'file': 'crates/mc-core/src/tick_tests.rs', 'line': 2, 'error': 'panic',
                                'class': 'fixture'}}
         self.assertEqual(ledger._classify_control('B', {'r': entry}, {}, root)['r']['state'],
+                         ledger.FIXTURE_FAILURE)
+        named = {'proving_assertions': {'r': 'crates/mc-core/src/tick_tests.rs:2'}}
+        self.assertEqual(ledger._classify_control('B', {'r': entry}, named, root)['r']['state'],
                          ledger.FIXTURE_FAILURE)
 
     def test_an_assert_with_a_custom_message_is_an_assertion(self):
@@ -1613,10 +1620,10 @@ class TestOnlyEvidenceTests(unittest.TestCase):
         text = ('        FAIL [   0.123s] mc-edge host_telemetry_tests::bad\n'
                 "thread 'host_telemetry_tests::bad' panicked at crates/mc-edge/src/host_telemetry_tests.rs:120:5:\n"
                 'assertion `left == right` failed\n')
-        # Keyed by (crate, name): a bare name collides across modules (ReviewD123Harness1 9a).
+        # Preserve the full module path: a leaf name collides within a crate.
         self.assertEqual(ledger._panic_locations(text),
-                         {('mc-edge', 'bad'): ('crates/mc-edge/src/host_telemetry_tests.rs', 120,
-                                               'assertion `left == right` failed')})
+                         {('mc-edge', 'host_telemetry_tests::bad'): ('crates/mc-edge/src/host_telemetry_tests.rs', 120,
+                                                                    'assertion `left == right` failed')})
         two_modules = ('        FAIL [   0.123s] mc-edge tests::shared\n'
                        "thread 'tests::shared' panicked at crates/mc-edge/src/tests.rs:10:1:\n"
                        'assertion failed\n'
@@ -1624,8 +1631,115 @@ class TestOnlyEvidenceTests(unittest.TestCase):
                        "thread 'other::shared' panicked at crates/mc-core/src/other.rs:20:1:\n"
                        'assertion failed\n')
         self.assertEqual(ledger._panic_locations(two_modules), {
-            ('mc-edge', 'shared'): ('crates/mc-edge/src/tests.rs', 10, 'assertion failed'),
-            ('mc-core', 'shared'): ('crates/mc-core/src/other.rs', 20, 'assertion failed')})
+            ('mc-edge', 'tests::shared'): ('crates/mc-edge/src/tests.rs', 10, 'assertion failed'),
+            ('mc-core', 'other::shared'): ('crates/mc-core/src/other.rs', 20, 'assertion failed')})
+
+    def test_cargo_panics_preserve_identical_leaf_names_and_repeated_lines(self):
+        same_leaf = (
+            '        FAIL [   0.123s] mc-core first::shared\n'
+            "thread 'first::shared' panicked at crates/mc-core/src/tick_tests.rs:2:9:\n"
+            'registry loads\n'
+            '        FAIL [   0.123s] mc-core second::shared\n'
+            "thread 'second::shared' panicked at crates/mc-core/src/tick_tests.rs:8:9:\n"
+            'assertion failed\n')
+        locations = ledger._panic_locations(same_leaf)
+        self.assertEqual(locations[('mc-core', 'first::shared')][1:], (2, 'registry loads'))
+        self.assertEqual(locations[('mc-core', 'second::shared')][1:], (8, 'assertion failed'))
+
+        repeated_line = (
+            '        FAIL [   0.123s] mc-core tests::shared\n'
+            "thread 'tests::shared' panicked at crates/mc-core/src/tick_tests.rs:8:9:\n"
+            'assertion failed\n'
+            '        FAIL [   0.123s] mc-edge tests::shared\n'
+            "thread 'tests::shared' panicked at crates/mc-core/src/tick_tests.rs:8:9:\n"
+            'registry loads\n')
+        locations = ledger._panic_locations(repeated_line)
+        self.assertEqual(locations[('mc-core', 'tests::shared')][2], 'assertion failed')
+        self.assertEqual(locations[('mc-edge', 'tests::shared')][2], 'registry loads')
+
+    def test_cargo_control_keeps_fixture_and_assertion_failures_separate(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        source = root / 'crates/mc-core/src/tick_tests.rs'
+        source.parent.mkdir(parents=True)
+        source.write_text('fn registry() {\n    load().expect("registry loads");\n}\n\n'
+                          '#[test]\nfn tick() {\n    registry();\n    assert_eq!(1, 1);\n}\n')
+        names = ('first::shared', 'second::shared')
+        listing = {'rust-suites': {'lib': {'package-name': 'mc-core', 'testcases': {
+            name: {'filter-match': {'status': 'matches'}} for name in names}}}}
+        output = (
+            '        FAIL [   0.123s] mc-core first::shared\n'
+            "thread 'first::shared' panicked at crates/mc-core/src/tick_tests.rs:2:9:\n"
+            'registry loads\n'
+            '        FAIL [   0.123s] mc-core second::shared\n'
+            "thread 'second::shared' panicked at crates/mc-core/src/tick_tests.rs:8:9:\n"
+            'assertion failed\n')
+        with patch.object(ledger, '_exec', side_effect=[(True, json.dumps(listing)), (False, output)]):
+            results = ledger._run_cargo(None, {('mc-core', name) for name in names}, root)
+        self.assertEqual(results[('mc-core', 'first::shared')][2]['class'], 'fixture')
+        self.assertEqual(results[('mc-core', 'second::shared')][2]['class'], 'assertion')
+        entries = {f'cargo:mc-core:{name}': {'state': results[('mc-core', name)][0],
+                   'assertion': results[('mc-core', name)][2]} for name in names}
+        classified = ledger._classify_control('B', entries, {}, root)
+        self.assertEqual(classified['cargo:mc-core:first::shared']['state'], ledger.FIXTURE_FAILURE)
+        self.assertEqual(classified['cargo:mc-core:second::shared']['state'], ledger.RED)
+
+    def test_cargo_rejects_identical_test_names_in_multiple_targets(self):
+        shared, unique = ('mc-core', 'tests::shared'), ('mc-core', 'tests::unique')
+        match = {'filter-match': {'status': 'matches'}}
+        for statuses in (('PASS', 'FAIL'), ('FAIL', 'PASS')):
+            with self.subTest(statuses=statuses):
+                listing = {'rust-suites': {
+                    'lib': {'package-name': 'mc-core', 'testcases': {'tests::shared': match, 'tests::unique': match}},
+                    'bin': {'package-name': 'mc-core', 'testcases': {'tests::shared': match}},
+                }}
+                commands = []
+                def execute(_ctx, argv, _name, _tree, _env):
+                    commands.append(argv)
+                    if 'list' in argv:
+                        return True, json.dumps(listing)
+                    text = '        PASS [   0.010s] mc-core tests::unique\n'
+                    if 'test(=tests::shared)' in ' '.join(argv):
+                        text += ''.join(f'        {status} [   0.010s] mc-core tests::shared\n'
+                                        for status in statuses)
+                    return False, text
+                with patch.object(ledger, '_exec', side_effect=execute):
+                    results = ledger._run_cargo(None, {shared, unique}, Path('.'))
+                self.assertEqual(results[shared][0], ledger.UNRUNNABLE)
+                self.assertIn('multiple targets', results[shared][1])
+                self.assertEqual(results[unique][0], ledger.GREEN)
+                self.assertNotIn('test(=tests::shared)', ' '.join(commands[-1]))
+
+    def test_cargo_ambiguity_checks_only_runnable_targets(self):
+        ref = ('mc-core', 'tests::shared')
+        listing = {'rust-suites': {
+            'lib': {'package-name': 'mc-core', 'testcases': {
+                'tests::shared': {'filter-match': {'status': 'matches'}}}},
+            'bin': {'package-name': 'mc-core', 'testcases': {
+                'tests::shared': {'filter-match': {'status': 'matches'}, 'ignored': True}}},
+        }}
+        with patch.object(ledger, '_exec', side_effect=[
+                (True, json.dumps(listing)), (True, '        PASS [   0.010s] mc-core tests::shared\n')]):
+            self.assertEqual(ledger._run_cargo(None, {ref}, Path('.'))[ref][0], ledger.GREEN)
+
+    def test_only_ambiguous_cargo_refs_do_not_run(self):
+        ref = ('mc-core', 'tests::shared')
+        suite = {'package-name': 'mc-core', 'testcases': {
+            'tests::shared': {'filter-match': {'status': 'matches'}}}}
+        listing = {'rust-suites': {'lib': suite, 'bin': suite}}
+        with patch.object(ledger, '_exec', return_value=(True, json.dumps(listing))) as execute:
+            self.assertEqual(ledger._run_cargo(None, {ref}, Path('.'))[ref][0], ledger.UNRUNNABLE)
+        self.assertEqual(execute.call_count, 1)
+
+    def test_multiple_distinct_panics_for_one_test_have_no_proving_location(self):
+        output = (
+            '        FAIL [   0.123s] mc-core tests::shared\n'
+            "thread 'tests::shared' panicked at crates/mc-core/src/tick_tests.rs:2:9:\n"
+            'registry loads\n'
+            "thread 'worker' panicked at crates/mc-core/src/tick_tests.rs:8:9:\n"
+            'assertion failed\n')
+        self.assertNotIn(('mc-core', 'tests::shared'), ledger._panic_locations(output))
 
     def test_changed_lines_exclude_context_and_operators_span_calls(self):
         # ReviewD123Harness3 N8: only lines the reversal actually changed count (11 here), while an
@@ -1646,9 +1760,9 @@ class TestOnlyEvidenceTests(unittest.TestCase):
                 "thread 'tests::setup' panicked at crates/mc-edge/src/tests.rs:44:9:\n"
                 'called `Option::unwrap()` on a `None` value\n')
         locations = ledger._panic_locations(text)
-        self.assertEqual(list(locations), [('mc-edge', 'setup')])
-        self.assertEqual(ledger._panic_class(Path('/nonexistent'), locations[('mc-edge', 'setup')][:2],
-                                             locations[('mc-edge', 'setup')][2]), 'fixture')
+        self.assertEqual(list(locations), [('mc-edge', 'tests::setup')])
+        self.assertEqual(ledger._panic_class(Path('/nonexistent'), locations[('mc-edge', 'tests::setup')][:2],
+                                             locations[('mc-edge', 'tests::setup')][2]), 'fixture')
 
     def test_a_python_assertion_ignores_a_mentions_elsewhere(self):
         # Only the failing block's own exception counts (ReviewD123Harness1 9c).

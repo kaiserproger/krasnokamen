@@ -11,7 +11,7 @@ a registered ref runs and what its receipt must show).
 from __future__ import annotations
 
 import argparse
-from collections import defaultdict
+from collections import Counter, defaultdict
 import contextlib
 import functools
 import datetime
@@ -323,31 +323,28 @@ def _panic_locations(text):
 
     A negative control is red only at an assertion: `panicked at <path>:<line>` is where the panic
     happened, and the message plus that source line is what later decides whether it was an
-    assertion or a fixture. The key pairs the panic with the result line it follows (its binary's
-    crate and the test name), so two modules with a test of the same name do not overwrite each
-    other."""
+    assertion or a fixture. Key by the full nextest test name within the package;
+    different modules may have tests with the same final component."""
     locations = {}
     current = None
-    for line in text.splitlines():
+    ambiguous = set()
+    lines = text.splitlines()
+    for index, line in enumerate(lines):
         result = _RESULT_LINE.match(line)
         if result:
-            current = (result.group(2).split('::', 1)[0], result.group(3))
+            current = ((result.group(2).split('::', 1)[0], result.group(3))
+                       if result.group(1) == 'FAIL' else None)
             continue
         match = _PANIC_LINE.search(line)
-        if match is None:
+        if match is None or current is None or current in ambiguous:
             continue
-        rest = text[text.find(line) + len(line):].splitlines()
-        message = rest[1].strip() if len(rest) > 1 else ''
-        thread = re.search(r"thread '([^']+)' panicked", line)
-        if thread and '::' in thread.group(1):
-            name = thread.group(1).rsplit('::', 1)[-1]
-            crate = thread.group(1).split('::', 1)[0] if current is None else current[0]
-        elif current is not None:
-            name, crate = current[1], current[0]
-            name = name.rsplit('::', 1)[-1]
+        message = lines[index + 1].strip() if index + 1 < len(lines) else ''
+        location = (match.group(1), int(match.group(2)), message)
+        if current in locations and locations[current] != location:
+            del locations[current]
+            ambiguous.add(current)
         else:
-            continue
-        locations[(crate, name)] = (match.group(1), int(match.group(2)), message)
+            locations[current] = location
     return locations
 
 
@@ -463,11 +460,18 @@ def _run_cargo(ctx, tests, tree):
     except ValueError:
         reason = 'nextest list produced no listing (build error?); see log' if not ok else 'nextest list produced no listing'
         return {test: (UNRUNNABLE, reason, None) for test in tests}
-    found = {(suite['package-name'], name) for suite in listing['rust-suites'].values()
-             for name, result in suite.get('testcases', {}).items()
-             if result.get('filter-match', {}).get('status') == 'matches' and not result.get('ignored', False)}
-    results = {test: (UNRUNNABLE, 'unknown or ignored test', None) for test in tests - found}
-    runnable = tests & found
+    counts = Counter((suite['package-name'], name) for suite in listing['rust-suites'].values()
+                     for name, result in suite.get('testcases', {}).items()
+                     if result.get('filter-match', {}).get('status') == 'matches' and not result.get('ignored', False))
+    results = {}
+    runnable = set()
+    for test in tests:
+        if counts[test] == 0:
+            results[test] = (UNRUNNABLE, 'unknown or ignored test', None)
+        elif counts[test] > 1:
+            results[test] = (UNRUNNABLE, 'ambiguous test name matches multiple targets', None)
+        else:
+            runnable.add(test)
     if not runnable:
         return results
     expression = ' | '.join(f'(package({crate}) & test(={name}))' for crate, name in sorted(runnable))
@@ -487,7 +491,7 @@ def _run_cargo(ctx, tests, tree):
         elif status in ('PASS', 'LEAK PASS'):
             results[test] = (GREEN, '', None)
         elif status == 'FAIL':
-            location = panics.get((test[0], test[1].rsplit('::', 1)[-1]))
+            location = panics.get(test)
             assertion = None
             if location:
                 assertion = {'file': location[0], 'line': location[1], 'error': 'panic',
@@ -1619,11 +1623,10 @@ def _classify_control(ident, control, row, tree):
             continue
         location = f"{assertion.get('file')}:{assertion.get('line')}"
         if not assertion:
-            # A cargo FAIL with no panic line is how a `-> Result<()>` test shows a setup error through
-            # `?`; it is not an assertion unless the row names it (ReviewD123Harness3 N3a).
-            if ref.startswith('cargo:') and not named.get(ref):
+            # Naming a location cannot prove that an unlocated Cargo failure reached it.
+            if ref.startswith('cargo:'):
                 out[ref] = {**entry, 'state': UNPROVEN_PANIC,
-                            'detail': entry.get('detail', '') + ' | cargo FAIL without a panic location; name the ref in proving_assertions'}
+                            'detail': entry.get('detail', '') + ' | cargo FAIL without an observed panic location'}
             else:
                 out[ref] = entry
         elif assertion.get('class') == 'fixture':
