@@ -18,6 +18,24 @@
       "cmd": "time set noon"
     },
     {
+      "cmd": "gamemode spectator @s"
+    },
+    {
+      "tp": [
+        12.5,
+        160,
+        30,
+        0,
+        16
+      ]
+    },
+    {
+      "cmd": "forceload add 3 0 22 60"
+    },
+    {
+      "wait_ticks": 30
+    },
+    {
       "cmd": "fill 3 144 0 22 156 60 minecraft:air"
     },
     {
@@ -91,6 +109,16 @@
     },
     {
       "shot": "stairs-start"
+    },
+    {
+      "assert_observation": {
+        "name": "starts_on_the_stair_approach",
+        "path": [
+          "player",
+          "y"
+        ],
+        "equals": 152
+      }
     },
     {
       "assert_observation": {
