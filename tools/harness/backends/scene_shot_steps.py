@@ -127,7 +127,7 @@ def validate_steps(steps: list[dict[str, Any]], client: str) -> None:
                              for key in ("contains", "excludes"))
                      and bool(value["contains"]))
         elif kind == "assert_observation":
-            valid = (client == "native" and isinstance(value, dict)
+            valid = (isinstance(value, dict)
                      and set(value) == {"name", "path", "equals"}
                      and isinstance(value["name"], str)
                      and re.fullmatch(r"[A-Za-z0-9_-]+", value["name"])
@@ -165,7 +165,7 @@ def validate_steps(steps: list[dict[str, Any]], client: str) -> None:
                      and re.fullmatch(r"[A-Za-z0-9_-]+", value["name"])
                      and type(value["eof"]) is bool)
         elif kind == "wait_chat":
-            valid = client == "native" and isinstance(value, str) and bool(value)
+            valid = isinstance(value, str) and bool(value)
         elif kind == "wait_loader_block":
             valid = client == "native" and isinstance(value, str) and bool(re.fullmatch(r"[a-z0-9_.-]+:[a-z0-9_./-]+", value))
         elif kind == "wait_screen":
