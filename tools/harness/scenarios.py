@@ -808,7 +808,7 @@ SCENARIOS: dict[str, Scenario] = {
         sources=("tools/harness/backends/native_v2.py", "tools/harness/backends/native_equine_seat.py",
                  "tools/harness/backends/client_probes.py"),
         fixture="one tame adult donkey, a headless rider and a separate windowed observer",
-        proves="the physical saddle slot retains the saddle and the same rider's received bounds change on dismount",
+        proves="the saddle slot retains its saddle; received bounds check rider attachment and submitted skin geometry changes pose on dismount",
         limits="one standing tame donkey; no saddle rig, zombie-horse admission, movement, or reload parity",
     ),
     "native-v2-mob-metadata-spot": _entry(

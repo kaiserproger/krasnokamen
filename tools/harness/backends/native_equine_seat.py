@@ -17,7 +17,7 @@ MENU = "net.minecraft.world.inventory.HorseInventoryMenu"
 
 
 def _rider_pose_checks(mount, mounted, released):
-    """Use received bounds, not packet position, to compare the same rider's poses."""
+    """Check attachment from received bounds and pose from the submitted skin layer."""
     mb = mount["bounding_box"]
     seated = mounted["bounding_box"]
     standing = released["bounding_box"]
@@ -29,7 +29,7 @@ def _rider_pose_checks(mount, mounted, released):
             and mb["min_y"] < seated["min_y"] < mb["max_y"]
         ),
         "rider_pose_changes_after_dismount": (
-            seated["max_y"] - seated["min_y"] < standing["max_y"] - standing["min_y"]
+            mounted["submitted_body_height"] + 0.05 < released["submitted_body_height"]
         ),
         "released_bounds_at_received_body": abs(standing["min_y"] - released["y"]) < 0.02,
     }
@@ -64,9 +64,17 @@ def run(observer: ProbeSteps, origin: tuple[int, int, int]) -> None:
 
         def capture(name):
             frame = native_client.capture(observer.client, observer.artifact_dir.parent, name)
-            drawn = frame["entity_extraction"]["entities"]
+            drawing = frame["entity_extraction"]
+            drawn = drawing["entities"]
             observer.check(f"{name}_both_bodies_submitted", ids <= {row["entity_id"] for row in drawn})
-            return frame
+            texture = next(row["texture_layer"] for row in drawn if row["entity_id"] == rider_id)
+            observer.check(f"{name}_rider_texture_is_unique",
+                           sum(row["texture_layer"] == texture for row in drawn) == 1)
+            body = [row for row in drawing["entity_layer_geometry"] if row["layer"] == texture]
+            observer.check(f"{name}_rider_body_geometry_submitted", bool(body))
+            height = max(row["max"][1] for row in body) - min(row["min"][1] for row in body)
+            observer.report.setdefault("submitted_rider_body_heights", {})[name] = height
+            return height
 
         observer.wait(lambda _: set(actors()) == ids, "observer_received_donkey_and_rider")
         capture("donkey-bare")
@@ -92,13 +100,14 @@ def run(observer: ProbeSteps, origin: tuple[int, int, int]) -> None:
                       "observer_received_matching_donkey_passenger")
         mounted = actors()
         observer.check("mounted_rider_uuid_matches", mounted[rider_id]["entity_uuid"] == rider_uuid)
-        capture("donkey-mounted")
+        mounted[rider_id]["submitted_body_height"] = capture("donkey-mounted")
         rider.call("minecraft_press_inputs", {"keys": ["sneak"], "ticks": 1})
         observer.wait(lambda _: (rows := actors()).keys() >= ids
-                      and rows[identity["entity_id"]]["passenger_ids"] == [],
+                      and rows[identity["entity_id"]]["passenger_ids"] == []
+                      and rows[rider_id]["crouching"] is False,
                       "observer_received_donkey_dismount")
         released = actors()
-        capture("donkey-dismounted")
+        released[rider_id]["submitted_body_height"] = capture("donkey-dismounted")
         rider.call("minecraft_approach_entity", {"entity_id": identity["entity_id"],
                                                   "timeout_seconds": rider.remaining()})
         _aim(rider, {**released[identity["entity_id"]], **identity})
@@ -115,6 +124,6 @@ def run(observer: ProbeSteps, origin: tuple[int, int, int]) -> None:
         for name, result in _rider_pose_checks(mounted[identity["entity_id"]], mounted[rider_id], released[rider_id]).items():
             observer.check(name, result)
         observer.report["limits"] = [
-            "One tame donkey; menu slot proves saddle custody and received bounds prove only this rider's pose. "
-            "Captures do not isolate saddle bones or prove vanilla geometry, and no movement or reload is covered."
+            "One tame donkey; the menu slot proves saddle custody and received bounds prove attachment. "
+            "The captured rider skin layer proves this pose change, not vanilla geometry, movement or reload."
         ]
