@@ -1,0 +1,177 @@
+{
+  "seed": 81,
+  "java_plain": true,
+  "client_settings": {
+    "render_distance": 4
+  },
+  "steps": [
+    {
+      "cmd": "difficulty peaceful"
+    },
+    {
+      "cmd": "gamerule minecraft:natural_health_regeneration false"
+    },
+    {
+      "cmd": "gamerule minecraft:spawn_mobs false"
+    },
+    {
+      "cmd": "time set noon"
+    },
+    {
+      "cmd": "fill 3 144 0 22 156 60 minecraft:air"
+    },
+    {
+      "cmd": "fill 3 143 0 22 143 60 minecraft:stone"
+    },
+    {
+      "cmd": "fill 5 144 2 7 151 4 minecraft:stone"
+    },
+    {
+      "cmd": "fill 5 144 5 7 150 5 minecraft:stone"
+    },
+    {
+      "cmd": "fill 5 144 6 7 149 6 minecraft:stone"
+    },
+    {
+      "cmd": "fill 5 144 7 7 148 7 minecraft:stone"
+    },
+    {
+      "cmd": "fill 5 144 8 7 147 8 minecraft:stone"
+    },
+    {
+      "cmd": "fill 5 144 9 7 146 9 minecraft:stone"
+    },
+    {
+      "cmd": "fill 5 144 10 7 145 10 minecraft:stone"
+    },
+    {
+      "cmd": "fill 5 144 11 7 144 11 minecraft:stone"
+    },
+    {
+      "cmd": "fill 5 151 5 7 151 5 minecraft:oak_stairs[facing=north,half=bottom,shape=straight,waterlogged=false]"
+    },
+    {
+      "cmd": "fill 5 150 6 7 150 6 minecraft:oak_stairs[facing=north,half=bottom,shape=straight,waterlogged=false]"
+    },
+    {
+      "cmd": "fill 5 149 7 7 149 7 minecraft:oak_stairs[facing=north,half=bottom,shape=straight,waterlogged=false]"
+    },
+    {
+      "cmd": "fill 5 148 8 7 148 8 minecraft:oak_stairs[facing=north,half=bottom,shape=straight,waterlogged=false]"
+    },
+    {
+      "cmd": "fill 5 147 9 7 147 9 minecraft:oak_stairs[facing=north,half=bottom,shape=straight,waterlogged=false]"
+    },
+    {
+      "cmd": "fill 5 146 10 7 146 10 minecraft:oak_stairs[facing=north,half=bottom,shape=straight,waterlogged=false]"
+    },
+    {
+      "cmd": "fill 5 145 11 7 145 11 minecraft:oak_stairs[facing=north,half=bottom,shape=straight,waterlogged=false]"
+    },
+    {
+      "cmd": "fill 5 144 12 7 144 12 minecraft:oak_stairs[facing=north,half=bottom,shape=straight,waterlogged=false]"
+    },
+    {
+      "cmd": "fill 18 144 2 20 149 4 minecraft:stone"
+    },
+    {
+      "cmd": "gamemode survival @s"
+    },
+    {
+      "tp": [
+        6.5,
+        152,
+        3,
+        0,
+        16
+      ]
+    },
+    {
+      "wait_ticks": 12
+    },
+    {
+      "shot": "stairs-start"
+    },
+    {
+      "assert_observation": {
+        "name": "starts_with_full_health",
+        "path": [
+          "player",
+          "health"
+        ],
+        "equals": 20
+      }
+    },
+    {
+      "key": {
+        "keys": [
+          "forward",
+          "sprint"
+        ],
+        "ticks": 135
+      }
+    },
+    {
+      "wait_ticks": 22
+    },
+    {
+      "cmd": "execute if entity @s[x=5,y=144,z=26,dx=2,dy=0,dz=34] run tellraw @s {\"text\":\"descent_end_reached\"}"
+    },
+    {
+      "wait_chat": "descent_end_reached"
+    },
+    {
+      "shot": "stairs-end"
+    },
+    {
+      "assert_observation": {
+        "name": "stairs_preserved_health",
+        "path": [
+          "player",
+          "health"
+        ],
+        "equals": 20
+      }
+    },
+    {
+      "tp": [
+        19.5,
+        150,
+        3,
+        0,
+        16
+      ]
+    },
+    {
+      "wait_ticks": 12
+    },
+    {
+      "key": {
+        "keys": [
+          "forward",
+          "sprint"
+        ],
+        "ticks": 55
+      }
+    },
+    {
+      "wait_ticks": 22
+    },
+    {
+      "cmd": "execute if entity @s[x=18,y=144,z=13,dx=2,dy=0,dz=24] run tellraw @s {\"text\":\"six_block_drop_reached\"}"
+    },
+    {
+      "wait_chat": "six_block_drop_reached"
+    },
+    {
+      "assert_observation": {
+        "name": "six_block_drop_still_damages",
+        "path": [
+          "player",
+          "health"
+        ],
+        "equals": 17
+      }
+    }
+  ]
+}

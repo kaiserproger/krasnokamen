@@ -979,6 +979,16 @@ SCENARIOS: dict[str, Scenario] = {
         proves="the client receives public console chat but no internal marker before it",
         limits="one connected client; does not prove command success generally",
     ),
+    "java-stair-descent": _entry(
+        id="java-stair-descent",
+        summary="Real Java stair sprint preserves health while a six-block fall still hurts",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="java-stair-descent", requires=("xvfb",),
+        sources=("tools/harness/backends/scene_shot.py", "tools/harness/java_stair_descent_scene.json"),
+        fixture="one survival Java client, an eight-step oak descent and a separate six-block stone drop",
+        proves="the server witnesses both arrivals; client health stays at 20 on the stairs and reaches 17 on the drop",
+        limits="one straight stair shape and one Java client; mixed-client terrace comparison is separate",
+    ),
     "native-unloaded-eye": _entry(
         id="native-unloaded-eye",
         summary="A far teleport with not-yet-loaded eye terrain keeps the native session alive",

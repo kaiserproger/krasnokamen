@@ -58,6 +58,7 @@ from .scene_shot_steps import validate_steps
 NAMED_FIXTURES = {
     "java-matrix-system-chat": "java_matrix_system_chat_scene.json",
     "java-matrix-console-fence": "java_matrix_console_fence_scene.json",
+    "java-stair-descent": "java_stair_descent_scene.json",
     "native-263-entity-rigs": "entity_263_rigs_scene.json",
     "native-crowd-stream": "crowd_stream_scene.json",
     "native-shelf-clock": "shelf_clock_scene.json",
