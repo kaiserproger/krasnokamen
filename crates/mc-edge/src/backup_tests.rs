@@ -313,6 +313,33 @@ fn restore_refuses_a_backup_opened_by_a_native_writer() {
     assert!(!target.exists());
 }
 
+#[cfg(windows)]
+#[test]
+fn windows_offline_backup_reads_database_through_the_lease_handle() {
+    let root = tempfile::tempdir().unwrap();
+    let world = root.path().join("world");
+    seed_world(&world);
+    let database = world.join(NATIVE_DATABASE);
+    let expected = std::fs::read(&database).unwrap();
+    {
+        let _lease = ExclusiveLease::acquire(&database).unwrap();
+        let error = File::open(&database)
+            .unwrap()
+            .read_exact(&mut [0])
+            .unwrap_err();
+        assert_eq!(error.raw_os_error(), Some(33), "{error}");
+    }
+
+    let backup = root.path().join("backup");
+    let result = run_backup(&world, &backup);
+    assert!(
+        result.is_ok(),
+        "backup must read the leased database: {result:#?}"
+    );
+    assert_eq!(std::fs::read(backup.join(NATIVE_DATABASE)).unwrap(), expected);
+}
+
+#[cfg(unix)]
 #[test]
 fn offline_backup_restore_copies_database_under_real_file_leases() {
     let root = tempfile::tempdir().unwrap();

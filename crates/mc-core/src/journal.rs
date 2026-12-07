@@ -863,17 +863,9 @@ impl JournalWriter {
                 "journal append {tick_lo} does not follow {hi}"
             )));
         }
-        // Test hook (unit tests only): fail EVERY append for the armed
-        // world dir while armed — per-dir so parallel tests never poison
-        // each other's journals (process-global hook, same pattern as
-        // FAIL_CHECKPOINT_AFTER_REGIONS).
+        // A test may fail this world's appends without touching any other writer.
         #[cfg(test)]
-        if crate::core::FAIL_JOURNAL_APPEND
-            .lock()
-            .ok()
-            .and_then(|armed| armed.clone())
-            .is_some_and(|dir| *dir == self.dir.parent().unwrap_or(&self.dir).to_path_buf())
-        {
+        if crate::core::FailJournalAppend::is_armed(self.dir.parent().unwrap_or(&self.dir)) {
             return Err(CoreError::Storage(
                 "injected journal append failure".to_owned(),
             ));

@@ -4834,18 +4834,11 @@ fn death_no_dupe_after_reopen(checkpoint_every_ticks: u64) {
 fn journal_append_failure_poisons_and_blocks_checkpoint() {
     use crate::boundary::PlayerInput;
     use crate::config::CoreConfig;
-    use crate::core::{Core, FAIL_JOURNAL_APPEND};
+    use crate::core::{Core, FailJournalAppend};
     use crate::native_checkpoint::tests::fixture_store;
     use mc_domain::ConnectionId;
-    // Unique dir per test invocation (parallel libtest runs share the pid;
-    // the poison hook is process-global, so never leave it armed).
-    let dir = std::env::temp_dir().join(format!(
-        "mc-core-poison-{}-{:?}",
-        std::process::id(),
-        std::thread::current().id()
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
-    let mut config = CoreConfig::new(dir.clone(), 11);
+    let directory = tempfile::tempdir().expect("private world directory");
+    let mut config = CoreConfig::new(directory.path().to_path_buf(), 11);
     config.checkpoint_every_ticks = 5;
     let core = Core::open(config.clone()).expect("open");
     // Retain the runtime's writer handle through the halt and read committed
@@ -4873,7 +4866,7 @@ fn journal_append_failure_poisons_and_blocks_checkpoint() {
         }
     }
     assert!(baseline.is_some(), "healthy baseline checkpoint");
-    *FAIL_JOURNAL_APPEND.lock().expect("hook") = Some(dir.clone());
+    let fault = FailJournalAppend::arm(directory.path());
     // After the poisoned append the tick loop halts and drops the only
     // broadcast Sender, so subscribers see `Closed` (ticks already queued
     // before the journal noticed may still arrive first). Every connection
@@ -4914,11 +4907,9 @@ fn journal_append_failure_poisons_and_blocks_checkpoint() {
             .tick,
     );
     assert_eq!(after, baseline, "poisoned journal advances no manifest");
-    // Disarm: per-dir hook, release our dir (parallel tests unaffected).
-    *FAIL_JOURNAL_APPEND.lock().expect("hook") = None;
+    drop(fault);
     core.shutdown();
     drop(store);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Chat travels the reliable outbox: delivered even when the broadcast

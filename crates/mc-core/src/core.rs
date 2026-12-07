@@ -232,15 +232,35 @@ static FAIL_CHECKPOINT_AFTER_NATIVE_COMMIT: std::sync::Mutex<Option<std::path::P
 pub(crate) static FAIL_CHECKPOINT_MARKER: std::sync::Mutex<Vec<std::path::PathBuf>> =
     std::sync::Mutex::new(Vec::new());
 
-/// Test hook: when armed with a world dir, every [`JournalWriter::append`]
-/// for THAT dir fails with a storage error (simulates a torn/failed WAL
-/// batch). The journal thread returns (receiver dropped); the tick loop's
-/// next Append send fails and it halts (Disconnect all, no more publishes,
-/// no checkpoints, no retry worker). Unit tests only (per-dir so parallel
-/// tests never poison each other's journals).
 #[cfg(test)]
-pub static FAIL_JOURNAL_APPEND: std::sync::Mutex<Option<std::path::PathBuf>> =
-    std::sync::Mutex::new(None);
+static FAIL_JOURNAL_APPEND: parking_lot::Mutex<Vec<Arc<std::path::Path>>> =
+    parking_lot::const_mutex(Vec::new());
+
+/// Fail every append in this world until the guard is dropped.
+#[cfg(test)]
+pub(crate) struct FailJournalAppend(Arc<std::path::Path>);
+
+#[cfg(test)]
+impl FailJournalAppend {
+    pub(crate) fn arm(world: &std::path::Path) -> Self {
+        let world: Arc<std::path::Path> = world.into();
+        FAIL_JOURNAL_APPEND.lock().push(Arc::clone(&world));
+        Self(world)
+    }
+
+    pub(crate) fn is_armed(world: &std::path::Path) -> bool {
+        FAIL_JOURNAL_APPEND.lock().iter().any(|entry| &**entry == world)
+    }
+}
+
+#[cfg(test)]
+impl Drop for FailJournalAppend {
+    fn drop(&mut self) {
+        FAIL_JOURNAL_APPEND
+            .lock()
+            .retain(|entry| !Arc::ptr_eq(entry, &self.0));
+    }
+}
 
 /// Test hook: armed with a world dir and a `skip` count, [`JournalWriter::flush`]
 /// for THAT dir lets `skip` flushes through and then fails every one with a

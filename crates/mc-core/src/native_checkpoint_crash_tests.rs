@@ -772,7 +772,7 @@ fn append_failure_halts_tick_without_waiting_for_native_commit() {
     entered_rx
         .recv_timeout(std::time::Duration::from_secs(10))
         .expect("the journal must hand its checkpoint to the native writer");
-    *FAIL_JOURNAL_APPEND.lock().unwrap() = Some(config.world_dir.clone());
+    let fault = FailJournalAppend::arm(&config.world_dir);
     live.tx.send(append_work(live.tick + 1)).unwrap();
     let next_tick = live.tick + 2;
     let LiveJournal {
@@ -781,29 +781,23 @@ fn append_failure_halts_tick_without_waiting_for_native_commit() {
         tx,
         ..
     } = live;
-    // The journal drops its receiver the moment the append fails, but its
-    // scoped thread still joins the held commit: the event to wait on is the
-    // receiver's disappearance, which `send` reports. A bounded helper thread
-    // makes that wait interruptible without polling intervals.
-    let started = std::time::Instant::now();
-    let deadline = started + std::time::Duration::from_secs(10);
+    // At most a queue's worth of sends can fit without the journal reading
+    // again. The extra send either sees the receiver close or waits in the real
+    // transport until it does; if all are accepted, the journal kept draining.
     let (exited_tx, exited_rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        while std::time::Instant::now() < deadline {
-            if tx.send(append_work(next_tick)).is_err() {
-                let _ = exited_tx.send(());
-                return;
-            }
-        }
+        let disconnected = (0..=JOURNAL_WORK_QUEUE)
+            .any(|offset| tx.send(append_work(next_tick + offset as u64)).is_err());
+        let _ = exited_tx.send(disconnected);
     });
     // Generous bound, no latency assertion: the commit cannot finish while it
     // is held, so any disconnect observed here happened without waiting for it.
     // Timing the test thread itself would only add a scheduler SLO back.
     let halted = exited_rx.recv_timeout(std::time::Duration::from_secs(30));
-    *FAIL_JOURNAL_APPEND.lock().unwrap() = None;
+    drop(fault);
     assert!(
-        halted.is_ok(),
-        "the tick's send kept blocking while the native commit was held"
+        matches!(halted, Ok(true)),
+        "the tick's send did not report disconnection while the native commit was held: {halted:?}"
     );
     // The commit was gated before the failure and still completes on release.
     hold.release();
@@ -818,6 +812,31 @@ fn append_failure_halts_tick_without_waiting_for_native_commit() {
     // journal thread runs on after it: join it so a late panic cannot hide
     // behind the tempdir teardown.
     journal.join().expect("journal thread must exit cleanly");
+}
+
+#[test]
+fn append_faults_are_independent_across_worlds() {
+    let root = tempfile::tempdir().unwrap();
+    let [first, second] = ["first", "second"].map(|world| root.path().join(world));
+    let mut first_writer = JournalWriter::open(&first, 1, crate::journal::WalIdentity::fixture())
+        .expect("open first WAL");
+    let mut second_writer = JournalWriter::open(&second, 1, crate::journal::WalIdentity::fixture())
+        .expect("open second WAL");
+    let first_fault = FailJournalAppend::arm(&first);
+    let second_fault = FailJournalAppend::arm(&second);
+
+    assert!(
+        first_writer.append(1, 1, &[]).is_err(),
+        "arming the second world cleared the first world's fault"
+    );
+    drop(first_fault);
+    assert!(
+        second_writer.append(1, 1, &[]).is_err(),
+        "releasing the first world cleared the second world's fault"
+    );
+    first_writer.append(1, 1, &[]).expect("first WAL disarmed");
+    drop(second_fault);
+    second_writer.append(1, 1, &[]).expect("second WAL disarmed");
 }
 
 /// A panicking native writer must fail closed: the job reports failure and the

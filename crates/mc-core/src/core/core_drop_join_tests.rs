@@ -70,59 +70,73 @@ fn subscribe(core: &Core) -> (mpsc::Receiver<Event>, mpsc::Sender<Event>) {
 fn wait_for<T>(
     core: &Core,
     events: &mpsc::Receiver<Event>,
+    connection: ConnectionId,
     what: &str,
-    mut found: impl FnMut(&TickObservation) -> Option<T>,
+    mut found: impl FnMut(&TickObservation, bool) -> Option<T>,
 ) -> T {
     let deadline = Instant::now() + Duration::from_secs(90);
     // Counted so a stall names whether the tick owner kept publishing at all;
     // `halt_reason() == None` alone cannot tell a quiet owner from a lost change.
     let mut observed = 0u64;
     let mut last_tick = None;
-    // Chat the fixture drained while waiting: a refused command names itself
-    // here (`tick/auth.rs` answers a fenced input with one line), so a stall
-    // report can separate a lost block change from a refused command.
-    let mut chats: Vec<String> = Vec::new();
+    let mut joined = false;
+    let mut chats = std::collections::VecDeque::new();
+    let mut disconnect = None;
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
-        assert!(
-            !left.is_zero(),
-            "timed out waiting for {what} after {observed} ticks (last tick {last_tick:?}): the \
-             tick owner's halt reason is {:?}",
-            core.halt_reason()
-        );
-        match events.recv_timeout(left) {
+        let event = if left.is_zero() {
+            Err(RecvTimeoutError::Timeout)
+        } else {
+            events.recv_timeout(left)
+        };
+        // Consume the reliable side of the same publication, as the edge
+        // does. A terminal disconnect can be queued without a broadcast;
+        // take it as evidence even when no further TickOutput arrived.
+        let through = match &event {
+            Ok(Event::Tick(output)) => output.snapshot.tick,
+            _ => u64::MAX,
+        };
+        for (recipient, batch) in core.try_drain_outbox_through(through) {
+            if recipient != connection {
+                continue;
+            }
+            for change in batch {
+                use crate::boundary::PlayerChange;
+                match change {
+                    PlayerChange::Joined { .. } => joined = true,
+                    PlayerChange::Chat { message } => {
+                        if chats.len() == 4 {
+                            chats.pop_front();
+                        }
+                        chats.push_back(message);
+                    }
+                    PlayerChange::Disconnect { reason } => disconnect = Some(reason),
+                    _ => {}
+                }
+            }
+        }
+        match event {
             Ok(Event::Tick(output)) => {
                 observed += 1;
                 last_tick = Some(output.snapshot.tick);
-                // This child has no edge pump. The join tick queues a reliable
-                // `PlayerJoined` batch, and the tick owner halts fail-closed once a
-                // queued batch goes unconsumed for OUTBOX_STALL_LIMIT. Drain exactly
-                // as the edge does (`core_stop_tests.rs` does the same for its player),
-                // so the fixture measures the drop/lease join and not a pump that does
-                // not exist here. No assertion or threshold changes.
-                for (_, batch) in core.try_drain_outbox() {
-                    for change in batch {
-                        if let crate::boundary::PlayerChange::Chat { message } = change {
-                            chats.push(message);
-                        }
-                    }
-                }
-                if let Some(value) = found(&output) {
+                assert!(
+                    disconnect.is_none(),
+                    "disconnected while waiting for {what}: {disconnect:?}"
+                );
+                if let Some(value) = found(&output, joined) {
                     return value;
                 }
             }
             Ok(Event::TickStreamClosed) => panic!(
                 "tick stream closed while waiting for {what} after {observed} ticks (last tick \
-                 {last_tick:?}), recent chat {}: the tick owner halted with {:?} (None means it \
-                 ended without a fail-closed reason)",
-                chat_tail(&chats),
+                 {last_tick:?}), recent chat {chats:?}, disconnect {disconnect:?}: the tick \
+                 owner halted with {:?} (None means it ended without a fail-closed reason)",
                 core.halt_reason()
             ),
             Ok(Event::DropReturned) => panic!("drop returned while waiting for {what}"),
             Err(RecvTimeoutError::Timeout) => panic!(
                 "timed out waiting for {what} after {observed} ticks (last tick {last_tick:?}), \
-                 recent chat {}: the tick owner's halt reason is {:?}",
-                chat_tail(&chats),
+                 recent chat {chats:?}, disconnect {disconnect:?}: the tick owner's halt reason is {:?}",
                 core.halt_reason()
             ),
             Err(RecvTimeoutError::Disconnected) => {
@@ -130,12 +144,6 @@ fn wait_for<T>(
             }
         }
     }
-}
-
-/// The last four chat lines the fixture drained; a refused input answers here.
-fn chat_tail(chats: &[String]) -> String {
-    let start = chats.len().saturating_sub(4);
-    format!("{:?}", &chats[start..])
 }
 
 /// Join a permission-4 player and write a known air→stone block at the world
@@ -150,13 +158,14 @@ fn write_a_block(core: &Core, events: &mpsc::Receiver<Event>) -> (BlockPos, u32)
         name: "DropProbe".into(),
         permission_level: 4,
     }));
-    wait_for(core, events, "join", |output| {
-        output
-            .snapshot
-            .entities
-            .iter()
-            .any(|entity| entity.uuid == uuid)
-            .then_some(())
+    wait_for(core, events, connection, "join", |output, joined| {
+        (joined
+            && output
+                .snapshot
+                .entities
+                .iter()
+                .any(|entity| entity.uuid == uuid))
+        .then_some(())
     });
     let stone = core.registry().states.stone;
     let [x, y, z] = core.world_spawn();
@@ -169,7 +178,7 @@ fn write_a_block(core: &Core, events: &mpsc::Receiver<Event>) -> (BlockPos, u32)
         ),
         permission_level: 4,
     }));
-    wait_for(core, events, "the block write", |output| {
+    wait_for(core, events, connection, "the block write", |output, _| {
         output
             .changes
             .blocks
