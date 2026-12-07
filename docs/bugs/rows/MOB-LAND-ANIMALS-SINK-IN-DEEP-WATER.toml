@@ -3,7 +3,7 @@ id = "MOB-LAND-ANIMALS-SINK-IN-DEEP-WATER"
 title = "Chickens, cows and sheep stay on the bottom of deep water"
 area = "gameplay"
 severity = "major"
-status = "open"
+status = "fixed"
 repro = "client"
 regression = ["harness:fauna-float:fauna-float"]
 proving_assertions = { "harness:fauna-float:fauna-float" = "land_animals_rise_in_deep_and_diagonal_water" }
@@ -15,3 +15,4 @@ repro_check = [
   "Private depth pin dc9263af passed the deep/shallow/control pair (receipts/SpiderLeap/fauna-arena.e4j4DkIt, seal receipts/D83FloatDepth/depth-candidate.fQGt6jF6/VERIFIED-FLOAT-DEPTH.sha256). It still misses fluid intersecting the body from a diagonal bank whose centre cell stays dry.",
   "In three independent private basins with a source at the diagonal corner and a verified dry centre at both endpoints, stock 26.3 cows rose 0.1895–0.2295 blocks over four exact game ticks. The depth-only pre-image rose 0/3; body-volume pin 727c7ff0 rose 0.1462–0.2004 in 3/3. Both real clients received each cow's spawn. Evidence: receipts/D83FloatDepth/diagonal-bank.CAp7Zm6a/OBSERVED-DIAGONAL.sha256 (SHA-256 e27931855c0015c585b926816e547539dbe4a57564df090913298661506526cb). This is bank lift, not a claim of identical RNG, routing or every waterlogged shape. The production integration and canonical gate are not yet proved.",
 ]
+promotion = "docs/bugs/promotions/MOB-LAND-ANIMALS-SINK-IN-DEEP-WATER.json"

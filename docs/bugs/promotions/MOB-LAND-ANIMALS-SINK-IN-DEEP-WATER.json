@@ -1,0 +1,62 @@
+{
+  "id": "MOB-LAND-ANIMALS-SINK-IN-DEEP-WATER",
+  "verdict": "promoted",
+  "fix_commit": "patch:a48cfbac27f300c6ed8c53390caba0ad7122f1090ca64d398bc83e3a8273847d",
+  "fix_commit_full": "patch:a48cfbac27f300c6ed8c53390caba0ad7122f1090ca64d398bc83e3a8273847d",
+  "promoted_at": "2026-12-07T09:06:13+00:00",
+  "tree_head": "586f4083b44aadfb3b4387116b3dbe32601040f4",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "5bf1df6551c6cdbb71e3179980d11187e285bb802f1edcc86e1d4ff513489689",
+  "control_tree_head": "586f4083b44aadfb3b4387116b3dbe32601040f4",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "a48cfbac27f300c6ed8c53390caba0ad7122f1090ca64d398bc83e3a8273847d",
+  "reversed_files": [
+    "crates/mc-entity-motion/src/lib.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "harness:fauna-float:fauna-float": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario fauna-float --client java exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83FloatCanonicalPrep/.analysis/validation/20261207T090442-ledger-promote-zvnpvz8e/regressions-client-4.log",
+      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83FloatCanonicalPrep/.analysis/validation/20261207T090442-ledger-promote-zvnpvz8e/client-artifacts/20261207T090454-fauna-float-b4t19h9f/result.json",
+      "assertion": {
+        "name": "land_animals_rise_in_deep_and_diagonal_water"
+      }
+    }
+  },
+  "restored": {},
+  "client_receipt": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83FloatCanonicalPrep/20261207T085530-fauna-float-lhq5ltxg/result.json",
+    "tree_head": "586f4083b44aadfb3b4387116b3dbe32601040f4",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "1ed5ff1b29563302c48fd28105004bf77c30fa50a9fd57ef71989f2b2c0f5463",
+    "covers": [
+      "harness:fauna-float:fauna-float"
+    ],
+    "profile": "fauna-float"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-entity-motion"
+    ],
+    "tests": {
+      "baseline": 106,
+      "after": 106,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83FloatCanonicalPrep/.analysis/validation/20261207T090442-ledger-promote-zvnpvz8e"
+}
