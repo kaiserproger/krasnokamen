@@ -8,6 +8,15 @@ in [RULES.md](RULES.md).
 
 ## Controls and tests
 
+**An eating fixture filled an unloaded arena and continued without a floor.**
+The Java held-food gate received two `Position is not loaded` replies, then its
+actor fell from Y144 into water and died before all food cases ran. Two apples
+consumed there were only partial evidence. Admit the fixture chunk before
+building, read back both players' support and body clearance, and observe the
+actor grounded and dry in survival before exercising food input. Check: the
+receipt records the actual block states and starting player state; all four
+food cases still run, with no sleep, retry or healing.
+
 **A lane's "N tests passed" did not include the Rust lib tests, and the squash-land broke the build.**
 The native-health lane reported "31 unit tests passed" and asked Main to squash-land its tree; those were the Python harness tests, while the Rust lib tests did not compile — a new `tick_health` field on `TickChannels` was never added to the crash-test initializer (E0063), and it is `#[cfg(unix)]`-only so the bare initializer would also break Windows. Main's `cargo test -p mc-core --lib` caught it after the squash. A reported test count is not a compile proof for the whole tree: before landing a core change, build the Rust lib tests on the landing tree, and when a struct gains a field check every initializer plus its `cfg` gates (a Linux build cannot catch a Windows-only break).
 

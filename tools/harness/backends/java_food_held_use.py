@@ -18,7 +18,7 @@ SCENARIO = "java-food-held-use"
 REQUIRED_TOOLS = frozenset({
     "minecraft_observe", "minecraft_wait_for_state_change", "minecraft_send_chat",
     "minecraft_set_hotbar_slot", "minecraft_press_inputs", "minecraft_wait_ticks",
-    "minecraft_screenshot",
+    "minecraft_screenshot", "minecraft_wait_for_loaded_block", "minecraft_read_block",
 })
 
 
@@ -77,12 +77,35 @@ def run(client: Any, artifact: Path, timeout: float, port: int, data: Path) -> d
         with ProbeSteps(client, artifact / SCENARIO, timeout, SCENARIO) as steps:
             for command in ("difficulty normal", "gamerule minecraft:spawn_mobs false",
                             "gamerule minecraft:natural_health_regeneration false",
-                            "gamemode creative @s", "fill 2 143 2 15 143 15 minecraft:stone",
-                            "fill 2 144 2 15 150 15 minecraft:air",
-                            "teleport @s 8.5 144 8.5 -90 0", "gamemode survival @s"):
+                            "gamemode spectator @s", "teleport @s 8.5 144 8.5 -90 0"):
                 steps.fixture(command)
+            steps.call("minecraft_wait_for_loaded_block", {
+                "x": 8, "y": 143, "z": 8, "timeout_seconds": steps.remaining(),
+            })
+            for command in ("fill 2 143 2 15 143 15 minecraft:stone",
+                            "fill 2 144 2 15 150 15 minecraft:air"):
+                steps.fixture(command)
+            wanted = {(8, y, z): "minecraft:stone" if y == 143 else "minecraft:air"
+                      for z in (8, 10) for y in (143, 144, 145)}
+            geometry: list[dict[str, Any]] = []
+            steps.report["arena_geometry"] = geometry
+
+            def arena_ready(_state: dict[str, Any]) -> bool:
+                geometry[:] = [{"position": pos, "expected": block,
+                    "block": steps.call("minecraft_read_block", dict(zip(("x", "y", "z"), pos)))["block_id"]}
+                    for pos, block in wanted.items()]
+                return all(cell["block"] == cell["expected"] for cell in geometry)
+
+            steps.wait(arena_ready, "arena_support_and_clearance")
+            steps.fixture("gamemode survival @s")
             steps.call("minecraft_set_hotbar_slot", {"slot": 0})
-            actor = steps.observe()["player"]
+            actor = steps.wait(lambda state: state["player"]["game_mode"] == "survival"
+                and state["player"]["x"] == 8.5 and state["player"]["y"] == 144
+                and state["player"]["z"] == 8.5 and state["player"]["on_ground"]
+                and not state["player"]["in_water"] and not state["player"]["under_water"]
+                and state["player"]["health"] == 20, "food_actor_on_verified_platform")["player"]
+            steps.report["arena_actor"] = {key: actor[key] for key in
+                ("x", "y", "z", "game_mode", "on_ground", "in_water", "under_water", "health")}
             actor_id, actor_uuid = actor["entity_id"], actor["entity_uuid"]
             with ExitStack() as stack:
                 (artifact / "food-peer-wire").mkdir()
