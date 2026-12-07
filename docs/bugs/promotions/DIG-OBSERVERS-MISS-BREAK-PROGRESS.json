@@ -1,0 +1,99 @@
+{
+  "id": "DIG-OBSERVERS-MISS-BREAK-PROGRESS",
+  "verdict": "promoted",
+  "fix_commit": "patch:03f103647b04ab2b51ddf4483f3e5eb4ce6c949e243deb74f429e3a2c36429d8",
+  "fix_commit_full": "patch:03f103647b04ab2b51ddf4483f3e5eb4ce6c949e243deb74f429e3a2c36429d8",
+  "promoted_at": "2026-12-07T06:31:41+00:00",
+  "tree_head": "939ca283476ce9865de97bcd799710b8abad0547",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "079a670c398556cbeec0bc164f1bc391803af471f85ccfc765ffd4dd6827ab5c",
+  "control_tree_head": "939ca283476ce9865de97bcd799710b8abad0547",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "03f103647b04ab2b51ddf4483f3e5eb4ce6c949e243deb74f429e3a2c36429d8",
+  "reversed_files": [
+    "crates/mc-core/src/dimensions_travel.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:tick::mining_tests::canonical_punch_uses_the_equipped_animation_and_stack_patch": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:tick::mining_tests::observer_cracks_only_show_the_published_target": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/tick/mining_tests.rs",
+        "line": 320,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "cargo:mc-core:tick::mining_tests::observer_sees_cracks_stop_on_abort_and_finish_with_their_own_effects": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/tick/mining_tests.rs",
+        "line": 223,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "harness:scene-shot:native-mining-observer-clear": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-mining-observer-clear --client native --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83MiningCoreLanding/.analysis/validation/20261207T062817-ledger-promote-jrlwjbjy/regressions-client-6.log",
+      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83MiningCoreLanding/.analysis/validation/20261207T062817-ledger-promote-jrlwjbjy/client-artifacts/20261207T063048-native-mining-observer-clear-j9kfie_a/result.json",
+      "assertion": {
+        "name": "observer_received_crack_progress"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:tick::mining_tests::canonical_punch_uses_the_equipped_animation_and_stack_patch": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:tick::mining_tests::observer_cracks_only_show_the_published_target": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:tick::mining_tests::observer_sees_cracks_stop_on_abort_and_finish_with_their_own_effects": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83MiningCoreLanding/public-native-pair.10bYF3y5/restore/validation/20261207T061708-native-mining-observer-clear-70dnnfp1/result.json",
+    "tree_head": "939ca283476ce9865de97bcd799710b8abad0547",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "82bcc1b31eaeef289c89c6714b2810b981a08a806a825e9ab3cd56c119cbc402",
+    "covers": [
+      "harness:scene-shot:native-mining-observer-clear"
+    ],
+    "profile": "scene-shot"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11194,
+      "after": 11194,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83MiningCoreLanding/.analysis/validation/20261207T062817-ledger-promote-jrlwjbjy"
+}

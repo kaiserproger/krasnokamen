@@ -1,0 +1,20 @@
+diff --git a/crates/mc-core/src/dimensions_travel.rs b/crates/mc-core/src/dimensions_travel.rs
+index 3859ad91f..2e7d4493f 100644
+--- a/crates/mc-core/src/dimensions_travel.rs
++++ b/crates/mc-core/src/dimensions_travel.rs
+@@ -825,12 +831,15 @@ pub(crate) fn finish(
+         );
+     }
+     let refresh_done = phase_start.map(|start| start.elapsed()).unwrap_or_default();
++    // Project the final mining overlays after local inputs and world travel.
++    crate::tick::mining::publish_cracks(state);
+     for (connection, queue) in std::mem::take(&mut state.outbox) {
+         if !queue.is_empty() {
+             drains.push((connection, queue));
+         }
+     }
+     for world in state.other_dimensions.values_mut() {
++        crate::tick::mining::publish_cracks(world);
+         for (connection, queue) in std::mem::take(&mut world.outbox) {
+             if !queue.is_empty() {
+                 drains.push((connection, queue));

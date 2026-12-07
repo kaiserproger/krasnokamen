@@ -386,6 +386,14 @@ Start a failing gate from its receipt
 and classify it (fixture, environment, stale binary, product) before you change
 product code.
 
+**A missed crack clear tested two defects at once.** The in-range abort path
+checks that the server sends an explicit clear; the out-of-range path checks
+that the observer expires an overlay when it receives no clear. An observer
+outside delivery range can also miss the packet on stock. Keep the two controls
+separate: the server reversal must fail for missing progress with the observer
+in range; the expiry check must first show progress and then show that no clear
+arrived before the stale overlay disappeared.
+
 **A tick-phase trace missed a real chunk re-admission.** Same-dimension teleport
 can admit terrain while refreshing the destination snapshot, outside the usual
 dimension tick. A residency witness belongs at the resident map insert/remove
