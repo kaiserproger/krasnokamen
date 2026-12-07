@@ -220,6 +220,21 @@ class CancelledScopeTests(unittest.TestCase):
             self.fail('the cancelled cargo scope never ended')
         subprocess.run(['flock', '-w', '10', *probe], check=True, timeout=11)
 
+    def test_long_tmpdir_does_not_prevent_guardian_start(self):
+        root, runner, env = self.sandbox()
+        scratch = root / ('worktree-' * 16)
+        scratch.mkdir()
+        child = (
+            "from pathlib import Path; import tempfile; "
+            "Path(tempfile.gettempdir(), 'child-output').write_text('scoped')"
+        )
+        result = subprocess.run(
+            [str(runner), '-m', '1G', 'python3', '-c', child],
+            env={**env, 'TMPDIR': str(scratch)}, capture_output=True, text=True, timeout=35,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((scratch / 'child-output').read_text(), 'scoped')
+
 
 if __name__ == '__main__':
     unittest.main()
