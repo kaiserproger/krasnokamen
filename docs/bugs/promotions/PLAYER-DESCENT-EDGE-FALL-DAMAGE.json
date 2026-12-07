@@ -1,0 +1,90 @@
+{
+  "id": "PLAYER-DESCENT-EDGE-FALL-DAMAGE",
+  "verdict": "promoted",
+  "fix_commit": "47a442ec96958a6ddd20660f7899c6455a8b4e48",
+  "fix_commit_full": "47a442ec96958a6ddd20660f7899c6455a8b4e48",
+  "promoted_at": "2026-12-07T07:57:57+00:00",
+  "tree_head": "dc2737b015122d11cf2bec3598df0e3bce5d1cb5",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "69389c672b05787d20296979dae4c1bfb39905d05467feb315a428fb09c56d3e",
+  "control_tree_head": "dc2737b015122d11cf2bec3598df0e3bce5d1cb5",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": null,
+  "reversed_files": [
+    "crates/mc-core/src/tick/input/movement.rs"
+  ],
+  "kept_test_files": [
+    "crates/mc-core/src/tick/movement_tests.rs"
+  ],
+  "negative_control": {
+    "cargo:mc-core:tick_tests::movement_tests::edge_landing_splits_a_descent_only_when_the_sweep_touches_the_ledge": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/tick/movement_tests.rs",
+        "line": 423,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "cargo:mc-core:tick_tests::movement_tests::four_block_fall_landing_exactly_on_the_floor_still_damages": {
+      "state": "green",
+      "detail": ""
+    },
+    "harness:scene-shot:java-stair-descent": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario java-stair-descent --client java --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83DescentLedger/.analysis/validation/20261207T075257-ledger-promote-ket1u5eu/regressions-client-6.log",
+      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83DescentLedger/.analysis/validation/20261207T075257-ledger-promote-ket1u5eu/client-artifacts/20261207T075709-java-stair-descent-3t6alnm5/result.json",
+      "assertion": {
+        "name": "stairs_preserved_health"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:tick_tests::movement_tests::edge_landing_splits_a_descent_only_when_the_sweep_touches_the_ledge": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:tick_tests::movement_tests::four_block_fall_landing_exactly_on_the_floor_still_damages": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83DescentLedger/restore.IrkPoBSw/validation/20261207T073654-java-stair-descent-fl6ogkgi/result.json",
+    "tree_head": "dc2737b015122d11cf2bec3598df0e3bce5d1cb5",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "7c95b2782416fd5ae1a44745925ac79b6d0a23af8d1100babbe322d15c9102c4",
+    "covers": [
+      "harness:scene-shot:java-stair-descent"
+    ],
+    "profile": "scene-shot"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11188,
+      "after": 11190,
+      "lost": [],
+      "newly_ignored": [],
+      "added": [
+        "ci/mc-core::tick_tests::movement_tests::edge_landing_splits_a_descent_only_when_the_sweep_touches_the_ledge",
+        "mc-core::tick_tests::movement_tests::edge_landing_splits_a_descent_only_when_the_sweep_touches_the_ledge"
+      ]
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83DescentLedger/.analysis/validation/20261207T075257-ledger-promote-ket1u5eu"
+}

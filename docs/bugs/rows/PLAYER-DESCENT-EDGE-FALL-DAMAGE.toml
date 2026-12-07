@@ -3,7 +3,7 @@ id = "PLAYER-DESCENT-EDGE-FALL-DAMAGE"
 title = "Sprinting down oak stairs or jumping down short terraces can deal fall damage"
 area = "gameplay"
 severity = "major"
-status = "open"
+status = "fixed"
 repro = "client"
 failing_first = "reported"
 source = "Owner reported fall damage while sprinting down stairs and jumping down ordinary terrain. Isolated stock Java 26.3 vs deployed server dc9b7f12e1b3: Java lost 2 health sprinting down oak stairs and both Java and Horizon lost 1 health sprint-jumping down stone terraces; stock lost none. Both pins charged 3 health for the six-block drop. See receipts/D83StairDescent/pair.dazwEjrh/OBSERVED-DESCENT-PAIR.sha256. Proof owner: D83 descent lane."
@@ -16,3 +16,4 @@ repro_check = [
   "When a descending movement stops exactly at the ledge in the vertical sweep and then leaves it horizontally in the same packet, validate that actual contact. A grounded claim above the ledge must not clear the ongoing fall.",
   "The uninterrupted four-block Rust fall is a positive damage fence and must pass with and without the fix. The mixed Java and Horizon candidate (receipts/D83StairDescent/candidate.kPJ1XEdm/VERIFIED-DESCENT-CANDIDATE.sha256) preserved health on all six ordinary traversals while both actual six-block falls still cost three health.",
 ]
+promotion = "docs/bugs/promotions/PLAYER-DESCENT-EDGE-FALL-DAMAGE.json"
