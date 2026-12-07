@@ -1298,9 +1298,16 @@ def _ledger_freeze_export(steps: ProbeSteps, origin: tuple[int, int, int]) -> No
     run(steps, origin)
 
 
+def _donkey_saddle_seat(steps: ProbeSteps, origin: tuple[int, int, int]) -> None:
+    from .native_equine_seat import run
+
+    run(steps, origin)
+
+
 RUNNERS = {
     "native-v2-happy-ghast-harness": _happy_ghast,
     "native-v2-camel-saddle-attachment": _camel_saddle,
+    "native-v2-donkey-saddle-seat": _donkey_saddle_seat,
     "native-v2-mob-metadata-spot": _mob_metadata,
     "native-v2-input-menus": _player_input,
     "native-v2-input-camera": _player_input,

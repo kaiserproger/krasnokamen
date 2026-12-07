@@ -801,6 +801,16 @@ SCENARIOS: dict[str, Scenario] = {
         proves="saddle equip, observed passenger identity, presented saddle height, movement and dismount",
         limits="one standing adult camel and first passenger; no sitting, second seat or Java pixel parity",
     ),
+    "native-v2-donkey-saddle-seat": _entry(
+        id="native-v2-donkey-saddle-seat", summary="A donkey retains its saddle after its rider dismounts",
+        owner="core:harness", evidence="graphical", profile="entities",
+        scenario_id="native-v2-donkey-saddle-seat", requires=("xvfb",),
+        sources=("tools/harness/backends/native_v2.py", "tools/harness/backends/native_equine_seat.py",
+                 "tools/harness/backends/client_probes.py"),
+        fixture="one tame adult donkey, a headless rider and a separate windowed observer",
+        proves="the physical saddle slot retains the saddle and the same rider's received bounds change on dismount",
+        limits="one standing tame donkey; no saddle rig, zombie-horse admission, movement, or reload parity",
+    ),
     "native-v2-mob-metadata-spot": _entry(
         id="native-v2-mob-metadata-spot", summary="Frog, strider, camel and sniffer entity data decode in one native client",
         owner="core:harness", evidence="graphical", profile="entities", scenario_id="native-v2-mob-metadata-spot",
