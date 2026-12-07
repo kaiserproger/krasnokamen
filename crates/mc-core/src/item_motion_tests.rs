@@ -163,6 +163,7 @@ fn item_motion_block_drop_lands_near_its_block_and_keeps_custody() {
             connection: ConnectionId(1),
             position: at,
             action: DigAction::Finish,
+            face: 0,
             sequence: 1,
         }],
     );

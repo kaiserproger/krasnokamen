@@ -1353,6 +1353,7 @@ fn a_bed_broken_in_the_tick_its_player_lies_down_is_not_restored() {
                 connection: ConnectionId(1),
                 position: head,
                 action: mc_domain::DigAction::Finish,
+                face: 0,
                 sequence: 1,
             },
             PlayerInput::UseItemOn {
@@ -1409,6 +1410,7 @@ fn a_bed_broken_when_the_property_clears_is_not_restored() {
             connection: ConnectionId(1),
             position: head,
             action: mc_domain::DigAction::Finish,
+            face: 0,
             sequence: 1,
         }],
     );

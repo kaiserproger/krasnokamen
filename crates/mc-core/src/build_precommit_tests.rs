@@ -93,6 +93,7 @@ fn dig() -> PlayerInput {
         connection: CONNECTION,
         position: POS,
         action: DigAction::Finish,
+        face: 0,
         sequence: SEQUENCE,
     }
 }
@@ -2127,6 +2128,7 @@ async fn early_finish_keeps_hook_approval_until_delayed_native_completion() {
                 connection: CONNECTION,
                 position: POS,
                 action: DigAction::Start,
+                face: 0,
                 sequence: SEQUENCE - 1,
             }],
         );

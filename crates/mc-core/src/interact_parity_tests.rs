@@ -504,6 +504,7 @@ fn interact_parity_spawn_protection_with_operator() {
         connection: ConnectionId(1),
         position: POS,
         action: DigAction::Finish,
+        face: 0,
         sequence: 1,
     };
     assert!(crate::tick::client_build_refused(&state, actor, &dig));

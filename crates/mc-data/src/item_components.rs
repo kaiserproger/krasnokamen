@@ -273,6 +273,7 @@ pub struct ItemFacts {
     pub attack_speed_modifier: Option<f32>,
     /// Complete equipment modifiers, retaining vanilla ids and operations.
     pub attribute_modifiers: Vec<ItemAttributeModifier>,
+    pub attack_animation: Option<AttackAnimationFacts>,
     pub attack_range: Option<AttackRangeFacts>,
     /// `minecraft:piercing_weapon`: an attack with it is a jab along the
     /// attack range (the client's STAB action), not an entity attack.
@@ -293,6 +294,23 @@ pub struct ItemAttributeModifier {
     pub amount: f64,
     pub operation: String,
     pub slot: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct AttackAnimationFacts {
+    #[serde(rename = "type")]
+    pub kind: mc_domain::SwingKind,
+    pub duration: i32,
+}
+
+impl Default for AttackAnimationFacts {
+    fn default() -> Self {
+        Self {
+            kind: mc_domain::SwingKind::Whack,
+            duration: 6,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -437,6 +455,8 @@ struct RawComponents {
     weapon: Option<RawWeapon>,
     #[serde(rename = "minecraft:blocks_attacks")]
     blocks_attacks: Option<RawBlocksAttacks>,
+    #[serde(rename = "minecraft:attack_animation")]
+    attack_animation: Option<AttackAnimationFacts>,
     #[serde(rename = "minecraft:attack_range")]
     attack_range: Option<RawAttackRange>,
     #[serde(rename = "minecraft:piercing_weapon")]
@@ -461,6 +481,7 @@ impl RawItemComponents {
             mut equippable,
             weapon,
             blocks_attacks,
+            attack_animation,
             attack_range,
             piercing_weapon,
             minimum_attack_charge,
@@ -530,6 +551,7 @@ impl RawItemComponents {
             attack_damage_modifier,
             attack_speed_modifier,
             attribute_modifiers,
+            attack_animation,
             attack_range: attack_range.map(RawAttackRange::into_facts),
             piercing_weapon: piercing_weapon.map(RawPiercingWeapon::into_facts),
             minimum_attack_charge,
@@ -581,6 +603,7 @@ struct RawEmbeddedItemFacts {
     blocks_attacks_disable_cooldown_scale: Option<f32>,
     attack_damage_modifier: Option<f32>,
     attack_speed_modifier: Option<f32>,
+    attack_animation: Option<AttackAnimationFacts>,
     attack_range: Option<RawAttackRange>,
     piercing_weapon: Option<RawPiercingWeapon>,
     minimum_attack_charge: Option<f32>,
@@ -649,6 +672,7 @@ impl RawEmbeddedItemFacts {
             attack_damage_modifier: self.attack_damage_modifier,
             attack_speed_modifier: self.attack_speed_modifier,
             attribute_modifiers,
+            attack_animation: self.attack_animation,
             attack_range: self.attack_range.map(RawAttackRange::into_facts),
             piercing_weapon: self.piercing_weapon.map(RawPiercingWeapon::into_facts),
             minimum_attack_charge: self.minimum_attack_charge,

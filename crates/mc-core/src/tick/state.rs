@@ -70,6 +70,7 @@ impl TickState {
             plugin_interactions: HashMap::default(),
             outbox: HashMap::default(),
             outbox_cap,
+            mining_cracks: Default::default(),
             disconnects: Vec::new(),
             tick: 0,
             wall_clock: crate::advancements::system_unix_seconds,
@@ -320,6 +321,7 @@ impl TickState {
         let Some(entity) = self.connections.entity_of(connection) else {
             return;
         };
+        crate::tick::mining::cancel(self, entity, true);
         let Some(player) = self.players.get_mut(&entity) else {
             return;
         };

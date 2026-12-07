@@ -27,6 +27,31 @@ fn push_entity_sound(
     );
 }
 
+fn push_swing(
+    out: &mut Vec<PlannedPacket>,
+    conn: ConnectionId,
+    entity: EntityId,
+    hand: Hand,
+    animation: mc_domain::SwingKind,
+    duration: i32,
+) {
+    use mc_protocol::packets::play::SwingAnimationType;
+    push_best_effort(
+        out,
+        conn,
+        &ClientboundSwingAnimation {
+            entity_id: entity.0,
+            off_hand: hand == Hand::Off,
+            animation: match animation {
+                mc_domain::SwingKind::None => SwingAnimationType::None,
+                mc_domain::SwingKind::Whack => SwingAnimationType::Whack,
+                mc_domain::SwingKind::Stab => SwingAnimationType::Stab,
+            },
+            duration,
+        },
+    );
+}
+
 pub(super) fn push_entity_event(
     out: &mut Vec<PlannedPacket>,
     conn: ConnectionId,
@@ -119,28 +144,12 @@ pub(super) fn push_entity_event(
             hand,
             animation,
             duration_ticks,
-        } => {
-            push_best_effort(
-                out,
-                conn,
-                &ClientboundSwingAnimation {
-                    entity_id: entity.0,
-                    off_hand: matches!(hand, Hand::Off),
-                    animation: match animation {
-                        mc_domain::SwingKind::None => {
-                            mc_protocol::packets::play::SwingAnimationType::None
-                        }
-                        mc_domain::SwingKind::Whack => {
-                            mc_protocol::packets::play::SwingAnimationType::Whack
-                        }
-                        mc_domain::SwingKind::Stab => {
-                            mc_protocol::packets::play::SwingAnimationType::Stab
-                        }
-                    },
-                    duration: duration_ticks,
-                },
-            );
-        }
+        } => push_swing(out, conn, entity, hand, animation, duration_ticks),
+        EntityEvent::Punch {
+            entity,
+            animation,
+            duration_ticks,
+        } => push_swing(out, conn, entity, Hand::Main, animation, duration_ticks),
         EntityEvent::Damage {
             entity,
             source_type_id,

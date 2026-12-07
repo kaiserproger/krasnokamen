@@ -846,6 +846,7 @@ fn block_interactions_require_reach_and_ack_refusals() {
         connection: ConnectionId(1),
         position,
         action,
+        face: 0,
         sequence,
     };
     for (sequence, input) in [
@@ -1707,6 +1708,7 @@ fn creative_breaks_on_dig_start() {
         connection: ConnectionId(1),
         position: crate::boundary::BlockPos { x, y, z },
         action: DigAction::Start,
+        face: 0,
         sequence,
     };
     let _ = run_tick(&mut state, &[start(1)]);
@@ -1775,6 +1777,7 @@ fn torches_pop_when_their_support_breaks() {
             connection: ConnectionId(1),
             position: crate::boundary::BlockPos { x, y, z },
             action: DigAction::Finish,
+            face: 0,
             sequence: 1,
         }],
     );
@@ -1839,6 +1842,7 @@ fn breaking_a_door_half_removes_the_whole_door() {
             connection: ConnectionId(1),
             position: crate::boundary::BlockPos { x, y: y + 1, z },
             action: DigAction::Finish,
+            face: 0,
             sequence: 1,
         }],
     );
@@ -3161,6 +3165,7 @@ fn survival_break_spawns_loot() {
             connection: mc_domain::ConnectionId(101),
             position: BlockPos { x: 8, y: 81, z: 8 },
             action: DigAction::Finish,
+            face: 0,
             sequence: 1,
         }],
     );
@@ -4392,6 +4397,7 @@ fn breaking_filled_chest_drops_contents_and_clears_storage() {
                 z: cz,
             },
             action: DigAction::Finish,
+            face: 0,
             sequence: 2,
         }],
     );
@@ -5253,6 +5259,7 @@ fn container_break_drops_survive_restart_without_resurrection() {
             connection: ConnectionId(231),
             position: cell,
             action: DigAction::Start,
+            face: 0,
             sequence: 3999,
         });
         // Fence on the Start acknowledgement rather than consuming snapshots
@@ -5279,6 +5286,7 @@ fn container_break_drops_survive_restart_without_resurrection() {
             connection: ConnectionId(231),
             position: cell,
             action: DigAction::Finish,
+            face: 0,
             sequence: 4000,
         });
         let mut broke = false;

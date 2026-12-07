@@ -153,6 +153,7 @@ impl Rig {
             connection: GRIEFER,
             position: pos,
             action: DigAction::Finish,
+            face: 0,
             sequence: 1,
         }]);
     }
@@ -433,6 +434,7 @@ fn inspector_prints_history_and_keeps_the_block() {
         connection: ADMIN,
         position: cell,
         action: DigAction::Start,
+        face: 0,
         sequence: 3,
     }]);
     let lines = chat(&drains, ADMIN);

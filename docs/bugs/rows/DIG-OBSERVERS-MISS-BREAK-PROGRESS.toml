@@ -1,0 +1,22 @@
+[[bug]]
+id = "DIG-OBSERVERS-MISS-BREAK-PROGRESS"
+title = "Other players receive the final mined block change but no break progress or arm swing"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+regression = [
+  "cargo:mc-core:tick::mining_tests::observer_sees_cracks_stop_on_abort_and_finish_with_their_own_effects",
+  "cargo:mc-core:tick::mining_tests::observer_cracks_only_show_the_published_target",
+  "cargo:mc-core:tick::mining_tests::canonical_punch_uses_the_equipped_animation_and_stack_patch",
+  "harness:scene-shot:native-mining-observer",
+]
+proving_assertions = { "harness:scene-shot:native-mining-observer" = "observer_received_crack_progress" }
+fix_commit = "patch:5f8b08c19f4aa9385875d701b96d66e9143c95d6f9d35a696d7db8799bdf199c"
+failing_first = "reported"
+source = "Owner live Horizon 26.3 watched a vanilla 26.3 peer mine on 32715cb08d01. Horizon and the authoritative server ended with air, but the observer got neither crack stages nor an arm swing. See receipts/D83ReadyProofIntegration/owner-mixed.u0xtUO31. Proof owner: D83 mixed-client interaction lane."
+repro_check = [
+  "Matched physical Java input with the same abort and finish actions on stock 26.3 and deployed 34bd47c8b385. Stock sends progress and explicit clear; the old server sent neither. A separate click in air sent one punch on both, but the old observer got no swing. See receipts/D83ObserverMining/mining-pair.Ver7AxpD.",
+  "On private V3 pin e74292f95974, Horizon saw cracks while holding, intact uncracked stone after abort, particles and a cobblestone drop after finish. It received stages 0–4/-1 on abort and 0–10/-1 on finish, one destroy effect after air, and one air swing with no actor echo. Abort and finish private PCM RMS was 0.00439/0.01254 versus 0.00558/0.01241 stock and 0/0.00138 on deployed dc9b. See receipts/D83ObserverMining/mining-v3.mGgug3la/VERIFIED-MINING-V3.sha256.",
+  "Final-only overlay publication avoids transient targets in a single tick. As on stock, an observer entering range sees the next changed stage, not a replay; outside observers can miss a clear. The separate native expiry defect is tracked independently.",
+]

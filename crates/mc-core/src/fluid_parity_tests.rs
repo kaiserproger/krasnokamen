@@ -202,6 +202,7 @@ fn waterlogged_bucket_fill_drain_and_break_preserve_one_source_and_one_drop() {
             connection: ConnectionId(1),
             position: pos,
             action: mc_domain::DigAction::Finish,
+            face: 0,
             sequence: 4,
         }],
     );
@@ -556,6 +557,7 @@ fn double_plant_replaces_clicked_vegetation_and_upper_break_drops_one_lower_loot
                 ..pos
             },
             action: mc_domain::DigAction::Finish,
+            face: 0,
             sequence: 2,
         }],
     );

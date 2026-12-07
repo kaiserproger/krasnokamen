@@ -47,6 +47,7 @@ fn input(action: DigAction) -> PlayerInput {
         connection: CONNECTION,
         position: POS,
         action,
+        face: 3,
         sequence: 1,
     }
 }
@@ -56,7 +57,7 @@ fn direct(state: &mut TickState, action: DigAction) -> (Vec<Intent>, ChangeSet) 
     let mut changes = ChangeSet::default();
     input::interact::dig(
         state,
-        (&CONNECTION, &POS, &action, &1),
+        (&CONNECTION, &POS, &action, &3, &1),
         &mut intents,
         &mut changes,
     );
@@ -116,13 +117,13 @@ pub(crate) fn ready_to_finish(state: &mut TickState, connection: ConnectionId, p
         crate::effects::mining_progress(state, actor, current) > 0.0,
         "fixture must be mineable"
     );
-    mining::start(state, actor, position, current);
+    mining::start(state, actor, position, current, 3);
     for _ in 0..100_000 {
         if mining::allows(state, actor, position, current, DigAction::Finish) {
             return;
         }
         state.tick += 1;
-        mining::advance(state);
+        mining::advance(state, |_| {});
     }
     panic!("fixture mining did not finish");
 }
@@ -145,6 +146,251 @@ fn mining_server_ticks_admit_finish_and_commit_consumes_progress() {
 }
 
 #[test]
+fn observer_sees_cracks_stop_on_abort_and_finish_with_their_own_effects() {
+    let (mut state, actor, stone) = setup("stone");
+    let connection = ConnectionId(2);
+    run_tick(
+        &mut state,
+        &[PlayerInput::Join {
+            connection,
+            uuid: uuid::Uuid::new_v4(),
+            name: "witness".into(),
+            permission_level: 0,
+        }],
+    );
+    let observer = state.connections.entity_of(connection).unwrap();
+    let slot = state.entities.slot_of(observer).unwrap();
+    state.entities.set_pos(slot, [10.5, 201.0, 9.5]);
+    let collect = |state: &mut TickState,
+                   inputs: &[PlayerInput],
+                   traffic: &mut Vec<_>,
+                   effects: &mut Vec<_>| {
+        let (output, delivered, _) = run_tick(state, inputs);
+        for (recipient, changes) in delivered {
+            traffic.extend(changes.into_iter().map(|change| (recipient, change)));
+        }
+        effects.extend_from_slice(&output.changes.mining_effects);
+    };
+    fn delivered(
+        traffic: &[(ConnectionId, PlayerChange)],
+        recipient: ConnectionId,
+    ) -> impl Iterator<Item = &PlayerChange> {
+        traffic
+            .iter()
+            .filter_map(move |(id, change)| (*id == recipient).then_some(change))
+    }
+    let mut traffic = Vec::new();
+    let mut effects = Vec::new();
+    collect(
+        &mut state,
+        &[input(DigAction::Start)],
+        &mut traffic,
+        &mut effects,
+    );
+    for _ in 0..9 {
+        collect(&mut state, &[], &mut traffic, &mut effects);
+    }
+    collect(
+        &mut state,
+        &[PlayerInput::ChangeDigFace {
+            connection: CONNECTION,
+            position: POS,
+            face: 4,
+        }],
+        &mut traffic,
+        &mut effects,
+    );
+    for _ in 0..4 {
+        collect(&mut state, &[], &mut traffic, &mut effects);
+    }
+    collect(
+        &mut state,
+        &[input(DigAction::Cancel)],
+        &mut traffic,
+        &mut effects,
+    );
+    assert_eq!(state.world.block_at(POS.x, POS.y, POS.z), Some(stone));
+    let stages: Vec<_> = delivered(&traffic, connection)
+        .filter_map(|change| match change {
+            PlayerChange::DigCrack {
+                breaker,
+                position,
+                stage,
+            } if *breaker == actor && *position == POS => Some(*stage),
+            _ => None,
+        })
+        .collect();
+    assert!(matches!(stages.as_slice(), [0, 1, .., 255]), "{stages:?}");
+    let impacts: Vec<_> = effects
+        .iter()
+        .filter(|effect| effect.position == POS && effect.except.is_none())
+        .map(|effect| (effect.event, effect.data))
+        .collect();
+    assert!(impacts.contains(&(2019, 3)), "{effects:?}");
+    assert!(impacts.contains(&(2020, 4)), "{effects:?}");
+    assert!(effects.iter().all(|effect| effect.event != 2001));
+    assert!(
+        !delivered(&traffic, CONNECTION)
+            .any(|event| matches!(event, PlayerChange::DigCrack { .. }))
+    );
+
+    traffic.clear();
+    effects.clear();
+    collect(
+        &mut state,
+        &[input(DigAction::Start)],
+        &mut traffic,
+        &mut effects,
+    );
+    for _ in 0..45 {
+        collect(&mut state, &[], &mut traffic, &mut effects);
+    }
+    collect(
+        &mut state,
+        &[input(DigAction::Finish)],
+        &mut traffic,
+        &mut effects,
+    );
+    assert_eq!(
+        state.world.block_at(POS.x, POS.y, POS.z),
+        Some(state.registry.states.air)
+    );
+    assert!(delivered(&traffic, connection).any(|event| matches!(
+        event, PlayerChange::DigCrack { position, stage: 255, .. } if *position == POS
+    )));
+    let breaks: Vec<_> = effects
+        .iter()
+        .filter(|effect| effect.event == 2001)
+        .collect();
+    assert_eq!(breaks.len(), 1);
+    assert_eq!(breaks[0].position, POS);
+    assert_eq!(breaks[0].data, stone as i32);
+    assert_eq!(breaks[0].except, Some(actor));
+    assert!(!traffic.iter().any(|(_, change)| matches!(
+        change, PlayerChange::LocalLevelEvent { position, event: 2001 | 2019 | 2020, .. }
+        if *position == POS
+    )));
+}
+
+#[test]
+fn observer_cracks_only_show_the_published_target() {
+    let (mut state, actor, stone) = setup("stone");
+    let other = BlockPos {
+        x: POS.x + 1,
+        ..POS
+    };
+    state.world.set_block(other.x, other.y, other.z, stone);
+    state.world.fold_overlay();
+    let observer = ConnectionId(2);
+    run_tick(
+        &mut state,
+        &[PlayerInput::Join {
+            connection: observer,
+            uuid: uuid::Uuid::new_v4(),
+            name: "witness".into(),
+            permission_level: 0,
+        }],
+    );
+    let witness = state.connections.entity_of(observer).unwrap();
+    let slot = state.entities.slot_of(witness).unwrap();
+    state.entities.set_pos(slot, [10.5, 201.0, 9.5]);
+    let start = |position, sequence| PlayerInput::Dig {
+        connection: CONNECTION,
+        position,
+        action: DigAction::Start,
+        face: 3,
+        sequence,
+    };
+    let mut observe = |inputs: &[PlayerInput]| {
+        run_tick(&mut state, inputs)
+            .1
+            .into_iter()
+            .filter(|(connection, _)| *connection == observer)
+            .flat_map(|(_, changes)| changes)
+            .filter_map(|change| match change {
+                PlayerChange::DigCrack {
+                    breaker,
+                    position,
+                    stage,
+                } if breaker == actor => Some((position, stage)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(observe(&[start(POS, 1)]), [(POS, 0)]);
+    assert!(observe(&[start(other, 2), start(POS, 3)]).is_empty());
+    assert_eq!(observe(&[start(other, 4)]), [(POS, 255), (other, 0)]);
+    assert_eq!(
+        observe(&[PlayerInput::Leave {
+            connection: CONNECTION
+        }]),
+        [(other, 255)]
+    );
+}
+
+#[test]
+fn canonical_punch_uses_the_equipped_animation_and_stack_patch() {
+    use mc_domain::SwingKind::{None as NoAnimation, Stab, Whack};
+    use mc_nbt::Tag;
+
+    let (mut state, actor, _) = setup("stone");
+    let spear = crate::crafter::tests::stack(&state, "wooden_spear", 1);
+    let mut custom = spear.clone();
+    let mut bytes = Vec::new();
+    mc_nbt::write_network_value(
+        &mut bytes,
+        &Tag::Compound(vec![
+            ("type".into(), Tag::String("none".into())),
+            ("duration".into(), Tag::Int(9)),
+        ]),
+    )
+    .unwrap();
+    custom
+        .extended_mut()
+        .preserved_components
+        .push(mc_data::item_stack::PreservedItemComponent {
+            name: "minecraft:attack_animation".into(),
+            value: bytes,
+            baseline: None,
+        });
+    let mut removed = spear.clone();
+    removed
+        .extended_mut()
+        .preserved_components
+        .push(mc_data::item_stack::PreservedItemComponent {
+            name: "!minecraft:attack_animation".into(),
+            value: Vec::new(),
+            baseline: None,
+        });
+    for (held, expected) in [
+        (spear, (Stab, 13)),
+        (custom, (NoAnimation, 9)),
+        (removed, (Whack, 6)),
+    ] {
+        state.players.get_mut(&actor).unwrap().inventory.slots[0] = held;
+        let (output, _, _) = run_tick(
+            &mut state,
+            &[PlayerInput::Punch {
+                connection: CONNECTION,
+            }],
+        );
+        assert!(
+            output
+                .changes
+                .entity_events
+                .contains(&crate::boundary::EntityEvent::Punch {
+                    entity: actor,
+                    animation: expected.0,
+                    duration_ticks: expected.1,
+                })
+        );
+        for _ in 0..7 {
+            run_tick(&mut state, &[]);
+        }
+    }
+}
+
+#[test]
 fn mining_bedrock_and_missing_hardness_stay_unbreakable_after_server_ticks() {
     for name in ["bedrock", "chest"] {
         let (mut state, actor, current) = setup(name);
@@ -154,7 +400,7 @@ fn mining_bedrock_and_missing_hardness_stay_unbreakable_after_server_ticks() {
         direct(&mut state, DigAction::Start);
         for _ in 0..200 {
             state.tick += 1;
-            mining::advance(&mut state);
+            mining::advance(&mut state, |_| {});
         }
         assert!(plan_client_build(&state, actor, &input(DigAction::Finish)).is_none());
         let (intents, correction) = direct(&mut state, DigAction::Finish);
@@ -179,7 +425,7 @@ fn mining_cancel_replacement_reach_teleport_and_packet_spam_invalidate_credit() 
                 direct(&mut state, DigAction::Start);
             } else {
                 state.tick += 1;
-                mining::advance(&mut state);
+                mining::advance(&mut state, |_| {});
             }
         }
         match invalidation {
@@ -193,7 +439,7 @@ fn mining_cancel_replacement_reach_teleport_and_packet_spam_invalidate_credit() 
             "reach" => {
                 let slot = state.entities.slot_of(actor).unwrap();
                 state.entities.set_pos(slot, [100.0, 201.0, 100.0]);
-                mining::advance(&mut state);
+                mining::advance(&mut state, |_| {});
                 state.entities.set_pos(slot, [8.5, 201.0, 10.5]);
             }
             "teleport" => {
@@ -247,7 +493,7 @@ fn mining_finish_packet_burst_and_tool_switch_do_not_credit_unelapsed_ticks() {
     state.players.get_mut(&actor).unwrap().inventory.slots[0] = pick;
     for _ in 0..100 {
         assert!(direct(&mut state, DigAction::Finish).0.is_empty());
-        mining::advance(&mut state);
+        mining::advance(&mut state, |_| {});
     }
     assert!(!mining::allows(
         &state,
@@ -307,6 +553,7 @@ fn mining_committed_break_preserves_newer_target_in_same_batch() {
                 connection: CONNECTION,
                 position: other,
                 action: DigAction::Start,
+                face: 3,
                 sequence: 2,
             },
         ],
@@ -328,6 +575,7 @@ fn mining_committed_break_preserves_newer_target_in_same_batch() {
             connection: CONNECTION,
             position: other,
             action: DigAction::Finish,
+            face: 3,
             sequence: 3,
         }],
     );
@@ -355,6 +603,7 @@ fn mining_delayed_finish_survives_new_start_and_waits_for_full_progress() {
                 connection: CONNECTION,
                 position: other,
                 action: DigAction::Start,
+                face: 3,
                 sequence: 2,
             },
         ],
@@ -385,6 +634,7 @@ fn mining_delayed_finish_survives_new_start_and_waits_for_full_progress() {
             connection: CONNECTION,
             position: other,
             action: DigAction::Finish,
+            face: 3,
             sequence: 3,
         }],
     );
@@ -411,13 +661,13 @@ fn mining_delayed_finish_aborts_on_cancel_replacement_reach_and_teleport() {
             "replacement" => {
                 let obsidian = block(&state, "obsidian", &[]);
                 state.world.set_block(POS.x, POS.y, POS.z, obsidian);
-                mining::advance(&mut state);
+                mining::advance(&mut state, |_| {});
                 state.world.set_block(POS.x, POS.y, POS.z, stone);
             }
             "reach" => {
                 let slot = state.entities.slot_of(actor).unwrap();
                 state.entities.set_pos(slot, [100.0, 201.0, 100.0]);
-                mining::advance(&mut state);
+                mining::advance(&mut state, |_| {});
                 state.entities.set_pos(slot, [8.5, 201.0, 10.5]);
             }
             "teleport" => {
@@ -601,10 +851,10 @@ fn ice_break_respects_support_silk_touch_creative_and_nether() {
 #[test]
 fn mining_progress_and_a_queued_finish_pause_while_the_target_chunk_is_cold() {
     let (mut state, actor, current) = setup("stone");
-    mining::start(&mut state, actor, POS, current);
+    mining::start(&mut state, actor, POS, current, 3);
     for _ in 0..3 {
         state.tick += 1;
-        mining::advance(&mut state);
+        mining::advance(&mut state, |_| {});
     }
     assert!(mining::delay(&mut state, actor, POS, current, || {
         mining::PendingFinish::Native { sequence: 7 }
@@ -634,7 +884,7 @@ fn mining_progress_and_a_queued_finish_pause_while_the_target_chunk_is_cold() {
     state.world.set_block(POS.x, POS.y, POS.z, current);
     for _ in 0..200 {
         state.tick += 1;
-        mining::advance(&mut state);
+        mining::advance(&mut state, |_| {});
         let mut inputs = Vec::new();
         mining::take_finished(&mut state, &mut inputs);
         assert!(
@@ -668,10 +918,10 @@ fn a_queued_finish_waits_while_a_neighbour_inside_the_delivery_frame_is_cold() {
         slot,
         [f64::from(pos.x) + 0.5, body[1], f64::from(pos.z) + 0.5],
     );
-    mining::start(&mut state, actor, pos, current);
+    mining::start(&mut state, actor, pos, current, 3);
     for _ in 0..3 {
         state.tick += 1;
-        mining::advance(&mut state);
+        mining::advance(&mut state, |_| {});
     }
     assert!(mining::delay(&mut state, actor, pos, current, || {
         mining::PendingFinish::Native { sequence: 9 }
@@ -700,7 +950,7 @@ fn a_queued_finish_waits_while_a_neighbour_inside_the_delivery_frame_is_cold() {
     );
     for _ in 0..400 {
         state.tick += 1;
-        mining::advance(&mut state);
+        mining::advance(&mut state, |_| {});
         let mut inputs = Vec::new();
         mining::take_finished(&mut state, &mut inputs);
         assert!(

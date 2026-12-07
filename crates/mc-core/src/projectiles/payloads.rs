@@ -828,7 +828,7 @@ pub(crate) fn level_event(state: &mut TickState, position: [f64; 3], event: i32,
     for connection in recipients {
         state.push_player(
             connection,
-            PlayerChange::ProjectileLevelEvent {
+            PlayerChange::LocalLevelEvent {
                 position,
                 event,
                 data,

@@ -129,7 +129,7 @@ fn cloud_particle_attachment_and_projectile_events_use_exact_wire_serializers() 
             entity: EntityId(42),
             event: 17,
         },
-        PlayerChange::ProjectileLevelEvent {
+        PlayerChange::LocalLevelEvent {
             position: mc_core::boundary::BlockPos {
                 x: 1,
                 y: 201,

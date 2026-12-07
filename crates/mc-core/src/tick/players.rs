@@ -324,13 +324,19 @@ pub(super) fn apply_inputs<'a>(
                 connection,
                 position,
                 action,
+                face,
                 sequence,
             } => input::interact::dig(
                 state,
-                (connection, position, action, sequence),
+                (connection, position, action, face, sequence),
                 intents,
                 changes,
             ),
+            PlayerInput::ChangeDigFace {
+                connection,
+                position,
+                face,
+            } => mining::change_face(state, *connection, *position, *face),
             PlayerInput::UseItemOn {
                 connection,
                 position,
@@ -348,6 +354,7 @@ pub(super) fn apply_inputs<'a>(
             PlayerInput::Attack { connection, target } => {
                 input::combat::attack(state, (connection, target), intents, changes)
             }
+            PlayerInput::Punch { connection } => input::combat::punch(state, *connection, changes),
             PlayerInput::Stab { connection } => {
                 input::combat::stab(state, connection, intents, changes)
             }

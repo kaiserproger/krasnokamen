@@ -161,7 +161,7 @@ fn crafter_level_event_reaches_only_nearby_same_dimension() {
     scheduled(&mut state, POS, 8, &mut Vec::new(), &mut Vec::new());
     let received = |events: Option<&Vec<PlayerChange>>| {
         events.is_some_and(|events| {
-        events.iter().any(|event| matches!(event, PlayerChange::ProjectileLevelEvent { position, .. } if *position == POS))
+        events.iter().any(|event| matches!(event, PlayerChange::LocalLevelEvent { position, .. } if *position == POS))
     })
     };
     assert!(received(state.outbox.get(&ConnectionId(1))));
@@ -176,7 +176,7 @@ fn crafter_level_event_reaches_only_nearby_same_dimension() {
     scheduled(&mut state, POS, 8, &mut Vec::new(), &mut Vec::new());
     for event_id in [1049, 2010] {
         assert!(state.outbox[&ConnectionId(1)].iter().any(|event| matches!(
-            event, PlayerChange::ProjectileLevelEvent { event, .. } if *event == event_id
+            event, PlayerChange::LocalLevelEvent { event, .. } if *event == event_id
         )));
     }
     assert!(!received(state.outbox.get(&ConnectionId(2))));

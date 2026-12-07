@@ -301,6 +301,7 @@ fn statistics_break_pickup_drop_and_request_are_authoritative() {
             connection: ConnectionId(1),
             position: target,
             action: DigAction::Finish,
+            face: 0,
             sequence: 1,
         }],
     );
@@ -316,6 +317,7 @@ fn statistics_break_pickup_drop_and_request_are_authoritative() {
             connection: ConnectionId(1),
             position: target,
             action: DigAction::Finish,
+            face: 0,
             sequence: 2,
         }],
     );
@@ -335,6 +337,7 @@ fn statistics_break_pickup_drop_and_request_are_authoritative() {
             connection: ConnectionId(1),
             position: target,
             action: DigAction::Finish,
+            face: 0,
             sequence: 3,
         }],
     );

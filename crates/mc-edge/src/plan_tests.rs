@@ -351,6 +351,62 @@ fn one_shot_explosions_are_reliable_without_world_credit() {
 }
 
 #[test]
+fn mining_effects_obey_world_credit_range_and_actor_exclusion() {
+    use mc_core::boundary::MiningEffect;
+    use mc_protocol::packets::play::LevelEvent;
+    use mc_world::chunk::BlockPos;
+
+    let pos = BlockPos { x: -1, y: 64, z: 0 };
+    let events = [
+        MiningEffect {
+            position: pos,
+            event: 2020,
+            data: 4,
+            except: None,
+        },
+        MiningEffect {
+            position: pos,
+            event: 2001,
+            data: 7,
+            except: Some(EntityId(1)),
+        },
+    ];
+    let out = output(
+        vec![],
+        vec![],
+        ChangeSet {
+            mining_effects: events.to_vec(),
+            ..Default::default()
+        },
+    );
+    let cache = ChunkPacketCache::new();
+    let received = |entity, position, frames, bytes| {
+        let mut viewer = viewer_at(entity, position);
+        viewer.border_baseline = Some(out.snapshot.border);
+        viewer.world_credit = frames;
+        viewer.world_bytes = bytes;
+        plan_viewer(&out, &mut viewer, 0, &cache)
+            .into_iter()
+            .filter(|packet| packet.id == LevelEvent::ID)
+            .map(|packet| {
+                assert!(!packet.reliable);
+                let event = LevelEvent::decode(&mut &body_of(&packet)[..]).unwrap();
+                assert!(!event.global);
+                assert_eq!(event.position, pack_block_pos(pos.x, pos.y, pos.z));
+                (event.event_id, event.data)
+            })
+            .collect::<Vec<_>>()
+    };
+    let near = [0.0, 64.5, 0.5];
+    assert_eq!(received(2, near, 2, usize::MAX), [(2020, 4), (2001, 7)]);
+    assert_eq!(received(1, near, 2, usize::MAX), [(2020, 4)]);
+    assert_eq!(received(2, near, 1, usize::MAX), [(2020, 4)]);
+    assert!(received(2, near, 0, usize::MAX).is_empty());
+    assert!(received(2, near, 2, 0).is_empty());
+    assert!(received(2, [-0.5, 128.5, 0.5], 2, usize::MAX).is_empty());
+}
+
+#[test]
 fn far_recipient_gets_reliable_explode_carrier_including_visual_fields() {
     with_cache(|cache| {
         let out = output(

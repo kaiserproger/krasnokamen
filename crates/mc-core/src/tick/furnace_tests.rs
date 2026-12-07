@@ -105,6 +105,7 @@ fn breaking_furnace_releases_banked_experience_once_even_after_hopper_extraction
         connection: ConnectionId(1),
         position: POS,
         action: DigAction::Start,
+        face: 0,
         sequence: 1,
     };
     let (output, _, _) = run_tick(&mut state, std::slice::from_ref(&input));

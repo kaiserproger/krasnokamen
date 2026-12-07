@@ -50,7 +50,7 @@ fn song_events(state: &TickState) -> Vec<i32> {
         .values()
         .flatten()
         .filter_map(|change| {
-            if let PlayerChange::ProjectileLevelEvent {
+            if let PlayerChange::LocalLevelEvent {
                 position, event, ..
             } = change
                 && *position == POS

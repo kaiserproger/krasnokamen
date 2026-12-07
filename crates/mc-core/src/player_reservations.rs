@@ -75,6 +75,7 @@ impl PlayerState {
             awaiting_teleport: self.awaiting_teleport,
             dig_progress: None,
             delayed_dig: None,
+            punch_animation: None,
             opaque_player_fields: Vec::new(),
             ender_bundle_selections: self.ender_bundle_selections.clone(),
             statistics: self.statistics.clone(),

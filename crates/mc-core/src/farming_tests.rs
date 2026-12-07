@@ -150,6 +150,7 @@ fn dig(state: &mut TickState, x: i32, y: i32, z: i32) {
             connection: ConnectionId(1),
             position: BlockPos { x, y, z },
             action: DigAction::Finish,
+            face: 0,
             sequence: 1,
         }],
     );

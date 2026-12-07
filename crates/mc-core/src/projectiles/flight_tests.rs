@@ -1346,7 +1346,7 @@ fn projectile_cracks_pot_before_destroying_it() {
         );
         assert!(state.outbox[&ConnectionId(1)].iter().any(|change| matches!(
             change,
-            crate::boundary::PlayerChange::ProjectileLevelEvent { position, event: 2001, data }
+            crate::boundary::PlayerChange::LocalLevelEvent { position, event: 2001, data }
                 if *position == pos && *data == cracked as i32
         )));
     }

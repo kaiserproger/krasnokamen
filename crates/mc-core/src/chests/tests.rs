@@ -194,6 +194,7 @@ impl Rig {
                 connection: ConnectionId(1),
                 position: pos,
                 action: DigAction::Finish,
+                face: 0,
                 sequence: 2,
             }],
         )

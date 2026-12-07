@@ -113,7 +113,7 @@ fn shrieker_level_event_reaches_only_nearby_same_dimension() {
     assert!(shriek(&mut state, pos, player));
     let received = |events: Option<&Vec<PlayerChange>>| {
         events.is_some_and(|events| {
-        events.iter().any(|event| matches!(event, PlayerChange::ProjectileLevelEvent { event: 3007, position, .. } if *position == pos))
+        events.iter().any(|event| matches!(event, PlayerChange::LocalLevelEvent { event: 3007, position, .. } if *position == pos))
     })
     };
     let nearby = state.players[&player].connection;

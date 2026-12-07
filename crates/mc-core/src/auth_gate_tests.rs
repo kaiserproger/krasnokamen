@@ -484,12 +484,14 @@ fn auth_gate_locked_gameplay_has_no_native_side_effects() {
             connection: SESSION,
             position: target,
             action: DigAction::Start,
+            face: 0,
             sequence: 1,
         },
         PlayerInput::Dig {
             connection: SESSION,
             position: target,
             action: DigAction::Finish,
+            face: 0,
             sequence: 2,
         },
         PlayerInput::UseItemOn {
@@ -649,6 +651,7 @@ fn auth_gate_config_off_and_unlock_restore_inventory_and_movement_inputs() {
                 connection: SESSION,
                 position: block,
                 action: DigAction::Finish,
+                face: 0,
                 sequence: 1,
             }],
         );

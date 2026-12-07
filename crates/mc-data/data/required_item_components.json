@@ -889,6 +889,10 @@
     "weapon_damage_per_attack": 2
   },
   "minecraft:copper_spear": {
+    "attack_animation": {
+      "type": "stab",
+      "duration": 17
+    },
     "minimum_attack_charge": 1.0,
     "piercing_weapon": {},
     "attack_range": {
@@ -1205,6 +1209,10 @@
     "weapon_damage_per_attack": 2
   },
   "minecraft:diamond_spear": {
+    "attack_animation": {
+      "type": "stab",
+      "duration": 21
+    },
     "minimum_attack_charge": 1.0,
     "piercing_weapon": {},
     "attack_range": {
@@ -1627,6 +1635,10 @@
     "weapon_damage_per_attack": 2
   },
   "minecraft:golden_spear": {
+    "attack_animation": {
+      "type": "stab",
+      "duration": 19
+    },
     "minimum_attack_charge": 1.0,
     "piercing_weapon": {},
     "attack_range": {
@@ -1958,6 +1970,10 @@
     "weapon_damage_per_attack": 2
   },
   "minecraft:iron_spear": {
+    "attack_animation": {
+      "type": "stab",
+      "duration": 19
+    },
     "minimum_attack_charge": 1.0,
     "piercing_weapon": {},
     "attack_range": {
@@ -2484,6 +2500,10 @@
     "weapon_damage_per_attack": 2
   },
   "minecraft:netherite_spear": {
+    "attack_animation": {
+      "type": "stab",
+      "duration": 23
+    },
     "minimum_attack_charge": 1.0,
     "piercing_weapon": {},
     "fire_resistant": true,
@@ -2900,6 +2920,10 @@
     "weapon_damage_per_attack": 2
   },
   "minecraft:stone_spear": {
+    "attack_animation": {
+      "type": "stab",
+      "duration": 15
+    },
     "minimum_attack_charge": 1.0,
     "piercing_weapon": {},
     "attack_range": {
@@ -3211,6 +3235,10 @@
     "weapon_damage_per_attack": 2
   },
   "minecraft:wooden_spear": {
+    "attack_animation": {
+      "type": "stab",
+      "duration": 13
+    },
     "minimum_attack_charge": 1.0,
     "piercing_weapon": {},
     "attack_range": {

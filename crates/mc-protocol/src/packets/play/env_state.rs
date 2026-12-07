@@ -811,9 +811,8 @@ impl Packet for ClientboundOpenSignEditor {
 }
 
 /// `ClientboundBlockDestructionPacket` (CB): per-breaker block-break crack
-/// animation stage (MOBS-06 zombie door banging: stage 0-9 while banging,
-/// clearing when the chain breaks). `progress` 0-10 on the wire where 10+
-/// clears; Krasnokamen only sends 0-9.
+/// animation stage. The client displays stages 0–9 and clears the overlay
+/// when the server reaches stage 10 or explicitly sends 255 (signed -1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClientboundBlockDestruction {
     pub breaker_entity_id: i32,

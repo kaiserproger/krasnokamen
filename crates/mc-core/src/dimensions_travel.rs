@@ -227,6 +227,7 @@ fn append_changes(target: &mut ChangeSet, mut source: ChangeSet) {
         .append(&mut source.entities_appearance_changed);
     target.entities_removed.append(&mut source.entities_removed);
     target.entity_events.append(&mut source.entity_events);
+    target.mining_effects.append(&mut source.mining_effects);
     target.explosions.append(&mut source.explosions);
 }
 
@@ -261,6 +262,7 @@ fn move_between(
     crate::mounts::eject(source, slot);
     crate::leash::detach(source, slot);
     if let Some(connection) = connection {
+        crate::tick::mining::cancel(source, id, true);
         let rules = source.registry.item_rules();
         let effects = source
             .players
@@ -636,6 +638,7 @@ fn refresh(
         && changes.blocks.is_empty()
         && changes.chunks_loaded.is_empty()
         && changes.chunks_unloaded.is_empty()
+        && changes.mining_effects.is_empty()
         && changes.explosions.is_empty()
     {
         let snapshot =
@@ -692,6 +695,9 @@ fn refresh(
     output_changes
         .entity_events
         .append(&mut changes.entity_events);
+    output_changes
+        .mining_effects
+        .append(&mut changes.mining_effects);
     output_changes.explosions.append(&mut changes.explosions);
     output_changes
         .chunks_unloaded
@@ -825,12 +831,15 @@ pub(crate) fn finish(
         );
     }
     let refresh_done = phase_start.map(|start| start.elapsed()).unwrap_or_default();
+    // Project the final mining overlays after local inputs and world travel.
+    crate::tick::mining::publish_cracks(state);
     for (connection, queue) in std::mem::take(&mut state.outbox) {
         if !queue.is_empty() {
             drains.push((connection, queue));
         }
     }
     for world in state.other_dimensions.values_mut() {
+        crate::tick::mining::publish_cracks(world);
         for (connection, queue) in std::mem::take(&mut world.outbox) {
             if !queue.is_empty() {
                 drains.push((connection, queue));

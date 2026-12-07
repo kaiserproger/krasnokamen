@@ -454,11 +454,12 @@ fn phases_follow_the_client_acknowledgements() {
     assert_eq!(s.clientbound(45, &[0; 8]).unwrap().unwrap().0, 44);
     assert!(s.clientbound(37, &[0; 9]).unwrap().is_none());
     assert_eq!(s.serverbound(frame(27, &[0; 8])).unwrap().unwrap().id, 28);
-    assert_eq!(
-        s.serverbound(frame(63, &[0])).unwrap().unwrap().id,
-        46,
-        "legacy swings become the canonical empty punch"
-    );
+    for hand in [0, 1] {
+        assert!(s.serverbound(frame(63, &[hand])).unwrap().is_none());
+    }
+    for malformed in [&[][..], &[2], &[0, 0]] {
+        assert!(s.serverbound(frame(63, malformed)).is_err());
+    }
     assert!(
         s.serverbound(frame(99, &[])).is_err(),
         "unknown ids fail closed"

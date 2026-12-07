@@ -1,4 +1,5 @@
 use mc_data::ItemStack;
+use mc_data::item_components::AttackAnimationFacts;
 use mc_physics::mth;
 
 use crate::boundary::ChangeSet;
@@ -6,6 +7,89 @@ use crate::entities::{EntityKind, EntitySlot};
 use crate::intent::{Footprint, Intent, IntentKind};
 use crate::tick::{TickState, apply_player_effects, within_entity_reach};
 use mc_domain::{ConnectionId, EntityId};
+
+pub(in crate::tick) fn punch(
+    state: &mut TickState,
+    connection: ConnectionId,
+    changes: &mut ChangeSet,
+) {
+    use crate::effects::EffectId::{ConduitPower, Haste, MiningFatigue};
+    let Some(entity) = state.connections.entity_of(connection) else {
+        return;
+    };
+    let Some(player) = state.players.get_mut(&entity) else {
+        return;
+    };
+    if player.spectator() || player.vitals.is_dead() {
+        return;
+    }
+    state.last_swing.insert(entity, state.tick);
+    if player
+        .punch_animation
+        .is_some_and(|(started, restart)| state.tick > started && state.tick < restart)
+    {
+        return;
+    }
+
+    let stack = &player.inventory.slots[usize::from(player.inventory.selected.min(8))];
+    let rules = state.registry.item_rules();
+    let default = rules
+        .facts
+        .facts_for_stack(stack, rules.items)
+        .and_then(|facts| facts.attack_animation)
+        .unwrap_or_default();
+    let AttackAnimationFacts {
+        kind: animation,
+        duration: duration_ticks,
+    } = attack_animation(stack, default);
+    let haste = player
+        .active_effects
+        .level(Haste)
+        .max(player.active_effects.level(ConduitPower));
+    let fatigue = player.active_effects.level(MiningFatigue);
+    let modified = if haste > 0.0 {
+        duration_ticks.saturating_sub(haste as i32)
+    } else {
+        duration_ticks.saturating_add((fatigue as i32).saturating_mul(2))
+    };
+    let restart_delay = u64::try_from(modified / 2 + 1).unwrap_or(0);
+    player.punch_animation = Some((state.tick, state.tick.saturating_add(restart_delay)));
+    changes
+        .entity_events
+        .push(crate::boundary::EntityEvent::Punch {
+            entity,
+            animation,
+            duration_ticks,
+        });
+}
+
+fn attack_animation(stack: &ItemStack, default: AttackAnimationFacts) -> AttackAnimationFacts {
+    use mc_domain::SwingKind;
+    use mc_nbt::Tag;
+    for component in &stack.extended().preserved_components {
+        let value = match component.name.as_str() {
+            "!minecraft:attack_animation" => return AttackAnimationFacts::default(),
+            "minecraft:attack_animation" => &component.value,
+            _ => continue,
+        };
+        let Ok(Tag::Compound(fields)) = mc_nbt::read_network_value(&mut value.as_slice()) else {
+            break;
+        };
+        let mut animation = AttackAnimationFacts::default();
+        for (name, value) in fields {
+            match (name.as_str(), value) {
+                ("type", Tag::String(name)) if name == "none" => animation.kind = SwingKind::None,
+                ("type", Tag::String(name)) if name == "stab" => animation.kind = SwingKind::Stab,
+                ("duration", Tag::Byte(value)) => animation.duration = i32::from(value),
+                ("duration", Tag::Short(value)) => animation.duration = i32::from(value),
+                ("duration", Tag::Int(value)) => animation.duration = value,
+                _ => {}
+            }
+        }
+        return animation;
+    }
+    default
+}
 
 pub(in crate::tick) fn attack(
     state: &mut TickState,

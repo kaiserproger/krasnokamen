@@ -27,6 +27,7 @@ pub(super) static SPECTATOR_INDEX_BUILDS: std::sync::atomic::AtomicUsize =
 #[derive(Default)]
 pub(crate) struct TickPlanIndex {
     pub(super) blocks: HashMap<(i32, i32), Vec<usize>>,
+    mining_effects: HashMap<(i32, i32), Vec<usize>>,
     pub(super) explosions: HashMap<(i32, i32), Vec<usize>>,
     /// Recipient impulses are independent of the 64-block visual index.
     pub(super) knockback: HashMap<EntityId, (usize, [f64; 3])>,
@@ -390,6 +391,14 @@ impl TickPlanIndex {
             );
             index.blocks.entry(pos).or_default().push(i);
         }
+        for (i, effect) in output.changes.mining_effects.iter().enumerate() {
+            let position = effect.position;
+            index
+                .mining_effects
+                .entry((position.x.div_euclid(16), position.z.div_euclid(16)))
+                .or_default()
+                .push(i);
+        }
         for (i, explosion) in output.changes.explosions.iter().enumerate() {
             index
                 .explosions
@@ -547,19 +556,11 @@ impl TickPlanIndex {
     }
 
     pub(super) fn explosions_near(&self, position: [f64; 3], candidates: &mut Vec<usize>) {
-        candidates.clear();
-        if self.explosions.is_empty() {
-            return;
-        }
-        let center = entity_chunk(position);
-        for x in center.0 - 4..=center.0 + 4 {
-            for z in center.1 - 4..=center.1 + 4 {
-                if let Some(events) = self.explosions.get(&(x, z)) {
-                    candidates.extend(events);
-                }
-            }
-        }
-        candidates.sort_unstable();
+        events_near(&self.explosions, position, candidates);
+    }
+
+    pub(super) fn mining_effects_near(&self, position: [f64; 3], candidates: &mut Vec<usize>) {
+        events_near(&self.mining_effects, position, candidates);
     }
 
     pub(super) fn events_for(
@@ -592,6 +593,26 @@ impl TickPlanIndex {
     }
 }
 
+fn events_near(
+    index: &HashMap<(i32, i32), Vec<usize>>,
+    position: [f64; 3],
+    candidates: &mut Vec<usize>,
+) {
+    candidates.clear();
+    if index.is_empty() {
+        return;
+    }
+    let center = entity_chunk(position);
+    for x in center.0 - 4..=center.0 + 4 {
+        for z in center.1 - 4..=center.1 + 4 {
+            if let Some(events) = index.get(&(x, z)) {
+                candidates.extend(events);
+            }
+        }
+    }
+    candidates.sort_unstable();
+}
+
 pub(super) fn entity_chunk(position: [f64; 3]) -> (i32, i32) {
     (floor_i32(position[0] / 16.0), floor_i32(position[2] / 16.0))
 }
@@ -599,6 +620,7 @@ pub(super) fn entity_chunk(position: [f64; 3]) -> (i32, i32) {
 pub(super) fn event_subject(event: EntityEvent) -> EntityId {
     match event {
         EntityEvent::Swing { entity, .. }
+        | EntityEvent::Punch { entity, .. }
         | EntityEvent::Hurt { entity }
         | EntityEvent::Damage { entity, .. }
         | EntityEvent::ShieldBlock { entity, .. }

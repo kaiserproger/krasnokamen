@@ -1,7 +1,14 @@
 //! Connection-local digging admission shared by native input and build hooks.
 use super::{TickState, within_block_reach};
-use crate::boundary::BlockPos;
-use mc_domain::{DigAction, EntityId};
+use crate::boundary::{BlockPos, MiningEffect, PlayerChange};
+use mc_domain::{ConnectionId, DigAction, EntityId};
+use rustc_hash::FxHashMap;
+
+#[derive(Default)]
+pub(crate) struct CrackProjection {
+    published: FxHashMap<EntityId, (BlockPos, u8)>,
+    next: FxHashMap<EntityId, (BlockPos, u8)>,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct DigProgress {
@@ -10,6 +17,8 @@ pub(crate) struct DigProgress {
     dimension: crate::dimensions::Dimension,
     progress: f32,
     tick: u64,
+    started: u64,
+    face: u8,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -121,12 +130,14 @@ fn advanced(state: &TickState, entity: EntityId, mut dig: DigProgress) -> Option
     Some(dig)
 }
 
-pub(super) fn advance(state: &mut TickState) {
+pub(super) fn advance(state: &mut TickState, mut effect: impl FnMut(MiningEffect)) {
     for slot in state.entities.player_slots() {
         let entity = state.entities.body(slot).id;
         let Some(player) = state.players.get(&entity) else {
             continue;
         };
+        let was_delayed = player.delayed_dig.is_some();
+        let previous_tick = player.dig_progress.map(|dig| dig.tick);
         let current = player
             .dig_progress
             .and_then(|dig| advanced(state, entity, dig));
@@ -144,6 +155,23 @@ pub(super) fn advance(state: &mut TickState) {
                 .progress = progress;
         } else {
             player.delayed_dig = None;
+        }
+        if let Some(dig) =
+            current.filter(|dig| !was_delayed && previous_tick.is_some_and(|tick| tick < dig.tick))
+        {
+            // ServerPlayerGameMode sends particles on active updates, with
+            // the hit sound every fourth mining tick.
+            let event = if (state.tick - dig.started).is_multiple_of(4) {
+                2020
+            } else {
+                2019
+            };
+            effect(MiningEffect {
+                position: dig.position,
+                event,
+                data: i32::from(dig.face),
+                except: None,
+            });
         }
     }
 }
@@ -188,6 +216,7 @@ pub(super) fn take_finished(state: &mut TickState, inputs: &mut Vec<crate::bound
                 connection,
                 position: delayed.progress.position,
                 action: DigAction::Finish,
+                face: delayed.progress.face,
                 sequence,
             },
             PendingFinish::Authorized(authorization) => {
@@ -310,7 +339,13 @@ pub(super) fn trace_finish(state: &TickState, entity: EntityId, position: BlockP
     );
 }
 
-pub(super) fn start(state: &mut TickState, entity: EntityId, position: BlockPos, block: u32) {
+pub(super) fn start(
+    state: &mut TickState,
+    entity: EntityId,
+    position: BlockPos,
+    block: u32,
+    face: u8,
+) {
     let rate = crate::effects::mining_progress(state, entity, block);
     let next = (rate > 0.0).then_some(DigProgress {
         position,
@@ -318,6 +353,8 @@ pub(super) fn start(state: &mut TickState, entity: EntityId, position: BlockPos,
         dimension: state.dimension,
         progress: rate.min(1.0),
         tick: state.tick,
+        started: state.tick,
+        face,
     });
     tracing::trace!(
         target: "krasnokamen::mining", phase = "start", tick = state.tick,
@@ -329,8 +366,99 @@ pub(super) fn start(state: &mut TickState, entity: EntityId, position: BlockPos,
     }
 }
 
-pub(super) fn cancel(state: &mut TickState, entity: EntityId) {
+pub(crate) fn cancel(state: &mut TickState, entity: EntityId, clear_delayed: bool) {
     if let Some(player) = state.players.get_mut(&entity) {
         player.dig_progress = None;
+        if clear_delayed {
+            player.delayed_dig = None;
+        }
+    }
+}
+
+pub(super) fn change_face(
+    state: &mut TickState,
+    connection: ConnectionId,
+    position: BlockPos,
+    face: u8,
+) {
+    if let Some(entity) = state.connections.entity_of(connection)
+        && let Some(dig) = state
+            .players
+            .get_mut(&entity)
+            .and_then(|player| player.dig_progress.as_mut())
+        && dig.position == position
+    {
+        dig.face = face;
+    }
+}
+
+fn visible_dig(player: &crate::player::PlayerState) -> Option<(BlockPos, u8)> {
+    player
+        .delayed_dig
+        .as_ref()
+        .map(|dig| dig.progress)
+        .or(player.dig_progress)
+        .map(|dig| (dig.position, (dig.progress * 10.0) as u8))
+}
+
+/// Send only the final visible mining state for each breaker. A player can
+/// change targets repeatedly in one tick, but observers never saw the
+/// intermediate overlays and do not need updates or clears for them.
+pub(crate) fn publish_cracks(state: &mut TickState) {
+    let mut projection = std::mem::take(&mut state.mining_cracks);
+    projection.next.extend(
+        state
+            .players
+            .iter()
+            .filter_map(|(&id, player)| visible_dig(player).map(|dig| (id, dig))),
+    );
+    for (&breaker, &(position, _)) in &projection.published {
+        if projection
+            .next
+            .get(&breaker)
+            .is_none_or(|&(next, _)| position != next)
+        {
+            crack(state, breaker, position, u8::MAX);
+        }
+    }
+    for (&breaker, &(position, stage)) in &projection.next {
+        if projection.published.get(&breaker) != Some(&(position, stage)) {
+            crack(state, breaker, position, stage);
+        }
+    }
+    std::mem::swap(&mut projection.published, &mut projection.next);
+    projection.next.clear();
+    state.mining_cracks = projection;
+}
+
+fn crack(state: &mut TickState, breaker: EntityId, position: BlockPos, stage: u8) {
+    let center = [position.x, position.y, position.z].map(f64::from);
+    let recipients: Vec<_> = state
+        .players
+        .iter()
+        .filter_map(|(&entity, player)| {
+            if entity == breaker {
+                return None;
+            }
+            let slot = state.entities.slot_of(entity)?;
+            let squared: f64 = state
+                .entities
+                .pos(slot)
+                .into_iter()
+                .zip(center)
+                .map(|(value, target)| (value - target).powi(2))
+                .sum();
+            (squared < 32.0 * 32.0).then_some(player.connection)
+        })
+        .collect();
+    for connection in recipients {
+        state.push_player(
+            connection,
+            PlayerChange::DigCrack {
+                breaker,
+                position,
+                stage,
+            },
+        );
     }
 }

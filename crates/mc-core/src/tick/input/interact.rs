@@ -13,7 +13,13 @@ pub(in crate::tick) fn build_preview_fence(fence: &crate::build_precommit::Previ
 
 pub(in crate::tick) fn dig(
     state: &mut TickState,
-    (connection, position, action, sequence): (&ConnectionId, &BlockPos, &DigAction, &i32),
+    (connection, position, action, face, sequence): (
+        &ConnectionId,
+        &BlockPos,
+        &DigAction,
+        &u8,
+        &i32,
+    ),
     intents: &mut Vec<Intent>,
     changes: &mut ChangeSet,
 ) {
@@ -27,12 +33,9 @@ pub(in crate::tick) fn dig(
         },
     );
     if matches!(action, DigAction::Start | DigAction::Cancel) {
-        crate::tick::mining::cancel(state, entity);
+        crate::tick::mining::cancel(state, entity, *action == DigAction::Cancel);
     }
     if *action == DigAction::Cancel {
-        if let Some(player) = state.players.get_mut(&entity) {
-            player.delayed_dig = None;
-        }
         return;
     }
     let Some(current) = state.world.block_at(position.x, position.y, position.z) else {
@@ -92,7 +95,7 @@ pub(in crate::tick) fn dig(
     }
     let breaks = crate::tick::mining::allows(state, entity, *position, current, *action);
     if *action == DigAction::Start && !breaks {
-        crate::tick::mining::start(state, entity, *position, current);
+        crate::tick::mining::start(state, entity, *position, current, *face);
     }
     if !breaks {
         if *action == DigAction::Finish {

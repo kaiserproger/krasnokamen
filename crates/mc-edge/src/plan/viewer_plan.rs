@@ -1,6 +1,7 @@
 //! The per-viewer publish plan: one tick output plus the cached view to
 //! world packets, in credit priority order.
 use super::*;
+use mc_protocol::packets::play::{LevelEvent, pack_block_pos};
 
 /// Vanilla world-clock resync period (`MinecraftServer` every 20 ticks).
 const TIME_SYNC_INTERVAL_TICKS: u64 = 20;
@@ -685,6 +686,9 @@ fn plan_viewer_inner(
     for &event in &scratch.events {
         let event = &changes.entity_events[event];
         let subject = event_subject(*event);
+        if subject == viewer.entity_id && matches!(event, EntityEvent::Punch { .. }) {
+            continue;
+        }
         if subject != viewer.entity_id && !viewer.tracked_entities.contains_key(&subject) {
             continue;
         }
@@ -707,6 +711,39 @@ fn plan_viewer_inner(
     );
     camera::reconcile(snapshot, viewer, &mut out, &mut credit);
     plan_seats(viewer, &mut out, &mut credit);
+
+    // Cosmetic block impacts must not consume reliable outbox slots or
+    // displace retained world state when the viewer is behind.
+    if !credit.spent() {
+        index.mining_effects_near(viewer.position, &mut scratch.events);
+        for &event in &scratch.events {
+            let effect = &changes.mining_effects[event];
+            let p = effect.position;
+            let distance_sq: f64 = viewer
+                .position
+                .into_iter()
+                .zip([p.x, p.y, p.z])
+                .map(|(viewer, block)| (viewer - (f64::from(block) + 0.5)).powi(2))
+                .sum();
+            if effect.except != Some(viewer.entity_id)
+                && distance_sq < 64.0 * 64.0
+                && !try_push(&mut out, &mut credit, |out| {
+                    push_best_effort(
+                        out,
+                        conn,
+                        &LevelEvent {
+                            event_id: effect.event,
+                            position: pack_block_pos(p.x, p.y, p.z),
+                            data: effect.data,
+                            global: false,
+                        },
+                    );
+                })
+            {
+                break;
+            }
+        }
+    }
     out
 }
 

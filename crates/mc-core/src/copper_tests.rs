@@ -751,6 +751,7 @@ fn breaking_other_chest_half_finishes_native_golem_interaction_in_commit() {
             connection: ConnectionId(1),
             position: B,
             action: DigAction::Start,
+            face: 0,
             sequence: 1,
         }],
     );

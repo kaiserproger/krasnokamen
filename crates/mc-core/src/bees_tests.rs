@@ -598,6 +598,7 @@ fn silk_touch_break_pickup_place_disk_wal_and_checkpoint_have_one_bee_owner() {
             connection: ConnectionId(1),
             position: POS,
             action: mc_domain::DigAction::Finish,
+            face: 0,
             sequence: 2,
         }],
     );
@@ -759,6 +760,7 @@ fn non_silk_break_releases_nectar_bee_once_even_when_hive_is_replaced() {
             connection: ConnectionId(1),
             position: POS,
             action: mc_domain::DigAction::Finish,
+            face: 0,
             sequence: 2,
         }],
     );

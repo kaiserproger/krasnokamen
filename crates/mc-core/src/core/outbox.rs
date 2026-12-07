@@ -406,7 +406,8 @@ impl PlayerChange {
             Self::VehicleCorrected { .. }
             | Self::PermissionLevel { .. }
             | Self::ProjectileStatus { .. }
-            | Self::ProjectileLevelEvent { .. }
+            | Self::LocalLevelEvent { .. }
+            | Self::DigCrack { .. }
             | Self::RemoveMobEffect { .. }
             | Self::Absorption { .. }
             | Self::AirSupply { .. }

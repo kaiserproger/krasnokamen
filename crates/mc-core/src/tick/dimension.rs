@@ -115,7 +115,7 @@ fn run_dimension_tick_inner<'a>(
         player.attribute_snapshot_held = Some(held);
     }
     input_laps.lap("held_snapshot");
-    mining::advance(state);
+    mining::advance(state, |effect| changes.mining_effects.push(effect));
     mining::take_finished(state, &mut deferred);
     input_laps.lap("mining");
     apply_inputs(state, &deferred, &mut intents, &mut changes);
@@ -400,6 +400,22 @@ fn run_dimension_tick_inner<'a>(
     crate::conduit::after_blocks(state, &block_writes);
     crate::campfire::run(state, &mut popped_drops);
     commit_laps.lap("after_blocks_hooks");
+    // This queue contains only winning, admitted breaks; the writes have
+    // folded and commit_merge_effects consumes the queue below.
+    changes.mining_effects.extend(
+        state
+            .merge_broken
+            .iter()
+            .filter(|(actor, ..)| state.players.contains_key(actor))
+            .map(
+                |&(actor, position, block, ..)| crate::boundary::MiningEffect {
+                    position,
+                    event: 2001,
+                    data: block as i32,
+                    except: Some(actor),
+                },
+            ),
+    );
     let commit_write_start = state.merge_block_writes.len();
     #[cfg(test)]
     let effects_start = crate::horde_bench::merge_cost_tests::start();

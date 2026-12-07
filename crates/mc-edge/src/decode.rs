@@ -134,6 +134,7 @@ pub fn decode_play_frame(
                 connection: conn,
                 position,
                 action,
+                face: p.direction as u8,
                 sequence: p.sequence,
             };
             out.push(match p.action {
@@ -156,8 +157,11 @@ pub fn decode_play_frame(
                 }
                 // 26.3 attack with a `piercing_weapon` (spear) in the main hand.
                 PlayerActionKind::Stab => PlayerInput::Stab { connection: conn },
-                // 26.3 mining-face change while holding attack: no mapping.
-                PlayerActionKind::ChangeDestroyDirection => return Ok(()),
+                PlayerActionKind::ChangeDestroyDirection => PlayerInput::ChangeDigFace {
+                    connection: conn,
+                    position,
+                    face: p.direction as u8,
+                },
             });
         }
         ServerboundUseItemOn::ID => {
@@ -427,11 +431,14 @@ pub fn decode_play_frame(
                 stack: p.item_stack,
             });
         }
+        ServerboundPunch::ID => {
+            validate::<ServerboundPunch>(body)?;
+            out.push(PlayerInput::Punch { connection: conn });
+        }
         // Validated, no gameplay intent.
         // Unsigned system-chat mode: bound the session envelope without ever
         // advertising an unverified key to another client as a trusted session.
         ServerboundChatSessionUpdate::ID => validate::<ServerboundChatSessionUpdate>(body)?,
-        ServerboundPunch::ID => validate::<ServerboundPunch>(body)?,
         ServerboundKeepAlive::ID => validate::<ServerboundKeepAlive>(body)?,
         ServerboundClientTickEnd::ID => validate::<ServerboundClientTickEnd>(body)?,
         ServerboundPlayerLoaded::ID => validate::<ServerboundPlayerLoaded>(body)?,

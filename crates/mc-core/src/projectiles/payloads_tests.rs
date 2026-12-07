@@ -495,7 +495,7 @@ fn splash_scales_status_duration_and_emits_player_effect_update() {
     assert!(state.outbox[&ConnectionId(1)].iter().any(|change| matches!(change,
         PlayerChange::MobEffect { effect, .. } if effect.id == EffectId::Speed && effect.duration == 1800)));
     assert!(state.outbox[&ConnectionId(1)].iter().any(|change| matches!(change,
-        PlayerChange::ProjectileLevelEvent { event: 2002, data, .. } if *data == potion_color(&record.stack))));
+        PlayerChange::LocalLevelEvent { event: 2002, data, .. } if *data == potion_color(&record.stack))));
 }
 
 #[test]
@@ -978,7 +978,7 @@ fn experience_bottle_awards_native_orb_denominations_and_water_tint_event() {
     assert!((3..=11).contains(&amount));
     assert!(state.outbox[&ConnectionId(1)].iter().any(|change| matches!(
         change,
-        PlayerChange::ProjectileLevelEvent {
+        PlayerChange::LocalLevelEvent {
             event: 2002,
             data: -13_083_194,
             ..
@@ -2226,7 +2226,7 @@ fn lingering_custom_payload_and_impact_color_are_preserved() {
     ));
     assert!(state.outbox[&ConnectionId(1)].iter().any(|change| matches!(
         change,
-        PlayerChange::ProjectileLevelEvent {
+        PlayerChange::LocalLevelEvent {
             event: 2002,
             data: 0x123456,
             ..

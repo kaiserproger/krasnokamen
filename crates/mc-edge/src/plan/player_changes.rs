@@ -11,22 +11,22 @@ use mc_domain::ConnectionId;
 use mc_protocol::codec::Identifier;
 use mc_protocol::packets::play::{
     AttributeId, AttributeModifierOperation, BlockChangedAck, BlockUpdate, BossOperation,
-    ClientboundAwardStats, ClientboundBlockEvent, ClientboundBossEvent,
-    ClientboundChangeDifficulty, ClientboundClearDialog, ClientboundClearTitles,
-    ClientboundContainerClose, ClientboundContainerSetContent, ClientboundContainerSetData,
-    ClientboundContainerSetSlot, ClientboundCooldown, ClientboundCustomPayload,
-    ClientboundMerchantOffers, ClientboundMoveVehicle, ClientboundOpenScreen,
-    ClientboundOpenSignEditor, ClientboundPlayerAbilities, ClientboundPlayerCombatKill,
-    ClientboundRecipeBookAdd, ClientboundRemoveEntityEffect, ClientboundRespawn,
-    ClientboundSelectAdvancementsTab, ClientboundSetActionBarText, ClientboundSetCursorItem,
-    ClientboundSetEntityData, ClientboundSetExperience, ClientboundSetHealth,
-    ClientboundSetSubtitleText, ClientboundSetTitleText, ClientboundSetTitlesAnimation,
-    ClientboundShowDialog, ClientboundSound, ClientboundSystemChat, ClientboundTickingState,
-    ClientboundTickingStep, ClientboundUpdateEntityAttributes, ClientboundUpdateEntityEffect,
-    ENTITY_DATA_AIR_SUPPLY_INDEX, EntityAttributeModifier, EntityAttributeSnapshot,
-    EntityDataValue as WireEntityDataValue, EntityEffectFlags, EntityEvent as WireEntityEvent,
-    GameEvent, LevelEvent, MerchantItemCost, MerchantOffer, MobEffectId,
-    PLAYER_DATA_ABSORPTION_INDEX, PlayDisconnect, PlayerInfoActions, PlayerInfoEntry,
+    ClientboundAwardStats, ClientboundBlockDestruction, ClientboundBlockEvent,
+    ClientboundBossEvent, ClientboundChangeDifficulty, ClientboundClearDialog,
+    ClientboundClearTitles, ClientboundContainerClose, ClientboundContainerSetContent,
+    ClientboundContainerSetData, ClientboundContainerSetSlot, ClientboundCooldown,
+    ClientboundCustomPayload, ClientboundMerchantOffers, ClientboundMoveVehicle,
+    ClientboundOpenScreen, ClientboundOpenSignEditor, ClientboundPlayerAbilities,
+    ClientboundPlayerCombatKill, ClientboundRecipeBookAdd, ClientboundRemoveEntityEffect,
+    ClientboundRespawn, ClientboundSelectAdvancementsTab, ClientboundSetActionBarText,
+    ClientboundSetCursorItem, ClientboundSetEntityData, ClientboundSetExperience,
+    ClientboundSetHealth, ClientboundSetSubtitleText, ClientboundSetTitleText,
+    ClientboundSetTitlesAnimation, ClientboundShowDialog, ClientboundSound, ClientboundSystemChat,
+    ClientboundTickingState, ClientboundTickingStep, ClientboundUpdateEntityAttributes,
+    ClientboundUpdateEntityEffect, ENTITY_DATA_AIR_SUPPLY_INDEX, EntityAttributeModifier,
+    EntityAttributeSnapshot, EntityDataValue as WireEntityDataValue, EntityEffectFlags,
+    EntityEvent as WireEntityEvent, GameEvent, LevelEvent, MerchantItemCost, MerchantOffer,
+    MobEffectId, PLAYER_DATA_ABSORPTION_INDEX, PlayDisconnect, PlayerInfoActions, PlayerInfoEntry,
     PlayerInfoRemove, PlayerInfoUpdate, SetEntityMotion, SynchronizePlayerPosition, pack_block_pos,
 };
 
@@ -174,7 +174,7 @@ fn plan_change(change: &PlayerChange, viewer: &mut ViewerState, out: &mut Vec<Pl
                 event_id: *event,
             },
         ),
-        PlayerChange::ProjectileLevelEvent {
+        PlayerChange::LocalLevelEvent {
             position,
             event,
             data,
@@ -187,6 +187,19 @@ fn plan_change(change: &PlayerChange, viewer: &mut ViewerState, out: &mut Vec<Pl
                 position: pack_block_pos(position.x, position.y, position.z),
                 data: *data,
                 global: false,
+            },
+        ),
+        PlayerChange::DigCrack {
+            breaker,
+            position,
+            stage,
+        } => push_reliable(
+            out,
+            conn,
+            &ClientboundBlockDestruction {
+                breaker_entity_id: breaker.0,
+                position: pack_block_pos(position.x, position.y, position.z),
+                progress: *stage,
             },
         ),
         PlayerChange::MobEffect { effect, blend, .. } => push_reliable(

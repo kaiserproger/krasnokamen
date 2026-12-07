@@ -335,10 +335,7 @@ async fn warn(live: &mut Running) -> u64 {
                     .iter()
                     .flat_map(|(_, changes)| changes)
                     .any(|change| {
-                        matches!(
-                            change,
-                            PlayerChange::ProjectileLevelEvent { event: 3007, .. }
-                        )
+                        matches!(change, PlayerChange::LocalLevelEvent { event: 3007, .. })
                     }))
             .then_some(output.tick)
         })

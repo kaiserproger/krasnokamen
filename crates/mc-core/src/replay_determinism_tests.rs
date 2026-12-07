@@ -192,6 +192,7 @@ fn script(i: u64, variant: Variant, state: &TickState) -> Vec<PlayerInput> {
                 connection: c1,
                 position: pos,
                 action: DigAction::Start,
+                face: 0,
                 sequence: i as i32,
             });
         } else {

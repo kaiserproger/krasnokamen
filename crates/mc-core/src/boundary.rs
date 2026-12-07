@@ -123,7 +123,15 @@ pub enum PlayerInput {
         connection: ConnectionId,
         position: BlockPos,
         action: DigAction,
+        #[serde(default)]
+        face: u8,
         sequence: i32,
+    },
+    /// Change the exposed face of the block being mined without restarting it.
+    ChangeDigFace {
+        connection: ConnectionId,
+        position: BlockPos,
+        face: u8,
     },
     /// Internal FIFO barrier for a read-only before-build preview. Not input
     /// state: the input log omits it.
@@ -206,6 +214,8 @@ pub enum PlayerInput {
         connection: ConnectionId,
         target: EntityId,
     },
+    /// Swing at air or a block; unlike Attack, this cannot damage an entity.
+    Punch { connection: ConnectionId },
     /// Jab with the main-hand piercing weapon (a spear) along its attack
     /// range: the client's attack with such an item, which names no target.
     Stab { connection: ConnectionId },
@@ -405,6 +415,7 @@ impl PlayerInput {
             | Self::MoveStatus { connection, .. }
             | Self::ConfirmTeleport { connection, .. }
             | Self::Dig { connection, .. }
+            | Self::ChangeDigFace { connection, .. }
             | Self::UseItemOn { connection, .. }
             | Self::UseItem { connection, .. }
             | Self::ReleaseUseItem { connection }
@@ -417,6 +428,7 @@ impl PlayerInput {
             | Self::SignUpdate { connection, .. }
             | Self::EditBook { connection, .. }
             | Self::Attack { connection, .. }
+            | Self::Punch { connection }
             | Self::Stab { connection }
             | Self::InteractEntity { connection, .. }
             | Self::InteractEntitySecondary { connection, .. }
@@ -760,6 +772,8 @@ pub struct ChangeSet {
     pub entities_removed: Vec<EntityId>,
     /// One-shot visual events: swing, hurt, death animation, item pickup.
     pub entity_events: Vec<EntityEvent>,
+    /// Best-effort level effects produced by authoritative block mining.
+    pub mining_effects: Vec<MiningEffect>,
     /// Blasts committed this tick (the edge sends the explode packet).
     pub explosions: Vec<ExplosionEvent>,
 }
@@ -774,6 +788,12 @@ pub enum EntityEvent {
     Swing {
         entity: EntityId,
         hand: Hand,
+        animation: SwingKind,
+        duration_ticks: i32,
+    },
+    /// A predicted main-hand swing; only trackers other than its actor see it.
+    Punch {
+        entity: EntityId,
         animation: SwingKind,
         duration_ticks: i32,
     },
@@ -817,6 +837,15 @@ pub enum EntityEvent {
         collector: EntityId,
         count: u8,
     },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MiningEffect {
+    pub position: BlockPos,
+    pub event: i32,
+    pub data: i32,
+    /// The miner already plays the final break locally.
+    pub except: Option<EntityId>,
 }
 
 /// One committed explosion, as clients see it.
@@ -958,11 +987,17 @@ pub enum PlayerChange {
         entity: EntityId,
         event: i8,
     },
-    /// Vanilla projectile impact level event, with its registry-backed payload.
-    ProjectileLevelEvent {
+    /// Spatial level event, with its vanilla numeric payload.
+    LocalLevelEvent {
         position: BlockPos,
         event: i32,
         data: i32,
+    },
+    /// Observable mining cracks; 255 removes this breaker's overlay.
+    DigCrack {
+        breaker: EntityId,
+        position: BlockPos,
+        stage: u8,
     },
     MobEffect {
         effect: crate::effects::ActiveEffect,

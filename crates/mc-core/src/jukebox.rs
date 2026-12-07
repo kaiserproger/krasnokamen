@@ -198,7 +198,7 @@ fn event(state: &mut TickState, pos: BlockPos, event: i32, data: i32) {
     for connection in viewers {
         state.push_player(
             connection,
-            PlayerChange::ProjectileLevelEvent {
+            PlayerChange::LocalLevelEvent {
                 position: pos,
                 event,
                 data,

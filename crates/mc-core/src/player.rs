@@ -105,6 +105,8 @@ pub struct PlayerState {
     /// Connection-local authoritative mining progress; never persisted.
     pub(crate) dig_progress: Option<crate::tick::mining::DigProgress>,
     pub(crate) delayed_dig: Option<crate::tick::mining::DelayedDig>,
+    /// Start and earliest restart ticks of a predicted main-hand swing.
+    pub(crate) punch_animation: Option<(u64, u64)>,
     using: Option<ItemUse>,
     shield_cooldown: u32,
     /// Vanilla item cooldowns are connection-local and reset on rejoin.
@@ -241,6 +243,7 @@ impl PlayerState {
             awaiting_teleport: None,
             dig_progress: None,
             delayed_dig: None,
+            punch_animation: None,
             using: None,
             shield_cooldown: 0,
             item_cooldowns: std::collections::BTreeMap::new(),

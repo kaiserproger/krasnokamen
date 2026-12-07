@@ -343,6 +343,7 @@ fn zone_blocks_stay_protected_against_dig_by_a_visitor() {
                 connection: VISITOR,
                 position: CHEST,
                 action,
+                face: 0,
                 sequence,
             }],
         );

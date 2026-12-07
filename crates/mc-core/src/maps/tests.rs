@@ -318,6 +318,7 @@ fn revisiting_destroyed_banner_removes_its_map_waypoint() {
             connection: ConnectionId(1),
             position,
             action: DigAction::Start,
+            face: 0,
             sequence: 2,
         }],
     );

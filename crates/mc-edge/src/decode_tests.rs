@@ -498,10 +498,25 @@ fn player_action_maps_dig_drop_release_swap() {
         out[0],
         PlayerInput::Dig {
             action: DigAction::Start,
+            face: 1,
             sequence: 9,
             ..
         }
     ));
+    let out = decode(
+        ServerboundPlayerAction::ID,
+        mk(PlayerActionKind::ChangeDestroyDirection),
+        &mut s,
+    )
+    .unwrap();
+    assert_eq!(
+        out,
+        [PlayerInput::ChangeDigFace {
+            connection: conn(),
+            position: mc_core::boundary::BlockPos { x: 1, y: 2, z: 3 },
+            face: 1,
+        }]
+    );
     let out = decode(
         ServerboundPlayerAction::ID,
         mk(PlayerActionKind::AbortDestroyBlock),
@@ -638,18 +653,6 @@ fn use_item_decodes() {
 }
 
 #[test]
-fn punch_emits_nothing() {
-    let mut s = state();
-    let out = decode(
-        mc_protocol::packets::play::ServerboundPunch::ID,
-        body(&mc_protocol::packets::play::ServerboundPunch),
-        &mut s,
-    )
-    .unwrap();
-    assert!(out.is_empty());
-}
-
-#[test]
 fn punch_before_or_after_attack_never_adds_a_second_attack_intent() {
     for punch_first in [true, false] {
         let mut s = state();
@@ -670,14 +673,17 @@ fn punch_before_or_after_attack_never_adds_a_second_attack_intent() {
         for (id, frame) in frames {
             inputs.extend(decode(id, frame, &mut s).unwrap());
         }
-        assert_eq!(
-            inputs,
-            vec![PlayerInput::Attack {
+        let mut expected = [
+            PlayerInput::Punch { connection: conn() },
+            PlayerInput::Attack {
                 connection: conn(),
                 target: mc_domain::EntityId(159),
-            }],
-            "animation has no independent intent that could reset combat strength"
-        );
+            },
+        ];
+        if !punch_first {
+            expected.reverse();
+        }
+        assert_eq!(inputs, expected);
     }
 }
 

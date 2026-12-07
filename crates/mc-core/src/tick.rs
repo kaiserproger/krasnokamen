@@ -305,6 +305,7 @@ pub struct TickState {
     /// Per-connection reliable outbox (bounded; overflow disconnects).
     pub outbox: HashMap<ConnectionId, Vec<PlayerChange>>,
     pub outbox_cap: usize,
+    pub(crate) mining_cracks: mining::CrackProjection,
     /// Connections to drop after this tick's publish: (connection, tick the
     /// `Disconnect` was sealed into its queue).
     pub disconnects: Vec<(ConnectionId, u64)>,

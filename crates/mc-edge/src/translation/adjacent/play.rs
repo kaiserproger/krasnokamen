@@ -463,11 +463,6 @@ pub(super) fn serverbound_body<'a>(
             session.inventory_polyfills.lock().close();
             return Ok(Some(Cow::Borrowed(body)));
         }
-        "swing" if t.formats.upper >= 777 => {
-            let hand = r.read_varint()?;
-            ensure!((0..=1).contains(&hand), "invalid swing hand");
-            // 26.3 handles punching without a hand field.
-        }
         "spectate_entity" => {
             let entity = r.read_varint()?;
             w.write_varint(entity.checked_add(1).context("spectator entity overflow")?);

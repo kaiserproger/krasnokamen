@@ -245,9 +245,23 @@ impl Session {
                 frame.id, profile.tables.formats.lower, self.phase
             )
         })?;
+        if self.phase == Phase::Play
+            && name == "minecraft:swing"
+            && profile.tables.formats.upper >= 777
+        {
+            use mc_protocol::codec::ReadMc;
+            let mut body = frame.body.as_ref();
+            let hand = body.read_varint()?;
+            anyhow::ensure!(
+                (0..=1).contains(&hand) && body.is_empty(),
+                "invalid legacy swing body"
+            );
+            // The older hand-swing had no authoritative effect here. It is
+            // not a request to reset 26.3's main-hand attack charge.
+            return Ok(None);
+        }
         let canonical_name = match name {
             "minecraft:punch" if profile.tables.formats.upgrades() => "minecraft:swing",
-            "minecraft:swing" if profile.tables.formats.upper >= 777 => "minecraft:punch",
             "minecraft:spectate_entity" => "minecraft:spectator_action",
             other => other,
         };

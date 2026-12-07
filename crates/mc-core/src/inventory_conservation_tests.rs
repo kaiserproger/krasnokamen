@@ -1222,6 +1222,7 @@ impl Rig {
                     connection,
                     position,
                     action: DigAction::Finish,
+                    face: 0,
                     sequence: 2,
                 };
                 run_tick(&mut self.state, std::slice::from_ref(&packet));

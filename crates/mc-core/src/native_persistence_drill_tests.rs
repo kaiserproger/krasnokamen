@@ -384,6 +384,7 @@ impl Drill {
                 connection: ConnectionId(1),
                 position: POS,
                 action: DigAction::Start,
+                face: 0,
                 sequence: 1,
             }])
             .unwrap();
@@ -392,6 +393,7 @@ impl Drill {
                 connection: ConnectionId(1),
                 position: POS,
                 action: DigAction::Finish,
+                face: 0,
                 sequence: 2,
             };
             // The ordinary helper jumps state.tick without appending WAL.

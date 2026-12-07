@@ -19,16 +19,18 @@ fn record_insert_eject_emits_exact_song_events_and_comparator() {
         &Identifier::parse("minecraft:cat").unwrap(),
     )
     .unwrap() as i32;
-    assert!(state.outbox.values().flatten().any(
-        |e| matches!(e,PlayerChange::ProjectileLevelEvent{event:1010,data,..}if *data==expected)
-    ));
+    assert!(
+        state.outbox.values().flatten().any(
+            |e| matches!(e,PlayerChange::LocalLevelEvent{event:1010,data,..}if *data==expected)
+        )
+    );
     use_on(&mut state, actor, Hand::Main, POS, &mut changes);
     assert!(!playing(&state, POS));
     assert_eq!(comparator(&state, POS), Some(0));
     assert_eq!(changes.entities_spawned.len(), 1);
     assert!(state.outbox.values().flatten().any(|e| matches!(
         e,
-        PlayerChange::ProjectileLevelEvent {
+        PlayerChange::LocalLevelEvent {
             event: 1011,
             data: 0,
             ..

@@ -374,10 +374,7 @@ fn parrot_record_events_and_nearby_hostile_imitation() {
         changes
             .iter()
             .flat_map(|(_, changes)| changes)
-            .any(|change| matches!(
-                change,
-                PlayerChange::ProjectileLevelEvent { event: 1010, .. }
-            ))
+            .any(|change| matches!(change, PlayerChange::LocalLevelEvent { event: 1010, .. }))
     );
     crate::jukebox::use_on(
         &mut state,
@@ -391,10 +388,7 @@ fn parrot_record_events_and_nearby_hostile_imitation() {
         changes
             .iter()
             .flat_map(|(_, changes)| changes)
-            .any(|change| matches!(
-                change,
-                PlayerChange::ProjectileLevelEvent { event: 1011, .. }
-            ))
+            .any(|change| matches!(change, PlayerChange::LocalLevelEvent { event: 1011, .. }))
     );
     let zombie = spawn(&mut state, "zombie", [pos[0] + 1.0, pos[1], pos[2]]);
     assert!(state.entities.slot_of(zombie).is_some());

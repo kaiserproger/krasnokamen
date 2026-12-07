@@ -595,6 +595,7 @@ fn breaking_active_stand_closes_view_and_drops_each_slot_once_with_replay_tombst
             connection: CONNECTION,
             position: POS,
             action: DigAction::Finish,
+            face: 0,
             sequence: 2,
         }],
     );

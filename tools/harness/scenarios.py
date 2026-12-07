@@ -2224,6 +2224,17 @@ SCENARIOS: dict[str, Scenario] = {
         proves="the player stays at the lit Nether portal after one step, then returns to Overworld Play without reconnecting",
         limits="Creative delay 240 in a bounded client window, not an exact contact count",
     ),
+    "native-mining-observer": _entry(
+        id="native-mining-observer",
+        summary="An observer sees real mining cracks and loses stale progress after missing an abort",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-mining-observer", requires=("xvfb",),
+        sources=("tools/harness/mining_observer_scene.json",
+                 "tools/harness/backends/mining_observer.py"),
+        fixture="private Java miner and windowed native spectator; an intact obsidian block retained across the 32-block delivery boundary",
+        proves="the spectator sees real stages, misses the out-of-range clear, and redraws the intact block without cracks after the world-clock expiry",
+        limits="stale crack lifetime and server progress delivery; not mining sound or block completion",
+    ),
     "native-kelp-ocean-floor": _entry(
         id="native-kelp-ocean-floor",
         summary="Water flowing beside and above kelp keeps the plant and drops no item",
