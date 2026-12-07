@@ -81,6 +81,37 @@ def _items(probe: ProbeSteps) -> list[dict[str, Any]]:
     return [row for row in rows if row["entity_type"] == "minecraft:item"]
 
 
+def _platform(probe: ProbeSteps, console: FifoConsole, actor: str) -> None:
+    _console(probe, console, "gamerule minecraft:spawn_mobs false")
+    _console(probe, console, "gamerule minecraft:advance_time false")
+    _console(probe, console, "forceload add 2 2 25 25")
+    _console(probe, console, f"gamemode spectator {actor}")
+    _console(probe, console, f"tp {actor} 8.5 144 10.5")
+    _at(probe, 8.5, 144, 10.5, "fixture_viewpoint")
+    corners = [(x, z) for x in (2, 25) for z in (2, 25)]
+    for x, z in corners:
+        probe.call("minecraft_wait_for_loaded_block", {
+            "x": x, "y": 143, "z": z, "timeout_seconds": probe.remaining(),
+        })
+
+    floor = _console(probe, console, "fill 2 143 2 25 143 25 minecraft:stone")
+    air = _console(probe, console, "fill 2 144 2 25 149 25 minecraft:air")
+    probe.report["platform_fill_replies"] = {"floor": floor, "air": air}
+    filled = re.compile(r"Successfully filled [1-9]\d* block\(s\)")
+    probe.check("platform_floor_fill_accepted", bool(filled.fullmatch(floor.strip())))
+    # The clearing fill preflights every cell even when the entire space is already air.
+    probe.check("platform_air_fill_accepted", air.strip() == "No blocks were changed"
+                or bool(filled.fullmatch(air.strip())))
+    for x, z in corners + [(8, 8), (8, 10), (8, 14)]:
+        for y, block in ((143, "minecraft:stone"), (144, "minecraft:air")):
+            observed = probe.call("minecraft_wait_for_block_state", {
+                "x": x, "y": y, "z": z, "block_id": block, "timeout_seconds": probe.remaining(),
+            })
+            probe.check(f"platform_block_{x}_{y}_{z}", observed.get("status") == "matched"
+                        and (observed.get("block") or {}).get("block_id") == block)
+    _console(probe, console, f"gamemode survival {actor}")
+
+
 def execute(probe: ProbeSteps, artifact: Path, _steps: list, _client: str) -> list[str]:
     console = FifoConsole(artifact)
     initial = probe.observe()
@@ -88,11 +119,7 @@ def execute(probe: ProbeSteps, artifact: Path, _steps: list, _client: str) -> li
     # Same flat platform and positions as the stock game-clock comparison.
     x = z = 8
     y = 144
-    for command in ("gamerule minecraft:spawn_mobs false", "gamerule minecraft:advance_time false",
-                    "fill 2 143 2 25 143 25 minecraft:stone",
-                    "fill 2 144 2 25 149 25 minecraft:air",
-                    f"gamemode survival {actor}"):
-        _console(probe, console, command)
+    _platform(probe, console, actor)
     probe.report.update(actor_uuid=actor, cases={})
     shots = []
     for case in ("matching", "wrong_sample", "no_sample"):
@@ -173,8 +200,6 @@ def execute(probe: ProbeSteps, artifact: Path, _steps: list, _client: str) -> li
             probe.check(case + "_sample_unchanged", _has_sample(allay_nbt, expected))
             collected = ("No entity was found" in item_nbt
                          and f"Inventory: [{ONE_FLESH}]" in allay_nbt)
-            if case == "matching" and collected:
-                break
             if case != "matching":
                 probe.check(case + "_item_retained", f"Item: {ONE_FLESH}" in item_nbt
                             and EMPTY_CARGO in allay_nbt)

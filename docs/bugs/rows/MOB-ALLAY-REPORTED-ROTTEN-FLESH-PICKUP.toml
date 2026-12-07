@@ -4,7 +4,7 @@ title = "An allay given rotten flesh does not collect a player-tossed matching i
 area = "gameplay"
 repro = "client"
 severity = "major"
-status = "open"
+status = "fixed"
 source = "Owner confirmed players first gave the allay rotten flesh as its held sample, then tossed the same item and saw no pickup. Reachability, inventory and cooldown in the owner's world are not known. Proof owner: D83 mob-interaction lane. With a real Java 26.3 client's use and Q input on the exact deployed dc9b binary, the original item UUID stayed on the ground through tick 240 and allay inventory stayed empty (receipts/AllayPickupLive/live-baseline.y8cRWf1t, receipt c21b5d4e). Stock 26.3 held the same thrown entity at ticks 20 and 40 and held the flesh in the allay inventory at tick 80 (receipts/AllayPickupLive/stock-oracle.2ngjlkhS, receipt d129e50b); the stock ground_before field is an unrelated marker and is not evidence."
 regression = ["cargo:mc-core:allay::tests::allays_follow_a_distant_item_between_searches_without_duplicate_pickup", "cargo:mc-core:allay::tests::allay_abandons_item_when_the_sample_changes", "cargo:mc-core:allay::tests::allay_reacquires_item_after_round_trip_between_dimensions", "harness:scene-shot:native-allay-sample-pickup"]
 proving_refs = ["cargo:mc-core:allay::tests::allays_follow_a_distant_item_between_searches_without_duplicate_pickup", "cargo:mc-core:allay::tests::allay_abandons_item_when_the_sample_changes", "harness:scene-shot:native-allay-sample-pickup"]
@@ -18,3 +18,4 @@ repro_check = [
   "A Horizon Survival actor and Java witness separately observed the original item stay on the ground with empty allay inventory through tick 240 on dc9b, and the same item enter the allay inventory at tick 80 on 74b75185 before the player's slot went from six to seven. The eventual return path on dc9b was not established. See receipts/AllayPickupLive/horizon-pair.bGj4EWez/SEALED-HORIZON-PAIR.sha256 (dd292af1) and SHUTDOWN.sha256 (264525ee).",
 ]
 fix_commit = "patch:fa6130161aed54ebe4aaf0adbeabb58a1d6be0e080eb79470914b6331a2646c2"
+promotion = "docs/bugs/promotions/MOB-ALLAY-REPORTED-ROTTEN-FLESH-PICKUP.json"

@@ -1,0 +1,103 @@
+{
+  "id": "MOB-ALLAY-REPORTED-ROTTEN-FLESH-PICKUP",
+  "verdict": "promoted",
+  "fix_commit": "patch:fa6130161aed54ebe4aaf0adbeabb58a1d6be0e080eb79470914b6331a2646c2",
+  "fix_commit_full": "patch:fa6130161aed54ebe4aaf0adbeabb58a1d6be0e080eb79470914b6331a2646c2",
+  "promoted_at": "2026-12-07T09:02:45+00:00",
+  "tree_head": "2410323e0faba12df5e3cbe3d106cd6776670b7c",
+  "tree_dirty": true,
+  "tree_sha256": "23b9e671d6cb3547372b669f837bda7d0d972caae5cc5739b8b096100f988165",
+  "control_tree": "head",
+  "control_tree_sha256": "9b39ad88fdccc9dba775b0766d106d104acfd688a9b6bc1646c075c74bc3ff48",
+  "control_tree_head": "2410323e0faba12df5e3cbe3d106cd6776670b7c",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "fa6130161aed54ebe4aaf0adbeabb58a1d6be0e080eb79470914b6331a2646c2",
+  "reversed_files": [
+    "crates/mc-core/src/allay.rs",
+    "crates/mc-core/src/dimensions_travel.rs",
+    "crates/mc-core/src/tick.rs",
+    "crates/mc-core/src/tick/entity_lifecycle.rs",
+    "crates/mc-core/src/tick/state.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:allay::tests::allay_abandons_item_when_the_sample_changes": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/allay_tests.rs",
+        "line": 208,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "cargo:mc-core:allay::tests::allay_reacquires_item_after_round_trip_between_dimensions": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:allay::tests::allays_follow_a_distant_item_between_searches_without_duplicate_pickup": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/allay_tests.rs",
+        "line": 163,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "harness:scene-shot:native-allay-sample-pickup": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-allay-sample-pickup --client native --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83AllayCanonicalPrep/.analysis/validation/20261207T085654-ledger-promote-gcu79ag7/regressions-client-6.log",
+      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83AllayCanonicalPrep/.analysis/validation/20261207T085654-ledger-promote-gcu79ag7/client-artifacts/20261207T090120-native-allay-sample-pickup-crgp7iu1/result.json",
+      "assertion": {
+        "name": "matching_original_item_entered_allay"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:allay::tests::allay_abandons_item_when_the_sample_changes": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:allay::tests::allay_reacquires_item_after_round_trip_between_dimensions": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:allay::tests::allays_follow_a_distant_item_between_searches_without_duplicate_pickup": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83AllayCanonicalPrep/exact-pair.MZltij0s/repeat-3/validation/20261207T085313-native-allay-sample-pickup-70tcczkg/result.json",
+    "tree_head": "2410323e0faba12df5e3cbe3d106cd6776670b7c",
+    "tree_dirty": true,
+    "tree_sha256": "23b9e671d6cb3547372b669f837bda7d0d972caae5cc5739b8b096100f988165",
+    "server_binary_sha256": "d21df57af547501a435b4e3aaafccba9d7bd668d265b91356857ea0a12027d09",
+    "covers": [
+      "harness:scene-shot:native-allay-sample-pickup"
+    ],
+    "profile": "scene-shot"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11194,
+      "after": 11194,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83AllayCanonicalPrep/.analysis/validation/20261207T085654-ledger-promote-gcu79ag7"
+}
