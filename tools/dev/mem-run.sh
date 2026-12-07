@@ -429,7 +429,8 @@ echo "mem-run: scope ${props[*]} nice=$niceness exclusive=$exclusive perf=$perf 
 # forwarded), then records the scope's peak. A -x wrapper also ends the window.
 # The guardian is a separate user service, outside both the scope and the job's
 # process tree, so a job kill cannot kill it before it tears the scope down.
-guard_dir=$(mktemp -d "${TMPDIR:-/tmp}/solaris-mem-guard.XXXXXXXX")
+# AF_UNIX needs a short guardian socket path regardless of the child's TMPDIR.
+guard_dir=$(mktemp -d /tmp/solaris-mem-guard.XXXXXXXX)
 unit="krasnokamen-mem-run-${guard_dir##*.}.scope"
 # The grace was validated next to argument parsing; pass it on unchanged.
 grace=$_grace
