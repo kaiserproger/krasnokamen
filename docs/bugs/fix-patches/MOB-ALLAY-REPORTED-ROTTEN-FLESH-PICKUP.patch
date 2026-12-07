@@ -1,0 +1,164 @@
+diff --git a/crates/mc-core/src/allay.rs b/crates/mc-core/src/allay.rs
+index 6b633e0c7..5fc79c844 100644
+--- a/crates/mc-core/src/allay.rs
++++ b/crates/mc-core/src/allay.rs
+@@ -416,6 +416,31 @@ pub(crate) fn interact(
+     }
+     true
+ }
++fn wanted_item(
++    state: &TickState,
++    held: &ItemStack,
++    pos: [f64; 3],
++    id: EntityId,
++) -> Option<(EntityId, f64)> {
++    let slot = state.entities.slot_of(id)?;
++    let body = state.entities.body(slot);
++    let carried = state.entities.row(slot).item.as_ref()?;
++    if !body.alive || body.pickup_delay != 0 || carried.item_id != held.item_id {
++        return None;
++    }
++    let plain = ItemStack::new(carried.item_id, carried.count);
++    let stack = carried.stack.as_ref().unwrap_or(&plain);
++    let held_potion = held.extended();
++    let potion = stack.extended();
++    let d = distance(pos, state.entities.pos(slot));
++    (potion.potion == held_potion.potion
++        && potion.potion_custom_color == held_potion.potion_custom_color
++        && potion.potion_custom_effects == held_potion.potion_custom_effects
++        && potion.potion_custom_name == held_potion.potion_custom_name
++        && d <= 32.0 * 32.0)
++        .then_some((id, d))
++}
++
+ pub(crate) fn run(state: &mut TickState, changes: &mut ChangeSet) {
+     let ids: Vec<_> = ALLAY_TYPE
+         .iter()
+@@ -440,6 +465,7 @@ pub(crate) fn run(state: &mut TickState, changes: &mut ChangeSet) {
+             continue;
+         }
+         let mut boxed = state.entities.row_mut(slot).allay.take().unwrap();
++        let cached_target = state.allay_targets.remove(&id);
+         let value = &mut *boxed;
+         value.duplication_cooldown = value.duplication_cooldown.saturating_sub(1);
+         value.pickup_cooldown = value.pickup_cooldown.saturating_sub(1);
+@@ -507,42 +533,26 @@ pub(crate) fn run(state: &mut TickState, changes: &mut ChangeSet) {
+                     }
+                 }
+             } else if value.pickup_cooldown == 0
+-                && search_tick
+                 && crate::command_rules::boolean(
+                     state,
+                     crate::command_rules::BoolRule::MOB_GRIEFING,
+                 )
+             {
+-                if !census_built {
+-                    // One current-tick rebuild for collecting allays; reuse the
+-                    // chunk buckets and revalidate every ID against live rows.
+-                    crate::natural_spawn::census(state, &[]);
+-                    census_built = true;
+-                }
+-                let item = state
+-                    .spawn_census
+-                    .nearby_entities(p, 32.0)
+-                    .filter_map(|id| {
+-                        let s = state.entities.slot_of(id)?;
+-                        let body = state.entities.body(s);
+-                        let row = state.entities.row(s);
+-                        let carried = row.item.as_ref()?;
+-                        let plain = ItemStack::new(carried.item_id, carried.count);
+-                        let stack = carried.stack.as_ref().unwrap_or(&plain);
+-                        let held_potion = value.held.extended();
+-                        let potion = stack.extended();
+-                        let d = distance(p, state.entities.pos(s));
+-                        (body.alive
+-                            && body.pickup_delay == 0
+-                            && carried.item_id == value.held.item_id
+-                            && potion.potion == held_potion.potion
+-                            && potion.potion_custom_color == held_potion.potion_custom_color
+-                            && potion.potion_custom_effects == held_potion.potion_custom_effects
+-                            && potion.potion_custom_name == held_potion.potion_custom_name
+-                            && d <= 32.0 * 32.0)
+-                            .then_some((body.id, d))
+-                    })
+-                    .min_by(|a, b| a.1.total_cmp(&b.1));
++                let item = if search_tick {
++                    if !census_built {
++                        // One current-tick rebuild for collecting allays; reuse the
++                        // chunk buckets and revalidate every ID against live rows.
++                        crate::natural_spawn::census(state, &[]);
++                        census_built = true;
++                    }
++                    state
++                        .spawn_census
++                        .nearby_entities(p, 32.0)
++                        .filter_map(|item| wanted_item(state, &value.held, p, item))
++                        .min_by(|a, b| a.1.total_cmp(&b.1))
++                } else {
++                    cached_target.and_then(|item| wanted_item(state, &value.held, p, item))
++                };
+                 if let Some((item, d)) = item {
+                     let item_slot = state.entities.slot_of(item).unwrap();
+                     let target = state.entities.pos(item_slot);
+@@ -574,8 +584,11 @@ pub(crate) fn run(state: &mut TickState, changes: &mut ChangeSet) {
+                             Arc::make_mut(&mut row.appearance).item = Some(carried.full_stack());
+                             state.appearance_changed.push(item);
+                         }
++                    } else {
++                        state.allay_targets.insert(id, item);
+                     }
+-                } else if let Some(target) = destination
++                } else if search_tick
++                    && let Some(target) = destination
+                     && distance(p, target) > 16.0
+                 {
+                     fly(state, slot, [target[0], target[1] + 1.0, target[2]]);
+diff --git a/crates/mc-core/src/dimensions_travel.rs b/crates/mc-core/src/dimensions_travel.rs
+index 3859ad91f..84be00735 100644
+--- a/crates/mc-core/src/dimensions_travel.rs
++++ b/crates/mc-core/src/dimensions_travel.rs
+@@ -256,6 +256,7 @@ fn move_between(
+         villager.navigation_repath_at = 0;
+         villager.sleeping = false;
+     }
++    source.allay_targets.remove(&id);
+     crate::sleep::wake(source, id);
+     crate::mounts::dismount(source, id);
+     crate::mounts::eject(source, slot);
+diff --git a/crates/mc-core/src/tick.rs b/crates/mc-core/src/tick.rs
+index 534804557..16e7da14e 100644
+--- a/crates/mc-core/src/tick.rs
++++ b/crates/mc-core/src/tick.rs
+@@ -268,6 +268,8 @@ pub struct TickState {
+     pub(crate) spawn_protection: u32,
+     pub(crate) spawn_operators: std::collections::BTreeSet<uuid::Uuid>,
+     pub(crate) brushing: crate::brushing::Brushing,
++    /// Allay search results are transient and revalidated against live item rows.
++    pub(crate) allay_targets: HashMap<EntityId, EntityId>,
+     /// Dragon eggs whose vanilla target lies in a chunk that is not resident yet
+     /// (`vanilla_interact::dragon_egg`): the click requested the target through the
+     /// normal demand path (`desired_chunks`) and the move completes once the chunk is
+diff --git a/crates/mc-core/src/tick/entity_lifecycle.rs b/crates/mc-core/src/tick/entity_lifecycle.rs
+index b3299f428..c9a83ac07 100644
+--- a/crates/mc-core/src/tick/entity_lifecycle.rs
++++ b/crates/mc-core/src/tick/entity_lifecycle.rs
+@@ -11,6 +11,7 @@ impl TickState {
+         self.open_containers.remove(&id);
+         let kind = body.kind;
+         let movement = body.movement;
++        self.allay_targets.remove(&id);
+         if self.entities.row(slot).projectile.is_some()
+             || movement == mc_blueprint::MovementClass::Projectile
+         {
+diff --git a/crates/mc-core/src/tick/state.rs b/crates/mc-core/src/tick/state.rs
+index 3045f9923..6837a9d22 100644
+--- a/crates/mc-core/src/tick/state.rs
++++ b/crates/mc-core/src/tick/state.rs
+@@ -43,6 +43,7 @@ impl TickState {
+             spawn_protection: 16,
+             spawn_operators: Default::default(),
+             brushing: Default::default(),
++            allay_targets: Default::default(),
+             pending_egg_teleports: Default::default(),
+             command_blocks_due: Vec::new(),
+             mob_griefing: crate::config::MobGriefingRules::default(),

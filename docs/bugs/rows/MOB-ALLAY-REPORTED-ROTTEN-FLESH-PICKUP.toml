@@ -1,0 +1,21 @@
+[[bug]]
+id = "MOB-ALLAY-REPORTED-ROTTEN-FLESH-PICKUP"
+title = "An allay given rotten flesh does not collect a player-tossed matching item"
+area = "gameplay"
+repro = "client"
+severity = "major"
+status = "fixed"
+source = "Owner confirmed players first gave the allay rotten flesh as its held sample, then tossed the same item and saw no pickup. Reachability, inventory and cooldown in the owner's world are not known. Proof owner: D83 mob-interaction lane. With a real Java 26.3 client's use and Q input on the exact deployed dc9b binary, the original item UUID stayed on the ground through tick 240 and allay inventory stayed empty (receipts/AllayPickupLive/live-baseline.y8cRWf1t, receipt c21b5d4e). Stock 26.3 held the same thrown entity at ticks 20 and 40 and held the flesh in the allay inventory at tick 80 (receipts/AllayPickupLive/stock-oracle.2ngjlkhS, receipt d129e50b); the stock ground_before field is an unrelated marker and is not evidence."
+regression = ["cargo:mc-core:allay::tests::allays_follow_a_distant_item_between_searches_without_duplicate_pickup", "cargo:mc-core:allay::tests::allay_abandons_item_when_the_sample_changes", "cargo:mc-core:allay::tests::allay_reacquires_item_after_round_trip_between_dimensions", "harness:scene-shot:native-allay-sample-pickup"]
+proving_refs = ["cargo:mc-core:allay::tests::allays_follow_a_distant_item_between_searches_without_duplicate_pickup", "cargo:mc-core:allay::tests::allay_abandons_item_when_the_sample_changes", "harness:scene-shot:native-allay-sample-pickup"]
+proving_assertions = { "harness:scene-shot:native-allay-sample-pickup" = "matching_original_item_entered_allay" }
+failing_first = "reported"
+repro_check = [
+  "Use the real Survival client's hands and drop input. Start with empty allay cargo and no competing items, and establish that the sole dropped item is outside pickup distance. Track the UUID, exact player slot debit, same allay's one-item custody without consuming the held sample, and return to the same player. A miss with no matching sample is a control, not a defect.",
+  "Use the frozen stock fixture's six-block initial gap and read back the exact server game time at 20, 40 and 80 ticks after the drop, without counting wall time or fixture queries. Stock held the original item by tick 80. Then resume normal ticks to observe the return to the player's hand.",
+  "Restoring the old search-tick gate on the prior private source failed the distant-item assertion at tick 21 (xoknwlu5, receipt b52489eb); the restored tree passed all 15 focused allay tests (ed6zov0w, receipt 4fa7408e). These runs do not certify the current port.",
+  "The prior private server 74b75185 on tree 2024888e observed matching flesh on the ground through tick 60, in the allay inventory by tick 80, then returned to the player's selected slot. The no-sample and stone-sample controls each retained the matching thrown UUID on the ground through tick 600 with empty allay inventory. See receipts/AllayPickupLive/candidate-java.IIgrPcII/VERIFIED-CANDIDATE.sha256 (e2367972).",
+  "A Horizon Survival actor and Java witness separately observed the original item stay on the ground with empty allay inventory through tick 240 on dc9b, and the same item enter the allay inventory at tick 80 on 74b75185 before the player's slot went from six to seven. The eventual return path on dc9b was not established. See receipts/AllayPickupLive/horizon-pair.bGj4EWez/SEALED-HORIZON-PAIR.sha256 (dd292af1) and SHUTDOWN.sha256 (264525ee).",
+]
+fix_commit = "patch:fa6130161aed54ebe4aaf0adbeabb58a1d6be0e080eb79470914b6331a2646c2"
+promotion = "docs/bugs/promotions/MOB-ALLAY-REPORTED-ROTTEN-FLESH-PICKUP.json"

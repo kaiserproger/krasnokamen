@@ -146,6 +146,7 @@ NAMED_FIXTURES = {
     "native-bed-occupied-state": "bed_occupied_state_scene.json",
     "native-v2-spear-jab-decode": "spear_jab_scene.json",
     "native-v2-dimension-switch-knockback": "dimension_switch_knockback_scene.json",
+    "native-allay-sample-pickup": "allay_pickup_scene.json",
     "native-nether-return-survival-delay": "dimension_switch_knockback_scene.json",
     "native-nether-return-creative-delay": "dimension_switch_knockback_scene.json",
     "native-mining-observer": "mining_observer_scene.json",
@@ -357,6 +358,8 @@ def run(
         from .basin_builder import execute as script
     if ctx.scenario_id == "native-gameplay-toasts":
         from .gameplay_toasts import run as script
+    if ctx.scenario_id == "native-allay-sample-pickup":
+        from .allay_pickup_scene import execute as script
     if ctx.scenario_id in ("native-v2-dimension-switch-knockback",
                            "native-nether-return-survival-delay", "native-nether-return-creative-delay"):
         from . import dimension_switch_knockback

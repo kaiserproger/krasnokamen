@@ -257,6 +257,7 @@ fn move_between(
         villager.navigation_repath_at = 0;
         villager.sleeping = false;
     }
+    source.allay_targets.remove(&id);
     crate::sleep::wake(source, id);
     crate::mounts::dismount(source, id);
     crate::mounts::eject(source, slot);

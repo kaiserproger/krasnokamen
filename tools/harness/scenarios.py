@@ -2201,6 +2201,16 @@ SCENARIOS: dict[str, Scenario] = {
         proves="the client observes the adult outside, then sleeping in the original house after the bounded night sprint",
         limits="one generated house and one isolated adult; not population or birth acceptance",
     ),
+    "native-allay-sample-pickup": _entry(
+        id="native-allay-sample-pickup",
+        summary="A survival player's sampled Allay collects and returns the matching dropped item",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-allay-sample-pickup", requires=("xvfb",),
+        sources=("tools/harness/allay_pickup_scene.json", "tools/harness/backends/allay_pickup_scene.py"),
+        fixture="private native survival actor, one Allay per case, fixture-supplied items and console observations",
+        proves="the original matching dropped UUID enters the Allay inventory and returns to the same player's stack; wrong and absent samples retain the original drop",
+        limits="three isolated sample cases in one private world; tick samples are lower bounds, not exact pickup times",
+    ),
     "native-v2-dimension-switch-knockback": _entry(
         id="native-v2-dimension-switch-knockback",
         summary="A live Nether portal return during a TNT hit preserves the player's connection",

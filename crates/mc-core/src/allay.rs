@@ -416,6 +416,31 @@ pub(crate) fn interact(
     }
     true
 }
+fn wanted_item(
+    state: &TickState,
+    held: &ItemStack,
+    pos: [f64; 3],
+    id: EntityId,
+) -> Option<(EntityId, f64)> {
+    let slot = state.entities.slot_of(id)?;
+    let body = state.entities.body(slot);
+    let carried = state.entities.row(slot).item.as_ref()?;
+    if !body.alive || body.pickup_delay != 0 || carried.item_id != held.item_id {
+        return None;
+    }
+    let plain = ItemStack::new(carried.item_id, carried.count);
+    let stack = carried.stack.as_ref().unwrap_or(&plain);
+    let held_potion = held.extended();
+    let potion = stack.extended();
+    let d = distance(pos, state.entities.pos(slot));
+    (potion.potion == held_potion.potion
+        && potion.potion_custom_color == held_potion.potion_custom_color
+        && potion.potion_custom_effects == held_potion.potion_custom_effects
+        && potion.potion_custom_name == held_potion.potion_custom_name
+        && d <= 32.0 * 32.0)
+        .then_some((id, d))
+}
+
 pub(crate) fn run(state: &mut TickState, changes: &mut ChangeSet) {
     let ids: Vec<_> = ALLAY_TYPE
         .iter()
@@ -440,6 +465,7 @@ pub(crate) fn run(state: &mut TickState, changes: &mut ChangeSet) {
             continue;
         }
         let mut boxed = state.entities.row_mut(slot).allay.take().unwrap();
+        let cached_target = state.allay_targets.remove(&id);
         let value = &mut *boxed;
         value.duplication_cooldown = value.duplication_cooldown.saturating_sub(1);
         value.pickup_cooldown = value.pickup_cooldown.saturating_sub(1);
@@ -507,42 +533,26 @@ pub(crate) fn run(state: &mut TickState, changes: &mut ChangeSet) {
                     }
                 }
             } else if value.pickup_cooldown == 0
-                && search_tick
                 && crate::command_rules::boolean(
                     state,
                     crate::command_rules::BoolRule::MOB_GRIEFING,
                 )
             {
-                if !census_built {
-                    // One current-tick rebuild for collecting allays; reuse the
-                    // chunk buckets and revalidate every ID against live rows.
-                    crate::natural_spawn::census(state, &[]);
-                    census_built = true;
-                }
-                let item = state
-                    .spawn_census
-                    .nearby_entities(p, 32.0)
-                    .filter_map(|id| {
-                        let s = state.entities.slot_of(id)?;
-                        let body = state.entities.body(s);
-                        let row = state.entities.row(s);
-                        let carried = row.item.as_ref()?;
-                        let plain = ItemStack::new(carried.item_id, carried.count);
-                        let stack = carried.stack.as_ref().unwrap_or(&plain);
-                        let held_potion = value.held.extended();
-                        let potion = stack.extended();
-                        let d = distance(p, state.entities.pos(s));
-                        (body.alive
-                            && body.pickup_delay == 0
-                            && carried.item_id == value.held.item_id
-                            && potion.potion == held_potion.potion
-                            && potion.potion_custom_color == held_potion.potion_custom_color
-                            && potion.potion_custom_effects == held_potion.potion_custom_effects
-                            && potion.potion_custom_name == held_potion.potion_custom_name
-                            && d <= 32.0 * 32.0)
-                            .then_some((body.id, d))
-                    })
-                    .min_by(|a, b| a.1.total_cmp(&b.1));
+                let item = if search_tick {
+                    if !census_built {
+                        // One current-tick rebuild for collecting allays; reuse the
+                        // chunk buckets and revalidate every ID against live rows.
+                        crate::natural_spawn::census(state, &[]);
+                        census_built = true;
+                    }
+                    state
+                        .spawn_census
+                        .nearby_entities(p, 32.0)
+                        .filter_map(|item| wanted_item(state, &value.held, p, item))
+                        .min_by(|a, b| a.1.total_cmp(&b.1))
+                } else {
+                    cached_target.and_then(|item| wanted_item(state, &value.held, p, item))
+                };
                 if let Some((item, d)) = item {
                     let item_slot = state.entities.slot_of(item).unwrap();
                     let target = state.entities.pos(item_slot);
@@ -574,8 +584,11 @@ pub(crate) fn run(state: &mut TickState, changes: &mut ChangeSet) {
                             Arc::make_mut(&mut row.appearance).item = Some(carried.full_stack());
                             state.appearance_changed.push(item);
                         }
+                    } else {
+                        state.allay_targets.insert(id, item);
                     }
-                } else if let Some(target) = destination
+                } else if search_tick
+                    && let Some(target) = destination
                     && distance(p, target) > 16.0
                 {
                     fly(state, slot, [target[0], target[1] + 1.0, target[2]]);
