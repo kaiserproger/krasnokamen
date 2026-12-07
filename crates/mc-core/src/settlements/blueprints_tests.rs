@@ -427,6 +427,10 @@ fn blueprint_selection_is_unique_and_culture_specific() {
     for styled in [false, true] {
         let catalog: Vec<_> = catalog(&state.registry, styled).collect();
         let kinds: Vec<_> = catalog.iter().map(|b| b.kind).collect();
+        assert!(kinds.contains(&BuildingKind::Gate));
+        for (id, _) in WORKSHOP_STATIONS {
+            assert!(kinds.contains(&BuildingKind::parse(id).unwrap()));
+        }
         for (index, kind) in kinds.iter().enumerate() {
             assert!(!kinds[..index].contains(kind), "duplicate {kind:?}");
         }
@@ -446,10 +450,6 @@ fn blueprint_selection_is_unique_and_culture_specific() {
             if styled {
                 assert_eq!(selected.id, expected);
             }
-        }
-        assert!(kinds.contains(&BuildingKind::Gate));
-        for (id, _) in WORKSHOP_STATIONS {
-            assert!(kinds.contains(&BuildingKind::parse(id).unwrap()));
         }
     }
 }

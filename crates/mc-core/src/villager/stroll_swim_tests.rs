@@ -386,7 +386,9 @@ fn resident_in_roofed_plaza_basin_reaches_an_available_worksite() {
         }
     }
     let v = state.entities.row(slot).villager.as_ref().unwrap();
-    panic!(
+    assert_eq!(
+        v.data.profession,
+        Profession::Farmer,
         "resident must reach and claim the available worksite: pos={:?}, job_site={:?}, target={:?}, path={:?}",
         state.entities.pos(slot),
         v.job_site,
