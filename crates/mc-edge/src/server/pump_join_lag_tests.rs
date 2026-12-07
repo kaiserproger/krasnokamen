@@ -340,6 +340,90 @@ async fn a_join_lands_at_three_tps_behind_a_slow_pump_without_a_halt() {
     joined.expect("join deadline");
 }
 
+/// Use the actual TCP login path, and isolate its 10 s join deadline from
+/// the competing stall watchdog via the existing in-process core config.
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn wire_client_reaches_play_behind_a_slow_pump_before_its_join_deadline() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = Arc::new(server(dir.path(), 32, Some(30_000)));
+    let deadline = scenario_deadline();
+    let core = Arc::clone(&server.hub);
+    let mut observer = core.subscribe();
+    let pacer = Pacer::arm(&server, u64::MAX / 2, deadline);
+    let pump = crate::server::spawn_pump(Arc::clone(&server)).unwrap();
+    let rate_tick = console(&core, "tick rate 3", deadline).await;
+    while server.tick_stats.tick() <= rate_tick {
+        next_output(&mut observer, deadline)
+            .await
+            .expect("core stopped before the rate took effect");
+    }
+    let held = pacer.hold(&server);
+    assert_eq!(core.outbox_queued_bytes(), 0, "the held outbox starts empty");
+    until_tick(&mut observer, held + 34, deadline).await;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let mut client = mc_vanilla::wire_client::Client::connect(addr).await.unwrap();
+    let (stream, _) = listener.accept().await.unwrap();
+    let permit = server.pre_play.try_acquire().unwrap();
+    let connection = tokio::spawn(super::handle_connection(stream, Arc::clone(&server), permit));
+    tokio::time::timeout_at(deadline.into(), async {
+        client.drive_login(addr, "late").await?;
+        client.drive_configuration().await
+    })
+    .await
+    .expect("configuration deadline")
+    .expect("wire client finished configuration");
+
+    // LoginPlay itself answers whether the blocked join reached the wire.
+    // Do not require a fixture-specific ordering of its subsequent packets.
+    let play = tokio::time::timeout_at(
+        deadline.into(),
+        client.read_typed::<mc_protocol::packets::play::LoginPlay>(),
+    );
+    tokio::pin!(play);
+    let mut admitted = false;
+    let received = loop {
+        tokio::select! {
+            outcome = &mut play => break outcome.expect("scenario deadline"),
+            output = next_output(&mut observer, deadline) => {
+                let out = output.expect("core stopped before the join verdict");
+                admitted |= out.snapshot.player_roster.iter().any(|player| player.name == "late");
+                if admitted && out.tick % 2 == 0 {
+                    pacer.grant();
+                }
+            }
+        }
+    };
+    let join_error = if let Err(wire_error) = &received {
+        let error = tokio::time::timeout_at(deadline.into(), connection)
+            .await
+            .expect("join rejection deadline")
+            .unwrap()
+            .err()
+            .unwrap_or_else(|| panic!("connection ended without a join error: {wire_error:#}"));
+        assert!(
+            error.to_string().contains("timed out waiting for join"),
+            "unexpected join failure: {error:#}"
+        );
+        Some(error)
+    } else {
+        connection.abort();
+        None
+    };
+    let halted = core.halt_reason();
+    drop(pacer);
+    pump.abort();
+    core.shutdown();
+
+    assert!(admitted, "the core never applied the wire client's Join");
+    assert_eq!(halted, None, "the watchdog must not decide the join verdict");
+    assert!(
+        received.is_ok(),
+        "join_behind_slow_pump: admitted client did not receive Play: {join_error:?}"
+    );
+}
+
 /// Fail closed stays: a pump that stops for good (held in its gate) with a
 /// reliable batch queued still halts the core once the stall watch expires.
 #[tokio::test(flavor = "multi_thread", worker_threads = 3)]

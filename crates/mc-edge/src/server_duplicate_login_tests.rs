@@ -120,11 +120,49 @@ async fn login_held_in_configuration(addr: std::net::SocketAddr, name: &str) -> 
 /// login would be refused while the first session is in Play.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn newer_login_of_the_same_account_kicks_the_session_in_play_and_reaches_play() {
+    use mc_protocol::packets::play::{ClientboundContainerSetContent, ClientboundContainerSetSlot};
+
     let dir = tempfile::tempdir().unwrap();
     let server = server(dir.path(), 20, false);
     let (addr, tasks) = listen(&server).await;
     let mut first = enter_play(addr, "Dup").await;
-    let _second = enter_play(addr, "Dup").await;
+    let registry = server.hub.current_registry();
+    let diamond = registry
+        .item_rules()
+        .items
+        .id_of(&mc_data::Identifier::parse("minecraft:diamond").unwrap())
+        .unwrap();
+    let (give, completed) =
+        mc_core::command_console::ConsoleCommand::new("give Dup minecraft:diamond 1".to_owned());
+    assert!(
+        server
+            .hub
+            .submit(mc_core::boundary::PlayerInput::ConsoleCommand(give))
+    );
+    tokio::time::timeout(WAIT, completed)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut granted = first
+        .wait_for_frame_id_with_timeout(ClientboundContainerSetSlot::ID, WAIT)
+        .await
+        .expect("incumbent receives the granted diamond");
+    let granted = ClientboundContainerSetSlot::decode(&mut granted.body).unwrap();
+    assert_eq!(
+        (
+            granted.container_id,
+            granted.item_stack.item_id,
+            granted.item_stack.count
+        ),
+        (0, diamond, 1)
+    );
+
+    let mut second = enter_play(addr, "Dup").await;
+    let mut inventory = second
+        .wait_for_frame_id_with_timeout(ClientboundContainerSetContent::ID, WAIT)
+        .await
+        .expect("replacement receives a full inventory");
+    let inventory = ClientboundContainerSetContent::decode(&mut inventory.body).unwrap();
     assert!(
         play_disconnect_reason(&mut first, WAIT)
             .await
@@ -132,6 +170,17 @@ async fn newer_login_of_the_same_account_kicks_the_session_in_play_and_reaches_p
     );
     server.hub.shutdown();
     tasks.into_iter().for_each(|task| task.abort());
+    assert_eq!(inventory.container_id, 0);
+    assert_eq!(
+        inventory
+            .items
+            .iter()
+            .filter(|stack| stack.item_id == diamond)
+            .map(|stack| stack.count)
+            .sum::<i32>(),
+        1,
+        "the replacement's first inventory carries the incumbent's diamond"
+    );
 }
 
 /// D5: the first connection is still in configuration when the second logs in and plays; on

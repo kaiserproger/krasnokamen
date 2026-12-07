@@ -270,7 +270,7 @@ fn permission_updates_target_joined_self_reliably_in_order() {
 #[test]
 fn one_shot_explosions_are_reliable_without_world_credit() {
     with_cache(|cache| {
-        for forget_all in [false, true] {
+        for (forget_all, camera_blocked) in [(false, false), (true, false), (false, true)] {
             for (frames, bytes) in [(0, usize::MAX), (usize::MAX, 0)] {
                 let (pos, chunk) = chunk_at(0, 0);
                 let changes = ChangeSet {
@@ -289,6 +289,9 @@ fn one_shot_explosions_are_reliable_without_world_credit() {
                 viewer.world_credit = frames;
                 viewer.world_bytes = bytes;
                 viewer.forget_all = forget_all;
+                if camera_blocked {
+                    viewer.camera = Some(EntityId(2));
+                }
                 viewer
                     .loaded_chunks
                     .insert((0, 0), out.snapshot.chunks[0].revision);
@@ -319,7 +322,7 @@ fn one_shot_explosions_are_reliable_without_world_credit() {
                 }
                 assert_eq!(viewer.forget_all, forget_all);
                 assert_eq!(viewer.chunk_repairs.contains(&(0, 0)), forget_all);
-                if !forget_all {
+                if !forget_all && !camera_blocked {
                     viewer.world_credit = 512;
                     viewer.world_bytes = usize::MAX;
                     assert_eq!(viewer.pending_blocks.len(), 256);
@@ -1877,37 +1880,87 @@ fn causal_damage_maps_self_and_visible_entities_without_unknown_victims() {
     });
 }
 
-/// A full pickup removes the item in the same tick: the client still gets
-/// `TakeItemEntity` (its collect animation and the scenario's pickup proof),
-/// and before the removal, as vanilla orders them.
+/// A full pickup or terminal entity event has to precede removal when it
+/// lands; a cosmetic drop under pressure must not strand the removed entity.
 #[test]
-fn full_pickup_sends_take_before_removal() {
-    with_cache(|c| {
+fn pickup_and_death_precede_removal_and_are_not_replayed_after_a_drop() {
+    with_cache(|cache| {
         let (pos, chunk) = chunk_at(0, 0);
-        let mut v = viewer_at(1, [8.0, 64.0, 8.0]);
-        plan_viewer(
-            &output(
-                vec![(pos, chunk.clone())],
-                vec![entity(6, [9.0, 64.0, 8.0])],
-                ChangeSet::default(),
-            ),
-            &mut v,
-            1,
-            c,
+        let ready = output(
+            vec![(pos, chunk.clone())],
+            vec![entity(6, [9.0, 64.0, 8.0]), entity(7, [10.0, 64.0, 8.0])],
+            ChangeSet::default(),
         );
-        let mut changes = ChangeSet::default();
-        changes.entities_removed.push(EntityId(6));
-        changes.entity_events.push(BoundaryEvent::Pickup {
-            item: EntityId(6),
-            collector: EntityId(1),
-            count: 1,
-        });
-        let packets = plan_viewer(&output(vec![(pos, chunk)], vec![], changes), &mut v, 1, c);
-        let position = |id: i32| packets.iter().position(|p| p.id == id);
-        let take =
-            position(mc_protocol::packets::play::ClientboundTakeItemEntity::ID).expect("take sent");
-        let removal = position(mc_protocol::packets::play::RemoveEntities::ID).expect("removed");
-        assert!(take < removal, "take precedes removal");
+        let mut ended = output(
+            vec![(pos, chunk.clone())],
+            vec![],
+            ChangeSet {
+                entities_removed: vec![EntityId(6), EntityId(7)],
+                entity_events: vec![
+                    BoundaryEvent::Pickup {
+                        item: EntityId(6),
+                        collector: EntityId(1),
+                        count: 1,
+                    },
+                    BoundaryEvent::Death {
+                        entity: EntityId(7),
+                    },
+                ],
+                ..Default::default()
+            },
+        );
+        ended.tick = 2;
+        Arc::get_mut(&mut ended.snapshot).unwrap().tick = ended.tick;
+        let mut quiet = output(vec![(pos, chunk)], vec![], ChangeSet::default());
+        quiet.tick = 3;
+        Arc::get_mut(&mut quiet.snapshot).unwrap().tick = quiet.tick;
+        let plan = |viewer: &mut ViewerState, out| plan_viewer(out, viewer, 1, cache);
+        let terminal_frames = |packets: &[PlannedPacket]| -> Vec<i32> {
+            packets
+                .iter()
+                .filter_map(|packet| match packet.id {
+                    ClientboundTakeItemEntity::ID => {
+                        assert!(!packet.reliable);
+                        let take = ClientboundTakeItemEntity::decode(&mut body_of(packet)).unwrap();
+                        assert_eq!((take.item_entity_id, take.player_entity_id, take.amount), (6, 1, 1));
+                        Some(packet.id)
+                    }
+                    WireEntityEvent::ID => {
+                        assert!(!packet.reliable);
+                        let death = WireEntityEvent::decode(&mut body_of(packet)).unwrap();
+                        assert_eq!((death.entity_id, death.event_id), (7, 3));
+                        Some(packet.id)
+                    }
+                    RemoveEntities::ID => {
+                        assert!(!packet.reliable);
+                        let removal = RemoveEntities::decode(&mut body_of(packet)).unwrap();
+                        assert_eq!(removal.entity_ids, [6, 7]);
+                        Some(packet.id)
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        let mut viewer = viewer_at(1, [8.0, 64.0, 8.0]);
+        plan(&mut viewer, &ready);
+        assert_eq!(
+            terminal_frames(&plan(&mut viewer, &ended)),
+            [
+                ClientboundTakeItemEntity::ID,
+                WireEntityEvent::ID,
+                RemoveEntities::ID,
+            ]
+        );
+
+        let mut viewer = viewer_at(1, [8.0, 64.0, 8.0]);
+        plan(&mut viewer, &ready);
+        viewer.world_credit = 0;
+        assert!(terminal_frames(&plan(&mut viewer, &ended)).is_empty());
+        viewer.world_credit = usize::MAX;
+        assert_eq!(
+            terminal_frames(&plan(&mut viewer, &quiet)),
+            [RemoveEntities::ID]
+        );
     });
 }
 

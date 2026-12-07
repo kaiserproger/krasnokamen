@@ -18,10 +18,10 @@ use mc_domain::EntityId;
 use mc_protocol::frame::Compression;
 use mc_protocol::packets::Packet;
 use mc_protocol::packets::play::{
-    ClientboundChangeDifficulty, ClientboundContainerSetContent, ClientboundInitializeBorder,
-    ClientboundPlayerAbilities, ClientboundRecipeBookSettings, ClientboundSetHealth,
-    ClientboundSetHeldSlot, ClientboundSetTime, GameEvent, LoginPlay, SetCenterChunk,
-    SetChunkCacheRadius, SetDefaultSpawnPosition, SynchronizePlayerPosition,
+    ClientboundChangeDifficulty, ClientboundInitializeBorder, ClientboundPlayerAbilities,
+    ClientboundRecipeBookSettings, ClientboundSetHealth, ClientboundSetHeldSlot, ClientboundSetTime,
+    GameEvent, LoginPlay, SetCenterChunk, SetChunkCacheRadius, SetDefaultSpawnPosition,
+    SynchronizePlayerPosition,
 };
 
 use crate::connection::Connection;
@@ -268,14 +268,6 @@ pub async fn send_join_burst(burst: JoinBurst<'_>) -> anyhow::Result<()> {
         .await?;
     conn.send_packet(&recipes.book).await?;
 
-    // Window 0 (player inventory) is always 46 slots on the wire.
-    conn.send_packet(&ClientboundContainerSetContent {
-        container_id: 0,
-        state_id: 1,
-        items: vec![mc_data::item_stack::ItemStack::EMPTY; 46],
-        carried_item: mc_data::item_stack::ItemStack::EMPTY,
-    })
-    .await?;
     conn.send_packet(&ClientboundSetHealth {
         health: 20.0,
         food: 20,

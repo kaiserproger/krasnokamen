@@ -722,8 +722,7 @@ fn plan_change(change: &PlayerChange, viewer: &mut ViewerState, out: &mut Vec<Pl
 }
 
 /// Adopt the core's entity id and seed the client's first-view surfaces.
-/// Authoritative inventory/health values arrive later as MenuContents/Health
-/// changes; window 0 (the player inventory) is always 46 slots on the wire.
+/// Window zero comes only from the core's authoritative MenuContents.
 fn plan_joined(
     viewer: &mut ViewerState,
     out: &mut Vec<PlannedPacket>,
@@ -740,16 +739,6 @@ fn plan_joined(
     viewer.dimension = dimension;
     // The initial join burst uses the connection's first teleport id.
     push_reliable(out, conn, &position_sync(1, position, yaw, pitch));
-    push_reliable(
-        out,
-        conn,
-        &ClientboundContainerSetContent {
-            container_id: 0,
-            state_id: 1,
-            items: vec![ItemStack::EMPTY; 46],
-            carried_item: ItemStack::EMPTY,
-        },
-    );
     push_reliable(
         out,
         conn,

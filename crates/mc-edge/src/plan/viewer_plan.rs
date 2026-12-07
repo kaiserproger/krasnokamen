@@ -11,13 +11,17 @@ const TIME_SYNC_INTERVAL_TICKS: u64 = 20;
 /// the core outbox ([`plan_player_changes`]); weather also reconciles against
 /// the authoritative snapshot so skipped projections cannot strand a fade.
 ///
-/// Best-effort frames are bounded by [`ViewerState::world_credit`], in
-/// priority order: chunk forgets, block updates, light updates, chunks
-/// (nearest first), entity removals, spawns (nearest first), appearance/moves
-/// (most overdue, nearest first), visual events. Work that does not fit stays
-/// unsent in the viewer cache and is planned again from a newer snapshot.
-/// Recipient knockback has no snapshot image and is summed into one reliable
-/// explosion per publish. Remaining explosion visuals spend world credit.
+/// World credit bounds both snapshot frames and transient effects. Snapshot
+/// work that doesn't fit is re-planned; transient effects aren't replayed.
+/// Pickup and death visuals use the same world FIFO as, and precede, the
+/// ordinary removal of the subject. Their loss doesn't change server custody
+/// or whether an absent entity is removed from the client view.
+/// Addressed explosion knockback, unlike the visuals, is reliable.
+///
+/// Reliable player changes precede this snapshot's impulse on their FIFO.
+/// The impulse has no dependency on camera, chunks, or entity frames.
+/// It can overtake queued world frames unless the writer has already
+/// started a world batch.
 #[cfg(test)]
 pub(crate) fn plan_viewer(
     output: &TickOutput,
@@ -102,6 +106,17 @@ fn plan_viewer_inner(
     };
     viewer.world_entities.clear();
     viewer.world_removed.clear();
+    // Impulses are additive on the client. One reliable packet per recipient
+    // preserves their sum without overflowing the FIFO on a large TNT burst.
+    let impulse = index.knockback.get(&viewer.entity_id);
+    let carrier = impulse.map(|&(event, _)| event);
+    if let Some(&(event, push)) = impulse {
+        push_reliable(
+            &mut out,
+            conn,
+            &explode_packet(&changes.explosions[event], Some(push)),
+        );
+    }
     let desired_camera = snapshot
         .cameras
         .get(&viewer.entity_id)
@@ -112,22 +127,11 @@ fn plan_viewer_inner(
     {
         return out;
     }
-    // Resolve the authoritative anchor before range-checking one-shot effects.
+    // Resolve the authoritative anchor before range-checking visual effects.
     if let Some(own) = own_entity(snapshot, viewer) {
         viewer.position = own.position;
     }
-    // Impulses are additive on the client. One reliable packet per recipient
-    // preserves their sum without overflowing the FIFO on a large TNT burst.
     index.explosions_near(viewer.position, &mut scratch.events);
-    let impulse = index.knockback.get(&viewer.entity_id);
-    let carrier = impulse.map(|&(event, _)| event);
-    if let Some(&(event, push)) = impulse {
-        push_reliable(
-            &mut out,
-            conn,
-            &explode_packet(&changes.explosions[event], Some(push)),
-        );
-    }
     for &event in &scratch.events {
         if Some(event) == carrier {
             continue;
@@ -671,9 +675,8 @@ fn plan_viewer_inner(
     #[cfg(test)]
     viewer.chunk_stats.add(stats);
 
-    // One-shot visuals of entities this client has; lost without credit.
-    // Before entity removals: vanilla sends the pickup (and death) event
-    // while the client still holds the entity, then removes it.
+    // These are transient effects, not retained entity state. Send them while
+    // the client has the subject, before the ordinary removal pass.
     index.events_for(
         &viewer.window.want,
         viewer

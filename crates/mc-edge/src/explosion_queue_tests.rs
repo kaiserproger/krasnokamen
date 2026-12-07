@@ -1218,15 +1218,21 @@ async fn dimension_reset_fences_queued_old_world_explosions_at_real_writer() {
         &mut connections,
         vec![(
             id,
-            vec![PlayerChange::DimensionChanged {
-                teleport_id: 2,
-                dimension: Dimension::Nether,
-                position: [8.0, 64.0, 8.0],
-                yaw: 0.0,
-                pitch: 0.0,
-                game_mode: 0,
-                portal_cooldown: 10,
-            }],
+            vec![
+                PlayerChange::DimensionChanged {
+                    teleport_id: 2,
+                    dimension: Dimension::Nether,
+                    position: [8.0, 64.0, 8.0],
+                    yaw: 0.0,
+                    pitch: 0.0,
+                    game_mode: 0,
+                    portal_cooldown: 10,
+                },
+                PlayerChange::Motion {
+                    entity: EntityId(81),
+                    velocity: [0.0, 5.0, 0.0],
+                },
+            ],
         )],
         &mut Arc::from([]),
     );
@@ -1281,32 +1287,40 @@ async fn dimension_reset_fences_queued_old_world_explosions_at_real_writer() {
     ));
     let mut client = crate::connection::Connection::new(client_socket);
     client.set_compression(mc_protocol::frame::Compression::Threshold(256));
-    let mut respawned = false;
-    let mut impulses = 0;
+    let mut effects = Vec::new();
     for _ in 0..reliable_count {
         let frame =
             tokio::time::timeout(std::time::Duration::from_secs(5), client.read_frame_play())
                 .await
                 .unwrap()
                 .unwrap();
-        if frame.id == ClientboundRespawn::ID {
-            respawned = true;
+        if matches!(
+            frame.id,
+            ClientboundRespawn::ID
+                | SynchronizePlayerPosition::ID
+                | SetEntityMotion::ID
+                | ClientboundExplode::ID
+        ) {
+            effects.push(frame.id);
         }
         if frame.id == ClientboundExplode::ID {
-            assert!(respawned);
             let blast = ClientboundExplode::decode(&mut &frame.body[..]).unwrap();
             assert_eq!(blast.center.x, 18.0, "old world explosion followed respawn");
             assert_eq!(
                 blast.knockback.map(|v| [v.x, v.y, v.z]),
                 Some([0.7, 0.8, 0.9])
             );
-            impulses += 1;
         }
     }
-    assert!(respawned);
     assert_eq!(
-        impulses, 1,
-        "same-tick destination impulse must be delivered"
+        effects,
+        [
+            ClientboundRespawn::ID,
+            SynchronizePlayerPosition::ID,
+            SetEntityMotion::ID,
+            ClientboundExplode::ID,
+        ],
+        "reset the level, correct the pose, set absolute motion, then apply destination knockback once"
     );
     // Receiving the reliable burst proves the writer has drained the full old
     // queue into either its byte stream (broken) or the discard fence (fixed).
