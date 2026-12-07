@@ -1576,6 +1576,13 @@ fn retake(world: &TickState, settlement: SettlementId, state: &mut State, gone: 
             .values_mut()
             .filter(|job| job.unfinished() && job.worker == dead)
         {
+            // The debt identifies output in the former worker's carry.
+            // Matching items in the replacement's carry cannot pay it.
+            if let Some(delivery) = &mut job.delivery
+                && delivery.pending()
+            {
+                delivery.invalidated = true;
+            }
             job.worker = worker;
             job.fetch_at = None;
             if job.paused.as_deref() == Some(MISSING_WORKER) {

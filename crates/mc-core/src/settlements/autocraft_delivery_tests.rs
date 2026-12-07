@@ -71,3 +71,40 @@ fn multi_portion_final_pickaxes_deliver_without_distributing_chain_intermediates
     assert!(policy.jobs.values().all(|job| !job.unfinished()));
     validate_record(town.state.settlements.get(town.id).unwrap()).unwrap();
 }
+
+#[test]
+fn restoring_a_workstation_resumes_the_order_without_recrafting_the_dependency() {
+    let mut town = village(&[("minecraft:hay_block", 3)]);
+    town.submit("bake", "krasnokamen-settlements:bread", 8)
+        .unwrap();
+    town.run_until("bake-1");
+    place(&mut town.state, TABLE, "minecraft:air", &[]);
+    for _ in 0..200 {
+        town.step();
+        if town.jobs()["bake"].paused.as_deref() == Some("missing station") {
+            break;
+        }
+    }
+    let job = &town.jobs()["bake"];
+    assert_eq!(job.paused.as_deref(), Some("missing station"));
+    assert_eq!(job.done, 0);
+    assert_eq!(town.carried("minecraft:wheat"), 27);
+    assert_eq!(town.stored("minecraft:hay_block"), 0);
+
+    place(&mut town.state, TABLE, "minecraft:crafting_table", &[]);
+    for _ in 0..2_000 {
+        if town.jobs()["bake"].delivery_complete() {
+            break;
+        }
+        town.step();
+    }
+    assert!(town.jobs()["bake"].delivery_complete());
+    assert_eq!(town.jobs()["bake-1"].receipts.len(), 3);
+    assert_eq!(town.jobs()["bake"].receipts.len(), 8);
+    assert_eq!(town.stored("minecraft:bread"), 8);
+    assert_eq!(town.carried("minecraft:bread"), 0);
+    assert_eq!(
+        town.carried("minecraft:wheat") + town.stored("minecraft:wheat"),
+        3
+    );
+}

@@ -603,6 +603,88 @@ fn unpublished_production_does_not_leave_an_obligation_without_its_items() {
 }
 
 #[test]
+fn replacement_does_not_deliver_identical_cargo_for_a_dead_worker_after_replay() {
+    let directory = tempfile::tempdir().unwrap();
+    let config = CoreConfig::new(directory.path().to_path_buf(), 42);
+    let mut f = fixture(&config);
+    let heir = resident(&mut f.world, f.town, [9.5, 201.0, 10.5]);
+    let heir_slot = f.world.entities.slot_of(heir).unwrap();
+    f.world.entities.row_mut(heir_slot).controls.no_ai = true;
+    beside(&mut f.world, heir, f.chest);
+    let matching_cargo = item(&f.world, "minecraft:oak_planks", 6);
+    give(vec![matching_cargo.clone()], &mut f.world, heir);
+    checkpoint(&mut f, &config);
+    let mut writer = JournalWriter::open_test(directory.path(), 1).unwrap();
+    reach_phase(&mut f, &mut writer, Phase::Pending);
+    assert_eq!(stock_total(&f.world, f.body, "minecraft:oak_planks"), 6);
+    assert_eq!(stored(&f.world, f.chest, "minecraft:oak_planks"), 63);
+
+    let old = f.world.entities.slot_of(f.body).unwrap();
+    f.world.merge_damage.push((
+        old,
+        crate::tick::DamagePiece {
+            physical: None,
+            custom_armor: false,
+            amount: 100.0,
+            kind: mc_survival::DamageKind::Void,
+            source: None,
+        },
+    ));
+    step(&mut f, &mut writer);
+    // Villager death drops the carried slots separately. The delivery
+    // obligation matches the whole component pool, not one stack.
+    let drops: Vec<_> = f
+        .world
+        .entities
+        .slots()
+        .map(|slot| f.world.entities.row(slot))
+        .filter_map(|row| {
+            let item = row.item.as_ref()?;
+            (item.item_id == matching_cargo.item_id).then(|| (row.uuid, item.full_stack()))
+        })
+        .collect();
+    assert_eq!(
+        drops.iter().map(|(_, stack)| stack.count).sum::<i32>(),
+        matching_cargo.count,
+        "the old worker's planks must be dropped before reassignment"
+    );
+
+    let replacement = uuid_of(&f.world, heir);
+    until(&mut f, &mut writer, |job| job.worker == replacement);
+    f.body = heir;
+    f.worker = replacement;
+    let (mut f, mut writer) = reopen(f, &config, writer);
+    for (uuid, stack) in drops {
+        let drop = f.world.entities.slot_of_uuid(uuid).unwrap();
+        let item = f.world.entities.row(drop).item.as_ref().unwrap();
+        assert_eq!(item.full_stack(), stack);
+    }
+    until(&mut f, &mut writer, |job| {
+        job.paused.as_deref() == Some("delivery cargo changed; cancel required")
+            || job.delivery.as_ref().unwrap().sequence > 0
+    });
+
+    assert_eq!(
+        stock_total(&f.world, f.body, "minecraft:oak_planks"),
+        6,
+        "the replacement's own planks must not pay the former worker's debt"
+    );
+    assert_eq!(stored(&f.world, f.chest, "minecraft:oak_planks"), 63);
+    let job = &f
+        .world
+        .settlements
+        .get(f.town)
+        .unwrap()
+        .economy
+        .production
+        .jobs["durable"];
+    let debt = job.delivery.as_ref().unwrap();
+    assert_eq!(job.receipts.len(), 1);
+    assert_eq!((debt.sequence, debt.lots[0].stack.count), (0, 4));
+    assert!(debt.invalidated);
+}
+
+#[test]
 fn cancelled_partial_obligation_stays_unpaid_when_same_uuid_delivers_a_new_job_after_reopen() {
     for save_checkpoint in [false, true] {
         let directory = tempfile::tempdir().unwrap();
