@@ -200,6 +200,8 @@ pub struct Capabilities {
     pub fall_damage_immune: bool,
     /// Climbs a horizontal obstacle at 0.2 blocks per tick (vanilla spiders).
     pub climbs_walls: bool,
+    /// Uses the vanilla float goal in sufficiently deep fluid.
+    pub floats_in_fluid: bool,
     /// Keeps the head on the body: the vanilla body controller of this mob
     /// overrides `BodyRotationControl` and never lags the head (Shulker's empty
     /// `clientTick`, `Phantom$PhantomBodyRotationControl`,
@@ -1474,6 +1476,46 @@ fn vanilla_capabilities(blueprint: &mut MobBlueprint) {
         hurt_by_water: matches!(name, "minecraft:enderman" | "minecraft:strider"),
         fall_damage_immune: FALL_DAMAGE_IMMUNE.contains(&name),
         climbs_walls: matches!(name, "minecraft:spider" | "minecraft:cave_spider"),
+        floats_in_fluid: matches!(
+            name.split_once(':'),
+            Some((
+                "minecraft",
+                "chicken"
+                    | "cow"
+                    | "goat"
+                    | "mooshroom"
+                    | "pig"
+                    | "sheep"
+                    | "horse"
+                    | "donkey"
+                    | "mule"
+                    | "camel"
+                    | "zombie_horse"
+                    | "llama"
+                    | "trader_llama"
+                    | "cat"
+                    | "ocelot"
+                    | "fox"
+                    | "parrot"
+                    | "panda"
+                    | "polar_bear"
+                    | "rabbit"
+                    | "wolf"
+                    | "creeper"
+                    | "endermite"
+                    | "enderman"
+                    | "ravager"
+                    | "silverfish"
+                    | "witch"
+                    | "evoker"
+                    | "illusioner"
+                    | "pillager"
+                    | "vindicator"
+                    | "spider"
+                    | "cave_spider"
+                    | "wandering_trader"
+            ))
+        ),
         head_follows_body: matches!(
             name,
             "minecraft:shulker"

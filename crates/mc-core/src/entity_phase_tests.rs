@@ -2072,6 +2072,60 @@ fn zombie_rest_keeps_daylight_water_and_support_reactions() {
     }
 }
 
+#[test]
+fn floating_land_mobs_rise_from_a_pond_but_no_ai_and_zombies_do_not() {
+    for (name, no_ai, should_float) in [
+        ("minecraft:chicken", false, true),
+        ("minecraft:cow", false, true),
+        ("minecraft:sheep", false, true),
+        ("minecraft:chicken", true, false),
+        ("minecraft:zombie", false, false),
+    ] {
+        let (mut state, slot) = resting_mob(name);
+        state.entities.row_mut(slot).controls.no_ai = no_ai;
+        for x in 5..=11 {
+            for z in 5..=11 {
+                for y in 101..=103 {
+                    state.world.set_block(x, y, z, state.registry.states.water);
+                }
+            }
+        }
+        state.world.fold_overlay();
+        for _ in 0..100 {
+            let _ = run_entity_phase(&mut state, true);
+            state.tick += 1;
+        }
+        let y = state.entities.pos(slot)[1];
+        if should_float {
+            assert!(y > 102.0, "{name} did not rise: y={y}");
+            assert!(y < 104.5, "{name} left the water: y={y}");
+        } else {
+            assert!(y < 102.0, "{name} floated with no float goal: y={y}");
+        }
+    }
+}
+
+#[test]
+fn floating_cow_stays_on_the_floor_in_a_shallow_flow() {
+    for level in [5, 6, 7] {
+        let (mut state, slot) = resting_mob("minecraft:cow");
+        let floor = state.entities.pos(slot)[1];
+        let water = state.registry.states.water_levels[level];
+        for x in 5..=11 {
+            for z in 5..=11 {
+                state.world.set_block(x, 101, z, water);
+            }
+        }
+        state.world.fold_overlay();
+        for _ in 0..80 {
+            let _ = run_entity_phase(&mut state, true);
+            state.tick += 1;
+            let y = state.entities.pos(slot)[1];
+            assert!(y <= floor + 1e-6, "level {level}: cow lifted to {y}");
+        }
+    }
+}
+
 /// Isolated entity-phase acceptance fixture; no player, night, 300 zombies.
 fn zombie_rest_probe_state() -> TickState {
     let (mut state, first) = resting_mob("minecraft:zombie");

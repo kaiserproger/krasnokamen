@@ -64,6 +64,8 @@ pub struct MotionInput {
     /// three (`javap -c` 26.1.2, `wt/D116BattleFacing/.../javap-slime-move-control.txt:136-150`).
     pub hop_aggressive: bool,
     pub climbs_walls: bool,
+    /// An active FloatGoal can jump in fluid on every tick.
+    pub floats_in_fluid: bool,
     pub aquatic_control: AquaticControl,
     pub air_supply: i32,
     pub levitation: f32,
@@ -621,6 +623,13 @@ pub fn step<S: BlockSampler>(
                 body.velocity.z = impulse[1];
             }
         }
+    }
+    if input.floats_in_fluid
+        && unit(input.id, input.tick) < 0.8
+        && mc_physics::fluid_reaches_swim_threshold(body, sampler)
+    {
+        // Apply after flight steering so a parrot's FloatGoal is not discarded.
+        body.velocity.y += 0.04 / mc_physics::TICK_SECONDS;
     }
     if input.levitation > 0.0 {
         config.gravity = 0.0;

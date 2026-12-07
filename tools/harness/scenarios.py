@@ -90,6 +90,15 @@ def _entry(**kwargs: object) -> Scenario:
 
 
 SCENARIOS: dict[str, Scenario] = {
+    "fauna-float": _entry(
+        id="fauna-float", summary="Land animals rise and bob in deep water but not in a shallow flow",
+        owner="core:gameplay", evidence="graphical", profile="fauna-float", scenario_id="fauna-float",
+        requires=("xvfb",), sources=("tools/harness/backends/fauna_float.py",),
+        fixture="Private pond, shallow flow trough and three dry-centre diagonal banks",
+        proves="Java and Horizon receive the same fixture animals; chicken, cow and sheep bob in deep water, and cows lift at a dry-centre diagonal bank",
+        limits="Diagonals are four-tick server measurements with client spawn witnesses; no drowned conversion, routing, or waterlogged-shape claim",
+    ),
+
     "native-v2-ledger-painting": _entry(
         id="native-v2-ledger-painting", summary="Place a painting and remove its support",
         owner="core:harness", evidence="graphical", profile="entities", scenario_id="native-v2-ledger-painting",

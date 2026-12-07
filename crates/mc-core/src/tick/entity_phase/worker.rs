@@ -46,6 +46,7 @@ pub(in crate::tick) struct ReadRow {
     pub(super) is_slime_size_one: bool,
     /// Blueprint locomotion capabilities read by the motion step.
     pub(super) climbs_walls: bool,
+    pub(super) floats_in_fluid: bool,
     pub(super) head_follows_body: bool,
     pub(in crate::tick) hops: bool,
     pub(super) hop_aggressive: bool,

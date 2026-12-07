@@ -1,0 +1,17 @@
+diff --git a/crates/mc-entity-motion/src/lib.rs b/crates/mc-entity-motion/src/lib.rs
+--- a/crates/mc-entity-motion/src/lib.rs
++++ b/crates/mc-entity-motion/src/lib.rs
+@@ -622,6 +624,13 @@ pub fn step<S: BlockSampler>(
+             }
+         }
+     }
++    if input.floats_in_fluid
++        && unit(input.id, input.tick) < 0.8
++        && mc_physics::fluid_reaches_swim_threshold(body, sampler)
++    {
++        // Apply after flight steering so a parrot's FloatGoal is not discarded.
++        body.velocity.y += 0.04 / mc_physics::TICK_SECONDS;
++    }
+     if input.levitation > 0.0 {
+         config.gravity = 0.0;
+         body.velocity.y += (f64::from(input.levitation) - body.velocity.y) * 0.2;

@@ -9,7 +9,7 @@
 //! Water/lava delays and horizontal drop-off follow the owning dimension.
 
 use crate::boundary::BlockPos;
-use crate::registry::ResolvedStates;
+use crate::registry::{CoreRegistry, ResolvedStates};
 use crate::tick::TickState;
 use mc_data::{Identifier, block_facts::FluidKind};
 use mc_domain::EntityId;
@@ -21,9 +21,12 @@ pub use ticks::{FluidTickImage, FluidTicks, FluidTicksImage};
 
 /// Waterlogged blocks contain a source without becoming liquid blocks.
 pub(crate) fn contained(state: &TickState, block: u32) -> Option<(Fluid, u8)> {
-    fluid_at(&state.registry.states, block).or_else(|| {
-        state
-            .registry
+    contained_in(&state.registry, block)
+}
+
+fn contained_in(registry: &CoreRegistry, block: u32) -> Option<(Fluid, u8)> {
+    fluid_at(&registry.states, block).or_else(|| {
+        registry
             .blocks
             .by_id(mc_world::BlockStateId(block))
             .filter(|entry| {
@@ -52,12 +55,37 @@ pub(crate) fn water_at_point(state: &TickState, point: [f64; 3]) -> bool {
         .block_at(x, y + 1, z)
         .and_then(|id| contained(state, id))
         .is_some_and(|(fluid, _)| fluid == Fluid::Water);
-    let height = if above {
+    point[1] < f64::from(y) + surface_height(level, above)
+}
+
+fn surface_height(level: u8, same_fluid_above: bool) -> f64 {
+    if same_fluid_above {
         1.0
     } else {
         f64::from(amount(level)) / 9.0
+    }
+}
+
+/// Bare fluid cells used by motion. The solid state of a waterlogged block
+/// remains authoritative for collision, but its fluid can cap a liquid column.
+pub(crate) fn motion_fluid_height(
+    registry: &CoreRegistry,
+    block_at: impl Fn(i32, i32, i32) -> Option<u32>,
+    x: i32,
+    y: i32,
+    z: i32,
+) -> f64 {
+    let Some(block) = block_at(x, y, z).filter(|&id| registry.materials.classify(id).is_fluid())
+    else {
+        return 0.0;
     };
-    point[1] < f64::from(y) + height
+    let Some((fluid, level)) = fluid_at(&registry.states, block) else {
+        return 0.0;
+    };
+    let above = block_at(x, y + 1, z)
+        .and_then(|id| contained_in(registry, id))
+        .is_some_and(|(kind, _)| kind == fluid);
+    surface_height(level, above)
 }
 
 fn passage(state: &TickState, from: BlockPos, to: BlockPos) -> bool {

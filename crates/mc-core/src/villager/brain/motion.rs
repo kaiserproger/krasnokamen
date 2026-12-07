@@ -284,6 +284,20 @@ impl mc_physics::BlockSampler for MotionSampler<'_> {
             )
     }
 
+    fn fluid_height_at(&self, x: i32, y: i32, z: i32) -> f64 {
+        crate::fluids::motion_fluid_height(
+            self.live.registry,
+            |x, y, z| {
+                self.geometry
+                    .and_then(|geometry| geometry.block_at(x, y, z))
+                    .or_else(|| self.live.world.physics_block_at(x, y, z))
+            },
+            x,
+            y,
+            z,
+        )
+    }
+
     fn max_collision_box_y(&self) -> u8 {
         self.live.max_collision_box_y()
     }

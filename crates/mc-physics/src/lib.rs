@@ -702,6 +702,16 @@ pub struct StepResult {
 pub trait BlockSampler {
     fn material_at(&self, x: i32, y: i32, z: i32) -> BlockMaterial;
 
+    /// Local fluid surface height in blocks, or zero in a dry cell. Samplers
+    /// backed only by materials represent each liquid cell as full.
+    fn fluid_height_at(&self, x: i32, y: i32, z: i32) -> f64 {
+        if self.material_at(x, y, z).is_fluid() {
+            1.0
+        } else {
+            0.0
+        }
+    }
+
     /// Largest local `max_y` emitted by [`BlockSampler::collision_boxes_at`],
     /// in sixteenths of a block. Implementations that emit over-height boxes
     /// must override this so collision scans include boxes rooted below a body.
@@ -1856,36 +1866,55 @@ fn horizontal_distance_squared(delta: Vec3) -> f64 {
     delta.x * delta.x + delta.z * delta.z
 }
 
-/// Whether any block cell the body's box covers holds a fluid.
+/// Whether any intersecting liquid surface actually reaches the body's box.
 pub fn body_overlaps_fluid<S: BlockSampler>(body: EntityBody, sampler: &S) -> bool {
-    let min_y = floor_i32(body.position.y);
-    let max_y = floor_i32(body.position.y + body.aabb.height);
-    let half = body.aabb.half_width;
-    let x_lo = floor_i32(body.position.x - half);
-    let x_hi = floor_i32(body.position.x + half);
-    let z_lo = floor_i32(body.position.z - half);
-    let z_hi = floor_i32(body.position.z + half);
-    let xs = [x_lo, x_hi];
-    let zs = [z_lo, z_hi];
-    let xs = if x_lo == x_hi { &xs[..1] } else { &xs[..] };
-    let zs = if z_lo == z_hi { &zs[..1] } else { &zs[..] };
-    xs.iter().any(|&x| {
-        zs.iter()
-            .any(|&z| (min_y..=max_y).any(|y| sampler.material_at(x, y, z).is_fluid()))
+    fluid_reaches_depth(body, sampler, 0.0)
+}
+
+fn fluid_reaches_depth<S: BlockSampler>(body: EntityBody, sampler: &S, depth: f64) -> bool {
+    // Vanilla Entity.getFluidInteractionBox deflates all six faces by .001.
+    // Scan full columns, not just the center or corners of the footprint.
+    const INSET: f64 = 0.001;
+    let bounds = WorldAabb::for_body(body);
+    let min_y = bounds.min_y + INSET;
+    let threshold_y = body.position.y + depth;
+    let ranges = [
+        CellRange::new(
+            floor_i32(bounds.min_x + INSET),
+            ceil_i32(bounds.max_x - INSET).saturating_sub(1),
+        ),
+        CellRange::new(
+            floor_i32(min_y.max(threshold_y)),
+            ceil_i32(bounds.max_y - INSET).saturating_sub(1),
+        ),
+        CellRange::new(
+            floor_i32(bounds.min_z + INSET),
+            ceil_i32(bounds.max_z - INSET).saturating_sub(1),
+        ),
+    ];
+    let cells = ranges
+        .iter()
+        .map(|range| inclusive_range_len(range.min, range.max))
+        .fold(1_usize, usize::saturating_mul);
+    if !(1..=MAX_COLLISION_SCAN_CELLS).contains(&cells) {
+        return false;
+    }
+    let [x, y, z] = ranges;
+    (x.min..=x.max).any(|x| {
+        (z.min..=z.max).any(|z| {
+            (y.min..=y.max).any(|y| {
+                let height = sampler.fluid_height_at(x, y, z);
+                let surface = f64::from(y) + height;
+                height > 0.0 && surface >= min_y && surface > threshold_y
+            })
+        })
     })
 }
 
 /// Common terrestrial mobs use vanilla's 0.4-block fluid jump threshold.
 /// Keep the probe below the midpoint of smaller bodies so they can breathe.
 pub fn fluid_reaches_swim_threshold<S: BlockSampler>(body: EntityBody, sampler: &S) -> bool {
-    let probe_y = floor_i32(body.position.y + 0.4_f64.min(body.aabb.height * 0.5));
-    sampler
-        .material_at(
-            floor_i32(body.position.x),
-            probe_y,
-            floor_i32(body.position.z),
-        )
-        .is_fluid()
+    fluid_reaches_depth(body, sampler, 0.4_f64.min(body.aabb.height * 0.5))
 }
 
 fn try_start_jump(
