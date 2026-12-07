@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-RESPAWN-RETAINS-BOW-DRAW"
+title = "The owner reports that a bow remains drawn after dying while aiming and respawning"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+regression = []
+failing_first = "reported"
+source = "Owner field report on 26.3 Horizon/Java on 32715cb08d01. It is not yet clear which client or camera sees the retained draw. Proof owner: D83 mixed-client item-use lane."
+repro_check = "In a private matched 26.3 scene start a real bow draw with one bow and known arrows, die mid-use, verify the input key is released and respawn without shooting again. Compare both local and peer renders, and record active hand/use metadata and actual retained inventory before death and after respawn without reissuing items. Use a stock-Java-server control with the same inventory rule. Do not infer a fix from the unrelated upright peer-model result."

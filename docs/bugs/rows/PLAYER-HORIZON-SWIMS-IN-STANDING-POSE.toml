@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-HORIZON-SWIMS-IN-STANDING-POSE"
+title = "Horizon player reportedly remains upright while moving at swimming speed"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+regression = []
+failing_first = "reported"
+source = "Owner reported upright movement at sprint-swim speed with Horizon 26.3. Camera perspective and exact submerged inputs not yet pinned. Proof owner: D83 client parity lane."
+repro_check = "Use matched submerged sprint inputs through the same water lane on deployed and stock 26.3. Compare position and velocity separately from authoritative pose flags, explicit pose metadata and render state. Test both Horizon self-view (including third person) and stock observation, reversing roles where needed. Include ordinary wading and a clean exit from the water as controls."

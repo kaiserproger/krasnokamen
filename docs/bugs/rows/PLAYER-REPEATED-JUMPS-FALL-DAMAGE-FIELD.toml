@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-REPEATED-JUMPS-FALL-DAMAGE-FIELD"
+title = "Owner reports damage accumulating over repeated jumps"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+regression = []
+failing_first = "reported"
+source = "Owner live Horizon 26.3 on Krasnokamen pin 32715cb08d01 (6488b9bba138), similar to archived repeated standing-jump damage report. Proof owner: D83 movement lane."
+repro_check = "The old commit 8dcbabea is not a deployed ancestor, but its downward supported-landing predicate and historical tests are in the deployed source. A private dry flat-platform run had five client-driven jumps with HP 20 after each landing on exact Horizon and five with HP 20 on Java 26.3 (receipts/D83ReadyProofIntegration/owner-mixed.u0xtUO31). That run did not reproduce the field symptom. Capture the owner's exact movement, terrain and landing reports; prove server HP and recorded movement together and use a real damaging drop as a witness control."

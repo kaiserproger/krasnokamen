@@ -1,0 +1,11 @@
+[[bug]]
+id = "OCEAN-RUIN-REPORTED-DRY-RECTANGLE"
+title = "An ocean ruin appears dry inside a large rectangular opening in the water"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+regression = []
+failing_first = "reported"
+source = "Owner Horizon 26.3 screenshots at 21.07.37 and 21.08.25 show straight vertical water faces around exposed ruins; no debug coordinates are visible. Ownership of the discrepancy is not yet established. Proof owner: D83 world/client parity lane."
+repro_check = "Pin dimension and coordinates. On a detached copy, compare saved block and fluid states inside, across and outside the edges, the chunk data sent to matched stock/Horizon observers, and their renders. Use an untouched adjacent water column and a genuine local fixture with the same ocean ruin template as controls. Do not infer a missing chunk, terrain placement or a rendering issue from the screenshots alone."
