@@ -31,6 +31,22 @@ def _console(probe: ProbeSteps, console: FifoConsole, command: str) -> str:
     return text.split("[Server] " + begin, 1)[1].split("[Server] " + end, 1)[0]
 
 
+def _clock(probe: ProbeSteps, console: FifoConsole) -> int:
+    reply = _console(probe, console, "time query gametime")
+    match = re.search(r"The time is (\d+)", reply)
+    if match is None:
+        raise RuntimeError(f"allay fixture could not read authoritative game time: {reply!r}")
+    return int(match[1])
+
+
+def _step(probe: ProbeSteps, console: FifoConsole, count: int, expected: int) -> None:
+    _console(probe, console, f"tick step {count}")
+    probe.call("minecraft_wait_ticks", {"ticks": count + 8})
+    observed = _clock(probe, console)
+    if observed != expected:
+        raise RuntimeError(f"allay fixture expected game time {expected}, observed {observed}")
+
+
 def _at(probe: ProbeSteps, x: float, y: float, z: float, label: str) -> None:
     probe.wait(lambda s: abs(s["player"]["x"] - x) < 1
                and abs(s["player"]["y"] - y) < 2
@@ -69,17 +85,20 @@ def execute(probe: ProbeSteps, artifact: Path, _steps: list, _client: str) -> li
     console = FifoConsole(artifact)
     initial = probe.observe()
     actor = initial["player"]["entity_uuid"]
-    x = math.floor(initial["player"]["x"])
-    z = math.floor(initial["player"]["z"])
-    y = 180
+    # Same flat platform and positions as the stock game-clock comparison.
+    x = z = 8
+    y = 144
     for command in ("gamerule minecraft:spawn_mobs false", "gamerule minecraft:advance_time false",
-                    f"fill {x-5} {y-1} {z-5} {x+25} {y-1} {z+25} minecraft:stone",
-                    f"fill {x-5} {y} {z-5} {x+25} {y+5} {z+25} minecraft:air",
+                    "fill 2 143 2 25 143 25 minecraft:stone",
+                    "fill 2 144 2 25 149 25 minecraft:air",
                     f"gamemode survival {actor}"):
         _console(probe, console, command)
     probe.report.update(actor_uuid=actor, cases={})
+    shots = []
     for case in ("matching", "wrong_sample", "no_sample"):
         allay = str(uuid.uuid4())
+        _console(probe, console, "tick freeze")
+        start = _clock(probe, console)
         for command in (f"clear {actor}", f"tp {actor} {x+.5} {y} {z+2.5}",
                         f"summon minecraft:allay {x+.5} {y} {z+.5} {{UUID:'{allay}',PersistenceRequired:1b}}",
                         f"item replace entity {actor} hotbar.0 with "
@@ -136,17 +155,21 @@ def execute(probe: ProbeSteps, artifact: Path, _steps: list, _client: str) -> li
         pickup_start = _row(probe, allay)
         probe.check(case + "_same_allay_at_drop", pickup_start is not None)
         distance = math.dist([pickup_start[k] for k in "xyz"], [dropped[0][k] for k in "xyz"])
-        probe.check(case + "_drop_requires_pursuit", distance > 2.0)
-        _console(probe, console, f"tp {actor} {x+20.5} {y} {z+20.5}")
-        _at(probe, x+20.5, y, z+20.5, case + "_actor_away")
+        probe.check(case + "_drop_requires_pursuit", distance > 5.5)
+        _console(probe, console, f"tp {actor} 25.5 {y} 25.5")
+        _at(probe, 25.5, y, 25.5, case + "_actor_away")
+        if _clock(probe, console) != start:
+            raise RuntimeError(f"allay fixture {case} advanced game time before the first step")
         phases = []
-        increment = 10 if case == "matching" else 20
-        horizon = 240 if case == "matching" else 600
-        for tick in range(increment, horizon + 1, increment):
-            probe.call("minecraft_wait_ticks", {"ticks": increment})
+        # Stock had the exact original item in cargo at the 80-tick observation.
+        offsets = (20, 40, 80) if case == "matching" else (20, 40, 80, 120, 180, 240, 400, 600)
+        prior = 0
+        for tick in offsets:
+            _step(probe, console, tick - prior, start + tick)
+            prior = tick
             item_nbt = _console(probe, console, f"data get entity {item}")
             allay_nbt = _console(probe, console, f"data get entity {allay}")
-            phases.append({"tick_floor": tick, "item": item_nbt, "allay": allay_nbt})
+            phases.append({"tick": tick, "game_time": start + tick, "item": item_nbt, "allay": allay_nbt})
             probe.check(case + "_sample_unchanged", _has_sample(allay_nbt, expected))
             collected = ("No entity was found" in item_nbt
                          and f"Inventory: [{ONE_FLESH}]" in allay_nbt)
@@ -159,15 +182,18 @@ def execute(probe: ProbeSteps, artifact: Path, _steps: list, _client: str) -> li
                                       "ground": ground, "distance_at_drop": distance, "phases": phases}
         if case == "matching":
             probe.check("matching_original_item_entered_allay", bool(collected))
+            _console(probe, console, "tick unfreeze")
             _stack(probe, console, actor, slot, FLESH, before, "matching_returned_to_same_player")
             returned = _console(probe, console, f"data get entity {allay}")
             probe.report["cases"][case]["after_return"] = returned
             probe.check("matching_sample_remains_and_cargo_empty_after_return",
                         _has_sample(returned, FLESH) and EMPTY_CARGO in returned)
+            shots.append(scene_shot.capture_native(probe, artifact, "allay-returned-original-drop"))
         else:
             _stack(probe, console, actor, slot, FLESH, before - 1, case + "_player_stack_unchanged")
         _console(probe, console, f"kill {allay}")
         if case != "matching":
             _console(probe, console, f"kill {item}")
         _console(probe, console, "kill @e[type=minecraft:item]")
-    return [scene_shot.capture_native(probe, artifact, "allay-pickup-custody")]
+    _console(probe, console, "tick unfreeze")
+    return shots
