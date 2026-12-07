@@ -5,16 +5,11 @@ area = "client"
 severity = "minor"
 status = "open"
 repro = "client"
-regression = [
-  "client:krasnokamen-client:session::observation::destruction_tests::remote_crack_expires_on_world_clock_after_last_progress_packet",
-  "harness:scene-shot:native-mining-observer",
-]
-proving_refs = ["harness:scene-shot:native-mining-observer"]
-proving_assertions = { "harness:scene-shot:native-mining-observer" = "remote_crack_expires_on_intact_block" }
-fix_commit = "client:308366c73cc7592a133e052996a1a74399acfeef"
+regression = []
 failing_first = "reported"
 source = "A windowed native observer receives crack stages 0, 1 and 2 from a real Java miner, moves outside 32 blocks while keeping the obsidian chunk loaded, then returns after the physical abort. Its server sends no clear, forget or block update. On the pre-fix client the exact early crack mask (1032 changed block-face pixels) is still visible 470 world ticks after abort; on the expiry candidate the same early mask is gone after 471 ticks. Private evidence: receipts/D83CrackLifetime/real-pair.z59BpYMb/VERIFIED-REAL-CRACK-PAIR.sha256 (1fb0f0f8)."
 repro_check = [
   "Stock Java 26.3 sends only changed stages to current same-dimension recipients within 32 blocks; outside observers can miss the clear. Its client refreshes from received progress and removes entries older than 400 on the 20-tick world-clock boundary. See receipts/D83MiningProgress/stock-observer-lifetime.LlbUXMjG/CLIENT-OWNER.sha256.",
   "The exact original native source plus the same regression fails the intact-block expiry assertion; the restore passed 21 focused destruction tests, including the age-400 boundary, same-stage refresh and frozen world clock. See receipts/D83CrackLifetime/final-checks.WP5MrUEi/VERIFIED.sha256.",
+  "The observer built from public client source 4d4cd146f8be fails `native-mining-observer` at `remote_crack_expires_on_intact_block`. Private client candidate 308366c73cc7 passed all three exact graphical trials; it has not shipped. Keep the known-red scenario here until the client change is integrated, not in the server's green regression set.",
 ]

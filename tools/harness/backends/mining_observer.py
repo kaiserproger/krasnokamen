@@ -82,7 +82,7 @@ def pixels(before: dict, after: dict) -> int:
 
 
 def execute(probe: ProbeSteps, artifact: Path, _steps: list, _client: str, *,
-            port: int, wire: MiningWire) -> list[str]:
+            port: int, wire: MiningWire, miss_clear: bool) -> list[str]:
     console = FifoConsole(artifact)
     proxy: LightWireProxy = probe.client.scene_proxy
     block = 'minecraft:obsidian'
@@ -142,14 +142,24 @@ def execute(probe: ProbeSteps, artifact: Path, _steps: list, _client: str, *,
             probe.check('observer_received_crack_progress', grew and len(set(stages) & set(range(10))) >= 2)
             active = capture('cracking')
             probe.check('observer_rendered_crack_progress', pixels(clean, active) > 0)
-            far = arrived(FAR)
-            probe.check('observer_outside_clear_radius', abs(far['player']['x']-8.5) > 32)
-            probe.check('observer_retains_target_at_far_position',
-                        probe.call('minecraft_read_block', target)['block_id'] == block)
+            if miss_clear:
+                far = arrived(FAR)
+                probe.check('observer_outside_clear_radius', abs(far['player']['x']-8.5) > 32)
+                probe.check('observer_retains_target_at_far_position',
+                            probe.call('minecraft_read_block', target)['block_id'] == block)
         finally:
             pointer.button(False)
         miner.wait_ticks(4)
         probe.check('miner_aborted_without_breaking', miner.read_block_state(TARGET)['block_id'] == block)
+        if not miss_clear:
+            cleared = capture('cleared_after_abort')
+            packets = probe.report['received_mining_packets'] = proxy.query(lambda _: wire.rows[mark:])
+            probe.check('observer_received_abort_clear', packets[-1:] == [('block_destruction', breaker, -1)])
+            probe.check('no_block_replacement_explains_clear', all(
+                family == 'block_destruction' and entity == breaker for family, entity, _ in packets))
+            probe.check('observer_rendered_abort_clear', pixels(clean, cleared) == 0)
+            probe.check('mining_wire_decodes_cleanly', not proxy.errors)
+            return shots
         stopped_at = probe.observe()['time']['game_time']
         arrived(NEAR)
         early = capture('still_cracked')

@@ -148,6 +148,7 @@ NAMED_FIXTURES = {
     "native-nether-return-survival-delay": "dimension_switch_knockback_scene.json",
     "native-nether-return-creative-delay": "dimension_switch_knockback_scene.json",
     "native-mining-observer": "mining_observer_scene.json",
+    "native-mining-observer-clear": "mining_observer_scene.json",
     "native-village-open-air-home": "village_open_air_home_scene.json",
     "native-village-stair-penetration": "village_stair_penetration_scene.json",
     "native-village-received-seat": "village_stair_penetration_scene.json",
@@ -486,13 +487,14 @@ def run(
                     potion_events, packet_id, phase, incoming, payload),
                 decode_light=False)
             client_port = int(proxy.address.rsplit(":", 1)[1])
-        elif ctx.scenario_id == "native-mining-observer":
+        elif ctx.scenario_id in ("native-mining-observer", "native-mining-observer-clear"):
             from . import light_wire, mining_observer
 
             mining_wire = mining_observer.MiningWire()
             proxy = light_wire.LightWireProxy(port, artifact, mining_wire.observe, decode_light=False)
             client_port = int(proxy.address.rsplit(":", 1)[1])
-            script = partial(mining_observer.execute, port=port, wire=mining_wire)
+            script = partial(mining_observer.execute, port=port, wire=mining_wire,
+                             miss_clear=ctx.scenario_id == "native-mining-observer")
         elif ctx.scenario_id == "native-battle-pack-push":
             from . import light_wire
             from .native_promotion_custody import PackWireReceipt
