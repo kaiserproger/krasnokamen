@@ -74,6 +74,8 @@ pub struct PlayerState {
     pub(crate) fall_flying: bool,
     /// Runtime-only flight age; equipment loses durability every 20 ticks.
     pub(crate) fall_flying_ticks: u32,
+    /// Client-requested creative flight admitted by the current game mode.
+    pub(crate) creative_flying: bool,
     /// Vanilla current_explosion_impact_pos; protects the next landing.
     pub(crate) current_impulse_impact_pos: Option<[f64; 3]>,
     /// Transient movement mode; never restored across a connection.
@@ -184,6 +186,10 @@ impl PlayerState {
         self.using.is_some()
     }
 
+    pub(crate) fn active_use_hand(&self) -> Option<Hand> {
+        self.using.map(|using| using.hand)
+    }
+
     pub(crate) fn using_bundle(&self, rules: &ItemRules<'_>) -> bool {
         self.using.is_some_and(|using| {
             let held = &self.inventory.slots[self.held_slot(using.hand)];
@@ -227,6 +233,7 @@ impl PlayerState {
             fall_distance: 0.0,
             fall_flying: false,
             fall_flying_ticks: 0,
+            creative_flying: false,
             current_impulse_impact_pos: None,
             sprinting: false,
             known_horizontal_movement_squared: 0.0,
@@ -509,7 +516,7 @@ impl PlayerState {
         }
     }
 
-    /// Full window 0 contents, for the join burst.
+    /// Full window 0 contents for a new client-side inventory menu.
     #[must_use]
     pub fn inventory_contents(&self) -> PlayerChange {
         contents_change(&self.inventory_menu, &self.inventory, &[])
@@ -1375,9 +1382,8 @@ impl PlayerState {
         effects
     }
 
-    /// Respawn: fresh vitals, retaining the post-death experience. Emits `Respawned` (real spawn
-    /// position/rotation/game mode) BEFORE Health/Experience so the edge
-    /// sends vanilla `Respawn` then the position sync, like vanilla death.
+    /// Respawn: fresh vitals and the post-death inventory and experience.
+    /// Emit `Respawned` first so the inventory image reaches the new menu.
     /// The caller moves the entity to the respawn position first and passes
     /// it here (the menu state cannot know the world spawn).
     pub fn respawn(
@@ -1397,6 +1403,7 @@ impl PlayerState {
         self.fall_distance = 0.0;
         self.fall_flying = false;
         self.fall_flying_ticks = 0;
+        self.creative_flying = false;
         self.current_impulse_impact_pos = None;
         let game_mode = self.game_mode as u8;
         PlayerEffects {
@@ -1412,6 +1419,7 @@ impl PlayerState {
                 self.health_change(),
                 self.air_change(),
                 self.experience_change(),
+                self.inventory_contents(),
             ],
             ..PlayerEffects::default()
         }
@@ -1427,6 +1435,7 @@ impl PlayerState {
             Command::GameMode { mode, .. } => {
                 if *mode != self.game_mode {
                     self.game_mode = *mode;
+                    self.creative_flying = false;
                     self.using = None;
                     effects.changes.push(PlayerChange::GameModeChanged {
                         game_mode: mode.id(),

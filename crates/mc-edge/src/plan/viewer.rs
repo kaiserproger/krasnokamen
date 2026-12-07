@@ -35,6 +35,11 @@ impl TrackedEntity {
         }
     }
 
+    pub(super) fn same_incarnation(&self, entity: &EntityView) -> bool {
+        self.type_id == entity.type_id
+            && self.appearance.respawn_count == entity.appearance.respawn_count
+    }
+
     /// Stand-in for an entity the client may still hold though the viewer
     /// forgot it: its identity matches no entity, so the plan removes it.
     pub(super) fn undelivered() -> Self {

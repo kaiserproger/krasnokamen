@@ -26,11 +26,12 @@ use mc_protocol::packets::play::{
     ServerboundKeepAlive, ServerboundMovePlayerPos, ServerboundMovePlayerPosRot,
     ServerboundMovePlayerRot, ServerboundMovePlayerStatusOnly, ServerboundMoveVehicle,
     ServerboundPickItemFromBlock, ServerboundPickItemFromEntity, ServerboundPlaceRecipe,
-    ServerboundPlayerAction, ServerboundPlayerCommand, ServerboundPlayerInput,
-    ServerboundPlayerLoaded, ServerboundPunch, ServerboundRenameItem, ServerboundResourcePack,
-    ServerboundSeenAdvancements, ServerboundSelectBundleItem, ServerboundSelectTrade,
-    ServerboundSetBeacon, ServerboundSetCarriedItem, ServerboundSetCreativeModeSlot,
-    ServerboundSignUpdate, ServerboundUseItem, ServerboundUseItemOn, unpack_block_pos,
+    ServerboundPlayerAbilities, ServerboundPlayerAction, ServerboundPlayerCommand,
+    ServerboundPlayerInput, ServerboundPlayerLoaded, ServerboundPunch, ServerboundRenameItem,
+    ServerboundResourcePack, ServerboundSeenAdvancements, ServerboundSelectBundleItem,
+    ServerboundSelectTrade, ServerboundSetBeacon, ServerboundSetCarriedItem,
+    ServerboundSetCreativeModeSlot, ServerboundSignUpdate, ServerboundUseItem,
+    ServerboundUseItemOn, unpack_block_pos,
 };
 
 /// Rotation of the last rotation-bearing movement frame, for position-only
@@ -405,6 +406,13 @@ pub fn decode_play_frame(
                     sprinting: input.sprint,
                 },
             ]);
+        }
+        ServerboundPlayerAbilities::ID => {
+            let abilities = read::<ServerboundPlayerAbilities>(body)?;
+            out.push(PlayerInput::SetCreativeFlight {
+                connection: conn,
+                flying: abilities.flying,
+            });
         }
         ServerboundRenameItem::ID => {
             let p = read::<ServerboundRenameItem>(body)?;

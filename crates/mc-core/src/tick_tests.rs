@@ -31,6 +31,8 @@ mod mace_tests;
 mod maps_tests;
 #[path = "tick/movement_tests.rs"]
 mod movement_tests;
+#[path = "tick/player_use_metadata_tests.rs"]
+mod player_use_metadata_tests;
 #[path = "tick/statistics_tests.rs"]
 mod statistics_tests;
 

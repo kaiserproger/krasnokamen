@@ -98,6 +98,7 @@ pub(super) fn movement_due_at(
 }
 
 /// Whether the viewer's record of `id` was invalidated by lost frames.
+#[cfg(test)]
 pub(super) fn is_undelivered(viewer: &ViewerState, id: EntityId) -> bool {
     viewer
         .tracked_entities
@@ -151,18 +152,11 @@ pub(super) fn plan_entities(
         .boss_baseline
         .sync_raids(conn, viewer.position, &snapshot.raid_bars, out);
 
-    // The removal of a visible entity whose frames were lost rides with its
-    // spawn below: sent alone, it would hide the entity until the credit
-    // carries the spawn, for every entity at once.
-    if !scratch.removed.is_empty() && !scratch.spawns.is_empty() {
-        let repaired: HashSet<i32> = scratch
-            .spawns
-            .iter()
-            .filter(|(id, _)| is_undelivered(viewer, *id))
-            .map(|(id, _)| id.0)
-            .collect();
-        scratch.removed.retain(|id| !repaired.contains(id));
-    }
+    // An entity replacement removes the old copy only in the frame that
+    // introduces its successor, even when spawn credit is currently zero.
+    scratch
+        .removed
+        .retain(|id| !interest.spawning(EntityId(*id)));
     let mut removals_deferred = scratch.removed.len();
     if !scratch.removed.is_empty() && !credit.spent() {
         let packet = RemoveEntities {
@@ -244,9 +238,9 @@ pub(super) fn plan_entities(
                     .collect(),
             })
         });
-        // A respawn after lost frames removes the client's copy first, and
+        // Replacing a tracked entity removes the client's old copy first and
         // seats a seated villager again (the removal drops its link).
-        let repair = is_undelivered(viewer, id);
+        let repair = viewer.tracked_entities.contains_key(&id);
         let seat = viewer
             .seats
             .get(&id)
@@ -322,6 +316,9 @@ pub(super) fn plan_entities(
             continue;
         };
         let entity = snapshot.entities.get(id).expect("visible entity");
+        if !tracked.same_incarnation(entity) {
+            continue;
+        }
         let item = tally.visit(entity.type_id);
         let stale = !Arc::ptr_eq(&tracked.appearance, &entity.appearance);
         let due = interest.ready(id) || entity_movement_due(entity, snapshot.tick, previous_tick);

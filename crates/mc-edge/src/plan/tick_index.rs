@@ -297,9 +297,11 @@ fn entity_delta(
     let delta = EntityDelta {
         id,
         chunk,
-        membership_same: old
-            .zip(new)
-            .is_some_and(|(old, new)| old.type_id == new.type_id && old_chunk == chunk),
+        membership_same: old.zip(new).is_some_and(|(old, new)| {
+            old.type_id == new.type_id
+                && old_chunk == chunk
+                && old.appearance.respawn_count == new.appearance.respawn_count
+        }),
         appearance_changed: old
             .zip(new)
             .is_none_or(|(old, new)| !Arc::ptr_eq(&old.appearance, &new.appearance)),

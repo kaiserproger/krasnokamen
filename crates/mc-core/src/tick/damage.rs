@@ -773,6 +773,8 @@ impl TickState {
                 .get_mut(&id)
                 .map(|player| player.die(&rules, keep_inventory, keep_experience))
                 .unwrap_or_default();
+            crate::projectiles::weapons::cancel_on_death(self, id);
+            crate::physical_defense::set_item_use(self, slot, mc_domain::Hand::Main, false);
             // Death closes the menu without waiting for a client close packet.
             self.open_containers.remove(&id);
             let pos = self.entities.pos(slot);

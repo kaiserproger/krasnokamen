@@ -534,6 +534,58 @@ fn held_riptide_trident_keeps_source_and_native_spin_metadata_after_legal_wear()
 }
 
 #[test]
+fn riptide_and_bow_keep_independent_living_flags() {
+    let (mut state, actor, pos) = super::super::flight_tests::setup();
+    let trident = stack(&state, "trident", 1)
+        .with_enchantment(mc_data::Identifier::parse("minecraft:riptide").unwrap(), 3);
+    let bow = stack(&state, "bow", 1);
+    let arrow = stack(&state, "arrow", 1);
+    let player = state.players.get_mut(&actor).unwrap();
+    player.inventory.slots[0] = trident;
+    player.inventory.slots[1] = bow;
+    player.inventory.slots[2] = arrow;
+    state.world.set_block(
+        pos[0] as i32,
+        pos[1] as i32,
+        pos[2] as i32,
+        state.registry.states.water,
+    );
+    draw(&mut state, actor, 10);
+    assert!(release(&mut state, actor));
+    assert!(state.projectiles.riptides.contains_key(&actor));
+    state.players.get_mut(&actor).unwrap().inventory.selected = 1;
+    assert!(use_item(&mut state, actor, Hand::Main));
+    let slot = state.entities.slot_of(actor).unwrap();
+    let flags = |state: &TickState| {
+        state
+            .entities
+            .row(slot)
+            .appearance
+            .extra
+            .iter()
+            .find_map(|(index, value)| match (*index, value) {
+                (8, EntityDataValue::Byte(flags)) => Some(*flags),
+                _ => None,
+            })
+            .unwrap()
+    };
+    assert_eq!(
+        flags(&state),
+        5,
+        "bow draw must preserve the active riptide"
+    );
+    state.tick = state.projectiles.riptides[&actor].until;
+    tick(&mut state, &mut Vec::new());
+    assert!(!state.projectiles.riptides.contains_key(&actor));
+    assert!(state.projectiles.using.contains_key(&actor));
+    assert_eq!(
+        flags(&state),
+        1,
+        "ending riptide must preserve the drawn bow"
+    );
+}
+
+#[test]
 fn bow_uses_canonical_offhand_ammo_not_reserved_ordinary_stock_and_infinity_is_not_free_for_spectral()
  {
     let (mut state, actor, _) = super::super::flight_tests::setup();

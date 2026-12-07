@@ -370,6 +370,11 @@ fn play_packet_ids_match_the_vanilla_report() {
         ),
         (
             "serverbound",
+            "minecraft:player_abilities",
+            ServerboundPlayerAbilities::ID,
+        ),
+        (
+            "serverbound",
             "minecraft:player_input",
             ServerboundPlayerInput::ID,
         ),

@@ -298,6 +298,237 @@ fn physics_swimming_charges_water_distance_not_land_sprint() {
 }
 
 #[test]
+fn sprint_swim_publishes_pose_and_hull_until_water_exit() {
+    let (mut state, player, [x, y, z]) = flat_player_fixture();
+    let slot = state.entities.slot_of(player).unwrap();
+    let (bx, by, bz) = (x.floor() as i32, y as i32, z.floor() as i32);
+    let water = state.registry.states.water;
+    for dx in 0..3 {
+        state.world.set_block(bx + dx, by, bz, water);
+    }
+    state.world.set_block(bx + 1, by + 1, bz, water);
+    let sprint = |sprinting| PlayerInput::Sprint {
+        connection: ConnectionId(1),
+        sprinting,
+    };
+    let (wade, _, _) = run_tick(&mut state, &[sprint(true)]);
+    let view = wade.snapshot.entities.get(player).unwrap();
+    assert_eq!(view.appearance.pose, 0, "sprint alone is not swimming");
+    assert_eq!(view.appearance.shared_flags & 0x10, 0);
+
+    let (swim, _, _) = run_tick(&mut state, &[movement([x + 1.0, y, z])]);
+    let view = swim.snapshot.entities.get(player).unwrap();
+    assert_eq!(
+        view.appearance.pose, 3,
+        "sprint with eyes and feet in water"
+    );
+    assert_eq!(view.appearance.shared_flags & 0x18, 0x18);
+    assert_eq!(state.entities.body(slot).height, 0.6_f32 as f64);
+    assert!(swim.changes.entities_appearance_changed.contains(&player));
+
+    let (surface, _, _) = run_tick(&mut state, &[movement([x + 2.0, y, z])]);
+    let view = surface.snapshot.entities.get(player).unwrap();
+    assert_eq!(view.appearance.pose, 3, "active swim through shallow water");
+    assert_ne!(view.appearance.shared_flags & 0x10, 0);
+
+    let (dry, _, _) = run_tick(&mut state, &[movement([x + 3.0, y, z])]);
+    let view = dry.snapshot.entities.get(player).unwrap();
+    assert_eq!(view.appearance.pose, 0, "water exit restores standing");
+    assert_eq!(view.appearance.shared_flags & 0x18, 0x08);
+    assert_eq!(
+        state.entities.body(slot).height,
+        mc_blueprint::PLAYER_BODY.height
+    );
+
+    let (no_sprint, _, _) = run_tick(&mut state, &[sprint(false), movement([x + 1.0, y, z])]);
+    let view = no_sprint.snapshot.entities.get(player).unwrap();
+    assert_eq!(view.appearance.pose, 0, "deep water alone is not swimming");
+    assert_eq!(view.appearance.shared_flags & 0x18, 0);
+}
+
+fn begin_deep_sprint_swim(
+    state: &mut super::TickState,
+    player: mc_domain::EntityId,
+    [x, y, z]: [f64; 3],
+) {
+    let (bx, by, bz) = (x.floor() as i32, y as i32, z.floor() as i32);
+    for dy in 0..2 {
+        state
+            .world
+            .set_block(bx, by + dy, bz, state.registry.states.water);
+    }
+    let (result, _, _) = run_tick(
+        state,
+        &[PlayerInput::Sprint {
+            connection: ConnectionId(1),
+            sprinting: true,
+        }],
+    );
+    let pose = result
+        .snapshot
+        .entities
+        .get(player)
+        .unwrap()
+        .appearance
+        .pose;
+    assert_eq!(pose, 3, "fixture: survival starts swimming in deep water");
+}
+
+fn movement_command(state: &mut super::TickState, command: &str) {
+    run_tick(
+        state,
+        &[PlayerInput::Command {
+            connection: ConnectionId(1),
+            command: command.into(),
+            permission_level: 2,
+        }],
+    );
+}
+
+#[test]
+fn spectator_leaves_swimming_pose_beneath_a_low_roof() {
+    let (mut state, player, [x, y, z]) = flat_player_fixture();
+    begin_deep_sprint_swim(&mut state, player, [x, y, z]);
+    let shelter = [x + 1.0, y, z];
+    let [bx, by, bz] = shelter.map(|v| v.floor() as i32);
+    let stone = state
+        .registry
+        .blocks
+        .block(&Identifier::parse("minecraft:stone").unwrap())
+        .unwrap()
+        .default
+        .0;
+    state
+        .world
+        .set_block(bx, by, bz, state.registry.states.water);
+    state.world.set_block(bx, by + 1, bz, stone);
+    let (swim, _, _) = run_tick(&mut state, &[movement(shelter)]);
+    let view = swim.snapshot.entities.get(player).unwrap();
+    assert_eq!(view.position, shelter);
+    assert_eq!(
+        view.appearance.pose, 3,
+        "fixture: swimmer is beneath the roof"
+    );
+
+    movement_command(&mut state, "gamemode spectator");
+    let (transition, _, _) = run_tick(&mut state, &[]);
+    let view = transition.snapshot.entities.get(player).unwrap();
+    assert!(
+        state.players[&player].spectator(),
+        "gamemode command must succeed"
+    );
+    assert_eq!(view.position, shelter, "still beneath the same roof");
+    assert_eq!(
+        view.appearance.pose, 0,
+        "spectator stands without a collision fit"
+    );
+    assert_eq!(view.appearance.shared_flags & 0x10, 0);
+    assert_eq!(
+        state
+            .entities
+            .body(state.entities.slot_of(player).unwrap())
+            .height,
+        mc_blueprint::PLAYER_BODY.height
+    );
+}
+
+#[test]
+fn creative_flight_blocks_swimming_only_while_admitted_and_active() {
+    let (mut state, player, pos) = flat_player_fixture();
+    begin_deep_sprint_swim(&mut state, player, pos);
+    let flight = |flying| PlayerInput::SetCreativeFlight {
+        connection: ConnectionId(1),
+        flying,
+    };
+    let (survival, _, _) = run_tick(&mut state, &[flight(true)]);
+    assert_eq!(
+        survival
+            .snapshot
+            .entities
+            .get(player)
+            .unwrap()
+            .appearance
+            .pose,
+        3,
+        "a survival flight request must not change the swim pose"
+    );
+    movement_command(&mut state, "gamemode creative");
+    let (walking, _, _) = run_tick(&mut state, &[]);
+    assert!(state.players[&player].creative());
+    assert_eq!(
+        walking
+            .snapshot
+            .entities
+            .get(player)
+            .unwrap()
+            .appearance
+            .pose,
+        3,
+        "creative without active flight still swims"
+    );
+    let (flying, _, _) = run_tick(&mut state, &[flight(true)]);
+    let view = flying.snapshot.entities.get(player).unwrap();
+    assert_eq!(
+        view.appearance.pose, 0,
+        "active creative flight is not swimming"
+    );
+    assert_eq!(view.appearance.shared_flags & 0x18, 0x08);
+
+    let (walking_again, _, _) = run_tick(&mut state, &[flight(false)]);
+    let view = walking_again.snapshot.entities.get(player).unwrap();
+    assert_eq!(
+        view.appearance.pose, 3,
+        "toggling flight off restores submerged sprint swimming"
+    );
+    assert_eq!(view.appearance.shared_flags & 0x18, 0x18);
+
+    run_tick(&mut state, &[flight(true)]);
+    movement_command(&mut state, "gamemode survival");
+    movement_command(&mut state, "gamemode creative");
+    let (reentered_creative, _, _) = run_tick(&mut state, &[]);
+    assert_eq!(
+        reentered_creative
+            .snapshot
+            .entities
+            .get(player)
+            .unwrap()
+            .appearance
+            .pose,
+        3,
+        "a mode change revokes the previous creative flight"
+    );
+}
+
+#[test]
+fn creative_flight_resets_when_respawn_reissues_abilities() {
+    let (mut state, player, _) = flat_player_fixture();
+    movement_command(&mut state, "gamemode creative");
+    run_tick(
+        &mut state,
+        &[PlayerInput::SetCreativeFlight {
+            connection: ConnectionId(1),
+            flying: true,
+        }],
+    );
+    assert!(state.players[&player].creative_flying);
+    movement_command(&mut state, "kill @s");
+    assert!(state.players[&player].vitals.is_dead());
+    let (_, drains, _) = run_tick(
+        &mut state,
+        &[PlayerInput::Respawn {
+            connection: ConnectionId(1),
+        }],
+    );
+    assert!(
+        drains
+            .iter()
+            .flat_map(|(_, changes)| changes)
+            .any(|change| { matches!(change, PlayerChange::Respawned { game_mode: 1, .. }) })
+    );
+    assert!(!state.players[&player].creative_flying);
+}
+
+#[test]
 fn unsupported_non_descending_airtime_corrects_then_kicks() {
     let (mut state, player, pos) = flat_player_fixture();
     state.max_airtime_ticks = 3;

@@ -619,9 +619,12 @@ pub(in crate::tick) fn use_item(
     };
     // Vanilla use packets carry the look direction used by blocking.
     state.entities.set_rot(slot, *yaw, *pitch);
-    if crate::physical_defense::set_item_use(state, slot, *hand, true)
-        || crate::physical_attacks::try_use(state, slot, *hand)
-            != crate::physical_attacks::AttackAdmission::NotCustom
+    if crate::physical_defense::set_item_use(state, slot, *hand, true) {
+        super::super::players::set_player_active_hand(state, slot, Some(*hand));
+        return;
+    }
+    if crate::physical_attacks::try_use(state, slot, *hand)
+        != crate::physical_attacks::AttackAdmission::NotCustom
     {
         return;
     }

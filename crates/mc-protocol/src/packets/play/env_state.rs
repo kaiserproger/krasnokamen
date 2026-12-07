@@ -697,6 +697,28 @@ impl Packet for ClientboundPlayerAbilities {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ServerboundPlayerAbilities {
+    pub flying: bool,
+}
+
+impl Packet for ServerboundPlayerAbilities {
+    // 26.3 reports/packets.json; the captured flight toggle and
+    // ServerboundPlayerAbilitiesPacket codec both carry only the flying bit.
+    const ID: i32 = 0x28;
+
+    fn encode<B: BufMut>(&self, buf: &mut B) -> Result<(), CodecError> {
+        buf.write_u8(u8::from(self.flying) << 1);
+        Ok(())
+    }
+
+    fn decode<B: Buf>(buf: &mut B) -> Result<Self, CodecError> {
+        Ok(Self {
+            flying: buf.read_u8()? & 0x02 != 0,
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct ClientboundBlockEntityData {
     pub position: i64,

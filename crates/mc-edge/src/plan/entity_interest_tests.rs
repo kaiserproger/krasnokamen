@@ -104,6 +104,64 @@ fn late_player_profile_respawns_previously_tracked_stationary_player() {
 }
 
 #[test]
+fn player_respawn_replaces_the_tracked_entity_even_if_the_death_publish_was_skipped() {
+    for credit in [0, 1] {
+        check_deferred_player_replacement(false, credit);
+    }
+}
+
+#[test]
+fn full_rescan_retries_player_replacement_without_updating_the_old_incarnation() {
+    for credit in [0, 1] {
+        check_deferred_player_replacement(true, credit);
+    }
+}
+
+fn check_deferred_player_replacement(full_rescan: bool, credit: usize) {
+    use mc_protocol::packets::play::RemoveEntities;
+
+    let mut fixture = Mover::with_kind(mc_core::entities::EntityKind::Player {
+        connection: ConnectionId(10),
+    });
+    if full_rescan {
+        // A changed held chunk set takes the cold scan without losing the peer's chunk.
+        fixture.viewer.loaded_chunks.insert((0, 1), 0);
+    } else {
+        fixture.store.set_pos(fixture.slot, [12.0, 64.0, 8.0]);
+    }
+    let appearance = Arc::make_mut(&mut fixture.store.row_mut(fixture.slot).appearance);
+    appearance.health = 20.0;
+    appearance.respawn_count += 1;
+    let snapshot = Arc::get_mut(&mut fixture.out.snapshot).unwrap();
+    snapshot.tick += 1;
+    snapshot.entities = fixture.store.views();
+    let peer = snapshot.entities.get(fixture.id).unwrap().clone();
+
+    let packets = plan_entities_for(&fixture.out, &mut fixture.viewer, credit);
+    assert!(
+        packets.is_empty(),
+        "a blocked replacement cannot send metadata or motion to the old incarnation"
+    );
+
+    let packets = plan_entities_for(&fixture.out, &mut fixture.viewer, 32);
+    let remove = packets
+        .iter()
+        .position(|packet| packet.id == RemoveEntities::ID);
+    let add = packets.iter().position(|packet| packet.id == AddEntity::ID);
+    assert!(
+        remove.is_some() && add.is_some(),
+        "peer resurrection must retire the old client entity and introduce the new one"
+    );
+    let (remove, add) = (remove.unwrap(), add.unwrap());
+    assert!(remove < add);
+    let removed = RemoveEntities::decode(&mut body_of(&packets[remove])).unwrap();
+    let added = AddEntity::decode(&mut body_of(&packets[add])).unwrap();
+    assert_eq!(removed.entity_ids, [peer.id.0]);
+    assert_eq!((added.entity_id, added.uuid), (peer.id.0, peer.uuid));
+    assert_eq!([added.x, added.y, added.z], peer.position);
+}
+
+#[test]
 fn movement_waiting_for_its_phase_survives_an_unchanged_snapshot() {
     let mut mob = entity(10, [9.0, 64.0, 8.0]);
     mob.type_id = type_id_of("minecraft:cow");
@@ -768,16 +826,21 @@ struct Mover {
 
 impl Mover {
     fn new() -> Self {
+        Self::with_kind(mc_core::entities::EntityKind::Mob {
+            type_id: type_id_of("minecraft:cow"),
+        })
+    }
+
+    fn with_kind(kind: mc_core::entities::EntityKind) -> Self {
         use mc_blueprint::MovementClass;
-        use mc_core::entities::{ColdFields, EntityKind, EntityStore};
+        use mc_core::entities::{ColdFields, EntityStore};
 
         let mut store = EntityStore::default();
         let id = EntityId(10);
-        let type_id = type_id_of("minecraft:cow");
         let slot = store.spawn(
             id,
             uuid::Uuid::from_u128(10),
-            EntityKind::Mob { type_id },
+            kind,
             ColdFields {
                 pos: [9.0, 64.0, 8.0],
                 vel: [0.0; 3],

@@ -193,6 +193,11 @@ pub enum PlayerInput {
         connection: ConnectionId,
         sprinting: bool,
     },
+    /// Request to toggle creative flight; the current mode decides admission.
+    SetCreativeFlight {
+        connection: ConnectionId,
+        flying: bool,
+    },
     /// Client requests elytra gliding; only the core can admit the transition.
     StartFallFlying { connection: ConnectionId },
     /// Authoritative edit/sign request for a writable book in a hotbar/offhand slot.
@@ -424,6 +429,7 @@ impl PlayerInput {
             | Self::CreativeSlot { connection, .. }
             | Self::Sneak { connection, .. }
             | Self::Sprint { connection, .. }
+            | Self::SetCreativeFlight { connection, .. }
             | Self::StartFallFlying { connection }
             | Self::SignUpdate { connection, .. }
             | Self::EditBook { connection, .. }
@@ -733,6 +739,8 @@ pub struct EntityAppearance {
     /// Vanilla shared flags bit set (on fire, crouching, sprinting, ...).
     pub shared_flags: u8,
     pub health: f32,
+    /// Transient player incarnation; a respawn keeps the ID and UUID but replaces the peer entity.
+    pub respawn_count: u32,
     /// Visible vanilla effect particles, including ambient alpha in ARGB colors.
     pub effect_particles: Vec<EffectParticle>,
     pub effects_ambient: bool,

@@ -60,9 +60,9 @@ pub(crate) use chunk_frames::find_chunk;
 use chunk_frames::spiral_square;
 pub use chunk_frames::{ChunkPacketCache, fill_chunk_packets};
 pub(crate) use credit::{WorldCredit, push_best_effort, push_reliable, try_push};
+use entities::{EntityUpdate, UNDELIVERED_TYPE, entity_trackable, plan_entities};
 #[cfg(test)]
-use entities::entity_movement_due;
-use entities::{EntityUpdate, UNDELIVERED_TYPE, entity_trackable, is_undelivered, plan_entities};
+use entities::{entity_movement_due, is_undelivered};
 #[cfg(test)]
 pub(crate) use entity_appearance::push_appearance_for;
 #[cfg(test)]

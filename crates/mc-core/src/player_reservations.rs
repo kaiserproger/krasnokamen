@@ -96,6 +96,7 @@ impl PlayerState {
             fall_distance: 0.0,
             fall_flying: self.fall_flying,
             fall_flying_ticks: self.fall_flying_ticks,
+            creative_flying: self.creative_flying,
             current_impulse_impact_pos: None,
             sprinting: false,
             known_horizontal_movement_squared: 0.0,

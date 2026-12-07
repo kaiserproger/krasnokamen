@@ -723,6 +723,7 @@ pub(super) fn restore_appearance(
         pose: image.pose,
         shared_flags: image.shared_flags,
         health: record.health,
+        respawn_count: 0,
         custom_name: image.custom_name.clone(),
         custom_name_visible: image.custom_name_visible,
         extra: image

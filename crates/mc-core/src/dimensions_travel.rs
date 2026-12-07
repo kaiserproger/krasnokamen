@@ -281,6 +281,8 @@ fn move_between(
         .transfer_to(slot, &mut destination.entities, position, rotation);
     if let Some(mut player) = source.players.remove(&id) {
         player.fall_distance = 0.0;
+        // DimensionChanged reissues the mode-default abilities, without creative flight.
+        player.creative_flying = false;
         destination.players.insert(id, player);
     }
     source.journaled_players.remove(&id);

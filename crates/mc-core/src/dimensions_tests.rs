@@ -4,6 +4,37 @@ use super::*;
 mod spectator;
 
 #[test]
+fn creative_flight_resets_when_dimension_change_reissues_abilities() {
+    let (mut state, alice, _) = worlds();
+    command(&mut state, 1, "gamemode creative Alice");
+    crate::tick::run_tick(
+        &mut state,
+        &[PlayerInput::SetCreativeFlight {
+            connection: ConnectionId(1),
+            flying: true,
+        }],
+    );
+    assert!(state.players[&alice].creative_flying);
+    let (_, drains) = command(&mut state, 1, "execute in the_nether run tp Alice 8 150 8");
+    assert!(
+        drains
+            .iter()
+            .flat_map(|(_, changes)| changes)
+            .any(|change| {
+                matches!(
+                    change,
+                    PlayerChange::DimensionChanged {
+                        dimension: Dimension::Nether,
+                        game_mode: 1,
+                        ..
+                    }
+                )
+            })
+    );
+    assert!(!state.other_dimensions[&Dimension::Nether].players[&alice].creative_flying);
+}
+
+#[test]
 fn explosion_epoch_survives_same_tick_dimension_transfer() {
     let (mut state, alice, _) = worlds();
     command(&mut state, 1, "gamemode survival Alice");
@@ -1785,6 +1816,13 @@ fn anchor_respawn_waits_for_loaded_area_and_consumes_one_charge() {
     player.respawn_forced = false;
     command(&mut state, 2, "kill");
     let nether = state.other_dimensions.get_mut(&Dimension::Nether).unwrap();
+    let dead_incarnation = nether
+        .entities
+        .views()
+        .get(bob)
+        .unwrap()
+        .appearance
+        .respawn_count;
     let mut changes = crate::boundary::ChangeSet::default();
     assert!(!crate::tick::respawn_player(
         nether,
@@ -1815,6 +1853,10 @@ fn anchor_respawn_waits_for_loaded_area_and_consumes_one_charge() {
         Some(1)
     );
     let slot = nether.entities.slot_of(bob).unwrap();
+    let views = nether.entities.views();
+    let respawned = views.get(bob).unwrap();
+    assert_eq!(respawned.appearance.respawn_count, dead_incarnation + 1);
+    assert_eq!(respawned.appearance.health, 20.0);
     assert_eq!(nether.entities.pos(slot), [9.5, 150.0, 8.5]);
     assert!(
         changes

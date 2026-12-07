@@ -181,3 +181,100 @@ fn camera_profile_replacement_releases_removes_pairs_then_rebinds_on_world_fifo(
             .all(|i| !repaired[i].reliable)
     );
 }
+
+#[test]
+fn camera_waits_for_the_respawned_player_replacement_before_rebinding() {
+    let cache = ChunkPacketCache::new();
+    let mut viewer = viewer_at(1, [8.0, 64.0, 8.0]);
+    let uuid = uuid::Uuid::from_u128(2);
+    let mut peer = entity(2, [8.0, 64.0, 8.0]);
+    peer.uuid = uuid;
+    peer.type_id = mc_data::entity_types::entity_type_contract_26_1_2_by_name("minecraft:player")
+        .unwrap()
+        .protocol_id;
+    Arc::make_mut(&mut peer.appearance).health = 20.0;
+    let roster = PlayerChange::Roster {
+        players: Arc::from([mc_core::dimensions::RosterPlayer {
+            connection: ConnectionId(2),
+            entity: peer.id,
+            uuid,
+            name: "PovRed".into(),
+            game_mode: 0,
+        }]),
+        removed: Arc::from([]),
+    };
+    plan_player_changes(std::slice::from_ref(&roster), &mut viewer);
+    let mut out = output(
+        vec![chunk_at(0, 0)],
+        vec![entity(1, [8.0, 64.0, 8.0]), peer.clone()],
+        ChangeSet::default(),
+    );
+    Arc::get_mut(&mut out.snapshot).unwrap().cameras =
+        Arc::new([(EntityId(1), peer.id)].into_iter().collect());
+    assert_eq!(cameras(&plan_viewer(&out, &mut viewer, 1, &cache)), [2]);
+    let mut detached_viewer = viewer_at(1, [8.0, 64.0, 8.0]);
+    plan_player_changes(&[roster], &mut detached_viewer);
+    assert_eq!(
+        cameras(&plan_viewer(&out, &mut detached_viewer, 1, &cache)),
+        [2]
+    );
+
+    Arc::make_mut(&mut peer.appearance).respawn_count = 1;
+    out.tick += 1;
+    let snapshot = Arc::get_mut(&mut out.snapshot).unwrap();
+    snapshot.tick = out.tick;
+    snapshot.entities = vec![entity(1, [8.0, 64.0, 8.0]), peer].into();
+    let mut credit = WorldCredit::frames(2);
+    let mut detached = Vec::new();
+    let own = detached_viewer.entity_id;
+    assert!(camera::send(
+        &mut detached_viewer,
+        own,
+        &mut detached,
+        &mut credit
+    ));
+    assert_eq!(cameras(&detached), [1]);
+    let mut rebound = Vec::new();
+    camera::reconcile(
+        &out.snapshot,
+        &mut detached_viewer,
+        &mut rebound,
+        &mut credit,
+    );
+    assert_eq!(
+        cameras(&rebound),
+        Vec::<i32>::new(),
+        "one remaining frame must not rebind the previous player incarnation"
+    );
+    viewer.world_credit = 2;
+    let blocked = plan_viewer(&out, &mut viewer, 1, &cache);
+    assert_eq!(
+        cameras(&blocked),
+        [1],
+        "release fits but the replacement does not"
+    );
+    assert!(!blocked.iter().any(|packet| packet.id == RemoveEntities::ID));
+
+    for receiver in [&mut viewer, &mut detached_viewer] {
+        receiver.world_credit = 32;
+        let repaired = plan_viewer(&out, receiver, 1, &cache);
+        assert_eq!(cameras(&repaired), [2]);
+        let remove = repaired
+            .iter()
+            .position(|packet| packet.id == RemoveEntities::ID)
+            .unwrap();
+        let add = repaired
+            .iter()
+            .position(|packet| packet.id == AddEntity::ID)
+            .unwrap();
+        let bind = repaired
+            .iter()
+            .position(|packet| packet.id == ClientboundSetCamera::ID)
+            .unwrap();
+        assert!(remove < add && add < bind);
+        let removed = RemoveEntities::decode(&mut body_of(&repaired[remove])).unwrap();
+        let added = AddEntity::decode(&mut body_of(&repaired[add])).unwrap();
+        assert_eq!(removed.entity_ids, [2]);
+        assert_eq!((added.entity_id, added.uuid), (2, uuid));
+    }
+}

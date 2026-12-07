@@ -222,15 +222,19 @@ fn consume(stack: &mut ItemStack) {
     mc_data::inventory_semantics_26_1_2::decrement_stack(stack);
 }
 
-fn use_flags(state: &mut TickState, actor: EntityId, flags: i8) {
-    let Some(slot) = state.entities.slot_of(actor) else {
+fn use_flags(state: &mut TickState, actor: EntityId, mask: i8, flags: i8) {
+    let Some(slot) = state.entities.slot_of_any(actor) else {
         return;
     };
     let extra = &mut Arc::make_mut(&mut state.entities.row_mut(slot).appearance).extra;
     if let Some((_, value)) = extra.iter_mut().find(|(index, _)| *index == 8) {
-        *value = EntityDataValue::Byte(flags);
+        let previous = match value {
+            EntityDataValue::Byte(previous) => *previous,
+            _ => 0,
+        };
+        *value = EntityDataValue::Byte((previous & !mask) | (flags & mask));
     } else {
-        extra.push((8, EntityDataValue::Byte(flags)));
+        extra.push((8, EntityDataValue::Byte(flags & mask)));
     }
     super::touch(state, actor);
 }
@@ -444,7 +448,7 @@ pub(crate) fn use_item(state: &mut TickState, actor: EntityId, hand: Hand) -> bo
                 started: state.tick,
             },
         );
-        use_flags(state, actor, if hand == Hand::Off { 3 } else { 1 });
+        use_flags(state, actor, 3, if hand == Hand::Off { 3 } else { 1 });
         return true;
     }
     let kind = kind.expect("admitted projectile");
@@ -520,8 +524,14 @@ pub(crate) fn cancel_main(state: &mut TickState, actor: EntityId) {
 
 pub(crate) fn cancel(state: &mut TickState, actor: EntityId) {
     if state.projectiles.using.remove(&actor).is_some() {
-        use_flags(state, actor, 0);
+        use_flags(state, actor, 1, 0);
     }
+}
+
+pub(crate) fn cancel_on_death(state: &mut TickState, actor: EntityId) {
+    state.projectiles.using.remove(&actor);
+    state.projectiles.riptides.remove(&actor);
+    use_flags(state, actor, 5, 0);
 }
 
 pub(crate) fn release(state: &mut TickState, actor: EntityId) -> bool {
@@ -529,7 +539,7 @@ pub(crate) fn release(state: &mut TickState, actor: EntityId) -> bool {
         return false;
     };
     if !valid_use(state, actor, &using) {
-        use_flags(state, actor, 0);
+        use_flags(state, actor, 1, 0);
         return false;
     }
     let elapsed = state.tick.saturating_sub(using.started);
@@ -542,10 +552,7 @@ pub(crate) fn release(state: &mut TickState, actor: EntityId) -> bool {
         _ => true,
     };
     if admitted {
-        let spinning = super::item_name(state, &using.stack) == Some("minecraft:trident")
-            && level(&using.stack, "riptide") > 0
-            && state.projectiles.riptides.contains_key(&actor);
-        use_flags(state, actor, if spinning { 4 } else { 0 });
+        use_flags(state, actor, 1, 0);
     } else {
         // A resource refusal does not advance the charge clock or publish an
         // equipment/use transition. Release can succeed after the hold ends.
@@ -838,7 +845,7 @@ fn trident(state: &mut TickState, actor: EntityId, using: &WeaponUse) -> bool {
                 stack: using.stack.clone(),
             },
         );
-        use_flags(state, actor, 4);
+        use_flags(state, actor, 4, 4);
         state.players.get_mut(&actor).unwrap().statistics.increment(
             StatType::Used,
             using.stack.item_id,
@@ -905,7 +912,7 @@ pub(crate) fn tick(state: &mut TickState, intents: &mut Vec<crate::intent::Inten
     charges.retain(|actor, using| {
         let actor = *actor;
         if !valid_use(state, actor, using) {
-            use_flags(state, actor, 0);
+            use_flags(state, actor, 1, 0);
             return false;
         }
         if super::item_name(state, &using.stack) == Some("minecraft:crossbow")
@@ -914,7 +921,7 @@ pub(crate) fn tick(state: &mut TickState, intents: &mut Vec<crate::intent::Inten
             if !load_crossbow(state, actor, using) {
                 return true;
             }
-            use_flags(state, actor, 0);
+            use_flags(state, actor, 1, 0);
             false
         } else {
             true
@@ -934,7 +941,7 @@ pub(crate) fn tick(state: &mut TickState, intents: &mut Vec<crate::intent::Inten
                 .get(&actor)
                 .is_none_or(|p| p.spectator() || p.vitals.is_dead())
         {
-            use_flags(state, actor, 0);
+            use_flags(state, actor, 4, 0);
             return false;
         }
         let position = state.entities.pos(slot);

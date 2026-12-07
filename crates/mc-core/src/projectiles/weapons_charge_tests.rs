@@ -33,7 +33,9 @@ fn released(state: &TickState, actor: EntityId) {
             .appearance
             .extra
             .iter()
-            .any(|(id, value)| { *id == 8 && matches!(value, EntityDataValue::Byte(0)) })
+            .any(|(id, value)| {
+                *id == 8 && matches!(value, EntityDataValue::Byte(flags) if flags & 1 == 0)
+            })
     );
     assert_eq!(
         state.players[&actor].raised_shield(&state.registry.item_rules()),

@@ -3,6 +3,89 @@
 
 use super::*;
 
+const SPRINTING_FLAG: u8 = 0x08;
+const SWIMMING_FLAG: u8 = 0x10;
+const SWIMMING_POSE: u8 = 3;
+// Stock 26.3 Avatar uses the 0.6F-high short body for swimming.
+const SWIMMING_HEIGHT: f64 = 0.6_f32 as f64;
+
+fn update_player_swimming(state: &mut TickState, entity: EntityId, slot: EntitySlot) {
+    let row = state.entities.row(slot);
+    let old_pose = row.appearance.pose;
+    if !matches!(old_pose, 0 | CROUCHING_POSE | SWIMMING_POSE) {
+        return;
+    }
+    let old_flags = row.appearance.shared_flags;
+    let player = &state.players[&entity];
+    let spectator = player.spectator();
+    let sprinting = player.sprinting && !player.vitals.is_dead() && !spectator;
+    if !sprinting && old_flags & (SPRINTING_FLAG | SWIMMING_FLAG) == 0 && old_pose != SWIMMING_POSE
+    {
+        return;
+    }
+    let [x, y, z] = state.entities.pos(slot);
+    // Stock 26.3 starts with eyes and feet immersed, but a swimmer can
+    // continue at the surface until leaving the water or releasing sprint.
+    let swimming = sprinting
+        && !player.creative_flying
+        && crate::mounts::vehicle(state, entity).is_none()
+        && crate::fluids::water_at_point(state, [x, y, z])
+        && (old_flags & SWIMMING_FLAG != 0
+            || crate::fluids::water_at_point(state, [x, y + player_eye_height(old_pose), z]));
+    let pose = if swimming {
+        SWIMMING_POSE
+    } else if old_pose != SWIMMING_POSE {
+        old_pose
+    } else if spectator {
+        // A spectator does not collide with the roof when leaving the swim pose.
+        0
+    } else {
+        let half_width = state.entities.body(slot).half_width;
+        let sampler = TickSampler {
+            world: &state.world,
+            registry: &state.registry,
+        };
+        let fits = |height| {
+            let rise = height - SWIMMING_HEIGHT;
+            mc_physics::resolve_collision_displacement(
+                &sampler,
+                mc_physics::Vec3::new(x, y, z),
+                mc_physics::Aabb {
+                    half_width,
+                    height: SWIMMING_HEIGHT,
+                },
+                mc_physics::Vec3::new(0.0, rise, 0.0),
+                false,
+                0.0,
+            )
+            .is_some_and(|resolved| (resolved.delta.y - rise).abs() < 1e-7)
+        };
+        if old_flags & SNEAKING_FLAG == 0 && fits(mc_blueprint::PLAYER_BODY.height) {
+            0
+        } else if fits(mc_blueprint::PLAYER_CROUCHING_HEIGHT) {
+            CROUCHING_POSE
+        } else {
+            SWIMMING_POSE
+        }
+    };
+    let flags = (old_flags & !(SPRINTING_FLAG | SWIMMING_FLAG))
+        | if sprinting { SPRINTING_FLAG } else { 0 }
+        | if swimming { SWIMMING_FLAG } else { 0 };
+    if (flags, pose) == (old_flags, old_pose) {
+        return;
+    }
+    let (body, row) = state.entities.parts_mut(slot);
+    body.height = match pose {
+        SWIMMING_POSE => SWIMMING_HEIGHT,
+        CROUCHING_POSE => mc_blueprint::PLAYER_CROUCHING_HEIGHT,
+        _ => mc_blueprint::PLAYER_BODY.height,
+    };
+    let appearance = Arc::make_mut(&mut row.appearance);
+    appearance.shared_flags = flags;
+    appearance.pose = pose;
+    state.appearance_changed.push(entity);
+}
+
 /// Keep the key-down flag distinct from crouching forced by a low ceiling.
 pub(super) fn update_player_crouching(
     state: &mut TickState,
@@ -10,11 +93,21 @@ pub(super) fn update_player_crouching(
     slot: EntitySlot,
     sneaking: bool,
 ) {
-    // Sleeping, swimming, flying, and other poses keep their own dimensions.
     if state.sleepers.contains_key(&entity) {
         return;
     }
     let row = state.entities.row(slot);
+    if row.appearance.pose == SWIMMING_POSE {
+        // The key is still meaningful when the swimmer sinks; do not replace
+        // the swimming hull with the crouching hull while it is held.
+        let old = row.appearance.shared_flags;
+        let flags = (old & !SNEAKING_FLAG) | if sneaking { SNEAKING_FLAG } else { 0 };
+        if flags != old {
+            Arc::make_mut(&mut state.entities.row_mut(slot).appearance).shared_flags = flags;
+            state.appearance_changed.push(entity);
+        }
+        return;
+    }
     if !matches!(row.appearance.pose, 0 | CROUCHING_POSE) {
         return;
     }
@@ -454,6 +547,15 @@ pub(super) fn apply_inputs<'a>(
                 connection,
                 sprinting,
             } => input::movement::sprint(state, (connection, sprinting)),
+            PlayerInput::SetCreativeFlight { connection, flying } => {
+                if let Some(entity) = state.connections.entity_of(*connection)
+                    && let Some(player) = state.players.get_mut(&entity)
+                    && player.creative()
+                    && !player.vitals.is_dead()
+                {
+                    player.creative_flying = *flying;
+                }
+            }
             PlayerInput::StartFallFlying { connection } => elytra::start(state, *connection),
             PlayerInput::EditBook {
                 connection,
@@ -630,6 +732,7 @@ pub(crate) fn respawn_player(
     row.embedded_projectile_timers = [0; 2];
     let appearance = Arc::make_mut(&mut row.appearance);
     appearance.health = 20.0;
+    appearance.respawn_count = appearance.respawn_count.wrapping_add(1);
     appearance.arrow_count = 0;
     appearance.stinger_count = 0;
     appearance.shared_flags &= !1;
@@ -669,6 +772,70 @@ pub(crate) fn live_players(state: &TickState) -> Vec<(EntitySlot, EntityId, Conn
     found
 }
 
+/// Publish the player use hand in the living metadata byte without disturbing
+/// the independent spin-attack bit. Missing metadata is vanilla's zero.
+pub(super) fn set_player_active_hand(state: &mut TickState, slot: EntitySlot, hand: Option<Hand>) {
+    use mc_data::entity_data_value::EntityDataValue;
+    let flags = state
+        .entities
+        .row(slot)
+        .appearance
+        .extra
+        .iter()
+        .find_map(|(index, value)| match (*index, value) {
+            (crate::battle::LIVING_FLAGS, EntityDataValue::Byte(flags)) => Some(*flags),
+            _ => None,
+        })
+        .unwrap_or(0);
+    let next = match hand {
+        Some(Hand::Main) => (flags | 1) & !2,
+        Some(Hand::Off) => flags | 3,
+        None => flags & !1,
+    };
+    if crate::hostile::set_extra(
+        state,
+        slot,
+        crate::battle::LIVING_FLAGS,
+        EntityDataValue::Byte(0),
+        EntityDataValue::Byte(next),
+    ) {
+        state.appearance_changed.push(state.entities.body(slot).id);
+    }
+}
+
+fn sync_player_active_hand(state: &mut TickState, slot: EntitySlot, entity: EntityId) {
+    if let Some(hand) = state
+        .players
+        .get(&entity)
+        .and_then(|player| player.active_use_hand())
+    {
+        set_player_active_hand(state, slot, Some(hand));
+        return;
+    }
+    // Projectile charge owns the same metadata byte and clears it on release.
+    if state.projectiles.using.contains_key(&entity) {
+        return;
+    }
+    let using = state.entities.row(slot).appearance.extra.iter().any(|(index, value)| {
+        *index == crate::battle::LIVING_FLAGS
+            && matches!(value, mc_data::entity_data_value::EntityDataValue::Byte(flags) if flags & 1 != 0)
+    });
+    if !using {
+        return;
+    }
+    // Physical-profile shields have their own custody and activation owner.
+    let hand = (state.entities.body(slot).alive
+        && state.registry.item_facts.has_physical_profiles())
+    .then(|| crate::physical_defense::item_use(state, slot))
+    .flatten()
+    .and_then(|use_control| match use_control.equipment_slot {
+        Some(0) => Some(Hand::Main),
+        Some(1) => Some(Hand::Off),
+        _ => None,
+    });
+    set_player_active_hand(state, slot, hand);
+}
+
 /// Per-tick player maintenance: eating progress, vitals (regen, starvation,
 /// drowning). Damage routes through merge like combat; deaths produce drops +
 /// Died via commit.
@@ -699,6 +866,7 @@ pub(super) fn tick_players(
             player.fall_distance = 0.0;
         }
         elytra::tick(state, entity);
+        update_player_swimming(state, entity, slot);
         let bundle_in_use = state
             .players
             .get(&entity)
@@ -748,6 +916,7 @@ pub(super) fn tick_players(
             );
             crate::effects::sync_appearance(state, entity);
         }
+        sync_player_active_hand(state, slot, entity);
         // Apply eating effects inline (drops spawn immediately).
         if effects.chorus_consumed {
             crate::consumables::finish_chorus(state, entity);

@@ -7,9 +7,9 @@ use super::*;
 ///
 /// Clears and reuses `scratch.visible/spawns/bosses` and counts
 /// `pending_spawns`, also without spawn credit (no per-row
-/// allocation). Marks `tracked.seen` for known same-type rows. A tracked
-/// row with a mismatched type stays unmarked but IS a spawn candidate:
-/// the root removes the stale type before spawning. Health policy stays in
+/// allocation). Marks every visible tracked row as seen, including an old
+/// incarnation that must remain until its replacement frame can be sent.
+/// Incarnation equality controls spawning separately. Health policy stays in
 /// `BossBaseline`.
 pub(super) fn collect(
     snapshot: &WorldSnapshot,
@@ -66,9 +66,9 @@ pub(super) fn collect(
                 }
                 scratch.visible.push(entity.id);
                 let known_same = match viewer.tracked_entities.get_mut(&entity.id) {
-                    Some(tracked) if tracked.type_id == entity.type_id => {
+                    Some(tracked) => {
                         tracked.seen = stamp;
-                        true
+                        tracked.same_incarnation(entity)
                     }
                     _ => false,
                 };

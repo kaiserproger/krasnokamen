@@ -134,7 +134,7 @@ impl EntityInterest {
                     let entity = previous.get(id).expect("retained visible entity");
                     self.visible.insert(id, order(entity));
                     if let Some(tracked) = viewer.tracked_entities.get(&id)
-                        && tracked.type_id == entity.type_id
+                        && tracked.same_incarnation(entity)
                     {
                         if tracked.resend
                             || !Arc::ptr_eq(&tracked.appearance, &entity.appearance)
@@ -404,7 +404,7 @@ impl EntityInterest {
             if viewer
                 .tracked_entities
                 .get(&id)
-                .is_some_and(|sent| sent.type_id == entity.type_id)
+                .is_some_and(|sent| sent.same_incarnation(entity))
             {
                 self.removals.remove(&id);
                 self.spawns.remove(&id);
@@ -460,6 +460,10 @@ impl EntityInterest {
     pub(super) fn spawned(&mut self, id: EntityId) {
         self.spawns.remove(&id);
         self.clean(id);
+    }
+
+    pub(super) fn spawning(&self, id: EntityId) -> bool {
+        self.spawns.contains(&id)
     }
 
     pub(super) fn ready(&self, id: EntityId) -> bool {

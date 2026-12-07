@@ -74,7 +74,7 @@ fn fused_visible_matches_canonical_for_held_unheld_and_negative_chunks() {
 }
 
 #[test]
-fn known_same_type_marks_seen_while_wrong_type_becomes_spawn_candidate() {
+fn visible_tracked_rows_stay_seen_while_wrong_type_becomes_spawn_candidate() {
     let mut viewer = viewer_at(1, [8.0, 64.0, 8.0]);
     viewer.loaded_chunks.insert((0, 0), 0);
     let same = entity(10, [9.0, 64.0, 8.0]);
@@ -115,7 +115,7 @@ fn known_same_type_marks_seen_while_wrong_type_becomes_spawn_candidate() {
             .seen,
         viewer.plan_stamp
     );
-    assert_ne!(
+    assert_eq!(
         viewer
             .tracked_entities
             .get(&EntityId(11))
@@ -161,7 +161,7 @@ fn zero_spawn_credit_keeps_visible_but_leaves_spawns_empty() {
 }
 
 #[test]
-fn type_replacement_waits_when_removal_consumes_the_last_credit() {
+fn type_replacement_keeps_old_entity_until_remove_and_add_fit() {
     let mut viewer = viewer_at(1, [8.0, 64.0, 8.0]);
     viewer.loaded_chunks.insert((0, 0), 0);
     let current = entity(10, [9.0, 64.0, 8.0]);
@@ -183,11 +183,12 @@ fn type_replacement_waits_when_removal_consumes_the_last_credit() {
         &mut packets,
         &mut credit,
     );
-    assert_eq!(credit.frames, 0);
-    assert_eq!(packets.len(), 1);
-    assert_eq!(packets[0].id, RemoveEntities::ID);
-    assert!(!viewer.tracked_entities.contains_key(&current.id));
-    assert!(scratch.spawns.is_empty());
+    assert_eq!(credit.frames, 1);
+    assert!(packets.is_empty());
+    assert_eq!(
+        viewer.tracked_entities[&current.id].type_id,
+        previous.type_id
+    );
 
     packets.clear();
     credit = WorldCredit::frames(16);
@@ -201,7 +202,15 @@ fn type_replacement_waits_when_removal_consumes_the_last_credit() {
         &mut packets,
         &mut credit,
     );
-    assert!(packets.iter().any(|packet| packet.id == AddEntity::ID));
+    assert_eq!(packets[0].id, RemoveEntities::ID);
+    let remove = RemoveEntities::decode(&mut body_of(&packets[0])).unwrap();
+    let add = packets
+        .iter()
+        .find(|packet| packet.id == AddEntity::ID)
+        .unwrap();
+    let added = AddEntity::decode(&mut body_of(add)).unwrap();
+    assert_eq!(remove.entity_ids, [current.id.0]);
+    assert_eq!((added.entity_id, added.uuid), (current.id.0, current.uuid));
     assert_eq!(
         viewer.tracked_entities[&current.id].type_id,
         current.type_id

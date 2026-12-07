@@ -1040,6 +1040,22 @@ fn riding_jump_command_keeps_charge() {
 }
 
 #[test]
+fn abilities_request_cannot_set_other_ability_bits() {
+    let mut s = state();
+    for (flags, flying) in [(0x02, true), (0x00, false), (0x0d, false), (0x0f, true)] {
+        assert_eq!(
+            decode(ServerboundPlayerAbilities::ID, vec![flags], &mut s).unwrap(),
+            vec![PlayerInput::SetCreativeFlight {
+                connection: conn(),
+                flying,
+            }]
+        );
+    }
+    assert!(decode(ServerboundPlayerAbilities::ID, vec![], &mut s).is_err());
+    assert!(decode(ServerboundPlayerAbilities::ID, vec![0x02, 0], &mut s).is_err());
+}
+
+#[test]
 fn sprint_and_sign_updates_become_authoritative_inputs() {
     let mut s = state();
     for (action, sprinting) in [

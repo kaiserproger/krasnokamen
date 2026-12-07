@@ -43,9 +43,11 @@ pub(super) fn reconcile(
         .copied()
         .unwrap_or(viewer.entity_id);
     if target == viewer.entity_id
-        || (viewer.tracked_entities.contains_key(&target)
-            && !is_undelivered(viewer, target)
-            && snapshot.entities.get(target).is_some())
+        || viewer
+            .tracked_entities
+            .get(&target)
+            .zip(snapshot.entities.get(target))
+            .is_some_and(|(tracked, entity)| tracked.same_incarnation(entity))
     {
         send(viewer, target, out, credit);
     }

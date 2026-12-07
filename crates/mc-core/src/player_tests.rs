@@ -337,6 +337,12 @@ fn death_drops_every_stack_exactly_once() {
     assert_eq!(total(&p, &died, STONE), 12);
     assert_eq!(total(&p, &died, APPLE), 4);
     assert_eq!(p.vitals.experience, mc_survival::Experience::default());
+    let respawn = p.respawn([0.5, 64.0, 0.5], 0.0, 0.0, Default::default());
+    assert!(respawn.changes.iter().any(|change| matches!(
+        change,
+        PlayerChange::MenuContents { window: 0, slots, cursor: None, .. }
+            if slots.iter().all(Option::is_none)
+    )));
 }
 
 #[test]
@@ -354,7 +360,16 @@ fn keep_inventory_preserves_carried_stacks_and_experience_through_respawn() {
     assert!(died.dropped.is_empty());
     assert_eq!(p.inventory.slots[5], ItemStack::new(STONE, 10));
     assert_eq!(p.vitals.experience, experience);
-    p.respawn([0.5, 64.0, 0.5], 0.0, 0.0, Default::default());
+    let respawn = p.respawn([0.5, 64.0, 0.5], 0.0, 0.0, Default::default());
+    assert!(matches!(
+        respawn.changes.first(),
+        Some(PlayerChange::Respawned { .. })
+    ));
+    assert!(respawn.changes.iter().skip(1).any(|change| matches!(
+        change,
+        PlayerChange::MenuContents { window: 0, slots, cursor: None, .. }
+            if slots.get(41).and_then(Option::as_ref) == Some(&ItemStack::new(STONE, 10))
+    )));
     assert_eq!(p.vitals.experience, experience);
     assert_eq!(p.vitals.health, 20.0);
 }
