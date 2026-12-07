@@ -358,15 +358,25 @@ async fn wire_client_reaches_play_behind_a_slow_pump_before_its_join_deadline() 
             .expect("core stopped before the rate took effect");
     }
     let held = pacer.hold(&server);
-    assert_eq!(core.outbox_queued_bytes(), 0, "the held outbox starts empty");
+    assert_eq!(
+        core.outbox_queued_bytes(),
+        0,
+        "the held outbox starts empty"
+    );
     until_tick(&mut observer, held + 34, deadline).await;
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    let mut client = mc_vanilla::wire_client::Client::connect(addr).await.unwrap();
+    let mut client = mc_vanilla::wire_client::Client::connect(addr)
+        .await
+        .unwrap();
     let (stream, _) = listener.accept().await.unwrap();
     let permit = server.pre_play.try_acquire().unwrap();
-    let connection = tokio::spawn(super::handle_connection(stream, Arc::clone(&server), permit));
+    let connection = tokio::spawn(super::handle_connection(
+        stream,
+        Arc::clone(&server),
+        permit,
+    ));
     tokio::time::timeout_at(deadline.into(), async {
         client.drive_login(addr, "late").await?;
         client.drive_configuration().await
@@ -417,7 +427,10 @@ async fn wire_client_reaches_play_behind_a_slow_pump_before_its_join_deadline() 
     core.shutdown();
 
     assert!(admitted, "the core never applied the wire client's Join");
-    assert_eq!(halted, None, "the watchdog must not decide the join verdict");
+    assert_eq!(
+        halted, None,
+        "the watchdog must not decide the join verdict"
+    );
     assert!(
         received.is_ok(),
         "join_behind_slow_pump: admitted client did not receive Play: {join_error:?}"

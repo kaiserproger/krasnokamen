@@ -19,9 +19,9 @@ use mc_protocol::frame::Compression;
 use mc_protocol::packets::Packet;
 use mc_protocol::packets::play::{
     ClientboundChangeDifficulty, ClientboundInitializeBorder, ClientboundPlayerAbilities,
-    ClientboundRecipeBookSettings, ClientboundSetHealth, ClientboundSetHeldSlot, ClientboundSetTime,
-    GameEvent, LoginPlay, SetCenterChunk, SetChunkCacheRadius, SetDefaultSpawnPosition,
-    SynchronizePlayerPosition,
+    ClientboundRecipeBookSettings, ClientboundSetHealth, ClientboundSetHeldSlot,
+    ClientboundSetTime, GameEvent, LoginPlay, SetCenterChunk, SetChunkCacheRadius,
+    SetDefaultSpawnPosition, SynchronizePlayerPosition,
 };
 
 use crate::connection::Connection;

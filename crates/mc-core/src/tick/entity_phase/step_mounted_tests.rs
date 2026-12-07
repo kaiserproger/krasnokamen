@@ -682,5 +682,8 @@ fn battle_mount_wire_replay_attack_place_39() {
     // R8: the flat fixture isolates the half-block course boundary from the
     // small step down. The horse must keep the southwest gallop facing.
     let samples = attack_place_samples("39");
-    assert!(samples[1..].iter().all(|&(_, yaw)| yaw == 98), "{samples:?}");
+    assert!(
+        samples[1..].iter().all(|&(_, yaw)| yaw == 98),
+        "{samples:?}"
+    );
 }

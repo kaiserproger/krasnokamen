@@ -1922,7 +1922,10 @@ fn pickup_and_death_precede_removal_and_are_not_replayed_after_a_drop() {
                     ClientboundTakeItemEntity::ID => {
                         assert!(!packet.reliable);
                         let take = ClientboundTakeItemEntity::decode(&mut body_of(packet)).unwrap();
-                        assert_eq!((take.item_entity_id, take.player_entity_id, take.amount), (6, 1, 1));
+                        assert_eq!(
+                            (take.item_entity_id, take.player_entity_id, take.amount),
+                            (6, 1, 1)
+                        );
                         Some(packet.id)
                     }
                     WireEntityEvent::ID => {

@@ -249,7 +249,10 @@ impl FailJournalAppend {
     }
 
     pub(crate) fn is_armed(world: &std::path::Path) -> bool {
-        FAIL_JOURNAL_APPEND.lock().iter().any(|entry| &**entry == world)
+        FAIL_JOURNAL_APPEND
+            .lock()
+            .iter()
+            .any(|entry| &**entry == world)
     }
 }
 

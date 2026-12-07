@@ -150,7 +150,16 @@ fn a_full_storehouse_refuses_a_sealed_shaft_before_charging_terrain_work() {
     let mut survey = site_refusals::Survey::default();
     survey.door = layout::door_outside(blueprint, origin, rotation);
     let check = |survey: &mut site_refusals::Survey<'_>| {
-        site_refusals::check(&state, record, origin, site.size, None, survey, Some(&floors)).err()
+        site_refusals::check(
+            &state,
+            record,
+            origin,
+            site.size,
+            None,
+            survey,
+            Some(&floors),
+        )
+        .err()
     };
     let images = executor::source_images(&state, id);
     survey.storage = Some(
@@ -168,7 +177,10 @@ fn a_full_storehouse_refuses_a_sealed_shaft_before_charging_terrain_work() {
         check(&mut survey),
         Some(site_refusals::Reason::TerrainNoAccess)
     );
-    assert!(survey.spent > 0, "the same lot fails the executor's terrain plan");
+    assert!(
+        survey.spent > 0,
+        "the same lot fails the executor's terrain plan"
+    );
 }
 
 fn search(state: &TickState, id: SettlementId) -> (FundedSite, u32, u32, u32) {

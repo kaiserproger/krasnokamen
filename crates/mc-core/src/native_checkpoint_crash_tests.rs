@@ -836,7 +836,9 @@ fn append_faults_are_independent_across_worlds() {
     );
     first_writer.append(1, 1, &[]).expect("first WAL disarmed");
     drop(second_fault);
-    second_writer.append(1, 1, &[]).expect("second WAL disarmed");
+    second_writer
+        .append(1, 1, &[])
+        .expect("second WAL disarmed");
 }
 
 /// A panicking native writer must fail closed: the job reports failure and the

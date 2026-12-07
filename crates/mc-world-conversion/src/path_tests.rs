@@ -19,7 +19,10 @@ fn walked_paths_are_portable_metadata_keys_and_exclude_world_lease() {
     .unwrap();
     let expected = "dimensions/minecraft/the_end/data/minecraft/raids.dat";
     let paths = files(root.path());
-    assert!(paths.is_ok(), "walking nested metadata paths failed: {paths:?}");
+    assert!(
+        paths.is_ok(),
+        "walking nested metadata paths failed: {paths:?}"
+    );
     let paths = paths.unwrap();
     assert_eq!(
         paths.len(),

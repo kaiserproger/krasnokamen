@@ -682,7 +682,11 @@ fn finish_fill(
     units: &mut u32,
 ) -> Option<()> {
     let floor = ramp.lot.origin[1];
-    let visits = ramp.ground.values().map(|&g| (floor - g).max(0) as u32).sum();
+    let visits = ramp
+        .ground
+        .values()
+        .map(|&g| (floor - g).max(0) as u32)
+        .sum();
     *units = units.saturating_add(visits);
     if *units > PLAN_WORK {
         return None;

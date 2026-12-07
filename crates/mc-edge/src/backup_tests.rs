@@ -336,7 +336,10 @@ fn windows_offline_backup_reads_database_through_the_lease_handle() {
         result.is_ok(),
         "backup must read the leased database: {result:#?}"
     );
-    assert_eq!(std::fs::read(backup.join(NATIVE_DATABASE)).unwrap(), expected);
+    assert_eq!(
+        std::fs::read(backup.join(NATIVE_DATABASE)).unwrap(),
+        expected
+    );
 }
 
 #[cfg(unix)]

@@ -564,7 +564,8 @@ pub(super) fn step(frame: &Frame<'_>, battle: &mut BattleState, combat: &mut Com
         let (mut velocity, heading, pursuit) = if let Some(velocity) = run_out {
             (velocity, None, None)
         } else if let Some(target) = battle.columns.targets[bi].as_ref().filter(|_| !withdrawing) {
-            let Some((velocity, course)) = pursuit_drive(frame, battle, combat, bi, position, target)
+            let Some((velocity, course)) =
+                pursuit_drive(frame, battle, combat, bi, position, target)
             else {
                 continue;
             };
