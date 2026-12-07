@@ -1,0 +1,115 @@
+{
+  "id": "ISSUE-1-17-AUTOLAYOUT-HOUSING-NOT-SEEN-IN-GAME",
+  "verdict": "promoted",
+  "fix_commit": "patch:18cff91ac11ff02566cfde6efdf7b202eba451f85471769ccfcc74ee185ad74c",
+  "fix_commit_full": "patch:18cff91ac11ff02566cfde6efdf7b202eba451f85471769ccfcc74ee185ad74c",
+  "promoted_at": "2026-12-07T01:27:45+00:00",
+  "tree_head": "744c852f8573a0f9b9beac250ad5800723d8a3f2",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "2fd379d9e8c3ef4dc03f65b2b912107495c954c9d0196193fed713e51910085d",
+  "control_tree_head": "744c852f8573a0f9b9beac250ad5800723d8a3f2",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "18cff91ac11ff02566cfde6efdf7b202eba451f85471769ccfcc74ee185ad74c",
+  "reversed_files": [
+    "crates/mc-core/assets/blueprints/farm.json",
+    "crates/mc-core/src/settlements/blueprints.rs",
+    "crates/mc-core/src/settlements/construction.rs",
+    "crates/mc-core/src/villager/brain/social.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:settlements::construction::planner_tests::a_house_short_of_unproducible_wool_does_not_hide_the_farms_extraction": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:villager::brain::tests::breeding_tests::fed_residents_with_no_spare_bed_keep_their_bread": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::blueprints::tests::the_first_farm_costs_no_dirt": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/blueprints_tests.rs",
+        "line": 186,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "cargo:mc-core:settlements::construction::site_tests::a_town_with_the_farms_wheat_seeds_in_stock_clears_no_meadow": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::site_tests::a_town_short_of_wheat_seeds_clears_a_meadow_for_its_first_farm": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/construction_site_tests.rs",
+        "line": 1273,
+        "error": "panic",
+        "class": "assertion"
+      }
+    },
+    "harness:civilization-seed-qa:births": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run civilization-seed-qa --client native --windowed --timeout-seconds 7200 exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83Seed24Fresh/.analysis/validation/20261207T010114-ledger-promote-tqaivoby/regressions-client-6.log",
+      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83Seed24Fresh/.analysis/validation/20261207T010114-ledger-promote-tqaivoby/client-artifacts/20261207T010352-civilization-seed-qa-pbbi013a/result.json"
+    }
+  },
+  "restored": {
+    "cargo:mc-core:settlements::construction::planner_tests::a_house_short_of_unproducible_wool_does_not_hide_the_farms_extraction": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:villager::brain::tests::breeding_tests::fed_residents_with_no_spare_bed_keep_their_bread": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::blueprints::tests::the_first_farm_costs_no_dirt": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::site_tests::a_town_with_the_farms_wheat_seeds_in_stock_clears_no_meadow": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::site_tests::a_town_short_of_wheat_seeds_clears_a_meadow_for_its_first_farm": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83Seed24Fresh/.analysis/seed24-fresh.KxCgwgig/20261207T000432-civilization-seed-qa-441xgw_a/result.json",
+    "tree_head": "744c852f8573a0f9b9beac250ad5800723d8a3f2",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "a4264d9d52299deb7ac6d0024a2d6ec840e6af5b09ce3c2d5f802c579a121475",
+    "covers": [
+      "harness:civilization-seed-qa:births"
+    ],
+    "profile": "civilization-seed-qa"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11186,
+      "after": 11186,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83Seed24Fresh/.analysis/validation/20261207T010114-ledger-promote-tqaivoby"
+}

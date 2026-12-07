@@ -1,7 +1,20 @@
 # ISSUE-1-17-AUTOLAYOUT-HOUSING-NOT-SEEN-IN-GAME — HEAD re-break control patch
 
+## Current seed-24 control at `744c852f8573`
+
+The forward patch is [`fix-patches/ISSUE-1-17-AUTOLAYOUT-HOUSING-NOT-SEEN-IN-GAME.patch`](../fix-patches/ISSUE-1-17-AUTOLAYOUT-HOUSING-NOT-SEEN-IN-GAME.patch), SHA-256 `18cff91ac11ff02566cfde6efdf7b202eba451f85471769ccfcc74ee185ad74c`.
+
+- `farm.json` and `blueprints.rs`: all 15 deleted lines are from `491844f77^`. The older Farm bills dirt for the field border and farmland.
+- `construction.rs`: remove the current meadow admission and its private helper from `8b1477f78`, leaving the later construction cursor, fortification admission and diagnostics for other projects. The retained `missing_town_after_upgrade` lookup still serves fortifications.
+- `social.rs`: remove the spare-bed check that `8b1477f78` added, including diagnostics inside that branch. Keep the current compatible-pair and courtship-start diagnostics outside it, as well as the choice and commit of a partner. No added baseline code.
+- The original gatherer, UI and walking omissions below still apply. The control does not reverse job allocation or change the legal lot reservation.
+
+The unchanged fresh native-client gate saw the bed in House `4294967311` at sprint 42,000; checkpoint 77,878 retained the second audited newborn with its home at that bed head, `[98,64,-292]`. The reversed server, with the same pinned native client, reached the 96,000-sprint bound with no new House and only one audited birth (population 5 → 6 instead of 5 → 7). The registered Rust meadow and dirt checks failed (`road` versus `meadow`, and `farm level 1 must not bill dirt`); the other three registered Rust checks stayed green, and all five passed restored. [Canonical promotion](ISSUE-1-17-AUTOLAYOUT-HOUSING-NOT-SEEN-IN-GAME.json).
+
+## Historical control at `3511c5e815e8`
+
 Patch: `docs/bugs/promotions/ISSUE-1-17-AUTOLAYOUT-HOUSING-NOT-SEEN-IN-GAME.patch`
-(`patch:d796f10ada3792…`, 2026-11-28), the row's `fix_commit`. It reverses on the
+(`patch:d796f10ada3792…`, 2026-11-28), the row's then-current `fix_commit`. It reverses on the
 clean committed tree at `3511c5e815e8` (`git apply -R --check`, plain context) and
 is what a promotion passes as `--fix-patch`. The former `patch:cae7712f8d8e8973…`
 reversed only up to `b67e1b0612`: `plan_pass` later gained the wall/gate/well
