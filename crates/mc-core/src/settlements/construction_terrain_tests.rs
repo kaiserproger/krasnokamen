@@ -214,6 +214,14 @@ fn dig(state: &mut TickState, site: &Site, depth: i32) {
     state.world.fold_overlay();
 }
 
+/// The storage lot has both an inaccessible shaft and a recoverable cut.
+pub(super) fn sealed_shaft_with_cut(state: &mut TickState, id: SettlementId) -> Site {
+    let site = only_lot(state, id);
+    dig(state, &site, 30);
+    pillar(state, &site, "stone", "cobblestone", 1);
+    site
+}
+
 fn manifest(
     state: &TickState,
     project: &Project,
@@ -808,6 +816,27 @@ fn a_pit_deeper_than_the_reach_is_ramped_and_filled_by_a_walking_builder() {
         stock(&state, dirt_item) + carried(&state, builder, dirt_item),
         before - pit.len() as i64 - built,
         "one real dirt block per pit cell, none twice"
+    );
+}
+
+#[test]
+fn trench_fill_leaves_the_return_step_open_until_the_end() {
+    let (mut state, id, _) = fixture();
+    let site = only_lot(&mut state, id);
+    let floor = site.lot.origin[1];
+    dig_pit(&mut state, &site, 20);
+    let plan = plan_pit(&state, id, &site, 20).expect("the dry trench has a ramp");
+
+    // The first fill supports the step out to the rim. Keep the whole
+    // column above that support open until the deeper work is done.
+    let order = plan.order.fill;
+    let [x, support_y, z] = order[0];
+    let rim_cap = [x, floor, z];
+    let cap = order.iter().position(|&cell| cell == rim_cap);
+    let last_below_rim = order.iter().rposition(|cell| cell[1] < floor);
+    assert!(
+        matches!((cap, last_below_rim), (Some(cap), Some(last)) if cap > last),
+        "the fill must close the return column {rim_cap:?} after filling below the rim (support at {support_y})"
     );
 }
 

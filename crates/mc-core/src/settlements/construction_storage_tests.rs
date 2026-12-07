@@ -1,6 +1,7 @@
 use super::*;
 use crate::settlements::allocator::tests::block;
 use crate::settlements::construction::site_tests;
+use crate::settlements::construction::terrain_tests::sealed_shaft_with_cut;
 use crate::settlements::construction::tests::{
     attempt, complete, fixture, fund, open_plan, plan_until_project, start,
 };
@@ -123,6 +124,51 @@ fn a_later_fill_never_pays_for_the_first_cut_at_a_full_store() {
         &mut capacity,
     );
     assert_eq!(result, Err(site_refusals::Reason::StorageFull));
+}
+
+#[test]
+fn a_full_storehouse_refuses_a_sealed_shaft_before_charging_terrain_work() {
+    let (mut state, id, builder) = fixture();
+    let site = sealed_shaft_with_cut(&mut state, id);
+    certificate(&mut state, id);
+    saturate(&mut state);
+    let dirt = crate::villager::mining::item_id(&state, "dirt").unwrap();
+    state
+        .entities
+        .row_mut(builder)
+        .villager
+        .as_mut()
+        .unwrap()
+        .inventory
+        .fill(Some(ItemStack::new(dirt, 64)));
+
+    let record = state.settlements.get(id).unwrap();
+    let blueprint = blueprints::get(&state.registry, "storage").unwrap();
+    let origin = site.lot.origin;
+    let rotation = site.lot.rotation;
+    let floors = site_refusals::floor_columns(blueprint, rotation);
+    let mut survey = site_refusals::Survey::default();
+    survey.door = layout::door_outside(blueprint, origin, rotation);
+    let check = |survey: &mut site_refusals::Survey<'_>| {
+        site_refusals::check(&state, record, origin, site.size, None, survey, Some(&floors)).err()
+    };
+    let images = executor::source_images(&state, id);
+    survey.storage = Some(
+        Capacity::for_blueprint(&state, record, blueprint, &images)
+            .expect("the additional storehouse is under stock pressure"),
+    );
+    assert_eq!(
+        (check(&mut survey), survey.spent),
+        (Some(site_refusals::Reason::StorageFull), 0),
+        "the cut cannot be stored, so the sealed shaft must not be planned or billed"
+    );
+
+    survey.storage = None;
+    assert_eq!(
+        check(&mut survey),
+        Some(site_refusals::Reason::TerrainNoAccess)
+    );
+    assert!(survey.spent > 0, "the same lot fails the executor's terrain plan");
 }
 
 fn search(state: &TickState, id: SettlementId) -> (FundedSite, u32, u32, u32) {
