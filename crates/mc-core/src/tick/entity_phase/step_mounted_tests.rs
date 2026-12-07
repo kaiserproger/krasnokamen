@@ -543,14 +543,11 @@ fn pursuit_formation(replay: &PursuitReplay, rider: EntityId) -> FormationRuntim
     formation
 }
 
-fn replay_crowded_pursuit(case: &str) {
-    let mut cases: HashMap<String, PursuitReplay> =
-        serde_json::from_str(include_str!("step_mounted_pursuit.json")).unwrap();
-    let replay = cases.remove(case).unwrap();
+fn pursuit_samples(replay: &PursuitReplay, tail_churn: bool) -> [RetreatSample; 5] {
     let mut state = terrain_fixture(&replay.terrain);
     // At tick 3573 the live horse's derived battle column rose from 2169
     // to 2170 while its accepted terrain bypass still had 59 ticks left.
-    let newcomer = (case == "2125").then(|| {
+    let newcomer = tail_churn.then(|| {
         let kind = state.registry.entity_type_id("minecraft:husk").unwrap();
         let id = state.spawn_mob(kind, replay.pos, 20.0);
         state.entities.slot_of(id).unwrap()
@@ -562,7 +559,7 @@ fn replay_crowded_pursuit(case: &str) {
         .entities
         .set_facing(horse, [replay.yaw, 0.0, replay.yaw]);
     state.entities.prepare_motion_hints(&state.registry);
-    state.hostile.battle.formation = pursuit_formation(&replay, rider);
+    state.hostile.battle.formation = pursuit_formation(replay, rider);
     let mut samples = [(replay.pos, packet_yaw(replay.yaw)); 5];
     for (offset, PursuitInput(pos, neighbours)) in replay.inputs.iter().enumerate() {
         state.tick = replay.wire_tick + offset as u64 + 1;
@@ -588,8 +585,17 @@ fn replay_crowded_pursuit(case: &str) {
             samples[(offset + 1) / 3] = (moved.pos, packet_yaw(moved.rotation[0]));
         }
     }
+    samples
+}
+
+fn replay_crowded_pursuit(case: &str) {
+    let mut cases: HashMap<String, PursuitReplay> =
+        serde_json::from_str(include_str!("step_mounted_pursuit.json")).unwrap();
+    let replay = cases.remove(case).unwrap();
+    let tail_churn = case == "2125";
+    let samples = pursuit_samples(&replay, tail_churn);
     let yaws = samples.map(|(_, yaw)| yaw);
-    let exact_samples = if newcomer.is_some() { 3 } else { samples.len() };
+    let exact_samples = if tail_churn { 3 } else { samples.len() };
     for ((pos, _), recorded) in samples[..exact_samples].iter().zip(replay.positions) {
         assert!(
             pos.iter()
@@ -605,7 +611,7 @@ fn replay_crowded_pursuit(case: &str) {
         replay.wire_tick,
         replay.wire_yaws,
     );
-    if newcomer.is_some() {
+    if tail_churn {
         assert_eq!(
             &yaws[2..],
             &[96; 3],
@@ -637,4 +643,44 @@ fn battle_mount_wire_replay_crowded_pursuit_1133() {
     // Extended round-four take: first window at wire ticks 7945..7957.
     // Horse 1133 keeps pursuing target 26 in a moving pocket of neighbours.
     replay_crowded_pursuit("1133");
+}
+
+fn attack_place_samples(case: &str) -> [RetreatSample; 5] {
+    let mut cases: HashMap<String, PursuitReplay> =
+        serde_json::from_str(include_str!("step_mounted_attack_place.json")).unwrap();
+    let replay = cases.remove(case).unwrap();
+    let samples = pursuit_samples(&replay, false);
+    for ((actual, _), recorded) in samples.iter().zip(replay.positions) {
+        assert!(
+            actual
+                .iter()
+                .zip(recorded)
+                .all(|(a, b)| (a - b).abs() < 1.0e-5),
+            "horse {case} lost its recorded progress: {samples:?}"
+        );
+    }
+    assert_eq!(
+        continuing_sway(&samples, 0.15),
+        0,
+        "horse {case} at tick {} still sways; recorded yaws {:?}; now {samples:?}",
+        replay.wire_tick,
+        replay.wire_yaws,
+    );
+    samples
+}
+
+#[test]
+fn battle_mount_wire_replay_attack_place_2131() {
+    // R7: the attack place moves on the terrace. Keep the horse's progress
+    // and genuine southeast bypass, not the alternating dressing turns.
+    let samples = attack_place_samples("2131");
+    assert_eq!(samples[4].1, 160, "lost the real southeast detour");
+}
+
+#[test]
+fn battle_mount_wire_replay_attack_place_39() {
+    // R8: the flat fixture isolates the half-block course boundary from the
+    // small step down. The horse must keep the southwest gallop facing.
+    let samples = attack_place_samples("39");
+    assert!(samples[1..].iter().all(|&(_, yaw)| yaw == 98), "{samples:?}");
 }

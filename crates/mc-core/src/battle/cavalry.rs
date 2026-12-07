@@ -564,10 +564,11 @@ pub(super) fn step(frame: &Frame<'_>, battle: &mut BattleState, combat: &mut Com
         let (mut velocity, heading, pursuit) = if let Some(velocity) = run_out {
             (velocity, None, None)
         } else if let Some(target) = battle.columns.targets[bi].as_ref().filter(|_| !withdrawing) {
-            let Some(velocity) = pursuit_drive(frame, battle, combat, bi, position, target) else {
+            let Some((velocity, course)) = pursuit_drive(frame, battle, combat, bi, position, target)
+            else {
                 continue;
             };
-            (velocity, None, Some([velocity[0], velocity[2]]))
+            (velocity, Some([velocity[0], velocity[2]]), Some(course))
         } else {
             // Carry the formation's approach/withdrawal/rout direction on the
             // horse, never override a routing rider with an enemy pursuit.
@@ -619,7 +620,7 @@ pub(super) fn step(frame: &Frame<'_>, battle: &mut BattleState, combat: &mut Com
             velocity[2] += push[1];
         }
         let velocity = battle.formation.constrain_velocity(position, velocity);
-        let heading = heading.or(pursuit).unwrap_or([velocity[0], velocity[2]]);
+        let heading = heading.unwrap_or([velocity[0], velocity[2]]);
         let mut terrain_course = None;
         let horse_id = battle.columns.ids[horse_bi];
         let old_escape = battle.columns.escapes.get(&horse_id).copied();
@@ -660,7 +661,7 @@ fn pursuit_drive(
     bi: usize,
     position: [f64; 3],
     target: &super::EnemyTarget,
-) -> Option<[f64; 3]> {
+) -> Option<([f64; 3], [f64; 2])> {
     let delta = [target.pos[0] - position[0], target.pos[2] - position[2]];
     let distance = mth::length2(delta[0], delta[1]);
     if distance < 0.001 {
@@ -699,13 +700,15 @@ fn pursuit_drive(
     // Older battle images can restore a refusal without its run-out point.
     if charge.refused {
         let facing = context.map_or(toward.map(|v| -v), |c| c.facing);
-        return Some(charge.start_refusal(frame.tick, position, toward, facing));
+        let drive = charge.start_refusal(frame.tick, position, toward, facing);
+        return Some((drive, [drive[0], drive[2]]));
     }
     if distance <= 6.0 && charge.impact.is_none() {
         combat.work.charge_checks += 1;
         if charge_decision(contact) == Decision::Refuse {
             let facing = context.expect("steady front has formation context").facing;
-            return Some(charge.start_refusal(frame.tick, position, toward, facing));
+            let drive = charge.start_refusal(frame.tick, position, toward, facing);
+            return Some((drive, [drive[0], drive[2]]));
         }
         charge.impact = Some(frame.tick);
         charge.reform_until = frame.tick + REFORM_TICKS;
@@ -721,10 +724,32 @@ fn pursuit_drive(
         target.pos[0] + cos * ring - position[0],
         target.pos[2] + sin * ring - position[2],
     ];
+    let travel_speed = if distance <= 46.0 { 6.4 } else { 4.6 };
+    Some(attack_place_drive(place, toward, travel_speed))
+}
+
+fn attack_place_drive(
+    place: [f64; 2],
+    toward: [f64; 2],
+    travel_speed: f64,
+) -> ([f64; 3], [f64; 2]) {
     let gap = mth::length2(place[0], place[1]);
     let way = super::steering::unit(place, toward);
-    let speed = (if distance <= 46.0 { 6.4 } else { 4.6 }) * (gap / 0.5).min(1.0);
-    Some([way[0] * speed, 0.0, way[1] * speed])
+    let pace = (gap / 0.5).min(1.0);
+    let speed = travel_speed * pace;
+    let drive = [way[0] * speed, 0.0, way[1] * speed];
+    // Let the horse face partly toward its opponent as it dresses onto the
+    // attack place. Fade that influence to zero at travel pace and never
+    // turn against the travel direction. Only yaw uses this course; the
+    // terrain probes and the stride still use the attack-place drive.
+    let course = if pace < 1.0 {
+        let alignment = (way[0] * toward[0] + way[1] * toward[1]).max(0.0);
+        let dress = (1.0 - pace) * alignment;
+        std::array::from_fn(|i| way[i] * (1.0 - dress) + toward[i] * dress)
+    } else {
+        [drive[0], drive[2]]
+    };
+    (drive, course)
 }
 
 #[cfg(test)]
