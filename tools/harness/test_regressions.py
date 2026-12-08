@@ -1890,6 +1890,38 @@ class TestOnlyEvidenceTests(unittest.TestCase):
                 [path.relative_to(root).as_posix() for path in (default, renamed)]),
                 (None, renamed.relative_to(root).as_posix()))
 
+    def test_exclusive_module_declarations_never_credit_the_inactive_file(self):
+        for inline in (False, True):
+            for inactive_first in (False, True):
+                with self.subTest(inline=inline, inactive_first=inactive_first), \
+                        tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    src = root / 'crates/oracle_fixture/src'
+                    src.mkdir(parents=True)
+                    separator = ' ' if inline else '\n'
+                    declarations = [
+                        separator.join(('#[cfg(not(test))]', '#[path = "wrong_tests.rs"]',
+                                        'mod guard_tests;')),
+                        separator.join(('#[cfg(test)]', '#[path = "actual_tests.rs"]',
+                                        'mod guard_tests;')),
+                    ]
+                    if not inactive_first:
+                        declarations.reverse()
+                    (src / 'lib.rs').write_text('\n'.join(declarations) + '\n')
+                    wrong = src / 'wrong_tests.rs'
+                    actual = src / 'actual_tests.rs'
+                    wrong.write_text('#[test]\nfn proof() { panic!("inactive file"); }\n')
+                    actual.write_text('#[test]\nfn proof() {}\n')
+                    wrong_path, actual_path = (path.relative_to(root).as_posix()
+                                               for path in (wrong, actual))
+                    ref = 'cargo:oracle_fixture:guard_tests::proof'
+                    self.assertEqual(ledger._uncovered_test_files(root, [wrong_path], [ref]),
+                                     [wrong_path])
+                    self.assertIn(ledger._ref_test_file(root, ref, [wrong_path, actual_path]),
+                                  (None, actual_path))
+                    (src / 'lib.rs').write_text(declarations[1 if inactive_first else 0] + '\n')
+                    self.assertEqual(ledger._uncovered_test_files(root, [actual_path], [ref]), [])
+
 
 
 class ClientRefTests(unittest.TestCase):

@@ -1,0 +1,11 @@
+[[bug]]
+id = "HARNESS-CARGO-MUTUALLY-EXCLUSIVE-MODULE-MISOWNERSHIP"
+title = "Cargo proof ownership credits an inactive mutually exclusive module"
+area = "harness"
+severity = "major"
+status = "open"
+repro = "source"
+source = "Independent D83ProofOwnershipQA compiled mutually exclusive cfg(not(test)) and cfg(test) declarations of guard_tests with distinct path attributes. rustc --test executed actual_tests.rs, but the ledger resolver credited wrong_tests.rs, including when only that inactive file was listed as changed. Both separate-line and same-line forms failed; the separate-line form reproduced twice. Immutable first evidence: receipts/D83ProofOwnershipQA/ownership-probe.log and probe.py. This is an internal source-proof attribution defect, not a Minecraft client symptom or a failing gameplay assertion."
+regression = ["python:tools.harness.test_regressions:TestOnlyEvidenceTests.test_exclusive_module_declarations_never_credit_the_inactive_file"]
+repro_check = "Run the retained independent rustc probe on the same candidate source. For mutually exclusive declarations, the resolver must identify the compiler-selected file or refuse ownership; an inactive changed file must remain uncovered. Check separate-line and same-line attributes with both declaration orders. Ordinary unique-path attribution and conditional-path refusal must still work."
+failing_first = "reported"

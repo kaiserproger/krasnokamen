@@ -1314,42 +1314,43 @@ def _outer_module_attributes(code, start):
 
 
 def _declared_module_file(source: Path, name: str):
-    """Resolve `mod <name>;` with an ordinary path, or refuse a conditional path."""
+    """Resolve one external module; refuse conditional or ambiguous ownership."""
     try:
         text = source.read_text(errors='surrogateescape')
         code = _mask_rust(text)
     except (OSError, Refused):
         return None
-    for match in _MOD_DECL.finditer(code):
-        if match['name'] != name:
-            continue
-        start = match.start('decl')
-        override = None
-        for start, end in _outer_module_attributes(code, start):
-            attr = code[code.index('[', start, end) + 1:end - 1].lstrip()
-            if re.match(r'cfg_attr\b', attr) and re.search(r'\bpath\s*=', attr):
-                return None  # Cannot establish which file rustc loads under this configuration.
-            if re.match(r'path\b', attr):
-                path_attr = _PATH_ATTR.fullmatch(text, start, end)
-                if override is not None or path_attr is None:
-                    return None
-                override = path_attr[1]
-        if code[code.rfind('\n', 0, start) + 1:start].strip():
-            continue  # Neither the declaration nor its outer attributes start a line.
-        if override is not None:
-            return source.parent / override
-        # A module declared in a non-mod.rs file lives under <stem>/<name>.rs, never beside it
-        # (ReviewD123Harness1 9d: the sibling lookup could bind to an unrelated x.rs).
-        if source.name not in ('mod.rs', 'lib.rs', 'main.rs'):
-            candidate = source.parent / source.stem / f'{name}.rs'
-            if candidate.is_file():
-                return candidate
-        candidate = source.parent / f'{name}.rs'
+    declarations = (match for match in _MOD_DECL.finditer(code) if match['name'] == name)
+    match = next(declarations, None)
+    if match is None or next(declarations, None) is not None:
+        return None
+    start = match.start('decl')
+    override = None
+    for start, end in _outer_module_attributes(code, start):
+        attr = code[code.index('[', start, end) + 1:end - 1].lstrip()
+        if re.match(r'cfg_attr\b', attr) and re.search(r'\bpath\s*=', attr):
+            return None  # Cannot establish which file rustc loads under this configuration.
+        if re.match(r'path\b', attr):
+            path_attr = _PATH_ATTR.fullmatch(text, start, end)
+            if override is not None or path_attr is None:
+                return None
+            override = path_attr[1]
+    if code[code.rfind('\n', 0, start) + 1:start].strip():
+        return None  # Neither the declaration nor its outer attributes start a line.
+    if override is not None:
+        return source.parent / override
+    # A module declared in a non-mod.rs file lives under <stem>/<name>.rs, never beside it
+    # (ReviewD123Harness1 9d: the sibling lookup could bind to an unrelated x.rs).
+    if source.name not in ('mod.rs', 'lib.rs', 'main.rs'):
+        candidate = source.parent / source.stem / f'{name}.rs'
         if candidate.is_file():
             return candidate
-        candidate = source.parent / name / 'mod.rs'
-        if candidate.is_file():
-            return candidate
+    candidate = source.parent / f'{name}.rs'
+    if candidate.is_file():
+        return candidate
+    candidate = source.parent / name / 'mod.rs'
+    if candidate.is_file():
+        return candidate
     return None
 
 

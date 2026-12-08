@@ -91,9 +91,10 @@ package and exact test path match more than one runnable nextest target; ignored
 targets do not count.
 
 Cargo proof ownership accepts same-line `#[cfg(test)] mod name;` declarations.
-A `cfg_attr` that can change the module path has no established source ownership:
-it refuses instead of crediting the default file. Executing a Cargo selector
-does not establish which source file the compiler selected.
+A `cfg_attr` that can change the module path, or multiple external declarations
+of the same module, has no established source ownership: it refuses instead of
+crediting a default or inactive file. Executing a Cargo selector does not
+establish which source file the compiler selected.
 
 `fix_commit` (optional until promotion) is the lowercase hex id of the commit
 that fixes the row; `promotion` is set only by `ledger promote`, see
