@@ -8,6 +8,15 @@ in [RULES.md](RULES.md).
 
 ## Controls and tests
 
+**A later snapshot hid the wrong first respawn packet.** A dry-respawn report
+initially called the mismatch unreproduced because its first living MCP sample
+started 91.8 ms after reset. The retained wire sent sprint flag 8 immediately
+after respawn and cleared it about 50 ms later. Inspect the complete transition
+epoch, including the first packet, before describing its outcome. A later local
+snapshot cannot establish or refute simultaneous state in an earlier wire
+window. Check: name the first post-reset metadata and the sampling interval
+separately; preserve unknown fields instead of carrying pre-reset state forward.
+
 **An eating fixture filled an unloaded arena and continued without a floor.**
 The Java held-food gate received two `Position is not loaded` replies, then its
 actor fell from Y144 into water and died before all food cases ran. Two apples
