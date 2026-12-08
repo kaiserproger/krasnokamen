@@ -183,6 +183,19 @@ def _promotion_errors(ident, bug):
             return [f'{ident}: control_a_files {sorted(narrowed)} but the receipt reversed {reversed_files}']
     return []
 
+def _repro_check_error(row):
+    if 'repro_check' not in row:
+        if row.get('test_only_fix') is True:
+            return ('test_only_fix needs repro_check stating what the old oracle asserted '
+                    'and the independent evidence (data/spec/arithmetic) that the new one is right')
+        return None
+    evidence = row['repro_check']
+    checks = evidence if isinstance(evidence, list) else [evidence]
+    if not checks or any(not isinstance(ref, str) or not ref.strip() for ref in checks):
+        return 'invalid repro_check'
+    return None
+
+
 def _control_a_assertions_error(row, *, required=False):
     """Validate optional A locations; promotion additionally requires every proving ref."""
     locations = row.get('control_a_assertions')
@@ -972,10 +985,9 @@ def run(ctx, *, cargo_junit: Path | None = None):
             errors.append(f'{ident}: invalid severity or status')
         if bug.get('repro') not in ('manual', 'client', 'command', 'script', 'cargo', 'source'):
             errors.append(f'{ident}: invalid repro')
-        if 'repro_check' in bug:
-            repro_checks = bug['repro_check'] if isinstance(bug['repro_check'], list) else [bug['repro_check']]
-            if not repro_checks or any(not isinstance(ref, str) or not ref for ref in repro_checks):
-                errors.append(f'{ident}: invalid repro_check')
+        repro_error = _repro_check_error(bug)
+        if repro_error:
+            errors.append(f'{ident}: {repro_error}')
         if 'ingress_proof' in bug:
             proofs = bug['ingress_proof'] if isinstance(bug['ingress_proof'], list) else [bug['ingress_proof']]
             if not proofs or any(not isinstance(ref, str) or not ref for ref in proofs):
@@ -986,9 +998,6 @@ def run(ctx, *, cargo_junit: Path | None = None):
         if 'test_only_fix' in bug and test_only is not True:
             errors.append(f'{ident}: test_only_fix must be the boolean true, never text')
         if test_only is True:
-            if not bug.get('repro_check'):
-                errors.append(f'{ident}: test_only_fix needs repro_check stating what the old oracle asserted '
-                              'and the independent evidence (data/spec/arithmetic) that the new one is right')
             if isinstance(bug.get('fix_commit'), str) and bug['fix_commit'].startswith(('client:', 'client-test:', 'loader:')):
                 errors.append(f'{ident}: test_only_fix is for a committed core fix; a client fix is proved by a '
                               'real-client receipt pair or a client-test reversal, never by a core test oracle')

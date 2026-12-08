@@ -161,6 +161,13 @@ Owner D60, 2026-11-19 (`receipts/Stage3/OWNER-DECISIONS-20261117-1000.md`):
   decision. It replaces piles of unit tests. Unit tests stay for regressions of
   real bugs and for checks against an oracle (vanilla, the old implementation,
   a real run).
+- **No duplicate acceptance.** Before adding a check, name the observable
+  outcome and the regression an existing check would miss. Prefer extending
+  that scenario or reusing the recorded vanilla case when the same observation
+  would catch it. A reviewer checks that the observation comes from the system,
+  that a plausible wrong result would fail, and that no original assertion
+  was removed or weakened. Test names, test counts and assertion counts alone
+  cannot establish any of those properties.
 
 ## Stabilization criteria
 

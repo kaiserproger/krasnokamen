@@ -1296,6 +1296,19 @@ control_b_patch = "{defect_path}"
             self.promote(root, runner)
         self.assertEqual(runner.seen, [])
 
+    def test_promote_refuses_an_oracle_correction_without_repro_evidence(self):
+        root = self.scratch()
+        path = ledger.row_path(root, 'BUG')
+        original = path.read_text()
+        runner = self.runner()
+        for repl, error in [('', 'test_only_fix needs repro_check'),
+                            ('repro_check = ["   "]\n', 'invalid repro_check')]:
+            with self.subTest(evidence=repl):
+                path.write_text(re.sub(r'^repro_check = .*\n', repl, original, flags=re.MULTILINE))
+                with self.assertRaisesRegex(ledger.Refused, error):
+                    self.promote(root, runner)
+        self.assertEqual(runner.seen, [])
+
     def test_the_row_flag_needs_its_evidence(self):
         base = '''[[bug]]
 id = "B"
@@ -2856,6 +2869,16 @@ class LedgerToolTests(unittest.TestCase):
                                     'src/other_tests.rs, src/platform.rs, src/util.rs, tests/unrelated.rs, tests/untracked.rs'):
             self.promote(root, runner, dry_run=True)
         self.assertEqual(runner.seen, [])
+
+    def test_failed_nextest_listing_is_not_an_empty_baseline(self):
+        root = self.scratch()
+        ctx = profiles.ProfileContext(self.artifacts)
+        listing = '{"rust-suites": {}}'
+        with patch.object(ledger, '_exec', return_value=(True, listing)):
+            self.assertEqual(ledger._test_listing(ctx, root, None), {})
+        with patch.object(ledger, '_exec', return_value=(False, listing)):
+            with self.assertRaisesRegex(ledger.oracle_guard.GuardRefused, 'nextest list failed'):
+                ledger._test_listing(ctx, root, None)
 
     def test_dirty_build_inputs_refuse_promotion_even_without_test_source_edits(self):
         root = self.scratch(ref='cargo:mc-core:tests::t')

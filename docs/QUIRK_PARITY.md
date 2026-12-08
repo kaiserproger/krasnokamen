@@ -135,21 +135,24 @@ tools/harness/quirk_parity/corpus-lock.jsonl   (Git) one line per case version t
   separately with `cargo nextest list --all-targets` for each touched package
   on both trees, or for the whole workspace when the fix touches a `Cargo.toml`
   or any path outside `crates/` (e.g. `.config/nextest.toml`, `Cargo.lock`,
-  `.cargo/`, docs, data). A test the tree before the fix runs that the promoted
-  tree drops, no longer compiles in, filters out or ignores refuses promotion;
-  a moved test
-  changes identity ("test identity changed: <old> -> missing; land the move as its
-  own commit"); assertion counts are not compared. A removed `corpus-lock.jsonl`
-  line, or a new line for a case the baseline already has, refuses it too; new
-  cases may be added. The record is `test_guard` in `promote.json`. Test-prune
-  commits and test moves are separate, listed and reviewed commits, never a row's
-  fix.
+  `.cargo/`, docs, data). A failed listing is not an empty inventory. A test
+  the baseline lists as runnable that the candidate drops, filters out, or
+  ignores refuses promotion. The check covers those packages on the current
+  platform and Cargo settings; it does not automatically list dependent
+  packages after a package-local fix. A moved test changes its identity.
+  Test-prune commits and test moves are separate, listed and reviewed commits,
+  never a row's fix.
+  A duplicate `(Minecraft version, case, version)` key, a removed lock line,
+  or a new line for a case the baseline already has also refuses promotion.
+  Distinct new cases may be added. The comparison is recorded as `test_guard`
+  in `promote.json`. It checks runnable identities and lock structure, not
+  unchanged assertion meaning or whether new cases add independent coverage.
 
 The guards' unit suites, each with a negative control (edited or removed case,
 a rolled-back or reason-less newer version, a shallow checkout, a combination
 that matches neither recording, a new or changed waiver row, a renamed or
-ignored test, dirty tests, default and CI nextest filters, a fix that no longer
-reverses, a removed or re-recorded lock line):
+ignored test, dirty tests, default and CI nextest filters, a failed listing,
+a fix that no longer reverses, a removed, duplicate or re-recorded lock line):
 `python3 -m unittest tools.harness.test_quirk_oracle tools.harness.test_quirk_compare`
 and `tools.harness.test_regressions` (the guard inside `ledger promote`).
 

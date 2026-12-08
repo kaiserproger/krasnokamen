@@ -438,12 +438,15 @@ def _test_listing(ctx, tree, packages):
             tree, ['cargo', 'nextest', 'list', '--profile', profile, *package_args, '--all-targets',
                    '--message-format', 'json'])
         ok, text = _exec(ctx, argv, 'guard-list', tree, env)
+        target = 'the workspace' if packages is None else ', '.join(packages)
+        if not ok:
+            raise oracle_guard.GuardRefused(f"cannot list the {profile} tests of {target} in {tree} "
+                                            f"(nextest list failed); see {ctx.artifact_dir}")
         try:
             listing = regressions._nextest_listing(text)
         except ValueError:
-            target = 'the workspace' if packages is None else ', '.join(packages)
             raise oracle_guard.GuardRefused(f"cannot list the {profile} tests of {target} in {tree} "
-                                            f"({'build error?' if not ok else 'no listing'}); see {ctx.artifact_dir}") from None
+                                            f"(no listing); see {ctx.artifact_dir}") from None
         prefix = '' if profile == 'default' else f'{profile}/'
         tests.update({f"{prefix}{suite['binary-id']}::{name}": bool(case.get('ignored', False))
                       or case.get('filter-match', {}).get('status') != 'matches'
@@ -3389,6 +3392,9 @@ def promote(ident, *, root=REPO_ROOT, client_receipt=None, client_control_receip
     script_error = regressions._script_proof_error(row, require_checks=True)
     if script_error:
         raise Refused(f'{ident}: {script_error}')
+    repro_error = regressions._repro_check_error(row)
+    if repro_error:
+        raise Refused(f'{ident}: {repro_error}')
     a_error = regressions._control_a_assertions_error(row, required=row.get('test_only_fix') is True)
     if a_error:
         raise Refused(f'{ident}: {a_error}')

@@ -391,16 +391,13 @@ must use the same pinned server and client and the candidate core tree.
    `docs/` and Rust hunks inside inline `#[cfg(test)]` modules stay) are
    reverse-applied onto the candidate in a temporary worktree
    (`control_tree: head` in `promote.json`); a fix whose hunks no longer apply
-   there is refused and re-recorded as a `patch:` (above). Then every ref runs
-   and at least one must be **red** at its assertion. A control that stays
-   green is refused. A ref that cannot build or run in the reversed tree is
-   recorded `unrunnable`, not red — reversing a hunk that removes the API the
-   ref's own test file calls leaves that ref unrunnable — so the control is
-   also refused when no ref reds, which is the same rule seen from the other
-   side. Split the fix commit so tests do not need its new API when nothing
-   else reds, or promote nothing. A hunk straddling
-   the test-module boundary is refused. Graphical refs run in the control on
-   the real client.
+   there is refused and re-recorded as a `patch:` (above). Every proving ref
+   must go **red** at its own assertion. All registered refs are proving unless
+   the row records `proving_refs`; a ref excluded there must stay green on the
+   reversed tree. A ref that cannot build or run is `unrunnable`, not red.
+   Keep the API the regression needs to run when reversing the behavior.
+   A hunk straddling the test-module boundary is refused. Graphical refs run
+   in the control on the real client.
    A deletion at an inline module boundary is ambiguous and is refused.
 5. The restore, always on a worktree of the exact candidate (never at
    `fix_commit`): every ref is **green**, so a regression after the fix
@@ -510,7 +507,9 @@ reproving them.
 
 The gate also refuses the flag when the fix commit changes any production file, when a changed test file
 holds no test one of the row's refs runs, when the defect patch is missing or does not apply, and when
-the row lacks `repro_check`. Stricter still:
+the row lacks a nonblank `repro_check`. The check requires the field, not proof
+that the prose is correct: the reviewer checks the old assertion and the
+independent source. Stricter still:
 
 - **The defect patch is the committed one.** It is read with `git show HEAD:<control_b_patch>`, its
   worktree copy must be identical (an uncommitted edit refuses), and the row records

@@ -491,6 +491,14 @@ class PromotionGuardTests(unittest.TestCase):
         with self.assertRaisesRegex(guard.GuardRefused, "removes 1 recorded-corpus lock line"):
             guard.promotion_guard(self.root, diff, self.fake, patch=False)
 
+    def test_duplicate_versions_of_existing_and_new_lock_cases_are_refused(self):
+        new = json.loads(LOCK_A) | {"case": "b"}
+        conflicting = new | {"sha256": "other"}
+        diff = self.fix({guard.LOCK_REL: "\n".join(
+            (LOCK_A, LOCK_A, json.dumps(new), json.dumps(conflicting), ""))})
+        with self.assertRaisesRegex(guard.GuardRefused, r"duplicates recorded-corpus lock key.*'a', 1.*'b', 1"):
+            guard.promotion_guard(self.root, diff, self.fake, patch=False)
+
     def test_a_new_version_of_a_recorded_case_is_refused_and_a_new_case_is_not(self):
         v2 = LOCK_A.replace('"h1","version":1', '"h2","version":2')
         diff = self.fix({guard.LOCK_REL: f"{LOCK_A}\n{v2}\n"})

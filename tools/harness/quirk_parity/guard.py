@@ -20,9 +20,9 @@ the default nextest profile and the configured CI profile.
   declaration, a deleted test replaced by another one, a new `#[ignore]` or a nextest
   filter are all caught; a moved test changes identity and is refused too (land the move
   as its own commit); assertion counts are not compared;
-- `corpus-lock.jsonl`: a removed line, or a new line for a case the baseline already has
-  (a new active version), refuses it; new cases may be added. A re-record is its own
-  commit with a reason, never part of a fix.
+- `corpus-lock.jsonl`: a duplicate case version, a removed line, or a new line for
+  a case the baseline already has (a new active version), refuses it; new cases
+  may be added. A re-record is its own commit with a reason, never part of a fix.
 
 Changes outside the fix (later commits, uncommitted edits the fix does not contain) are
 in both trees and are not the fix's doing; test-prune commits are separate, listed and
@@ -127,9 +127,19 @@ def _lock_problems(baseline: list[str], after: list[str]) -> tuple[list[str], di
     kept, before = set(after), set(baseline)
     removed = [line for line in baseline if line not in kept]
     known = {(row["mc"], row["case"]) for row in map(json.loads, baseline)}
-    added = [json.loads(line) for line in after if line not in before]
+    keys, duplicates, added = set(), set(), []
+    for line in after:
+        row = json.loads(line)
+        key = (row["mc"], row["case"], row["version"])
+        if key in keys:
+            duplicates.add(key)
+        keys.add(key)
+        if line not in before:
+            added.append(row)
     rerecorded = [f"{row['case']} v{row['version']}" for row in added if (row["mc"], row["case"]) in known]
     problems = []
+    if duplicates:
+        problems.append(f"duplicates recorded-corpus lock key(s) {sorted(duplicates)} ({LOCK_REL})")
     if removed:
         problems.append(f"removes {len(removed)} recorded-corpus lock line(s) ({LOCK_REL})")
     if rerecorded:
