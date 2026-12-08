@@ -1,0 +1,78 @@
+{
+  "id": "BLOCK-GRAVEL-MISSING-FLINT-DROPS",
+  "verdict": "promoted",
+  "fix_commit": "patch:2f75ad9b36c618455dd676bed6547a8a1b6c0e682dbcf8d97aee5c25496cd7b6",
+  "fix_commit_full": "patch:2f75ad9b36c618455dd676bed6547a8a1b6c0e682dbcf8d97aee5c25496cd7b6",
+  "promoted_at": "2026-12-08T16:14:43+00:00",
+  "tree_head": "44669c017ea9fd30769c67a791157a231b7a26dc",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "e006033f67a4ba469d62f41078d49d8837372ecc87d80f395ba89022a41e7b8e",
+  "control_tree_head": "44669c017ea9fd30769c67a791157a231b7a26dc",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "2f75ad9b36c618455dd676bed6547a8a1b6c0e682dbcf8d97aee5c25496cd7b6",
+  "reversed_files": [
+    "crates/mc-data/src/loot.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:block_drop_context::tests::full_registry_gravel_break_rolls_flint_and_fortune_three_guarantees_it": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/block_drop_context_tests.rs",
+        "line": 65,
+        "error": "panic",
+        "class": "assertion",
+        "column": 9
+      }
+    },
+    "harness:entities:native-v2-survival-gravel": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-v2-survival-gravel --client native --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SurvivalLootRemaining/.analysis/validation/20261208T160908-ledger-promote-7n1ek7s2/regressions-client-6.log",
+      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SurvivalLootRemaining/.analysis/validation/20261208T160908-ledger-promote-7n1ek7s2/client-artifacts/20261208T161311-native-v2-survival-gravel-jhuzny_g/result.json",
+      "assertion": {
+        "name": "fortune_three_gravel_drops_flint"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:block_drop_context::tests::full_registry_gravel_break_rolls_flint_and_fortune_three_guarantees_it": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SurvivalLootRemaining/.analysis/validation/20261208T155901-native-v2-survival-gravel-8agmxrlm/result.json",
+    "tree_head": "44669c017ea9fd30769c67a791157a231b7a26dc",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "2f8d41f91853c6fc53f0b6a5611d3c95a671942228cc2d416adb8bfec557d7e8",
+    "covers": [
+      "harness:entities:native-v2-survival-gravel"
+    ],
+    "profile": "entities"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-data"
+    ],
+    "tests": {
+      "baseline": 1070,
+      "after": 1070,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SurvivalLootRemaining/.analysis/validation/20261208T160908-ledger-promote-7n1ek7s2"
+}
