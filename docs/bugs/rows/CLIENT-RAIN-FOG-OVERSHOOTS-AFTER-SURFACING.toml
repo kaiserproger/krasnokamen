@@ -1,0 +1,14 @@
+[[bug]]
+id = "CLIENT-RAIN-FOG-OVERSHOOTS-AFTER-SURFACING"
+title = "Rain fog briefly hides the scene after surfacing in High graphics"
+area = "client"
+severity = "major"
+status = "open"
+source = "In the naturally generated seed-24 deep ocean, rain starts while the camera is submerged. Ordinary survival swim inputs cross a chunk boundary and resurface with rain and High TAA active. The first completed air frame is nearly featureless although near terrain is ready and the client still draws it. Fog starts at -1430.6968 on eb13626eb586 and -1891.1692 on the pre-batch be657f65b8f8 pin. Primary actual-window screenshots and state: receipts/D83NativeLanding/motion-high-deep-published/20261208T120257-scene-shot-xv__4bwj and motion-high-deep-direct/20261208T120330-scene-shot-ekifa55f, each screenshots/emerged.png and emerged-witness.json. This was observed before the rain-clock fix on both clients, not caused by translucent batching."
+repro = "client"
+regression = ["client:krasnokamen-client:environment::unloaded_biome_tests::surfacing_in_rain_does_not_accumulate_underwater_fog_time", "harness:scene-shot:all"]
+proving_refs = ["harness:scene-shot:all"]
+proving_assertions = { "harness:scene-shot:all" = "rain_fog_does_not_overshoot_on_first_air_frame" }
+fix_commit = "client:17c570547fe45ce3e5dccb562038ca317a0358df"
+failing_first = "reported"
+repro_check = "Replay the same High rain/deep-survival-swim/surface route with receipts/D83HighRainFog/run-original-high-swim.sh and the recorded immutable input pins. The first air frame must retain active rain, TAA and translucent terrain and must not start rain fog outside the weather blend's valid interval. The preceding underwater frames and the original air-vs-water fog assertion are retained. The Rust regression compares the first rainy air frame after short and sustained dives. This is scoped actual-window Xvfb/lavapipe proof, not hardware FPS or every sky/biome combination."
