@@ -8,4 +8,6 @@ repro = "client"
 regression = []
 failing_first = "reported"
 source = "Owner live 26.3 mixed-client report, Krasnokamen 32715cb08d01; Horizon 4e61cd796b7c and an unmodded Java 26.3 peer. Proof owner: D83 mixed-client visibility lane."
+# Original owner TODO 3: односторонняя видимость Коли/владельца.
+# Existing task: Repair real-login asymmetric player visibility. Owner: Main.
 repro_check = "Private same-pin control receipts/D83ReadyProofIntegration/owner-mixed.u0xtUO31: Java joined first, both players loaded the same chunk, and both screenshots show the other person. This does not clear the live report. Check the live join/rejoin order, authentication identity, loaded-chunk admission and PlayerInfoUpdate→AddEntity ordering without connecting to the playing world."

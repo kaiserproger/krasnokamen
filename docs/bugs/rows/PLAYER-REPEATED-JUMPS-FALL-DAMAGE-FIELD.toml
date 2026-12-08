@@ -8,6 +8,9 @@ repro = "client"
 regression = []
 failing_first = "reported"
 source = "Owner live Horizon 26.3 on Krasnokamen pin 32715cb08d01 (6488b9bba138), similar to archived repeated standing-jump damage report. Proof owner: D83 movement lane."
+# Related original owner TODO 1: воспроизвести/исправить причину без потери мира.
+# Existing task: Repair repeated-jump and terrain fall damage. Owner: Main.
+# This is one symptom under that obligation, not a replacement for the whole original world-safe repair.
 repro_check = [
   "The old commit 8dcbabea is not a deployed ancestor, but its downward supported-landing predicate and historical tests are in the deployed source. A private dry flat-platform run had five client-driven jumps with HP 20 after each landing on exact Horizon and five with HP 20 on Java 26.3 (receipts/D83ReadyProofIntegration/owner-mixed.u0xtUO31). That run did not reproduce the field symptom. Capture the owner's exact movement, terrain and landing reports; prove server HP and recorded movement together and use a real damaging drop as a witness control.",
   "On source b4c05b197ca6, server binary a9caa3ce4c5e, continuous held input produced 10–11 recorded landings per client and case: standing on stone, sprint-jumping across stone, and standing on bottom slabs. Java 26.3 and Horizon each retained 20 health on all three cases, matching stock Java 26.3. Both clients lost exactly three health on the separate six-block fall on each server. Evidence: receipts/D83RepeatedJumpField/continuous-pair.EMK4CPkv/comparison.json and OBSERVED-CONTINUOUS-JUMP-PAIR.sha256. This controlled course is not the owner's unrecorded terrain or movement; no original reproduction, product fix or closure is claimed.",

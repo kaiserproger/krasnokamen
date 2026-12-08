@@ -20,6 +20,9 @@ proving_refs = [
 proving_assertions = { "harness:inventory:java-peer-respawn" = "peer_replaced_dead_entity_after_respawn" }
 fix_commit = "patch:800b0377ddff6fede46f2047a594e04af676da37f5ec134148c67349d5bd4dec"
 source = "Owner's original peer-death-pose report was reproduced again on clean public 2b70995efc0b, pin 4ab8b129: a Horizon actor returned to 20 HP but the Java observer still drew a red horizontal corpse, with no replacement Remove/Add. The same frame is present with the independent food/use-state candidate, so this is a public-base defect rather than an effect of that change. Stock and the previously verified live dc9b hotfix replace the peer and render it upright. Proof owner: Main D83 peer lifecycle lane."
+# Related original owner TODO 12: owner live проверка модели после смерти.
+# Existing task: Repair renewed lying-player model after death and respawn. Owner: Main.
+# This fixed private-peer reproduction does not close the renewed original live-field obligation.
 repro_check = [
   "Use a real death-screen respawn and the same actor UUID with a second real Java observer. Capture the death, living post-respawn state, ordered removal and addition of that identity, and the peer frame after the original 25-client-tick window. An alive local actor or health metadata alone does not prove the remote render was replaced.",
   "Baseline receipts: receipts/D83ReadyProofIntegration/bow-respawn.NdGPous8/BOW-RESPAWN-PAIR.sha256 (774e330f1078d953f6332b95776dade85ad653f62452df88141100e4c38d7048); prior matched stock and live dc9b receipts: receipts/D83ReadyProofIntegration/bow-respawn.P5mG7OIY/BOW-RESPAWN-PAIR.sha256 (89dec80904cd813d3bf3f45255d1b21face184ef1480a5e4f381ac1e3a4e1f69).",
