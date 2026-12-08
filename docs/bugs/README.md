@@ -90,6 +90,11 @@ For `ledger probe` and `ledger promote`, a `cargo:` ref is unrunnable when its
 package and exact test path match more than one runnable nextest target; ignored
 targets do not count.
 
+Cargo proof ownership accepts same-line `#[cfg(test)] mod name;` declarations.
+A `cfg_attr` that can change the module path has no established source ownership:
+it refuses instead of crediting the default file. Executing a Cargo selector
+does not establish which source file the compiler selected.
+
 `fix_commit` (optional until promotion) is the lowercase hex id of the commit
 that fixes the row; `promotion` is set only by `ledger promote`, see
 [the `fixed` rule](#the-fixed-rule-single-home).

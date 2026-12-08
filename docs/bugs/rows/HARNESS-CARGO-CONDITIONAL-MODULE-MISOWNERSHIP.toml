@@ -3,9 +3,11 @@ id = "HARNESS-CARGO-CONDITIONAL-MODULE-MISOWNERSHIP"
 title = "Cargo proof ownership ignores a multiline conditional module path"
 area = "harness"
 severity = "major"
-status = "open"
+status = "fixed"
 repro = "script"
 source = "The pre-existing ledger module resolver attributes cargo:oracle_fixture:guard_tests::proof to crates/oracle_fixture/src/guard_tests.rs when a multiline cfg_attr(test, path = \"renamed_tests.rs\") precedes separate cfg(test) and mod guard_tests declarations. A real rustc --test run instead executed renamed_tests.rs and printed ACTUAL_SOURCE_RENAMED. The retained baseline-module-misownership.log records one actual passing Rust test followed by RESOLVED_BY_BASELINE: crates/oracle_fixture/src/guard_tests.rs; the source and executable remain under receipts/D83ExplicitOracleImplement/baseline-module-witness.Ueqs8v. This is false source ownership, not a proving red or a Minecraft gate. The explicit-oracle slice does not fix it."
-regression = []
+regression = ["python:tools.harness.test_regressions:TestOnlyEvidenceTests.test_conditional_path_never_credits_the_default_test_file"]
 repro_check = "Compile and run the retained baseline-module-witness.Ueqs8v Rust source with rustc --test, then resolve cargo:oracle_fixture:guard_tests::proof with ledger._ref_test_file on the same source tree. The resolver must identify the compiler-selected renamed_tests.rs or refuse unsupported conditional ownership; it must not identify guard_tests.rs."
 failing_first = "reported"
+fix_commit = "341779161760d0bfe31241da62a07a294399501d"
+promotion = "docs/bugs/promotions/HARNESS-CARGO-CONDITIONAL-MODULE-MISOWNERSHIP.json"

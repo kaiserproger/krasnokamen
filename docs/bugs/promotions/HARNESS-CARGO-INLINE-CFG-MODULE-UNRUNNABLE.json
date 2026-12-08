@@ -1,0 +1,58 @@
+{
+  "id": "HARNESS-CARGO-INLINE-CFG-MODULE-UNRUNNABLE",
+  "verdict": "promoted",
+  "fix_commit": "341779161760d0bfe31241da62a07a294399501d",
+  "fix_commit_full": "341779161760d0bfe31241da62a07a294399501d",
+  "promoted_at": "2026-12-08T01:12:43+00:00",
+  "tree_head": "341779161760d0bfe31241da62a07a294399501d",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "9e5a688ccc0f95d310198374e3c47e03ec6adbbf956d0a757dfc9c8e2fa9a351",
+  "control_tree_head": "341779161760d0bfe31241da62a07a294399501d",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": null,
+  "reversed_files": [
+    "tools/harness/ledger.py"
+  ],
+  "kept_test_files": [
+    "tools/harness/test_regressions.py"
+  ],
+  "negative_control": {
+    "python:tools.harness.test_regressions:TestOnlyEvidenceTests.test_inline_cfg_test_module_owns_its_changed_test_file": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_regressions.py",
+        "line": 1873,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.harness.test_regressions:TestOnlyEvidenceTests.test_inline_cfg_test_module_owns_its_changed_test_file": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19900,
+      "after": 19900,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83ModuleOwnership/.analysis/validation/20261208T011109-ledger-promote-dli55rhm"
+}
