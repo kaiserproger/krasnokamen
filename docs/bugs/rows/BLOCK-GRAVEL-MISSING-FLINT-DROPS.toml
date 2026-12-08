@@ -1,0 +1,11 @@
+[[bug]]
+id = "BLOCK-GRAVEL-MISSING-FLINT-DROPS"
+title = "Breaking gravel does not produce the vanilla flint alternatives"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+regression = []
+failing_first = "reported"
+source = "Owner TODO 11, December 6 live report via 11383: «с гравия не падает кремень». Retained gravel/wheat fix and real client comparisons: receipts/GravelLootLive/loot.patch and receipts/D83LootComplete/player-loot.L5G2xLMy. The private/baseline runs and prior hotfix are not promotion on the current canonical tree. Owner: Main."
+repro_check = "Compare actual player gravel breaks, drops and collected inventory on frozen candidate, true pre-fix inverse and stock 26.3. Discriminate default flint chance from ordinary gravel; include Fortune levels and Silk Touch without treating one unlucky default drop as a failure. Keep the independent loot acceptance TODO and existing real client evidence."

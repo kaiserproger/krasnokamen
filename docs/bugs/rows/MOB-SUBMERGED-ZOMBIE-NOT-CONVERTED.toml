@@ -1,0 +1,11 @@
+[[bug]]
+id = "MOB-SUBMERGED-ZOMBIE-NOT-CONVERTED"
+title = "A submerged ordinary zombie does not turn into a drowned"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+regression = []
+failing_first = "reported"
+source = "Owner TODO 10, December 6 live report via 11383: «тонущий зомби не превращается в утопленника». Vanilla 26.3 ConversionTracker starts after 600 submerged ticks and converts after a further 300; leaving the condition cancels the countdown. The retained ZombieDrownLive worktree is a candidate, not accepted behavior. DROWNED-IGNORE-VILLAGERS and natural underwater spawn are separate. Owner: Main."
+repro_check = "Watch a normal active zombie submerge in an isolated world with both vanilla and candidate; measure actual ticks, eye fluid state, the live client entity replacement, and retained equipment. Compare uninterrupted and out-of-water sequences, then save/reopen during the countdown and verify exactly one successor with the expected equipment. The requested screen captures remain a separate TODO."

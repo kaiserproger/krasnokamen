@@ -1,0 +1,11 @@
+[[bug]]
+id = "MOB-ZOMBIE-SKELETON-REPORTED-UNDERWATER-SPAWN"
+title = "Ordinary zombies and skeletons are reported appearing underwater"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+regression = []
+failing_first = "reported"
+source = "Owner TODO 14, December 7 live report: «ещё бы зомби и скелеты не спавнились под водой». Spawn vs later fall, drift or entry has not been established. This is not submerged-zombie conversion or normal drowned spawning. Owner: Main."
+repro_check = "Use a stopped copy of the reported seed/config, the same existing water volume and a matched stock 26.3 control. Trace actual natural spawn admission and fluid at the first authoritative entity position, then subsequent movement, for ordinary zombies and skeletons separately. Do not substitute summon commands for natural spawn, or count drowned as zombies."

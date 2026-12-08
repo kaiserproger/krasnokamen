@@ -1,0 +1,11 @@
+[[bug]]
+id = "BLOCK-MATURE-WHEAT-MISSING-BASE-SEED-BONUS"
+title = "Mature wheat skips the base seed roll when the tool has no Fortune"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+regression = []
+failing_first = "reported"
+source = "Owner TODO 11, seeds, December 6. Reported true pre-fix full-registry failure 20261206T152059-test-2f5holvd: the BinomialWithBonusCount evaluation returned at Fortune=0 before the three base rolls, despite the correct compiled wheat table. Retained fix: receipts/GravelLootLive/loot.patch; real client paired loot evidence: receipts/D83LootComplete/player-loot.L5G2xLMy. This is harvest yield, not dark planting or settlement seed custody. Owner: Main."
+repro_check = "Use the real mature wheat block drop route and collect wheat and seeds with a tool without Fortune. Observe the base bonus distribution over fixed bounded seeds, alongside young wheat and Fortune controls; compare with stock 26.3. Reuse the existing independent real-client loot evidence when identities match."

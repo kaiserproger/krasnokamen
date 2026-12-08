@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-SHIELD-HOLD-REPEATS-BEFORE-RAISE"
+title = "Holding use on a Horizon shield looks like repeated clicks before the shield raises"
+area = "client"
+severity = "major"
+status = "open"
+repro = "client"
+regression = []
+failing_first = "reported"
+source = "Owner TODO 8, December 6/7 live Horizon report: «когда щит зажимаешь, он только через полсекунды выставляется щитом, до этого спамит кликом будто (с зажатым ПКМ)». Related peer metadata/blocking coverage in receipts/D83HeldUseAcceptance is not the first-person timing proof. MODEL-SHIELD-GUI is a different fixed inventory-icon defect. Owner: Main."
+repro_check = "On an isolated copy compare exact Horizon and stock 26.3 with a single continuous physical use input. Observe the first 0–10 ticks in first person, corresponding use packets, authoritative active hand and actual hit blocking separately. Test air, block and entity targets; do not mistake the stock blocking delay for repeated first-person use or substitute a late observer still."

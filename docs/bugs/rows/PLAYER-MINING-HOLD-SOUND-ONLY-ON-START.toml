@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-MINING-HOLD-SOUND-ONLY-ON-START"
+title = "A mining player hears the block hit sound only when starting a held break"
+area = "client"
+severity = "major"
+status = "open"
+repro = "client"
+regression = []
+failing_first = "reported"
+source = "Owner TODO 4, live December 6, Horizon 26.3 with Core 6488b9bba138: «звук ломания блока только в начале поломки». The report is about repeated hit audio for the player holding the button, not the observer crack/arm swing fixed in DIG-OBSERVERS-MISS-BREAK-PROGRESS. The stopped-copy cave run captured block progress and nonquiet PCM but did not identify each actor hit cue: receipts/D83PrioritySound/original-cave.LbtHIrFh. Owner: Main, existing gameplay/sound chain."
+repro_check = "In the preserved cave copy use the same tools and a physical held break on Horizon, alongside a matching ordinary stock 26.3 client run. Separate the start and repeating hit cues from final destruction, drops, tool break, other players, and ambient audio. Record actor input, block progress and private PCM before the block breaks. No live-world changes."

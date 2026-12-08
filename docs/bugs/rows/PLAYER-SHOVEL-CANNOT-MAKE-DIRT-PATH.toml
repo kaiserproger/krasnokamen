@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-SHOVEL-CANNOT-MAKE-DIRT-PATH"
+title = "Right-clicking eligible grass or dirt with a shovel does not make a dirt path"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+regression = []
+failing_first = "reported"
+source = "Owner TODO 11, December 6 live report via 11383: «игрок не может ПКМ лопатой сделать тропинку ни по траве, ни по земле». The retained shovel repair and custody proofs are under receipts/D83ShovelCustody; the standalone hotfix rollout is distinct from current canonical promotion and independent acceptance. Owner: Main."
+repro_check = "On the exact pins use a real player, shovel and air above eligible grass and dirt. Compare authoritative creation of dirt_path, actor and observer cues, exact held tool wear and refusal where vanilla does not transform. Preserve the existing same-tick held-slot custody witness and compare to stock 26.3."
