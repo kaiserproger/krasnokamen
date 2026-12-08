@@ -1631,7 +1631,7 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
         # An unseen starting adult cannot veto real post-baseline birth UUIDs.
         # Capture while the baby is still in the received set, before remote scans.
         observe_baby(probe, artifact, detail, entities, advanced, server, server_log)
-        ecology = village._probe_ecology(probe, detail, status["buildings_now"], entities=entities)
+        ecology = village._probe_ecology(probe, status["buildings_now"], entities=entities)
         blocks = building_blocks(probe, status["buildings_now"], server, observer_diagnostic)
         workstations = workstation_blocks(probe, chest)
         workstation_shots = []

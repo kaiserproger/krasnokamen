@@ -1744,9 +1744,8 @@ def _scenario(
              "settlement building list inside the adopted village")
     probe.check("generated_buildings_certified", has_buildings)
 
-    # Village ecology probe (client-visible): mature crops near certified farms,
-    # sheep in radius, stone under the mine probe. Explains worker output gaps.
-    detail["ecology"] = _probe_ecology(probe, detail, building_lines)
+    # Client-visible crops and flock, plus listed mine certificates, not work admission.
+    detail["ecology"] = _probe_ecology(probe, building_lines)
     # Bootstrap chest: scan for the container near the bell anchor, then open
     # it through the ordinary use path.
     # Bootstrap chest: the autonomy code reuses a nearby container or places one
@@ -2059,38 +2058,39 @@ def _gametime(probe: ProbeSteps) -> int:
     return 0
 
 
-def _probe_ecology(probe: ProbeSteps, detail: dict[str, Any], building_lines: list[str], *,
+def _probe_ecology(probe: ProbeSteps, building_lines: list[str], *,
                    entities: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Client-visible ecology: farm crop maturity, sheep count, mine-zone presence."""
-    import re as _re
-    ecology: dict[str, Any] = {"farms": [], "sheep": None, "mine_zone": None, "lumber_zone": None}
-    for line in building_lines:
-        for m in _re.finditer(r"(\w+) level \d+ \[(-?\d+),\s*(-?\d+),\s*(-?\d+)\]-\[(-?\d+),\s*(-?\d+),\s*(-?\d+)\]", line):
-            kind, x0, y0, z0, x1, y1, z1 = m.group(1), *map(int, m.groups()[1:])
-            lo = (min(x0, x1), min(y0, y1), min(z0, z1))
-            hi = (max(x0, x1), max(y0, y1), max(z0, z1))
-            vol = (hi[0] - lo[0] + 1) * (hi[1] - lo[1] + 1) * (hi[2] - lo[2] + 1)
-            if vol > 4096:
-                # sample the floor layer only (crops sit on it)
-                hi = (hi[0], min(hi[1], lo[1] + 1), hi[2])
-            try:
-                scan = probe.call("minecraft_scan_blocks", {
-                    "min_x": lo[0], "min_y": lo[1], "min_z": lo[2],
-                    "max_x": hi[0], "max_y": hi[1], "max_z": hi[2],
-                })
-            except Exception as exc:
-                ecology["farms"].append({"kind": kind, "bounds": [lo, hi], "error": str(exc)})
-                continue
-            rows = [b for b in scan.get("blocks", []) if isinstance(b, dict)]
-            crop_names = ("wheat", "carrots", "potatoes", "beetroots")
-            crops = [b for b in rows if any(str(b.get("block_id", "")) == f"minecraft:{c}" for c in crop_names)]
-            farmland = [b for b in rows if str(b.get("block_id", "")) == "minecraft:farmland"]
-            ripe = {"minecraft:beetroots": "3"}
-            mature = [b for b in crops
-                      if str((b.get("properties") or {}).get("age")) == ripe.get(str(b.get("block_id")), "7")]
-            ecology["farms"].append({"kind": kind, "bounds": [lo, hi],
-                                     "farmland": len(farmland), "crop_blocks": len(crops),
-                                     "mature": len(mature), "sample": crops[:6]})
+    """Observe farm crops and sheep separately from listed mine certificates."""
+    ecology: dict[str, Any] = {"farms": [], "sheep": None, "mine_zones": [], "lumber_zone": None}
+    for building in _listed_buildings(building_lines):
+        kind = building["kind"]
+        if kind == "mine":
+            ecology["mine_zones"].append(building)
+        if kind != "farm":
+            continue
+        lo, hi = building["min"], building["max"]
+        vol = (hi[0] - lo[0] + 1) * (hi[1] - lo[1] + 1) * (hi[2] - lo[2] + 1)
+        if vol > 4096:
+            # sample the floor layer only (crops sit on it)
+            hi = [hi[0], min(hi[1], lo[1] + 1), hi[2]]
+        try:
+            scan = probe.call("minecraft_scan_blocks", {
+                "min_x": lo[0], "min_y": lo[1], "min_z": lo[2],
+                "max_x": hi[0], "max_y": hi[1], "max_z": hi[2],
+            })
+        except Exception as exc:
+            ecology["farms"].append({"kind": kind, "bounds": [lo, hi], "error": str(exc)})
+            continue
+        rows = [b for b in scan.get("blocks", []) if isinstance(b, dict)]
+        crop_names = ("wheat", "carrots", "potatoes", "beetroots")
+        crops = [b for b in rows if any(str(b.get("block_id", "")) == f"minecraft:{c}" for c in crop_names)]
+        farmland = [b for b in rows if str(b.get("block_id", "")) == "minecraft:farmland"]
+        ripe = {"minecraft:beetroots": "3"}
+        mature = [b for b in crops
+                  if str((b.get("properties") or {}).get("age")) == ripe.get(str(b.get("block_id")), "7")]
+        ecology["farms"].append({"kind": kind, "bounds": [lo, hi],
+                                 "farmland": len(farmland), "crop_blocks": len(crops),
+                                 "mature": len(mature), "sample": crops[:6]})
     try:
         if entities is None:
             entities = probe.call("minecraft_list_entities", {"radius": 128})
@@ -2100,10 +2100,7 @@ def _probe_ecology(probe: ProbeSteps, detail: dict[str, Any], building_lines: li
     except Exception as exc:
         ecology["entity_error"] = str(exc)
     for line in building_lines:
-        low = line.lower()
-        if "mine" in low:
-            ecology["mine_zone"] = line[:200]
-        if "lumber" in low:
+        if "lumber" in line.lower():
             ecology["lumber_zone"] = line[:200]
     return ecology
 

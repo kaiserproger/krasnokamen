@@ -297,6 +297,27 @@ class VillageAutonomyQaTests(unittest.TestCase):
         self.assertIn("simulation_distance = 4", plain)
         self.assertIn("view_distance = 4", plain)
 
+    def test_ecology_keeps_mine_identity_and_only_samples_certified_farms(self) -> None:
+        line = (
+            "Buildings: #4294967297 house level 1 [125, 77, -234]-[131, 83, -228], "
+            "#4294967298 librarian level 1 [114, 70, -268]-[124, 79, -252], "
+            "#4294967299 house level 1 [112, 70, -283]-[124, 77, -273], "
+            "#4294967305 mine level 1 [140, 58, -203]-[154, 73, -189] natural, "
+            "#4294967306 farm level 1 [120, 77, -220]-[128, 81, -211]"
+        )
+        probe = Mock()
+        wheat = {"block_id": "minecraft:wheat", "properties": {"age": "7"}}
+        probe.call.return_value = {"blocks": [wheat, {"block_id": "minecraft:farmland"}]}
+        ecology = qa._probe_ecology(probe, [line, line], entities={"entities": []})
+        self.assertEqual(ecology.get("mine_zones"), [{
+            "id": 4294967305, "kind": "mine", "level": 1, "natural": True,
+            "min": [140, 58, -203], "max": [154, 73, -189],
+        }])
+        self.assertEqual(ecology["farms"], [{
+            "kind": "farm", "bounds": [[120, 77, -220], [128, 81, -211]],
+            "farmland": 1, "crop_blocks": 1, "mature": 1, "sample": [wheat],
+        }])
+
     def test_dialog_claim_is_confirmed_by_owner_not_by_chat_or_closed_screen(self) -> None:
         # The server answers a dialog Claim click by re-presenting the same
         # dialog (note inside the dialog body), so neither a "Claimed " chat
