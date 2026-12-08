@@ -739,6 +739,36 @@ regression = []
         unnamed = ledger._classify_control('R', flake, {'id': 'R'}, Path('.'))['harness:scene-shot:x']
         self.assertEqual(unnamed['state'], ledger.RED)
 
+    def test_namespaced_scenario_assertion_proves_only_its_exact_control(self):
+        scenario = 'native-v2-survival-path'
+        ref = f'harness:entities:{scenario}'
+        expected = 'path_from_minecraft:grass_block'
+        row = {'proving_assertions': {ref: expected}}
+        receipt = {'status': 'failed', 'error': f'{scenario} assertion failed: {expected}',
+                   'details': {'named_scenario': {'id': scenario}, 'failure': {'phase': 'assertion'}}}
+
+        def classify(result):
+            name = ledger._scenario_assertion_failed(result, scenario)
+            if name is None:
+                return ledger.UNRUNNABLE
+            entry = {ref: {'state': ledger.RED, 'detail': '', 'assertion': {'name': name}}}
+            return ledger._classify_control('R', entry, row, Path('.'))[ref]['state']
+
+        self.assertEqual(classify(receipt), ledger.RED)
+        self.assertEqual(classify({**receipt, 'error': receipt['error'] + ': {"observed": "dirt"}'}),
+                         ledger.RED)
+        for wrong in ('path_from_minecraft', 'path_from_minecraft:dirt'):
+            self.assertEqual(classify({**receipt, 'error': f'{scenario} assertion failed: {wrong}'}),
+                             ledger.UNRUNNABLE)
+        self.assertEqual(classify({**receipt, 'details': {**receipt['details'],
+                                                         'failure': {'phase': 'join'}}}),
+                         ledger.UNRUNNABLE)
+        self.assertEqual(classify({**receipt, 'error': f'{scenario} assertion failed: client_joined'}),
+                         ledger.UNRUNNABLE)
+        for name in ('in_play:server', 'client_joined:peer'):
+            self.assertIsNone(ledger._scenario_assertion_failed(
+                {**receipt, 'error': f'{scenario} assertion failed: {name}'}, scenario))
+
     def test_profile_all_and_blueprint_verdicts_are_red_on_their_own_assertion(self):
         failed = lambda name, **more: {'status': 'failed', 'error': f'autocraft-qa-settlements assertion failed: {name}', **more}
         # `all` of a profile that reports no verdict map: its own assertion failing is the red.
