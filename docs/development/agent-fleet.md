@@ -6,15 +6,21 @@ product chains. This page describes how to assign, integrate and measure them.
 ## Size and roles
 ### Bug queue and progress reports
 
-At goal start and before an owner progress report or release decision, Main
-reads the ordered bug queue in `docs/bugs/rows`; do not copy it into a lane plan. Name
-material open bugs, release blockers and, for the next eligible repair or
-proof, its owner and concrete result or blocker. If no repair is active and an
-unblocked priority row exists, schedule it within the owner's current limits,
-or report the explicit higher-priority owner decision or frozen-client
-constraint that prevents it. Feature work must not silently suppress eligible
-repairs. This is not a full ledger audit on every turn, nor does every open bug
-automatically block release.
+At resume, goal start and before an owner progress report or release decision,
+Main restores the existing ordered TODO list and the direct owner requirements,
+then reconciles them with `docs/bugs/rows` and `python3 -m tools.harness ledger list`.
+Both the original TODOs and the ledger repairs are mandatory; neither replaces
+the other. Keep original wording, rank, owner, results and remaining proof.
+Link matching ledger IDs and evidence in the existing TODO/row records without
+merging away separate obligations or creating another queue file.
+
+Name material open bugs and, for the next eligible TODO and ledger repair, its
+owner and concrete result or blocker. If no repair is active and an unblocked
+priority item exists, schedule it within the owner's current limits or report
+the explicit higher-priority owner decision or frozen-client constraint that
+prevents it. New requests append unless the owner explicitly reorders work.
+This is not a full ledger audit on every turn, nor does every open bug
+automatically block release. Only the ledger promotion path marks a bug fixed.
 
 For the existing progress report, give the interval and trees, IDs closed by
 canonical promotion, new IDs and reopened IDs separately. From existing
