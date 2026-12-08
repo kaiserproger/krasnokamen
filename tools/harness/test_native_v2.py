@@ -303,16 +303,28 @@ class NativeV2ProbeTests(unittest.TestCase):
         events: list[str] = []
         steps = mock.MagicMock()
         steps.fixture.side_effect = events.append
+        marker = None
+        acknowledged = False
 
         def call(tool, args=None):
-            events.append(f"{tool}:{(args or {}).get('ticks')}")
+            nonlocal marker
+            if tool == "minecraft_send_chat" and not (args or {}).get("command"):
+                marker = args["message"]
             if tool == "minecraft_attack_entity_once":
+                self.assertTrue(acknowledged, "attack preceded the server's survival-mode fence")
                 raise Stop
             return {}
 
         def wait(predicate, label, **_kwargs):
+            nonlocal acknowledged
             if label == "thorns_authored_uuid_received":
                 predicate({})
+            if label == "thorns_survival_fixture_ordered":
+                self.assertIn("gamemode survival @s", events)
+                self.assertIsNotNone(marker)
+                self.assertFalse(predicate({"recent_chat": []}))
+                self.assertTrue(predicate({"recent_chat": [marker]}))
+                acknowledged = True
             return mock.MagicMock()
 
         steps.call.side_effect = call
@@ -321,10 +333,6 @@ class NativeV2ProbeTests(unittest.TestCase):
                "entity_type": "minecraft:zombie"}
         with mock.patch.object(native_p4, "_rows", return_value=[row]), self.assertRaises(Stop):
             native_p4._damage_environment(steps, (10, 70, 10), 1)
-        attack = events.index("minecraft_attack_entity_once:None")
-        survival = max(i for i, event in enumerate(events) if event == "gamemode survival @s")
-        self.assertEqual(events[survival + 1], "minecraft_wait_ticks:10")
-        self.assertEqual(survival + 2, attack)
 
     def test_damage_thorns_row_returns_the_player_to_the_origin_before_the_reach_bound_attack(self) -> None:
         from .backends import native_p4

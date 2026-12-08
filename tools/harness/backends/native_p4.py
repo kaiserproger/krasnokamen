@@ -827,9 +827,9 @@ def _damage_environment(steps: ProbeSteps, origin: tuple[int, int, int], player_
     baseline = steps.observe()["player"]["health"]
     start = len(steps.client.p4_damage_wire())
     steps.fixture("gamemode survival @s")
-    # A creative player takes no reflected damage; the command and the attack packet are not
-    # ordered, so let the server apply the mode before the hit.
-    steps.call("minecraft_wait_ticks", {"ticks": 10})
+    # A creative player takes no reflected damage. Fence the command on the server's
+    # ordered chat receipt before sending the independently routed attack packet.
+    _echo(steps, "thorns_survival_fixture_ordered")
     steps.call("minecraft_attack_entity_once", {
         **{key: target[key] for key in ("entity_id", "entity_uuid", "entity_type")},
         "timeout_seconds": steps.remaining(),

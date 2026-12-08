@@ -118,14 +118,21 @@ class SceneSlot(unittest.TestCase):
         self.assertEqual(len(out.stdout.strip()), 1, f"exactly one slot held, got {out.stdout!r}")
 
     def test_private_lock_checks_work_under_an_inherited_slot(self) -> None:
-        # Correctness may itself run under scene-slot. Its slot must not short-circuit these probes.
+        # Correctness may itself run under scene-slot. Observe the outer private lock
+        # before running the nested probes, then verify it is released on exit.
+        nested = [
+            "tools.dev.test_scene_slot.SceneSlot.test_refuses_to_take_a_slot_inside_an_exclusive_window",
+            "tools.dev.test_scene_slot.SceneSlot.test_window_inside_a_held_slot_reuses_it",
+        ]
+        probe_then_test = PROBE + "\nos.execv(sys.executable, [sys.executable, '-m', 'unittest', *sys.argv[2:]])\n"
         out = subprocess.run(
-            [str(SCRIPT), sys.executable, "-m", "unittest",
-             "tools.dev.test_scene_slot.SceneSlot.test_refuses_to_take_a_slot_inside_an_exclusive_window",
-             "tools.dev.test_scene_slot.SceneSlot.test_window_inside_a_held_slot_reuses_it"],
+            [str(SCRIPT), sys.executable, "-u", "-c", probe_then_test, self.dir, *nested],
             cwd=SCRIPT.parents[2], env=self.env, capture_output=True, text=True, timeout=15,
         )
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertIn(out.stdout.strip(), ("a", "b"), "outer private slot was not held")
+        self.assertFalse(any(self.held_by_other(slot) for slot in "ab"),
+                         "outer private slot remained held after the nested tests exited")
 
 
 class ExclusiveWindowSceneSlot(unittest.TestCase):

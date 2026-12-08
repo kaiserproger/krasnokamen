@@ -10,3 +10,7 @@ regression = ["harness:entities:native-v2-p4-damage", "python:tools.harness.test
 repro_check = "negative control receipts/XHarnessGates/neg-damage-selfkill.log (kill command removed -> fixture-order ref red); candidate: exact revert (git apply -R of b6e946c1, clean) reds the ref, which asserts fixture ordering (no pre-existing mob before the night) - a proxy for the in-game self-kill; repro=client, real-client gate pending (stage 3). Wave 2 (2026-11-24): the candidate half is green twice - 20261124T134831-native-v2-p4-damage-_oflia9r (287.9 s, head 149cb9519) and 20261124T140948-native-v2-p4-damage-km3uj4oj (319.5 s, head 8abdcc42e) - with the full entities scene environment; the control half cannot be produced: the fix only removes a stochastic failure (a pre-existing zombified piglin wandering into the starve row), so the p4-damage scene on the reversed tree (pinned 8abdcc42eb6a-0ac4b668) came back GREEN (promote 20261124T141814-ledger-promote-7nzaij2z), and its python refs are unrunnable under the reversal (the fixture-order assertion raises ValueError on the missing kill command, not an AssertionError). Without a deterministic pre-fix red this row stays fixed-unpromoted."
 failing_first = "reported"
 fix_commit = "b6e946c1"
+# The thorns fixture no longer relies on the historical ten-tick delay described
+# above: the registered survival-mode test now requires the ordered server chat
+# receipt before the attack. This repairs that readiness boundary only; it does
+# not close the separate stochastic graphical control described in repro_check.
