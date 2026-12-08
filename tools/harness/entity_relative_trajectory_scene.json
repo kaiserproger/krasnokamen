@@ -30,16 +30,22 @@
       ]
     },
     {
-      "cmd": "fill 960 199 960 1040 199 1040 minecraft:stone"
+      "cmd": "fill 1000 199 1000 1003 199 1003 minecraft:stone"
     },
     {
-      "cmd": "fill 960 200 960 1040 202 1040 minecraft:air"
+      "tp": [
+        1000.5,
+        200,
+        1000.5,
+        0,
+        35
+      ]
     },
     {
-      "cmd": "summon minecraft:armor_stand 1000.5 200.0 1000.5 {NoGravity:1b,Invulnerable:1b,ShowArms:0b}"
+      "cmd": "summon minecraft:armor_stand 1001.5 200.0 1000.5 {NoGravity:1b,Invulnerable:1b,ShowArms:0b}"
     },
     {
-      "cmd": "tp @e[type=minecraft:armor_stand,limit=1] 1000.5 200.0 1000.5"
+      "cmd": "tp @e[type=minecraft:armor_stand,limit=1] 1001.5 200.0 1000.5"
     },
     {
       "wait_ticks": 60

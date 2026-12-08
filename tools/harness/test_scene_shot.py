@@ -1615,6 +1615,11 @@ class EntityRelativeTrajectoryTests(unittest.TestCase):
             self.calls = []
             self.fixtures = []
             self.report = {}
+            from types import SimpleNamespace
+            wire = SimpleNamespace(arm=lambda _entity: None,
+                                   snapshot=lambda: [("move_entity_pos", 0, 41, 0),
+                                                     ("move_entity_pos", 0, -41, 0)])
+            self.client = SimpleNamespace(scene_proxy=SimpleNamespace(trajectory_wire=wire))
             self.assertions = {}
 
         def call(self, name, arguments=None):
@@ -1635,7 +1640,7 @@ class EntityRelativeTrajectoryTests(unittest.TestCase):
         from tools.harness.backends import scene_shot_checks
         from tools.harness.mcp_schema import validate
 
-        stand = {"entity_type": "minecraft:armor_stand", "x": 1000.5, "y": 200.0, "z": 1000.5}
+        stand = {"entity_id": 42, "entity_type": "minecraft:armor_stand", "x": 1000.5, "y": 200.0, "z": 1000.5}
         zombie = {"entity_type": "minecraft:zombie", "x": 1002.5, "y": 200.0, "z": 1000.5}
         probe = self._Probe([zombie, stand])
         scene_shot_checks.check_entity_relative_trajectory(probe, Path("."), cycles=1)
@@ -1651,3 +1656,15 @@ class EntityRelativeTrajectoryTests(unittest.TestCase):
         self.assertTrue(probe.assertions["relative_trajectory_returns_the_client_to_the_origin"])
         self.assertTrue(probe.fixtures)
         self.assertIn("@e[type=minecraft:armor_stand,limit=1]", probe.fixtures[0])
+
+    def test_trajectory_rejects_missing_legs_and_absolute_sync(self):
+        from tools.harness.backends import scene_shot_checks
+
+        stand = {"entity_id": 42, "entity_type": "minecraft:armor_stand",
+                 "x": 1000.5, "y": 200.0, "z": 1000.5}
+        for events in ([], [("entity_position_sync", 0)],
+                       [("move_entity_pos", 0, 41, 0), ("add_entity", 0)]):
+            probe = self._Probe([stand])
+            probe.client.scene_proxy.trajectory_wire.snapshot = lambda: events
+            with self.assertRaisesRegex(AssertionError, "relative_trajectory_all_relative_legs_delivered"):
+                scene_shot_checks.check_entity_relative_trajectory(probe, Path("."), cycles=1)

@@ -3071,7 +3071,7 @@ def check_entity_relative_trajectory(probe: ProbeSteps, artifact: Path, *,
     """ENTITY-RELATIVE-MOVEMENT-DRIFT: a closed trajectory leaves no viewer drift."""
     selector = f"@e[type={RELATIVE_TRAJECTORY_ENTITY},limit=1]"
 
-    def received() -> tuple[float, float, float]:
+    def received() -> dict:
         # The Java catalog's `minecraft_list_entities` declares only radius and limit (the
         # native client's entity_type/cursor are not in it), so preflight rejects the filter
         # on every client. Fetch the full bounded page and filter the reply, which carries
@@ -3081,9 +3081,12 @@ def check_entity_relative_trajectory(probe: ProbeSteps, artifact: Path, *,
                 if isinstance(row, dict) and row.get("entity_type") == RELATIVE_TRAJECTORY_ENTITY]
         probe.check("relative_trajectory_one_entity_received", len(rows) == 1)
         row = rows[0]
-        return (float(row["x"]), float(row["y"]), float(row["z"]))
+        return row
 
-    origin = received()
+    initial = received()
+    origin = (float(initial["x"]), float(initial["y"]), float(initial["z"]))
+    wire = probe.client.scene_proxy.trajectory_wire
+    wire.arm(initial["entity_id"])
     probe.report["relative_trajectory_origin"] = list(origin)
     for _ in range(cycles):
         probe.fixture(f"tp {selector} {origin[0]:.3f} {origin[1] + RELATIVE_TRAJECTORY_STEP:.3f} {origin[2]:.3f}")
@@ -3091,7 +3094,17 @@ def check_entity_relative_trajectory(probe: ProbeSteps, artifact: Path, *,
         probe.fixture(f"tp {selector} {origin[0]:.3f} {origin[1]:.3f} {origin[2]:.3f}")
         probe.call("minecraft_wait_ticks", {"ticks": RELATIVE_TRAJECTORY_HOLD_TICKS})
     probe.call("minecraft_wait_ticks", {"ticks": 20})
-    endpoint = received()
+    final = received()
+    endpoint = (float(final["x"]), float(final["y"]), float(final["z"]))
+    events = wire.snapshot()
+    probe.report["relative_trajectory_wire"] = events
+    probe.check("relative_trajectory_same_entity",
+                final["entity_id"] == initial["entity_id"])
+    probe.check("relative_trajectory_all_relative_legs_delivered",
+                len(events) == cycles * 2
+                and all(len(event) == 4 and event[1] == 0 and event[3] == 0
+                        and (event[2] > 0 if index % 2 == 0 else event[2] < 0)
+                        for index, event in enumerate(events)))
     drift = relative_trajectory_drift(origin, endpoint)
     probe.report.update(relative_trajectory_end=list(endpoint),
                         relative_trajectory_cycles=cycles,

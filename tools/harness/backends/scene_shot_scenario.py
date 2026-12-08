@@ -503,6 +503,14 @@ def run(
                     potion_events, packet_id, phase, incoming, payload),
                 decode_light=False)
             client_port = int(proxy.address.rsplit(":", 1)[1])
+        elif ctx.scenario_id == "native-entity-relative-trajectory":
+            from . import light_wire, relative_trajectory_wire
+
+            witness = relative_trajectory_wire.TrajectoryWire(
+                runtime.REPO_ROOT / "data/vanilla/reports/packets.json")
+            proxy = light_wire.LightWireProxy(port, artifact, witness.observe, decode_light=False)
+            proxy.trajectory_wire = witness
+            client_port = int(proxy.address.rsplit(":", 1)[1])
         elif ctx.scenario_id in ("native-mining-observer", "native-mining-observer-clear"):
             from . import light_wire, mining_observer
 

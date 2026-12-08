@@ -1,0 +1,124 @@
+{
+  "id": "ENTITY-RELATIVE-MOVEMENT-DRIFT",
+  "verdict": "promoted",
+  "fix_commit": "patch:e42892e89a2479893b9605e345852638f2599046aeedad73f8e20a4a5ba51f8a",
+  "fix_commit_full": "patch:e42892e89a2479893b9605e345852638f2599046aeedad73f8e20a4a5ba51f8a",
+  "promoted_at": "2026-12-08T15:53:29+00:00",
+  "tree_head": "af8e4b5c679ad517f3f0716b5f5e65d84e1795fb",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "2c22aa8a598d5e1fac249af5f9026faf07cec92ae4cb029b55cb1e757fb72e01",
+  "control_tree_head": "af8e4b5c679ad517f3f0716b5f5e65d84e1795fb",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "e42892e89a2479893b9605e345852638f2599046aeedad73f8e20a4a5ba51f8a",
+  "reversed_files": [
+    "crates/mc-edge/src/plan/entity_motion.rs",
+    "crates/mc-edge/src/plan.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-edge:plan::plan_tests::shared_moves_tests::relative_movement_cycles_return_the_decoded_consumer_to_origin": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-edge/src/plan/shared_moves_tests.rs",
+        "line": 300,
+        "error": "panic",
+        "class": "assertion",
+        "column": 13
+      }
+    },
+    "cargo:mc-edge:plan::plan_tests::shared_moves_tests::relative_movement_rounds_endpoints_at_signed_half_step_boundaries": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-edge/src/plan/shared_moves_tests.rs",
+        "line": 336,
+        "error": "panic",
+        "class": "assertion",
+        "column": 9
+      }
+    },
+    "cargo:mc-edge:plan::plan_tests::shared_moves_tests::relative_movement_range_uses_quantized_endpoints_and_sync_resets_the_consumer": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-edge/src/plan/shared_moves_tests.rs",
+        "line": 391,
+        "error": "panic",
+        "class": "assertion",
+        "column": 13
+      }
+    },
+    "cargo:mc-edge:plan::plan_tests::shared_moves_tests::relative_movement_preserves_unsent_components_and_accumulates_small_steps": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-edge/src/plan/shared_moves_tests.rs",
+        "line": 358,
+        "error": "panic",
+        "class": "assertion",
+        "column": 5
+      }
+    },
+    "harness:scene-shot:native-entity-relative-trajectory": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-entity-relative-trajectory --client native --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83FieldMovementPromote/.analysis/validation/20261208T154726-ledger-promote-2tk90zqo/regressions-client-6.log",
+      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83FieldMovementPromote/.analysis/validation/20261208T154726-ledger-promote-2tk90zqo/client-artifacts/20261208T155112-native-entity-relative-trajectory-q66502zb/result.json",
+      "assertion": {
+        "name": "relative_trajectory_returns_the_client_to_the_origin"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-edge:plan::plan_tests::shared_moves_tests::relative_movement_cycles_return_the_decoded_consumer_to_origin": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-edge:plan::plan_tests::shared_moves_tests::relative_movement_rounds_endpoints_at_signed_half_step_boundaries": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-edge:plan::plan_tests::shared_moves_tests::relative_movement_range_uses_quantized_endpoints_and_sync_resets_the_consumer": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-edge:plan::plan_tests::shared_moves_tests::relative_movement_preserves_unsent_components_and_accumulates_small_steps": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83FieldMovement/drift-restore-graph/validation/20261208T153235-native-entity-relative-trajectory-eask2os1/result.json",
+    "tree_head": "af8e4b5c679ad517f3f0716b5f5e65d84e1795fb",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "87bc7b0306e8f5eb8b1da8806defc4befc022ca780314e833217df583a2578d9",
+    "covers": [
+      "harness:scene-shot:native-entity-relative-trajectory"
+    ],
+    "profile": "scene-shot"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-edge"
+    ],
+    "tests": {
+      "baseline": 2174,
+      "after": 2174,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83FieldMovementPromote/.analysis/validation/20261208T154726-ledger-promote-2tk90zqo"
+}
