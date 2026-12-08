@@ -3,13 +3,22 @@ id = "NATIVE-REMOTE-CRACK-PERSISTS-AFTER-MISSED-CLEAR"
 title = "A native observer can see a permanent crack on an intact block after leaving mining range"
 area = "client"
 severity = "minor"
-status = "open"
+status = "fixed"
 repro = "client"
-regression = []
+regression = [
+  "client:krasnokamen-client:session::observation::destruction_tests::remote_crack_expires_on_world_clock_after_last_progress_packet",
+  "harness:scene-shot:native-mining-observer",
+]
+proving_refs = ["harness:scene-shot:native-mining-observer"]
+proving_assertions = { "harness:scene-shot:native-mining-observer" = "remote_crack_expires_on_intact_block" }
+fix_commit = "client:d732f80fa0cde2e6cbf2ba63d111851e9b583105"
 failing_first = "reported"
 source = "A windowed native observer receives crack stages 0, 1 and 2 from a real Java miner, moves outside 32 blocks while keeping the obsidian chunk loaded, then returns after the physical abort. Its server sends no clear, forget or block update. On the pre-fix client the exact early crack mask (1032 changed block-face pixels) is still visible 470 world ticks after abort; on the expiry candidate the same early mask is gone after 471 ticks. Private evidence: receipts/D83CrackLifetime/real-pair.z59BpYMb/VERIFIED-REAL-CRACK-PAIR.sha256 (1fb0f0f8)."
 repro_check = [
   "Stock Java 26.3 sends only changed stages to current same-dimension recipients within 32 blocks; outside observers can miss the clear. Its client refreshes from received progress and removes entries older than 400 on the 20-tick world-clock boundary. See receipts/D83MiningProgress/stock-observer-lifetime.LlbUXMjG/CLIENT-OWNER.sha256.",
   "The exact original native source plus the same regression fails the intact-block expiry assertion; the restore passed 21 focused destruction tests, including the age-400 boundary, same-stage refresh and frozen world clock. See receipts/D83CrackLifetime/final-checks.WP5MrUEi/VERIFIED.sha256.",
-  "The observer built from public client source 4d4cd146f8be fails `native-mining-observer` at `remote_crack_expires_on_intact_block`. Private client candidate 308366c73cc7 passed all three exact graphical trials; it has not shipped. Keep the known-red scenario here until the client change is integrated, not in the server's green regression set.",
+  "Historical public client source 4d4cd146f8be failed native-mining-observer at remote_crack_expires_on_intact_block, while private candidate 308366c73cc7 passed three graphical trials. Delivery port d732f80fa0cd is now on client main; the actual published-parent control is 10c5c6b0d640, not that older source.",
+  "The delivery port preserves the original 170-by-146 block-face mask on clean Core 7ee01746f8da. The published-parent control receives only stages 0/1/2, retains the intact loaded block and still draws 1032 crack pixels after 470 world ticks. The fixed client clears the same mask in all three canonical runs. Exact assertion red: receipts/D83CrackExpiryLanding/canonical-7ee/preimage-pinned-assets/20261208T013835-native-mining-observer-83u8bb33/result.json; post-control restore: receipts/D83NativeExpiryQA/validation/20261208T015445-native-mining-observer-pl_zsi5o/result.json.",
+  "Independent D83NativeExpiryQA exercised explicit clear and immediate repeat, three packet-witnessed frozen-clock runs, and three protocol-driven real-client boundary/refresh/breaker/position/reconnect runs across two fixture revisions. Exact age 400 and same-stage refresh retained the crack; the next expired sweep removed it. The protocol fixture is not natural miner traffic. Receipts and retained first setup/transition failures are under receipts/D83NativeExpiryQA. The focused client test is restore coverage, not an old-API negative control. Audio and full-frame rendering parity are not covered.",
 ]
+promotion = "docs/bugs/promotions/NATIVE-REMOTE-CRACK-PERSISTS-AFTER-MISSED-CLEAR.json"
