@@ -534,7 +534,7 @@ def cmd_run(argv: list[str]) -> int:
                 and ctx.scenario_id != "java-v2-p5-towns" and profile not in {"scene-shot", "loader-live", "graves", "protocol-matrix", "java-matrix", "native-matrix", "matrix-random"}):
             raise ValueError("--plugins-dir requires native gameplay, scene-shot, java-v2-p5-towns, loader-live, graves or matrix profiles")
         if (ctx.windowed and client != "native"
-                and not (client == "java" and (profile in {"scene-shot", "settlement-map-qa"}
+                and not (client == "java" and (profile in {"scene-shot", "settlement-map-qa", "spider-contact-qa"}
                                                or ctx.scenario_id == "java-v2-p5-shift-double-click"))):
             raise ValueError("--windowed requires native, a supported Java graphical profile, or java-v2-p5-shift-double-click")
         if client == "native" and profile not in {"survival", "inventory", "entities", "core-client", "native-lifecycle", "logical-native", "native-scale", "native-matrix", "title-connect", "singleplayer-regressions", "weak-first-view", "dialogs", "admin-commands", "chisel", "anti-xray", "join-lag-gate", "battle-live", "battle-dismount", "battle-cavalry-yaw", "battle-foot-steering", "battle-holder-cave", "battle-crash-recovery", "block-log", "composter-chance", "chat-visibility", "screen-share", "screens-voice-qa", "datapack-reload", "atm-structures", "village-qa", "village-autonomy-qa", "civilization-seed-qa", "village-owner-order-qa", "scene-shot", "settlement-map-qa", "claim-only-qa", "buildings-qa", "army-qa", "autocraft-qa"}:

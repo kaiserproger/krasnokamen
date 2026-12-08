@@ -1,17 +1,20 @@
 [[bug]]
 id = "MOB-SPIDER-PREMATURE-BITE"
-title = "Spiders bite before reaching the player and do not lunge"
+title = "Spiders bite before reaching melee contact"
 area = "gameplay"
 severity = "major"
-status = "open"
+status = "fixed"
 repro = "client"
 failing_first = "reported"
+fix_commit = "patch:6eac6296c5eb7974e326f6c0bf4ea31d0f3b38443dd28fbc6507633c4b759ce1"
 regression = [
   "cargo:mc-core:hostile_tests::spiders_bite_only_after_closing_the_gap",
   "cargo:mc-core:hostile_tests::spiders_leap_toward_the_player_from_ground",
   "cargo:mc-core:hostile_tests::spider_far_from_players_leaps_and_keeps_the_goal_without_horizontal_momentum",
+  "harness:spider-contact-qa:all",
 ]
 source = "Owner reports 2026-12-06 20:07 and 21:06: a spider seemed to hit from about five blocks without lunging. Real Java 26.3 on private b4c05b197ca6 reproduced premature bites for normal and cave spiders, not a bite starting five blocks away. From a five-block start, their first hits were at 2.500 and 1.850 blocks before knockback; stock 26.3 waited for hitbox contact. Matched evidence: receipts/D83SpiderContact/matched.1tedmodp. Proof owner: D83SpiderContact."
 # Original owner TODO 5: spider reach.
 # Existing task: Complete spider reach repair. Owner: Main; independent acceptance: D83SpiderRangeOracle.
-repro_check = "Run python3 -m tools.harness.spider_contact under the private Java scene slot with the stock 26.3 jar and the candidate server separately. Record both species, health and positions on the same frozen world ticks, and visible contact bites after unrestricted chases starting five blocks away. A stationary spider at five blocks or the shorter gap outside stock contact must not damage the player. For the separate hop case, keep the active mob at 3.9 blocks with zero walk speed until the grounded leap goal admits it. Use the production-only patch for the control; its pre-image is the private b4 pin. Keep the original report open until the five-block field symptom is resolved; post-bite knockback distance is not attack reach."
+repro_check = "Run spider-contact-qa with a real Java 26.3 client. Verify standing normal and cave spiders just inside and outside the vanilla attack box, diagonally and axially, and held, chasing and physical-strafe starts through five blocks. Judge the first damage before player knockback. A separate 3.9-block case checks grounded leaps; an ordinary close bite does not require a leap. On 8f8426241828 the clean pin passed all 36 cases, including the original eight. Stock passed all 28 new cases and 35 of 36 overall: one original random hop missed the 32-tick stock window. The genuine b4-production reversal at the same 8f tree fails the real client's out-of-contact assertion and all three retained Rust refs; those Rust refs pass after restore. See receipts/D83SpiderRangeOracle/RESULT.md and the canonical promotion receipt."
+promotion = "docs/bugs/promotions/MOB-SPIDER-PREMATURE-BITE.json"

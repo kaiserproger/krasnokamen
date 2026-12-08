@@ -1,0 +1,114 @@
+{
+  "id": "MOB-SPIDER-PREMATURE-BITE",
+  "verdict": "promoted",
+  "fix_commit": "patch:6eac6296c5eb7974e326f6c0bf4ea31d0f3b38443dd28fbc6507633c4b759ce1",
+  "fix_commit_full": "patch:6eac6296c5eb7974e326f6c0bf4ea31d0f3b38443dd28fbc6507633c4b759ce1",
+  "promoted_at": "2026-12-08T14:36:27+00:00",
+  "tree_head": "8f842624182825def42098ceb864ee9689354b91",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "aabb2a098beaca91c6f0dd50f4c0aee470cd8b1d785550675c4cbed315ca5b07",
+  "control_tree_head": "8f842624182825def42098ceb864ee9689354b91",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "6eac6296c5eb7974e326f6c0bf4ea31d0f3b38443dd28fbc6507633c4b759ce1",
+  "reversed_files": [
+    "crates/mc-blueprint/src/lib.rs",
+    "crates/mc-core/src/hostile.rs",
+    "crates/mc-core/src/tick/entity_phase.rs",
+    "crates/mc-core/src/tick/entity_phase/prepare.rs",
+    "crates/mc-core/src/tick/entity_phase/step.rs",
+    "crates/mc-core/src/tick/entity_phase/worker.rs",
+    "crates/mc-core/src/world/clocks.rs",
+    "crates/mc-data/src/tags.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:hostile_tests::spiders_leap_toward_the_player_from_ground": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/hostile_tests.rs",
+        "line": 661,
+        "error": "panic",
+        "class": "assertion",
+        "column": 9
+      }
+    },
+    "cargo:mc-core:hostile_tests::spider_far_from_players_leaps_and_keeps_the_goal_without_horizontal_momentum": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/hostile_tests.rs",
+        "line": 714,
+        "error": "panic",
+        "class": "assertion",
+        "column": 5
+      }
+    },
+    "cargo:mc-core:hostile_tests::spiders_bite_only_after_closing_the_gap": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/hostile_tests.rs",
+        "line": 616,
+        "error": "panic",
+        "class": "assertion",
+        "column": 9
+      }
+    },
+    "harness:spider-contact-qa:all": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run spider-contact-qa --client java --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpiderRangeOracle/.analysis/validation/20261208T142452-ledger-promote-snoql0w7/regressions-client-6.log",
+      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpiderRangeOracle/.analysis/validation/20261208T142452-ledger-promote-snoql0w7/client-artifacts/20261208T142904-spider-contact-qa-g86_hthj/result.json"
+    }
+  },
+  "restored": {
+    "cargo:mc-core:hostile_tests::spiders_leap_toward_the_player_from_ground": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:hostile_tests::spider_far_from_players_leaps_and_keeps_the_goal_without_horizontal_momentum": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:hostile_tests::spiders_bite_only_after_closing_the_gap": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83SpiderRangeOracle/core-sealed/20261208T134949-spider-contact-qa-iumar42m/result.json",
+    "tree_head": "8f842624182825def42098ceb864ee9689354b91",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "fcbef1ab5cdf3e9da22a7342b4b95c5fcdc3767c284faeb03903369482049b04",
+    "covers": [
+      "harness:spider-contact-qa:all"
+    ],
+    "profile": "spider-contact-qa"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-blueprint",
+      "mc-core",
+      "mc-data"
+    ],
+    "tests": {
+      "baseline": 12336,
+      "after": 12336,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpiderRangeOracle/.analysis/validation/20261208T142452-ledger-promote-snoql0w7"
+}

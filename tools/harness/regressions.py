@@ -299,6 +299,7 @@ _WINDOWED_PROFILES = frozenset({
     'civilization-seed-qa', 'village-owner-order-qa', 'scene-shot',
     'settlement-map-qa', 'claim-only-qa', 'buildings-qa', 'army-qa', 'autocraft-qa', 'screen-share',
     'screens-voice-qa',
+    'spider-contact-qa',
 })
 _AUTONOMY_VERDICTS = frozenset({
     'walk_to_village', 'ownerless_settlement', 'founding_chest_empty',
@@ -354,6 +355,7 @@ _BOOLEAN_PROFILE_VERDICTS = {
 # than native, and extra harness options per profile. The native client has no language option
 # (it sends ClientInformation `en_us` fixed), so the Russian text check runs on vanilla Java.
 _PROFILE_VERDICT_RUN = {
+    ('spider-contact-qa', 'all'): ('java', []),
     ('screens-voice-qa', 'native_loads_computer_monitor'): (
         'native', ['--', '--scenario', 'native_loads_computer_monitor']),
     ('civilization-seed-qa', 'embedded_storage_reply_read'): (

@@ -44,6 +44,7 @@ Design choices are in [DECISIONS.md](../DECISIONS.md), mistakes already made in
 - Vanilla differential servers run isolated on localhost with the EULA accepted on the owner's behalf (26.1.2–26.3); no public deployment, no Mojang bytes in Git. (D114)
 - Owner field testing comes before fixed-seed tuning, then varied-seed exploration with seeds and repros kept; terrain or behaviour that failed an owner check stays blocked until the same or a stricter real-client gate passes. (2026-09)
 - Only `python3 -m tools.harness ledger promote` marks a bug fixed, with a control that goes red with only the fix hunks reverted and a green restore. No stubs, placeholders or fake closures. (2026-11-07, D124)
+- Use existing `proving_refs` to distinguish causal checks from retained regressions: every proving ref must go red on the genuine fix-only inverse; every original regression stays registered and passes on the candidate and restore. Original named real-client checks and their inverse/restore remain mandatory; this distinction alone never promotes a row. (2026-12-08)
 
 ## Code
 

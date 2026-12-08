@@ -1287,6 +1287,12 @@ def run_battle_holder_cave(ctx: ProfileContext) -> dict[str, Any]:
     return battle_holder_cave.run(ctx)
 
 
+def run_spider_contact(ctx: ProfileContext) -> dict[str, Any]:
+    from . import spider_contact
+
+    return spider_contact.run(ctx)
+
+
 Profile = Callable[[ProfileContext], dict[str, Any]]
 
 PROFILES: dict[str, dict[str, Any]] = {
@@ -1404,6 +1410,11 @@ PROFILES: dict[str, dict[str, Any]] = {
         "scope": "real-client",
         "description": "Scripted windowed native or vanilla-Java (--client java, rendering oracle) scene captures on an isolated world",
         "run": run_scene_shot,
+    },
+    "spider-contact-qa": {
+        "scope": "real-client",
+        "description": "Java 26.3 spider contact and grounded lunges: both species, frozen-tick health/position samples and rendered frames",
+        "run": run_spider_contact,
     },
     "settlement-map-qa": {
         "scope": "real-client",
@@ -1739,6 +1750,7 @@ PROFILE_PREREQUISITES = {
     "civilization-seed-qa": _NATIVE,
     "village-owner-order-qa": _NATIVE,
     "scene-shot": _SHARED,
+    "spider-contact-qa": _SHARED,
     "settlement-map-qa": _SHARED,
     "claim-only-qa": _NATIVE,
     "screens-voice-qa": _NATIVE,
