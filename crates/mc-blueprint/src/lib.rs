@@ -200,6 +200,8 @@ pub struct Capabilities {
     pub fall_damage_immune: bool,
     /// Climbs a horizontal obstacle at 0.2 blocks per tick (vanilla spiders).
     pub climbs_walls: bool,
+    /// Uses SpiderAttackGoal contact reach and a grounded LeapAtTargetGoal.
+    pub spider_attack: bool,
     /// Uses the vanilla float goal in sufficiently deep fluid.
     pub floats_in_fluid: bool,
     /// Keeps the head on the body: the vanilla body controller of this mob
@@ -1459,6 +1461,7 @@ pub fn ageable(name: &str) -> bool {
 /// live. The tick reads [`MobBlueprint::capabilities`] and params, never names.
 fn vanilla_capabilities(blueprint: &mut MobBlueprint) {
     let name = blueprint.name.as_str();
+    let spider = matches!(name, "minecraft:spider" | "minecraft:cave_spider");
     blueprint.capabilities = Capabilities {
         burns_in_daylight: matches!(
             name,
@@ -1470,12 +1473,13 @@ fn vanilla_capabilities(blueprint: &mut MobBlueprint) {
                 | "minecraft:parched"
                 | "minecraft:phantom"
         ),
-        dark_aggro_only: matches!(name, "minecraft:spider" | "minecraft:cave_spider"),
+        dark_aggro_only: spider,
         aggressive_arms: ZOMBIE_FAMILY.contains(&name),
         resists_magic: name == "minecraft:witch",
         hurt_by_water: matches!(name, "minecraft:enderman" | "minecraft:strider"),
         fall_damage_immune: FALL_DAMAGE_IMMUNE.contains(&name),
-        climbs_walls: matches!(name, "minecraft:spider" | "minecraft:cave_spider"),
+        climbs_walls: spider,
+        spider_attack: spider,
         floats_in_fluid: matches!(
             name.split_once(':'),
             Some((
@@ -1531,7 +1535,7 @@ fn vanilla_capabilities(blueprint: &mut MobBlueprint) {
         } else {
             0.0
         },
-        avoids_armadillos: matches!(name, "minecraft:spider" | "minecraft:cave_spider"),
+        avoids_armadillos: spider,
         inverted_healing: ZOMBIE_FAMILY.contains(&name)
             || matches!(
                 name,

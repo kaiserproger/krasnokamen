@@ -1,5 +1,51 @@
+diff --git a/crates/mc-blueprint/src/lib.rs b/crates/mc-blueprint/src/lib.rs
+index a5237ee26d3b46fb1871da6cb10954914474f516..f35fde598f5786049811db8373979beadb9195ba 100644
+--- a/crates/mc-blueprint/src/lib.rs
++++ b/crates/mc-blueprint/src/lib.rs
+@@ -200,6 +200,8 @@ pub struct Capabilities {
+     pub fall_damage_immune: bool,
+     /// Climbs a horizontal obstacle at 0.2 blocks per tick (vanilla spiders).
+     pub climbs_walls: bool,
++    /// Uses SpiderAttackGoal contact reach and a grounded LeapAtTargetGoal.
++    pub spider_attack: bool,
+     /// Uses the vanilla float goal in sufficiently deep fluid.
+     pub floats_in_fluid: bool,
+     /// Keeps the head on the body: the vanilla body controller of this mob
+@@ -1459,6 +1461,7 @@ pub fn ageable(name: &str) -> bool {
+ /// live. The tick reads [`MobBlueprint::capabilities`] and params, never names.
+ fn vanilla_capabilities(blueprint: &mut MobBlueprint) {
+     let name = blueprint.name.as_str();
++    let spider = matches!(name, "minecraft:spider" | "minecraft:cave_spider");
+     blueprint.capabilities = Capabilities {
+         burns_in_daylight: matches!(
+             name,
+@@ -1470,12 +1473,13 @@ fn vanilla_capabilities(blueprint: &mut MobBlueprint) {
+                 | "minecraft:parched"
+                 | "minecraft:phantom"
+         ),
+-        dark_aggro_only: matches!(name, "minecraft:spider" | "minecraft:cave_spider"),
++        dark_aggro_only: spider,
+         aggressive_arms: ZOMBIE_FAMILY.contains(&name),
+         resists_magic: name == "minecraft:witch",
+         hurt_by_water: matches!(name, "minecraft:enderman" | "minecraft:strider"),
+         fall_damage_immune: FALL_DAMAGE_IMMUNE.contains(&name),
+-        climbs_walls: matches!(name, "minecraft:spider" | "minecraft:cave_spider"),
++        climbs_walls: spider,
++        spider_attack: spider,
+         floats_in_fluid: matches!(
+             name.split_once(':'),
+             Some((
+@@ -1531,7 +1535,7 @@ fn vanilla_capabilities(blueprint: &mut MobBlueprint) {
+         } else {
+             0.0
+         },
+-        avoids_armadillos: matches!(name, "minecraft:spider" | "minecraft:cave_spider"),
++        avoids_armadillos: spider,
+         inverted_healing: ZOMBIE_FAMILY.contains(&name)
+             || matches!(
+                 name,
 diff --git a/crates/mc-core/src/hostile.rs b/crates/mc-core/src/hostile.rs
-index 906cf5793638bf5095ed760764cac3f6247455b0..e892bc4662f3ecad134e595149df1222df45f5b9 100644
+index 906cf5793638bf5095ed760764cac3f6247455b0..391c3e56ba9c93e0dc61e36274a2b0fa41ab9bc0 100644
 --- a/crates/mc-core/src/hostile.rs
 +++ b/crates/mc-core/src/hostile.rs
 @@ -81,6 +81,8 @@ pub struct HostileState {
@@ -11,17 +57,10 @@ index 906cf5793638bf5095ed760764cac3f6247455b0..e892bc4662f3ecad134e595149df1222
      pub(crate) native: crate::special_mobs::Runtime,
      pub(crate) battle: crate::battle::BattleState,
      pub(crate) events: Vec<crate::boundary::EntityEvent>,
-@@ -105,9 +107,53 @@ pub(crate) fn retains_target(blueprint: &MobBlueprint) -> bool {
+@@ -105,9 +107,46 @@ pub(crate) fn retains_target(blueprint: &MobBlueprint) -> bool {
              ))
  }
  
-+pub(crate) fn is_spider(blueprint: &MobBlueprint) -> bool {
-+    matches!(
-+        blueprint.name.as_str(),
-+        "minecraft:spider" | "minecraft:cave_spider"
-+    )
-+}
-+
 +pub(crate) fn spider_leap_phase(id: EntityId, game_tick: u64) -> bool {
 +    // The clock is at the output frame; the existing activation phase uses
 +    // the input frame. Keep the stagger aligned until a tick is held.
@@ -48,7 +87,7 @@ index 906cf5793638bf5095ed760764cac3f6247455b0..e892bc4662f3ecad134e595149df1222
 +    };
 +    !registry.tags.contains_raw_id(
 +        mc_data::tags::ENTITY_TYPE_REGISTRY,
-+        "minecraft:non_controlling_rider",
++        mc_data::tags::NON_CONTROLLING_RIDER,
 +        type_id as i32,
 +    )
 +}
@@ -65,7 +104,7 @@ index 906cf5793638bf5095ed760764cac3f6247455b0..e892bc4662f3ecad134e595149df1222
      let sky_darken = if state.dimension.has_weather() {
          mc_light::sky_darken(state.day_time, state.rain_level, state.thunder_level)
      } else {
-@@ -560,7 +606,7 @@ pub(crate) fn bow_hand(
+@@ -560,7 +599,7 @@ pub(crate) fn bow_hand(
          })
  }
  
@@ -94,7 +133,7 @@ index 173ef0dcc1d4536be97831c9568fc91a3804e127..250b601c11e76a728c9a5179f4228b35
              sounds::after_step(state, write.slot, old, write.pos);
          }
 diff --git a/crates/mc-core/src/tick/entity_phase/prepare.rs b/crates/mc-core/src/tick/entity_phase/prepare.rs
-index 2aa1500ad27837a88f3b5ed65a0d22c0a8f4cefb..2316f4b690cb1dfebf9ae21d6144348c2fc1a880 100644
+index 2aa1500ad27837a88f3b5ed65a0d22c0a8f4cefb..45ad5bbc9119d7d05b60ec943fb91593ee063cd4 100644
 --- a/crates/mc-core/src/tick/entity_phase/prepare.rs
 +++ b/crates/mc-core/src/tick/entity_phase/prepare.rs
 @@ -541,7 +541,8 @@ fn read_row_with(
@@ -112,7 +151,7 @@ index 2aa1500ad27837a88f3b5ed65a0d22c0a8f4cefb..2316f4b690cb1dfebf9ae21d6144348c
          && !fields.no_ai()
          && mc_entity_motion::hop_due(body.id.0, view.tick, hop_delay_scale, aggressive);
 -    let think = battle || motion_thinks(view.tick, flags, period) || hop_tick;
-+    let spider = blueprint.is_some_and(crate::hostile::is_spider);
++    let spider = blueprint.is_some_and(|blueprint| blueprint.capabilities.spider_attack);
 +    let think = battle
 +        || motion_thinks(view.tick, flags, period)
 +        || hop_tick
@@ -321,3 +360,17 @@ index 609abde940af96e7a1f41a157a42265acc809721..43ed86291bc55f9ca8b3e83f0b42ca05
      /// Parent-computed active set with hysteresis, called pre-gameplay, after
      /// inputs and after ensure at the same output tick (tick+1) idempotently.
      /// Transition-based (no same-tick skip): residency gates activation, so
+diff --git a/crates/mc-data/src/tags.rs b/crates/mc-data/src/tags.rs
+index 5f64c244e52643d8425b5e432cd0389fba80f175..e1da82c003b10842ea924b01b255b6d02ff9b5e8 100644
+--- a/crates/mc-data/src/tags.rs
++++ b/crates/mc-data/src/tags.rs
+@@ -60,6 +60,9 @@ pub const AIR: &str = "minecraft:air";
+ /// Entity types whose block hits may break blocks (`Projectile.mayBreak`).
+ pub const IMPACT_PROJECTILES: &str = "minecraft:impact_projectiles";
+ 
++/// Entity types that do not control the mob they ride.
++pub const NON_CONTROLLING_RIDER: &str = "minecraft:non_controlling_rider";
++
+ /// `(tags/<fs subpath>, "minecraft:<registry id>")` pairs the loader
+ /// knows about. We deliberately limit the set to registries the
+ /// vanilla client either knows natively (built-in `block`, `item`,

@@ -60,6 +60,9 @@ pub const AIR: &str = "minecraft:air";
 /// Entity types whose block hits may break blocks (`Projectile.mayBreak`).
 pub const IMPACT_PROJECTILES: &str = "minecraft:impact_projectiles";
 
+/// Entity types that do not control the mob they ride.
+pub const NON_CONTROLLING_RIDER: &str = "minecraft:non_controlling_rider";
+
 /// `(tags/<fs subpath>, "minecraft:<registry id>")` pairs the loader
 /// knows about. We deliberately limit the set to registries the
 /// vanilla client either knows natively (built-in `block`, `item`,

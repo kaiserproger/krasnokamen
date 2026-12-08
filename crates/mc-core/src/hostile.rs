@@ -107,13 +107,6 @@ pub(crate) fn retains_target(blueprint: &MobBlueprint) -> bool {
             ))
 }
 
-pub(crate) fn is_spider(blueprint: &MobBlueprint) -> bool {
-    matches!(
-        blueprint.name.as_str(),
-        "minecraft:spider" | "minecraft:cave_spider"
-    )
-}
-
 pub(crate) fn spider_leap_phase(id: EntityId, game_tick: u64) -> bool {
     // The clock is at the output frame; the existing activation phase uses
     // the input frame. Keep the stagger aligned until a tick is held.
@@ -140,7 +133,7 @@ pub(crate) fn spider_has_controlling_rider(
     };
     !registry.tags.contains_raw_id(
         mc_data::tags::ENTITY_TYPE_REGISTRY,
-        "minecraft:non_controlling_rider",
+        mc_data::tags::NON_CONTROLLING_RIDER,
         type_id as i32,
     )
 }

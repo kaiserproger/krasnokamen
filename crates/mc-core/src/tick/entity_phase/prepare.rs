@@ -551,7 +551,7 @@ fn read_row_with(
     let hop_tick = hops
         && !fields.no_ai()
         && mc_entity_motion::hop_due(body.id.0, view.tick, hop_delay_scale, aggressive);
-    let spider = blueprint.is_some_and(crate::hostile::is_spider);
+    let spider = blueprint.is_some_and(|blueprint| blueprint.capabilities.spider_attack);
     let think = battle
         || motion_thinks(view.tick, flags, period)
         || hop_tick
