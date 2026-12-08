@@ -40,20 +40,30 @@ fn contained_in(registry: &CoreRegistry, block: u32) -> Option<(Fluid, u8)> {
     })
 }
 
+fn water_plant(name: &str) -> bool {
+    matches!(name, "kelp" | "kelp_plant" | "seagrass" | "tall_seagrass")
+}
+
 /// Point immersion includes flowing fluid height and pose-dependent eye samples.
 pub(crate) fn water_at_point(state: &TickState, point: [f64; 3]) -> bool {
+    let at = |id| {
+        contained(state, id).or_else(|| {
+            state
+                .registry
+                .blocks
+                .by_id(mc_world::BlockStateId(id))
+                .filter(|entry| water_plant(entry.block.id.path()))
+                .map(|_| (Fluid::Water, 0))
+        })
+    };
     let [x, y, z] = point.map(|v| v.floor() as i32);
-    let Some((Fluid::Water, level)) = state
-        .world
-        .block_at(x, y, z)
-        .and_then(|id| contained(state, id))
-    else {
+    let Some((Fluid::Water, level)) = state.world.block_at(x, y, z).and_then(at) else {
         return false;
     };
     let above = state
         .world
         .block_at(x, y + 1, z)
-        .and_then(|id| contained(state, id))
+        .and_then(at)
         .is_some_and(|(fluid, _)| fluid == Fluid::Water);
     point[1] < f64::from(y) + surface_height(level, above)
 }
@@ -526,12 +536,7 @@ fn enter(state: &TickState, pos: BlockPos, fluid: Fluid, spreading: bool) -> Opt
             .registry
             .blocks
             .by_id(mc_world::BlockStateId(block))
-            .is_some_and(|entry| {
-                matches!(
-                    entry.block.id.path(),
-                    "kelp" | "kelp_plant" | "seagrass" | "tall_seagrass"
-                )
-            })
+            .is_some_and(|entry| water_plant(entry.block.id.path()))
     {
         return Some(Flow::Wash(block));
     }

@@ -15,6 +15,13 @@ use mc_domain::{EntityId, Hand};
 #[path = "entity_life_breeding.rs"]
 pub(crate) mod breeding;
 
+#[path = "entity_life_drowning.rs"]
+pub(crate) mod drowning;
+
+#[cfg(test)]
+#[path = "entity_life_conversion_regression.rs"]
+mod conversion_regression;
+
 pub const CHILD_TICKS: u32 = 24_000;
 pub const LOVE_TICKS: u32 = 600;
 pub const PARENT_COOLDOWN: u32 = 6_000;
@@ -43,6 +50,8 @@ pub struct EntityLifeState {
     pub turtle: Option<crate::turtle::TurtleState>,
     pub(crate) sniffer: Option<Box<crate::sniffer::Sniffer>>,
     pub frog_pregnant: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) drowning: Option<Box<drowning::Drowning>>,
     #[serde(skip)]
     pub frog_spawn_target: Option<[i32; 3]>,
     #[serde(skip)]
@@ -294,6 +303,9 @@ pub fn restore_appearance(body: &crate::entities::Body, row: &mut ColdRow) {
     ) else {
         return;
     };
+    if row.entity_life.drowning.is_some() {
+        drowning::sync_appearance(row);
+    }
     if mc_blueprint::ageable(contract.name) || contract.name == "minecraft:tadpole" {
         crate::golden_dandelion::sync(row);
     }
@@ -1101,6 +1113,9 @@ pub fn to_fields(life: &EntityLifeState, love: u32) -> Vec<(String, mc_nbt::Tag)
             Tag::Long(life.age_lock.cooldown_until.min(i64::MAX as u64) as i64),
         ),
     ];
+    if let Some(value) = &life.drowning {
+        fields.extend(drowning::fields(value));
+    }
     if let Some(turtle) = &life.turtle {
         fields.push(("home_pos".into(), Tag::IntArray(turtle.home.to_vec())));
         fields.push(("has_egg".into(), Tag::Byte(i8::from(turtle.has_egg))));

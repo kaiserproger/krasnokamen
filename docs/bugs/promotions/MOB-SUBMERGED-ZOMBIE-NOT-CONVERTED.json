@@ -1,0 +1,93 @@
+{
+  "id": "MOB-SUBMERGED-ZOMBIE-NOT-CONVERTED",
+  "verdict": "promoted",
+  "fix_commit": "patch:79d9450b6540b64b7dc2cb464fd749ffe05b3a67014922b3ccbf1914dd8aa285",
+  "fix_commit_full": "patch:79d9450b6540b64b7dc2cb464fd749ffe05b3a67014922b3ccbf1914dd8aa285",
+  "promoted_at": "2026-12-08T16:59:40+00:00",
+  "tree_head": "a32c0da9dd5e60b26275512f0ce836fd8a121fa3",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "22d639a195530439426b91d8f97758e1e1b8d366f73360c2bbbbb2e4a928786d",
+  "control_tree_head": "a32c0da9dd5e60b26275512f0ce836fd8a121fa3",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "79d9450b6540b64b7dc2cb464fd749ffe05b3a67014922b3ccbf1914dd8aa285",
+  "reversed_files": [
+    "crates/mc-core/src/tick/dimension.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:core::checkpoint_custody_tests::drowning::checkpoint_drowning_clock_reopens_then_converts_with_one_equipment_owner": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/core_checkpoint_drowning_tests.rs",
+        "line": 98,
+        "error": "panic",
+        "class": "assertion",
+        "column": 5
+      }
+    },
+    "cargo:mc-core:entity_life::conversion_regression::submerged_zombie_converts_once_with_equipment_through_native_ticks": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/entity_life_conversion_regression.rs",
+        "line": 47,
+        "error": "panic",
+        "class": "unknown",
+        "column": 5
+      }
+    },
+    "harness:fauna-float:drowned-conversion": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario drowned-conversion --client java exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83DrownedSeal/.analysis/validation/20261208T165122-ledger-promote-krgw_065/regressions-client-6.log",
+      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83DrownedSeal/.analysis/validation/20261208T165122-ledger-promote-krgw_065/client-artifacts/20261208T165619-drowned-conversion-v07tmrgi/result.json",
+      "assertion": {
+        "name": "submerged_zombie_replaced_with_equipment"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:core::checkpoint_custody_tests::drowning::checkpoint_drowning_clock_reopens_then_converts_with_one_equipment_owner": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:entity_life::conversion_regression::submerged_zombie_converts_once_with_equipment_through_native_ticks": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83DrownedSeal/.analysis/validation/20261208T161701-drowned-conversion-78kb_vb3/result.json",
+    "tree_head": "a32c0da9dd5e60b26275512f0ce836fd8a121fa3",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "92ad7db9ca1ccac4cbed2fb8e70b640e1c34b206c3c95be08702c94dd265775c",
+    "covers": [
+      "harness:fauna-float:drowned-conversion"
+    ],
+    "profile": "fauna-float"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11296,
+      "after": 11296,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83DrownedSeal/.analysis/validation/20261208T165122-ledger-promote-krgw_065"
+}

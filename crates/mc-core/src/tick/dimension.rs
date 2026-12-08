@@ -223,6 +223,7 @@ fn run_dimension_tick_inner<'a>(
     if sim {
         dying::tick(state, &mut changes);
         crate::entity_life::advance(state);
+        crate::entity_life::drowning::tick(state, &mut changes);
         entity_laps.lap("entity_life");
         entity_life_time = entity_start.elapsed();
         crate::brushing::run(state);

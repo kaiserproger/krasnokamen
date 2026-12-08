@@ -161,7 +161,7 @@ type ContactCells = ((i32, i32, i32), (i32, i32, i32), [[i32; 3]; 3]);
 /// the type contract's eye height scaled to the live body height (`0.9 *
 /// height`, the engine's old rule, when the contract carries none).
 #[inline]
-fn eye_height(kind: crate::entities::EntityKind, pose: u8, height: f64) -> f64 {
+pub(crate) fn eye_height(kind: crate::entities::EntityKind, pose: u8, height: f64) -> f64 {
     match kind {
         crate::entities::EntityKind::Player { .. } => crate::tick::player_eye_height(pose),
         crate::entities::EntityKind::Mob { type_id }

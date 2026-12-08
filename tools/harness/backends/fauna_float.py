@@ -300,16 +300,34 @@ def run(ctx: ProfileContext) -> dict:
     data = Path(os.environ.get("KRASNOKAMEN_VANILLA_DATA_ROOT", runtime.REPO_ROOT / "data")) / "vanilla"
     reports = data / "reports"
     names = json.loads((reports / "packets.json").read_bytes())["play"]["clientbound"]
-    packets = {names[f"minecraft:{name}"]["protocol_id"]: name for name in (
-        "system_chat", "add_entity", "move_entity_pos", "move_entity_pos_rot", "entity_position_sync")}
-    types = json.loads((reports / "registries.json").read_bytes())["minecraft:entity_type"]["entries"]
-    types = {species: types[f"minecraft:{species}"]["protocol_id"]
-             for species in ("chicken", "cow", "sheep", "zombie")}
-    report = {"id": SCENARIO, "assertions": {}, "cases": [], "horizon_commands": []}
+    drowning = ctx.scenario_id == "drowned-conversion"
+    kinds = ["system_chat", "add_entity", "move_entity_pos", "move_entity_pos_rot", "entity_position_sync"]
+    if drowning:
+        kinds.extend(("set_entity_data", "set_equipment", "remove_entities"))
+    packets = {names[f"minecraft:{name}"]["protocol_id"]: name for name in kinds}
+    registries = json.loads((reports / "registries.json").read_bytes())
+    types = registries["minecraft:entity_type"]["entries"]
+    species = ("zombie", "drowned") if drowning else ("chicken", "cow", "sheep", "zombie")
+    types = {name: types[f"minecraft:{name}"]["protocol_id"] for name in species}
+    report = {"id": "drowned-conversion" if drowning else SCENARIO,
+              "assertions": {}, "cases": [], "horizon_commands": []}
     ctx.failure_scenario = report
     (artifact / "plugins").mkdir()
     binary = _server_binary(ctx)
-    witnesses = {role: MotionWitness(packets, types) for role in ("java", "horizon")}
+    if drowning:
+        import hashlib
+
+        with binary.open("rb") as source:
+            ctx.client_evidence.update(server_binary_path=str(binary),
+                                       server_binary_sha256=hashlib.file_digest(source, "sha256").hexdigest())
+    if drowning:
+        from . import fauna_drowning
+
+        items = {entry["protocol_id"]: name for name, entry in
+                 registries["minecraft:item"]["entries"].items()}
+        witnesses = {role: fauna_drowning.Witness(packets, types, items) for role in ("java", "horizon")}
+    else:
+        witnesses = {role: MotionWitness(packets, types) for role in ("java", "horizon")}
     with ExitStack() as stack:
         server = stack.enter_context(ProtocolServer(
             binary=binary, run_dir=artifact / "server", port=reserve_matrix_port(), vanilla_data=data,
@@ -337,11 +355,15 @@ def run(ctx: ProfileContext) -> dict:
         ctl = _horizon(stack, artifact, proxies["horizon"].address, timeout, report["horizon_commands"], kit)
         server.command("gamemode creative HzWitness")
         server.command("effect give HzWitness minecraft:night_vision 600 0 true")
-        _arena(server, java, ctl, artifact, witnesses, report)
+        if drowning:
+            fauna_drowning.scene(server, java, ctl, artifact, witnesses, report)
+        else:
+            _arena(server, java, ctl, artifact, witnesses, report)
         ctl("quit")
         report["server_exit"] = server.stop()
     for role, proxy in proxies.items():
         if proxy.errors:
             raise RuntimeError(f"{role} observation failed: {proxy.errors}")
-    _score(report)
+    if not drowning:
+        _score(report)
     return {"scenario": report}

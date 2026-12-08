@@ -3,9 +3,12 @@ id = "MOB-SUBMERGED-ZOMBIE-NOT-CONVERTED"
 title = "A submerged ordinary zombie does not turn into a drowned"
 area = "gameplay"
 severity = "major"
-status = "open"
+status = "fixed"
 repro = "client"
-regression = []
+regression = ["cargo:mc-core:entity_life::conversion_regression::submerged_zombie_converts_once_with_equipment_through_native_ticks", "cargo:mc-core:core::checkpoint_custody_tests::drowning::checkpoint_drowning_clock_reopens_then_converts_with_one_equipment_owner", "harness:fauna-float:drowned-conversion"]
 failing_first = "reported"
+fix_commit = "patch:79d9450b6540b64b7dc2cb464fd749ffe05b3a67014922b3ccbf1914dd8aa285"
+proving_assertions = { "cargo:mc-core:entity_life::conversion_regression::submerged_zombie_converts_once_with_equipment_through_native_ticks" = "crates/mc-core/src/entity_life_conversion_regression.rs:47", "cargo:mc-core:core::checkpoint_custody_tests::drowning::checkpoint_drowning_clock_reopens_then_converts_with_one_equipment_owner" = "crates/mc-core/src/core_checkpoint_drowning_tests.rs:98", "harness:fauna-float:drowned-conversion" = "submerged_zombie_replaced_with_equipment" }
 source = "Owner TODO 10, December 6 live report via 11383: «тонущий зомби не превращается в утопленника». Vanilla 26.3 ConversionTracker starts after 600 submerged ticks and converts after a further 300; leaving the condition cancels the countdown. The retained ZombieDrownLive worktree is a candidate, not accepted behavior. DROWNED-IGNORE-VILLAGERS and natural underwater spawn are separate. Owner: Main."
-repro_check = "Watch a normal active zombie submerge in an isolated world with both vanilla and candidate; measure actual ticks, eye fluid state, the live client entity replacement, and retained equipment. Compare uninterrupted and out-of-water sequences, then save/reopen during the countdown and verify exactly one successor with the expected equipment. The requested screen captures remain a separate TODO."
+repro_check = "The drowned-conversion graphical scenario compares wet, drained and NoAI zombies over measured ticks; Java and Horizon must observe a new drowned identity and retained sword and boots. Stock 26.3 control: receipts/SpiderLeap/drowned-oracle.DuyAUVSS. Prior candidate, fix-only inverse and separately scoped restart/custody observations: receipts/D83DrownedWater/client.yENpsyCH, inverse-client.cCUIEfFI and reopen.L7z9p6BV. Those private runs predate the registered scenario and do not replace its exact-tree harness receipt."
+promotion = "docs/bugs/promotions/MOB-SUBMERGED-ZOMBIE-NOT-CONVERTED.json"

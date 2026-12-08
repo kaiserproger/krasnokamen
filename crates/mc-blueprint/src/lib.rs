@@ -260,6 +260,9 @@ pub struct Capabilities {
     pub food: Option<MobFood>,
     pub size_profile: SizeProfile,
     pub equine_body_armor: bool,
+    /// Vanilla target for a mob that converts after sustained eye immersion.
+    #[serde(skip)]
+    pub drowns_to: Option<u32>,
 }
 
 /// Shared eligibility for breeding, independent of client presentation.
@@ -1346,6 +1349,18 @@ pub fn finish_blueprints(
     let id = |name: &str| {
         entity_types.id_of(&mc_data::Identifier::parse(name).expect("canonical entity name"))
     };
+    let zombie = id("minecraft:zombie");
+    let husk = id("minecraft:husk");
+    let drowned = id("minecraft:drowned");
+    for (key, blueprint) in out.iter_mut() {
+        blueprint.capabilities.drowns_to = if Some(*key) == zombie {
+            drowned
+        } else if Some(*key) == husk {
+            zombie
+        } else {
+            None
+        };
+    }
     if let (Some(horse), Some(donkey), Some(mule)) = (
         id("minecraft:horse"),
         id("minecraft:donkey"),
@@ -1737,6 +1752,7 @@ fn vanilla_capabilities(blueprint: &mut MobBlueprint) {
             "minecraft:camel" => Some(MobFood::Camel),
             _ => None,
         },
+        drowns_to: None,
     };
     blueprint.params.armor = match name {
         "minecraft:zombie"

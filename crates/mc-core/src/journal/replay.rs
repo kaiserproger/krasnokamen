@@ -335,6 +335,11 @@ impl EntityStateImage {
     /// projection and retain an absolute image; random intervals are not replayed.
     pub(crate) fn advance_clocks(&mut self, type_id: u32, baby: bool, elapsed: u64) {
         let elapsed = elapsed.min(u64::from(u32::MAX)) as u32;
+        if !self.controls.no_ai
+            && let Some(drowning) = &mut self.entity_life.drowning
+        {
+            drowning.advance(u64::from(elapsed));
+        }
         self.breed_cooldown = self.breed_cooldown.saturating_sub(elapsed);
         self.love = self.love.saturating_sub(elapsed);
         if self.entity_life.child_ticks > 0 && !self.entity_life.age_lock.locked {
@@ -372,6 +377,7 @@ impl EntityStateImage {
                 .is_some_and(|contract| contract.name == name)
         };
         self.breed_cooldown > 0
+            || (life.drowning.as_ref().is_some_and(|clock| clock.immersed) && !self.controls.no_ai)
             || self.love > 0
             || (life.child_ticks > 0 && !life.age_lock.locked)
             || (!life.age_lock.locked && named("minecraft:tadpole"))
@@ -446,6 +452,13 @@ impl EntityStateImage {
             allay: crate::allay::from_record(&registry.items, record)?.map(Box::new),
             ..Default::default()
         };
+        if registry
+            .entity_type_id(&record.id)
+            .and_then(|id| registry.blueprint(id))
+            .is_some_and(|blueprint| blueprint.capabilities.drowns_to.is_some())
+        {
+            image.entity_life.drowning = crate::entity_life::drowning::from_record(record)?;
+        }
         crate::mounts::persistence::from_fields(&mut image.entity_life, &record.extra_fields)?;
         // Live image loading and replay share this capacity bound. Replay
         // separately checks rider identity uniqueness and passenger eligibility.

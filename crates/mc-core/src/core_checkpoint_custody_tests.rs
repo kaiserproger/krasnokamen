@@ -395,6 +395,9 @@ impl World {
     }
 }
 
+#[path = "core_checkpoint_drowning_tests.rs"]
+mod drowning;
+
 #[test]
 fn native_faction_nbt_is_omitted_for_ordinary_mobs_and_written_once_for_battle() {
     let directory = tempfile::tempdir().unwrap();

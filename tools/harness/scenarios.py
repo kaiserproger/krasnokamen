@@ -119,6 +119,16 @@ SCENARIOS: dict[str, Scenario] = {
         proves="Java and Horizon receive the same fixture animals; chicken, cow and sheep bob in deep water, and cows lift at a dry-centre diagonal bank",
         limits="Diagonals are four-tick server measurements with client spawn witnesses; no drowned conversion, routing, or waterlogged-shape claim",
     ),
+    "drowned-conversion": _entry(
+        id="drowned-conversion", summary="A submerged zombie becomes a drowned with its equipment",
+        owner="core:gameplay", evidence="graphical", profile="fauna-float", scenario_id="drowned-conversion",
+        requires=("xvfb",), sources=("tools/harness/backends/fauna_float.py",
+                                    "tools/harness/backends/fauna_drowning.py"),
+        seed="81", fixture="Private water cells with wet, drained and NoAI zombies, witnessed by Java and Horizon",
+        proves="Timed conversion replaces the wet zombie and transfers equipment; drained and NoAI controls remain zombies",
+        limits="Isolated fixture, not natural spawning; restart custody is a separate checkpoint and client run",
+    ),
+
 
     "creeper-footsteps": _entry(
         id="creeper-footsteps", summary="Creeper plays the supporting block's footsteps",
