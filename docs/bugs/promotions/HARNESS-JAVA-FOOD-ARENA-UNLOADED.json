@@ -1,0 +1,60 @@
+{
+  "id": "HARNESS-JAVA-FOOD-ARENA-UNLOADED",
+  "verdict": "promoted",
+  "fix_commit": "patch:edb94eb9b3c2059330c684723bc7594578485f1dea50d9364aae15bac7636fad",
+  "fix_commit_full": "patch:edb94eb9b3c2059330c684723bc7594578485f1dea50d9364aae15bac7636fad",
+  "promoted_at": "2026-12-08T16:22:09+00:00",
+  "tree_head": "d6a226abca90fe633711f758910cab221732e7cc",
+  "tree_dirty": true,
+  "tree_sha256": "407fe5f958e6944d701cd6ba46b2c85d688e8bdf9ce0153dd6b649d93a928ef7",
+  "control_tree": "head",
+  "control_tree_sha256": "da64b829b435a415b662ea6dedc1c68aff169aef0074a26278ee3897ac8a713c",
+  "control_tree_head": "d6a226abca90fe633711f758910cab221732e7cc",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "edb94eb9b3c2059330c684723bc7594578485f1dea50d9364aae15bac7636fad",
+  "reversed_files": [
+    "tools/harness/backends/java_food_held_use.py"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "harness:entities:java-food-held-use": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario java-food-held-use --client java exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83ClientHarnessFoodArena/.analysis/validation/20261208T161751-ledger-promote-4j64t3u5/regressions-client-4.log",
+      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83ClientHarnessFoodArena/.analysis/validation/20261208T161751-ledger-promote-4j64t3u5/client-artifacts/20261208T162140-java-food-held-use-27upazf8/result.json",
+      "assertion": {
+        "name": "arena_fills_reached_loaded_chunk"
+      }
+    }
+  },
+  "restored": {},
+  "client_receipt": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83ClientHarnessFoodArena/.analysis/validation/20261208T161501-java-food-held-use-jo5ovj4q/result.json",
+    "tree_head": "d6a226abca90fe633711f758910cab221732e7cc",
+    "tree_dirty": true,
+    "tree_sha256": "407fe5f958e6944d701cd6ba46b2c85d688e8bdf9ce0153dd6b649d93a928ef7",
+    "server_binary_sha256": "aebe7d4401b72fe142416b8ccb38e8f2c6882a6b4457c71ea4c72e889cec2937",
+    "covers": [
+      "harness:entities:java-food-held-use"
+    ],
+    "profile": "entities"
+  },
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19932,
+      "after": 19932,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83ClientHarnessFoodArena/.analysis/validation/20261208T161751-ledger-promote-4j64t3u5"
+}

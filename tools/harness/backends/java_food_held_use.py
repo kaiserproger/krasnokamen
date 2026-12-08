@@ -77,26 +77,50 @@ def run(client: Any, artifact: Path, timeout: float, port: int, data: Path) -> d
         with ProbeSteps(client, artifact / SCENARIO, timeout, SCENARIO) as steps:
             for command in ("difficulty normal", "gamerule minecraft:spawn_mobs false",
                             "gamerule minecraft:natural_health_regeneration false",
-                            "gamemode spectator @s", "teleport @s 8.5 144 8.5 -90 0"):
+                            "gamemode spectator @s"):
                 steps.fixture(command)
+            fill_start, fill_end = "food-arena-fill-start", "food-arena-fill-end"
+            steps.fixture(f"say {fill_start}")
+            steps.fixture("teleport @s 8.5 144 8.5 -90 0")
             steps.call("minecraft_wait_for_loaded_block", {
                 "x": 8, "y": 143, "z": 8, "timeout_seconds": steps.remaining(),
             })
             for command in ("fill 2 143 2 15 143 15 minecraft:stone",
                             "fill 2 144 2 15 150 15 minecraft:air"):
                 steps.fixture(command)
+            steps.fixture(f"say {fill_end}")
+            replies: list[str] = []
+            steps.report["arena_fill_replies"] = replies
+
+            def fills_answered(state: dict[str, Any]) -> bool:
+                chat = state["recent_chat"]
+                end = next((i for i, line in enumerate(chat) if fill_end in line), None)
+                if end is None:
+                    return False
+                start = next((i for i in range(end + 1, len(chat)) if fill_start in chat[i]), None)
+                if start is None:
+                    return False
+                replies[:] = chat[end + 1:start]
+                return True
+
+            steps.wait(fills_answered, "arena_fill_replies_observed", record=False)
             wanted = {(8, y, z): "minecraft:stone" if y == 143 else "minecraft:air"
                       for z in (8, 10) for y in (143, 144, 145)}
             geometry: list[dict[str, Any]] = []
             steps.report["arena_geometry"] = geometry
 
-            def arena_ready(_state: dict[str, Any]) -> bool:
+            def arena_ready() -> bool:
                 geometry[:] = [{"position": pos, "expected": block,
                     "block": steps.call("minecraft_read_block", dict(zip(("x", "y", "z"), pos)))["block_id"]}
                     for pos, block in wanted.items()]
                 return all(cell["block"] == cell["expected"] for cell in geometry)
 
-            steps.wait(arena_ready, "arena_support_and_clearance")
+            # A reply can prove the fill was refused; an MCP timeout cannot.
+            unloaded = any("Position is not loaded" in line for line in replies)
+            if unloaded:
+                arena_ready()
+            steps.check("arena_fills_reached_loaded_chunk", not unloaded)
+            steps.wait(lambda _state: arena_ready(), "arena_support_and_clearance")
             steps.fixture("gamemode survival @s")
             steps.call("minecraft_set_hotbar_slot", {"slot": 0})
             actor = steps.wait(lambda state: state["player"]["game_mode"] == "survival"

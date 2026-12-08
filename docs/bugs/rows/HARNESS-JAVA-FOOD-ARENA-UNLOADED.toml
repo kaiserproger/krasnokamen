@@ -3,8 +3,12 @@ id = "HARNESS-JAVA-FOOD-ARENA-UNLOADED"
 title = "Java held-food gate builds an unloaded arena and loses its actor before remaining cases"
 area = "harness"
 severity = "major"
-status = "open"
+status = "fixed"
 source = "Canonical java-food-held-use run 20261207T203215-java-food-held-use-lxl836xs on clean 7f25902ebaa59923a2153b71156436757614fef6 received two Position is not loaded replies for its arena fills. Its actor fell from Y144 into water; the second food case then failed with input interrupted because the player died. The first case consumed two apples but did not prove the full gate. Original failed receipt and MCP transcript retained in D83GameplayLanding/clients-v4.66Om5vWO."
 repro = "client"
-regression = []
+regression = ["harness:entities:java-food-held-use"]
+proving_assertions = { "harness:entities:java-food-held-use" = "arena_fills_reached_loaded_chunk" }
+fix_commit = "patch:edb94eb9b3c2059330c684723bc7594578485f1dea50d9364aae15bac7636fad"
 failing_first = "reported"
+repro_check = "Keep seed 81, arena coordinates, spectator arrival and real Java observations. On the exact inverse, send both original fills before arena admission; witness their fenced server refusal replies and actual support/body cells after arrival. Red must be the declared unloaded-fill assertion, not an MCP timeout or the later actor death. Restore admission before fills, six exact support/body cells, a dry grounded healthy actor, and all four original food cases with unchanged inputs and counts."
+promotion = "docs/bugs/promotions/HARNESS-JAVA-FOOD-ARENA-UNLOADED.json"
