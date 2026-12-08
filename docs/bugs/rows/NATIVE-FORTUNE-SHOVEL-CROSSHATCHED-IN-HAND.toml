@@ -1,0 +1,11 @@
+[[bug]]
+id = "NATIVE-FORTUNE-SHOVEL-CROSSHATCHED-IN-HAND"
+title = "Fortune diamond shovel fills the first-person right edge with a blue-purple grid"
+area = "client"
+severity = "minor"
+status = "open"
+repro = "client"
+regression = []
+failing_first = "reported"
+source = "Windowed native-v2-survival-gravel run 20261208T145402-native-v2-survival-gravel-3h_2elh2 on clean Core 321577cfb336 and Native 17c570547fe4 shows a large saturated crosshatched surface over the first-person Fortune diamond shovel. The selected hotbar icon still looks like a shovel and the gravel assertions passed; they did not check its rendering. Retained frame and source receipt: receipts/D83HeldToolSurface/ (PNG SHA-256 42c4688973d176d1178a9556e7643933ca130536ae3e6bf1cf4fdf82f3117924). The source of the pattern is unproven. Owner: client rendering lane."
+repro_check = "Use the retained native gravel scene settings and camera. Compare the same first-person pose and viewport with plain and Fortune diamond shovels on Native and stock Java 26.3. Separate held model extent, material, animated glint, and hotbar evidence; require the original crosshatch to differ from stock before choosing the failing render path. The gravel-drop verdict is not a rendering verdict."
