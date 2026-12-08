@@ -1955,6 +1955,40 @@ class TestOnlyEvidenceTests(unittest.TestCase):
             self.assertIn('1 passed', run.stdout)
             self.assertEqual(ledger._uncovered_test_files(root, [path], [ref]), [])
 
+    def test_macro_payload_declaration_does_not_claim_an_unrelated_test_file(self):
+        for opening, closing in [('(', ')'), ('[', ']')]:
+            with self.subTest(delimiter=opening), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                src = root / 'crates/oracle_fixture/src'
+                src.mkdir(parents=True)
+                payload = ('macro_rules! discard { ($($t:tt)*) => {} }\n'
+                           f'discard!{opening}\nmod guard_tests;\n{closing};\n')
+                lib = src / 'lib.rs'
+                lib.write_text(payload + 'mod guard_tests {\n'
+                               '    #[test] fn proof() { println!("ACTUAL_INLINE"); }\n}\n')
+                test_file = src / 'guard_tests.rs'
+                test_file.write_text('#[test] fn proof() { panic!("WRONG_FILE"); }\n')
+                binary = root / 'oracle'
+                subprocess.run(['rustc', '--test', str(lib), '-o', str(binary)],
+                               check=True, capture_output=True, text=True)
+                run = subprocess.run([str(binary), '--exact', 'guard_tests::proof', '--nocapture'],
+                                     check=True, capture_output=True, text=True)
+                self.assertIn('ACTUAL_INLINE', run.stdout)
+                self.assertIn('1 passed', run.stdout)
+                path = test_file.relative_to(root).as_posix()
+                ref = 'cargo:oracle_fixture:guard_tests::proof'
+                self.assertEqual(ledger._uncovered_test_files(root, [path], [ref]), [path])
+
+                lib.write_text(payload + 'mod guard_tests;\n')
+                test_file.write_text('#[test] fn proof() { println!("ACTUAL_EXTERNAL"); }\n')
+                subprocess.run(['rustc', '--test', str(lib), '-o', str(binary)],
+                               check=True, capture_output=True, text=True)
+                run = subprocess.run([str(binary), '--exact', 'guard_tests::proof', '--nocapture'],
+                                     check=True, capture_output=True, text=True)
+                self.assertIn('ACTUAL_EXTERNAL', run.stdout)
+                self.assertIn('1 passed', run.stdout)
+                self.assertEqual(ledger._uncovered_test_files(root, [path], [ref]), [])
+
 
 
 class ClientRefTests(unittest.TestCase):

@@ -1337,7 +1337,8 @@ def _declared_module_file(source: Path, name: str):
     cursor = 0
     for match in _MOD_DECL.finditer(code):
         preceding = code[cursor:match.start('decl')]
-        depth += preceding.count('{') - preceding.count('}')
+        depth += sum(preceding.count(left) - preceding.count(right)
+                     for left, right in (('{', '}'), ('(', ')'), ('[', ']')))
         cursor = match.start('decl')
         if depth == 0 and match['name'] == name:
             declarations.append(match)

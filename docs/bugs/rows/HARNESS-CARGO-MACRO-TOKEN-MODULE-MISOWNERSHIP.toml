@@ -1,0 +1,13 @@
+[[bug]]
+id = "HARNESS-CARGO-MACRO-TOKEN-MODULE-MISOWNERSHIP"
+title = "Cargo proof credits a discarded macro token as a module declaration"
+area = "harness"
+severity = "major"
+status = "fixed"
+repro = "script"
+source = "At 84d724604f, the Cargo ref ownership resolver counts braces but scans a mod declaration inside a top-level no-op macro invocation delimited by parentheses or brackets as though it belonged to the crate root. The registered rustc regression compiles and executes the actual root inline guard_tests::proof, yet the resolver credits the unrelated root guard_tests.rs. Both delimiters reproduce the false credit in receipts/D83LedgerProof/macro-before.log. This is separate from the nested lexical module case because these macro token groups occur at brace depth zero."
+regression = ["python:tools.harness.test_regressions:TestOnlyEvidenceTests.test_macro_payload_declaration_does_not_claim_an_unrelated_test_file"]
+repro_check = "Run the registered regression: rustc executes the root inline proof while the unrelated root file remains uncovered, then executes a root external proof and the resolver credits that file, for both macro delimiters."
+failing_first = "reported"
+fix_commit = "93759138f15fe5bfdf49f256225a4c2eb3296def"
+promotion = "docs/bugs/promotions/HARNESS-CARGO-MACRO-TOKEN-MODULE-MISOWNERSHIP.json"

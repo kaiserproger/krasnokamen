@@ -1,0 +1,58 @@
+{
+  "id": "HARNESS-CARGO-MACRO-TOKEN-MODULE-MISOWNERSHIP",
+  "verdict": "promoted",
+  "fix_commit": "93759138f15fe5bfdf49f256225a4c2eb3296def",
+  "fix_commit_full": "93759138f15fe5bfdf49f256225a4c2eb3296def",
+  "promoted_at": "2026-12-08T15:05:55+00:00",
+  "tree_head": "93759138f15fe5bfdf49f256225a4c2eb3296def",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "bd8f44dd822e19dde469c0269322fd0044a30cc06c95362783de9a9865dca3ea",
+  "control_tree_head": "93759138f15fe5bfdf49f256225a4c2eb3296def",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": null,
+  "reversed_files": [
+    "tools/harness/ledger.py"
+  ],
+  "kept_test_files": [
+    "tools/harness/test_regressions.py"
+  ],
+  "negative_control": {
+    "python:tools.harness.test_regressions:TestOnlyEvidenceTests.test_macro_payload_declaration_does_not_claim_an_unrelated_test_file": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_regressions.py",
+        "line": 1980,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.harness.test_regressions:TestOnlyEvidenceTests.test_macro_payload_declaration_does_not_claim_an_unrelated_test_file": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19930,
+      "after": 19930,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83LedgerProof/.analysis/validation/20261208T150127-ledger-promote-yvi3lsyr"
+}
