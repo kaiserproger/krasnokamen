@@ -17,6 +17,21 @@ actor grounded and dry in survival before exercising food input. Check: the
 receipt records the actual block states and starting player state; all four
 food cases still run, with no sleep, retry or healing.
 
+**A key-duration wait counted ticks before the key was pressed.** Reading the
+client clock outside the queued native press made a requested 45-tick hold last
+46 or 47 completed local ticks. Count from the completed tick where the key
+actually goes down, release at the requested completed-tick delta, and complete
+the action only after releasing every mapping. Check both press and release
+against the client's own tick counter on our server and stock. Equal local
+spans do not establish equal server-tick phase.
+
+**On-write formatting corrupted unrelated Java during a scoped edit.** Preserve
+the bad output and recover from the immutable preimage plus the intended edit,
+not another formatter pass. Apply content-addressed edits while the file has a
+temporary non-Java extension, then rename it back; do not change global editor
+settings. Check: compile the restored source and run its direct callers, with
+the untouched public-base behavior retained.
+
 **A lane's "N tests passed" did not include the Rust lib tests, and the squash-land broke the build.**
 The native-health lane reported "31 unit tests passed" and asked Main to squash-land its tree; those were the Python harness tests, while the Rust lib tests did not compile — a new `tick_health` field on `TickChannels` was never added to the crash-test initializer (E0063), and it is `#[cfg(unix)]`-only so the bare initializer would also break Windows. Main's `cargo test -p mc-core --lib` caught it after the squash. A reported test count is not a compile proof for the whole tree: before landing a core change, build the Rust lib tests on the landing tree, and when a struct gains a field check every initializer plus its `cfg` gates (a Linux build cannot catch a Windows-only break).
 

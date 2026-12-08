@@ -3,7 +3,7 @@ id = "PLAYER-HORIZON-SWIMS-IN-STANDING-POSE"
 title = "Horizon player remains upright while moving at swimming speed"
 area = "gameplay"
 severity = "major"
-status = "open"
+status = "fixed"
 repro = "client"
 regression = [
     "cargo:mc-core:tick_tests::movement_tests::sprint_swim_publishes_pose_and_hull_until_water_exit",
@@ -14,3 +14,4 @@ source = "Owner reported upright movement at sprint-swim speed with Horizon 26.3
 repro_check = "Use matched submerged sprint inputs through the same water lane on deployed and stock 26.3. Compare position and velocity separately from authoritative pose flags, explicit pose metadata and render state. Test both Horizon self-view (including third person) and stock observation, reversing roles where needed. Include ordinary wading and a clean exit from the water as controls."
 proving_assertions = { "harness:entities:java-sprint-swim" = "submerged_sprint_publishes_swimming_posture" }
 fix_commit = "patch:2d6b76de9c5c9435ed698b7506744293b07b9f38938257d5f6d365216c3483e4"
+promotion = "docs/bugs/promotions/PLAYER-HORIZON-SWIMS-IN-STANDING-POSE.json"

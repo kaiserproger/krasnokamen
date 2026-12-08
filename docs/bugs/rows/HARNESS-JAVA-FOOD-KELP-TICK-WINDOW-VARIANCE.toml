@@ -1,0 +1,15 @@
+[[bug]]
+id = "HARNESS-JAVA-FOOD-KELP-TICK-WINDOW-VARIANCE"
+title = "The 45-client-tick food gate consumes three kelp where its unchanged oracle expects two"
+area = "harness"
+severity = "major"
+status = "open"
+repro = "client"
+source = "On clean a5e68d3f47c337d7691970298846634702425244 with its own built server pin 26ffc3d6, the original four-case Java food scenario passed once. The second fresh-world repetition failed kelp-hold_server_consumed: authoritative and local counts changed 8 to 5 and hunger 0 to 3 after the same requested 45-client-tick use and 6-tick release window. Six arena geometry cells and the grounded, dry, healthy starting actor passed in both runs; this is not the earlier unloaded-arena failure. First failure retained at D83GameplayFoodFixture/candidate-runs.GbRPQ770/java-food-held-use-2/validation/20261207T210941-java-food-held-use-wcb155n1/result.json and its transcript and PNGs. Product versus input-clock/oracle cause is not established. The exact two-item expectation remains unchanged; the third repetition was not run to seek a pass."
+regression = []
+failing_first = "reported"
+repro_check = [
+  "The original failed repetition and exact two-item oracle are retained. Native-boundary diagnostics found requested 45-tick holds lasting 46 or 47 completed local ticks on the old input implementation; that does not establish the sole cause of the kelp count or equal server-tick phase.",
+  "Loader input fix 6e96ff4b91892732673475b55a39efb4454f29c1 is based on published 6fe5cf88e8fa8cb2908f5f2a206ef888a8fc67b6, not the divergent private 8588512 base. The new candidate and stock traces each show exact completed-tick spans 82,45,45,45,82 with the native use mapping released before completion. Evidence: receipts/D83KeyClockLanding/PUBLICATION-LIVE-PASS.json and live-boundary.umkYW5M7/{candidate,stock}-key-spans.json.",
+  "Three fresh seed-81 runs of the unchanged four-case food scenario passed on core a5e68d3f47c337d7691970298846634702425244 with production agent cf376e13fa9d33b57f33aa8a20cb2c0009934554448d6d25c87440724d182395: counts 2,2,2,0, six real arena cells and a healthy grounded dry actor. This row stays open: the input-clock contract still needs its own registered regression and canonical fix-only control; the older private-base diagnostic control is not a published-base promotion.",
+]

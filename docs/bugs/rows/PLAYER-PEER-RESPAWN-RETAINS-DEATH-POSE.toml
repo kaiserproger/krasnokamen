@@ -3,7 +3,7 @@ id = "PLAYER-PEER-RESPAWN-RETAINS-DEATH-POSE"
 title = "A living respawned player remains a red horizontal corpse for a Java observer"
 area = "gameplay"
 severity = "major"
-status = "open"
+status = "fixed"
 repro = "client"
 failing_first = "reported"
 regression = [
@@ -25,3 +25,4 @@ repro_check = [
   "Baseline receipts: receipts/D83ReadyProofIntegration/bow-respawn.NdGPous8/BOW-RESPAWN-PAIR.sha256 (774e330f1078d953f6332b95776dade85ad653f62452df88141100e4c38d7048); prior matched stock and live dc9b receipts: receipts/D83ReadyProofIntegration/bow-respawn.P5mG7OIY/BOW-RESPAWN-PAIR.sha256 (89dec80904cd813d3bf3f45255d1b21face184ef1480a5e4f381ac1e3a4e1f69).",
   "The fix-only control preserves the new transient field and projection API but reverses the actual core incarnation increment to its real pre-image. The two edge tests supply a changed incarnation directly, so they are retained restore coverage, not proving refs for that core-only control. Inventory delivery and retained bow-use state have their own rows and are not accepted by this row.",
 ]
+promotion = "docs/bugs/promotions/PLAYER-PEER-RESPAWN-RETAINS-DEATH-POSE.json"

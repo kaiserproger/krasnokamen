@@ -1,0 +1,122 @@
+{
+  "id": "PLAYER-RESPAWN-KEEP-INVENTORY-NOT-RESENT",
+  "verdict": "promoted",
+  "fix_commit": "patch:90a966bf4ea21911f6eae00748bd789f2241d0261e5d24f09e2fc8e60b6b9c85",
+  "fix_commit_full": "patch:90a966bf4ea21911f6eae00748bd789f2241d0261e5d24f09e2fc8e60b6b9c85",
+  "promoted_at": "2026-12-07T21:49:17+00:00",
+  "tree_head": "a5e68d3f47c337d7691970298846634702425244",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "d430605001d15fdbe64dae6ad84bb138dd7fb55db03d060a50934ca88f46fe61",
+  "control_tree_head": "a5e68d3f47c337d7691970298846634702425244",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "90a966bf4ea21911f6eae00748bd789f2241d0261e5d24f09e2fc8e60b6b9c85",
+  "reversed_files": [
+    "crates/mc-core/src/player.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:player::tests::death_drops_every_stack_exactly_once": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/player_tests.rs",
+        "line": 341,
+        "error": "panic",
+        "class": "assertion",
+        "column": 5
+      }
+    },
+    "cargo:mc-core:player::tests::keep_inventory_preserves_carried_stacks_and_experience_through_respawn": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/player_tests.rs",
+        "line": 368,
+        "error": "panic",
+        "class": "assertion",
+        "column": 5
+      }
+    },
+    "harness:inventory:java-respawn-keep-inventory": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario java-respawn-keep-inventory --client java exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83GameplayFoodFixture/.analysis/validation/20261207T214446-ledger-promote-28o_ss53/regressions-client-6.log",
+      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83GameplayFoodFixture/.analysis/validation/20261207T214446-ledger-promote-28o_ss53/client-artifacts/20261207T214842-java-respawn-keep-inventory-hsnbq002/result.json",
+      "assertion": {
+        "name": "client_kept_seven_diamonds"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:player::tests::death_drops_every_stack_exactly_once": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:player::tests::keep_inventory_preserves_carried_stacks_and_experience_through_respawn": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "receipts": [
+      {
+        "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83GameplayFoodFixture/candidate-runs.GbRPQ770/java-respawn-keep-inventory-1/validation/20261207T210807-java-respawn-keep-inventory-gjy5n9uz/result.json",
+        "tree_head": "a5e68d3f47c337d7691970298846634702425244",
+        "tree_dirty": false,
+        "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "server_binary_sha256": "26ffc3d6975fe8959187f0cfc2ae5bdde0354d58bf73e3728a9794c27f9d42ae",
+        "covers": [
+          "harness:inventory:java-respawn-keep-inventory"
+        ],
+        "profile": "inventory"
+      },
+      {
+        "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83GameplayFoodFixture/unaffected-runs.hUHGEYgb/java-respawn-keep-inventory-2/validation/20261207T211610-java-respawn-keep-inventory-93gb9_fn/result.json",
+        "tree_head": "a5e68d3f47c337d7691970298846634702425244",
+        "tree_dirty": false,
+        "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "server_binary_sha256": "26ffc3d6975fe8959187f0cfc2ae5bdde0354d58bf73e3728a9794c27f9d42ae",
+        "covers": [
+          "harness:inventory:java-respawn-keep-inventory"
+        ],
+        "profile": "inventory"
+      },
+      {
+        "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83GameplayFoodFixture/unaffected-runs.hUHGEYgb/java-respawn-keep-inventory-3/validation/20261207T211734-java-respawn-keep-inventory-r981t2s2/result.json",
+        "tree_head": "a5e68d3f47c337d7691970298846634702425244",
+        "tree_dirty": false,
+        "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "server_binary_sha256": "26ffc3d6975fe8959187f0cfc2ae5bdde0354d58bf73e3728a9794c27f9d42ae",
+        "covers": [
+          "harness:inventory:java-respawn-keep-inventory"
+        ],
+        "profile": "inventory"
+      }
+    ],
+    "covers": [
+      "harness:inventory:java-respawn-keep-inventory"
+    ]
+  },
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11242,
+      "after": 11242,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83GameplayFoodFixture/.analysis/validation/20261207T214446-ledger-promote-28o_ss53"
+}

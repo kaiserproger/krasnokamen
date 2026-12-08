@@ -1,0 +1,131 @@
+{
+  "id": "PLAYER-PEER-RESPAWN-RETAINS-DEATH-POSE",
+  "verdict": "promoted",
+  "fix_commit": "patch:800b0377ddff6fede46f2047a594e04af676da37f5ec134148c67349d5bd4dec",
+  "fix_commit_full": "patch:800b0377ddff6fede46f2047a594e04af676da37f5ec134148c67349d5bd4dec",
+  "promoted_at": "2026-12-07T21:58:07+00:00",
+  "tree_head": "a5e68d3f47c337d7691970298846634702425244",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "e193289da800cfd1751f4ccbee12aa77778d9741865c2a19a926828adab7b664",
+  "control_tree_head": "a5e68d3f47c337d7691970298846634702425244",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "800b0377ddff6fede46f2047a594e04af676da37f5ec134148c67349d5bd4dec",
+  "reversed_files": [
+    "crates/mc-core/src/tick/players.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:dimensions::tests::anchor_respawn_waits_for_loaded_area_and_consumes_one_charge": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/dimensions_tests.rs",
+        "line": 1858,
+        "error": "panic",
+        "class": "assertion",
+        "column": 5
+      }
+    },
+    "cargo:mc-edge:plan::plan_tests::entity_interest_tests::player_respawn_replaces_the_tracked_entity_even_if_the_death_publish_was_skipped": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-edge:plan::plan_tests::entity_interest_tests::full_rescan_retries_player_replacement_without_updating_the_old_incarnation": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-edge:plan::plan_tests::camera_tests::camera_waits_for_the_respawned_player_replacement_before_rebinding": {
+      "state": "green",
+      "detail": ""
+    },
+    "harness:inventory:java-peer-respawn": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario java-peer-respawn --client java exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83GameplayFoodFixture/.analysis/validation/20261207T215353-ledger-promote-vowmw032/regressions-client-6.log",
+      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83GameplayFoodFixture/.analysis/validation/20261207T215353-ledger-promote-vowmw032/client-artifacts/20261207T215722-java-peer-respawn-9juokeoy/result.json",
+      "assertion": {
+        "name": "peer_replaced_dead_entity_after_respawn"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:dimensions::tests::anchor_respawn_waits_for_loaded_area_and_consumes_one_charge": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-edge:plan::plan_tests::entity_interest_tests::player_respawn_replaces_the_tracked_entity_even_if_the_death_publish_was_skipped": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-edge:plan::plan_tests::entity_interest_tests::full_rescan_retries_player_replacement_without_updating_the_old_incarnation": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-edge:plan::plan_tests::camera_tests::camera_waits_for_the_respawned_player_replacement_before_rebinding": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "receipts": [
+      {
+        "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83GameplayFoodFixture/candidate-runs.GbRPQ770/java-peer-respawn-1/validation/20261207T210825-java-peer-respawn-6y6iev2p/result.json",
+        "tree_head": "a5e68d3f47c337d7691970298846634702425244",
+        "tree_dirty": false,
+        "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "server_binary_sha256": "26ffc3d6975fe8959187f0cfc2ae5bdde0354d58bf73e3728a9794c27f9d42ae",
+        "covers": [
+          "harness:inventory:java-peer-respawn"
+        ],
+        "profile": "inventory"
+      },
+      {
+        "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83GameplayFoodFixture/unaffected-runs.hUHGEYgb/java-peer-respawn-2/validation/20261207T211625-java-peer-respawn-yym9ubhq/result.json",
+        "tree_head": "a5e68d3f47c337d7691970298846634702425244",
+        "tree_dirty": false,
+        "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "server_binary_sha256": "26ffc3d6975fe8959187f0cfc2ae5bdde0354d58bf73e3728a9794c27f9d42ae",
+        "covers": [
+          "harness:inventory:java-peer-respawn"
+        ],
+        "profile": "inventory"
+      },
+      {
+        "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83GameplayFoodFixture/unaffected-runs.hUHGEYgb/java-peer-respawn-3/validation/20261207T211748-java-peer-respawn-kun5a74a/result.json",
+        "tree_head": "a5e68d3f47c337d7691970298846634702425244",
+        "tree_dirty": false,
+        "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "server_binary_sha256": "26ffc3d6975fe8959187f0cfc2ae5bdde0354d58bf73e3728a9794c27f9d42ae",
+        "covers": [
+          "harness:inventory:java-peer-respawn"
+        ],
+        "profile": "inventory"
+      }
+    ],
+    "covers": [
+      "harness:inventory:java-peer-respawn"
+    ]
+  },
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11242,
+      "after": 11242,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83GameplayFoodFixture/.analysis/validation/20261207T215353-ledger-promote-vowmw032"
+}

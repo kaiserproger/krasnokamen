@@ -3,10 +3,11 @@ id = "PLAYER-FOOD-HELD-USE-STOPS-AFTER-ONE"
 title = "Holding use on a food stack stops after one item instead of continuing to eat"
 area = "gameplay"
 severity = "major"
-status = "open"
+status = "fixed"
 source = "Owner reported that eating sometimes stops or fails to continue through the held stack. A vanilla Java 26.3 actor holding use with sufficient hunger consumed two apples or two dried kelp; the deployed server and clean pre-fix server consumed one under the same input. Release and repress consumed two on both."
 repro = "client"
 regression = ["harness:entities:java-food-held-use"]
 failing_first = "reported"
 fix_commit = "patch:dd5ffefecb11722c3cbd007de34637c08ae5d88119153c3841685b97c2900e87"
 proving_assertions = { "harness:entities:java-food-held-use" = "apple-hold_server_consumed" }
+promotion = "docs/bugs/promotions/PLAYER-FOOD-HELD-USE-STOPS-AFTER-ONE.json"

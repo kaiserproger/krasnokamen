@@ -1,0 +1,107 @@
+{
+  "id": "PLAYER-HORIZON-SWIMS-IN-STANDING-POSE",
+  "verdict": "promoted",
+  "fix_commit": "patch:2d6b76de9c5c9435ed698b7506744293b07b9f38938257d5f6d365216c3483e4",
+  "fix_commit_full": "patch:2d6b76de9c5c9435ed698b7506744293b07b9f38938257d5f6d365216c3483e4",
+  "promoted_at": "2026-12-07T21:52:55+00:00",
+  "tree_head": "a5e68d3f47c337d7691970298846634702425244",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "e2d73edaa607466ab6fbd7efb6f63a7c26eb824f15eab92890c57e3d19b4ee90",
+  "control_tree_head": "a5e68d3f47c337d7691970298846634702425244",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "2d6b76de9c5c9435ed698b7506744293b07b9f38938257d5f6d365216c3483e4",
+  "reversed_files": [
+    "crates/mc-core/src/tick/players.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:tick_tests::movement_tests::sprint_swim_publishes_pose_and_hull_until_water_exit": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/tick/movement_tests.rs",
+        "line": 321,
+        "error": "panic",
+        "class": "assertion",
+        "column": 5
+      }
+    },
+    "harness:entities:java-sprint-swim": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario java-sprint-swim --client java exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83GameplayFoodFixture/.analysis/validation/20261207T214918-ledger-promote-ii3dp7os/regressions-client-6.log",
+      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83GameplayFoodFixture/.analysis/validation/20261207T214918-ledger-promote-ii3dp7os/client-artifacts/20261207T215150-java-sprint-swim-n90djads/result.json",
+      "assertion": {
+        "name": "submerged_sprint_publishes_swimming_posture"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:tick_tests::movement_tests::sprint_swim_publishes_pose_and_hull_until_water_exit": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "receipts": [
+      {
+        "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83GameplayFoodFixture/candidate-runs.GbRPQ770/java-sprint-swim-1/validation/20261207T210855-java-sprint-swim-yeyq5h3l/result.json",
+        "tree_head": "a5e68d3f47c337d7691970298846634702425244",
+        "tree_dirty": false,
+        "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "server_binary_sha256": "26ffc3d6975fe8959187f0cfc2ae5bdde0354d58bf73e3728a9794c27f9d42ae",
+        "covers": [
+          "harness:entities:java-sprint-swim"
+        ],
+        "profile": "entities"
+      },
+      {
+        "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83GameplayFoodFixture/unaffected-runs.hUHGEYgb/java-sprint-swim-2/validation/20261207T211651-java-sprint-swim-q4nvu6p_/result.json",
+        "tree_head": "a5e68d3f47c337d7691970298846634702425244",
+        "tree_dirty": false,
+        "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "server_binary_sha256": "26ffc3d6975fe8959187f0cfc2ae5bdde0354d58bf73e3728a9794c27f9d42ae",
+        "covers": [
+          "harness:entities:java-sprint-swim"
+        ],
+        "profile": "entities"
+      },
+      {
+        "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83GameplayFoodFixture/unaffected-runs.hUHGEYgb/java-sprint-swim-3/validation/20261207T211814-java-sprint-swim-a1oadx05/result.json",
+        "tree_head": "a5e68d3f47c337d7691970298846634702425244",
+        "tree_dirty": false,
+        "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "server_binary_sha256": "26ffc3d6975fe8959187f0cfc2ae5bdde0354d58bf73e3728a9794c27f9d42ae",
+        "covers": [
+          "harness:entities:java-sprint-swim"
+        ],
+        "profile": "entities"
+      }
+    ],
+    "covers": [
+      "harness:entities:java-sprint-swim"
+    ]
+  },
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11242,
+      "after": 11242,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83GameplayFoodFixture/.analysis/validation/20261207T214918-ledger-promote-ii3dp7os"
+}

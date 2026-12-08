@@ -4,7 +4,7 @@ title = "Java inventory stays empty after respawn with Keep Inventory enabled"
 area = "gameplay"
 severity = "major"
 repro = "client"
-status = "open"
+status = "fixed"
 regression = [
   "cargo:mc-core:player::tests::keep_inventory_preserves_carried_stacks_and_experience_through_respawn",
   "cargo:mc-core:player::tests::death_drops_every_stack_exactly_once",
@@ -19,3 +19,4 @@ repro_check = [
   "Registered preflight: exact old pin fails only client_kept_seven_diamonds; pin 9c5145c3 passes. Both arms show seven server-side, the same UUID and a successful respawn. Receipts: receipts/D83RespawnInventoryGate/real-pair.i1LwsVcG/VERIFIED-REGISTERED-PAIR.sha256 (33ce7dbc2c637dc9ad0bb2b983dd7a4e71ffe1a12b373a6b701ecca57db5e3e0).",
   "The tests were retained through the private 5104cd3 control that failed both named assertions and passed both after restoration (receipts/D83RespawnInventory/control.H9qyr6Rm/VERIFIED-CONTROL.sha256). The combined saved-bed and inventory pin also reopened the original physical checkpoint and verified the next backup (receipts/D83RespawnRecoveryProof/private.XzRAZ3LT/VERIFIED-COMBINED.sha256).",
 ]
+promotion = "docs/bugs/promotions/PLAYER-RESPAWN-KEEP-INVENTORY-NOT-RESENT.json"
