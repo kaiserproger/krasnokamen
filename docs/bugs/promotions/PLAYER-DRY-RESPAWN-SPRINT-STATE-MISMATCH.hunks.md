@@ -2,9 +2,6 @@
 
 The complete fix and its acceptance are in `e214a3e176f064c2ac7ae30c957baafd4c06812b`,
 whose genuine Git parent is `e893778a987ce8ed5d0115c32e33dd23b92d0d41`.
-The two production additions are byte-identical to the earlier private development
-commit `0ddd9df3d8237902d79de947888dd5453c52b2fa`; that development commit is not an
-ancestor of the assembled fix. Both have the same pre-fix product source.
 
 Patch SHA-256: `449f8defa21d25b857281825fe4b83a5e2a32d01c069ed5453f0df5fcdf0f9e7`.
 

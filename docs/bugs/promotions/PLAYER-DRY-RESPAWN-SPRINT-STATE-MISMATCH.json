@@ -1,0 +1,94 @@
+{
+  "id": "PLAYER-DRY-RESPAWN-SPRINT-STATE-MISMATCH",
+  "verdict": "promoted",
+  "fix_commit": "patch:449f8defa21d25b857281825fe4b83a5e2a32d01c069ed5453f0df5fcdf0f9e7",
+  "fix_commit_full": "patch:449f8defa21d25b857281825fe4b83a5e2a32d01c069ed5453f0df5fcdf0f9e7",
+  "promoted_at": "2026-12-08T04:55:01+00:00",
+  "tree_head": "53a33c9e10c6c0d0d9ad726339fbeb3074dba570",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "5c05d20e258ac10d27f3b09633348b9cdd77384c44a0018dbb9922649d8240bd",
+  "control_tree_head": "53a33c9e10c6c0d0d9ad726339fbeb3074dba570",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "449f8defa21d25b857281825fe4b83a5e2a32d01c069ed5453f0df5fcdf0f9e7",
+  "reversed_files": [
+    "crates/mc-core/src/player.rs",
+    "crates/mc-core/src/tick/players.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:dimensions::tests::global_spawnpoint_uses_source_dimension_and_cross_dimension_death_returns_there": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/dimensions_tests.rs",
+        "line": 792,
+        "error": "panic",
+        "class": "assertion",
+        "column": 5
+      }
+    },
+    "cargo:mc-core:tick_tests::movement_tests::dry_respawn_publishes_standing_without_the_previous_lifes_sprint": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/tick/movement_tests.rs",
+        "line": 537,
+        "error": "panic",
+        "class": "assertion",
+        "column": 9
+      }
+    },
+    "harness:entities:java-dry-respawn-sprint": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario java-dry-respawn-sprint --client java exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83RespawnSpainIntegration/.analysis/validation/20261208T044600-ledger-promote-syci5qt6/regressions-client-6.log",
+      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83RespawnSpainIntegration/.analysis/validation/20261208T044600-ledger-promote-syci5qt6/client-artifacts/20261208T045410-java-dry-respawn-sprint-wj2zaiyu/result.json",
+      "assertion": {
+        "name": "respawn_never_publishes_sprint_to_either_viewer"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:dimensions::tests::global_spawnpoint_uses_source_dimension_and_cross_dimension_death_returns_there": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:tick_tests::movement_tests::dry_respawn_publishes_standing_without_the_previous_lifes_sprint": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83RespawnSpainIntegration/.analysis/validation/20261208T044019-java-dry-respawn-sprint-0f2qvx5e/result.json",
+    "tree_head": "53a33c9e10c6c0d0d9ad726339fbeb3074dba570",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "ae00dc6931664696e6d520a7f70914becfacf4f6775ad4c56fd74826e97c3714",
+    "covers": [
+      "harness:entities:java-dry-respawn-sprint"
+    ],
+    "profile": "entities"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11246,
+      "after": 11246,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83RespawnSpainIntegration/.analysis/validation/20261208T044600-ledger-promote-syci5qt6"
+}

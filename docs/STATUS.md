@@ -48,6 +48,7 @@ fixed ledger rows that point to a promotion with a real-client receipt
 | Keep Inventory after respawn | Verified with Java 26.3 | [`java-respawn-keep-inventory`](bugs/rows/PLAYER-RESPAWN-KEEP-INVENTORY-NOT-RESENT.toml), three restored runs on `a5e68d3f47c3` | The same player sees seven retained diamonds immediately after respawn, without reconnecting or opening inventory. The fix-only reversal leaves the server's seven diamonds missing from the client. |
 | Peer appearance after respawn | Verified with a Java 26.3 actor and observer | [`java-peer-respawn`](bugs/rows/PLAYER-PEER-RESPAWN-RETAINS-DEATH-POSE.toml), three restored runs on `a5e68d3f47c3` | The observer receives the replacement entity and renders the living player upright. Reversing the core incarnation update reproduces the stale corpse; inventory and retained bow use have separate checks. |
 | Sprint-swim posture | Verified with Java 26.3 | [`java-sprint-swim`](bugs/rows/PLAYER-HORIZON-SWIMS-IN-STANDING-POSE.toml), three restored runs on `a5e68d3f47c3` | Submerged sprint publishes the swimming pose and hull; ordinary wading and water exit remain separate passing branches. The fix-only reversal fails the swimming-posture assertion. Current Horizon self-view was not rerun. |
+| Dry respawn sprint state | Verified with a Horizon actor and Java 26.3 observer | [`java-dry-respawn-sprint`](bugs/rows/PLAYER-DRY-RESPAWN-SPRINT-STATE-MISMATCH.toml) on `53a33c9e10c6` | Both viewers receive non-sprinting metadata from the first respawn image through the living dry observation and ten later ticks. Reversing only the two product-state additions restores a transient sprint-only packet before its later correction. Manual, immediate and cross-dimension first images also have reactive Rust checks; separate client snapshots are not a simultaneous measurement. |
 | Repeated food use | Verified with Java 26.3 | [`java-food-held-use`](bugs/rows/PLAYER-FOOD-HELD-USE-STOPS-AFTER-ONE.toml), three fresh seed-81 runs on `a5e68d3f47c3` with Loader input fix `6e96ff4b9189` | The unchanged scenario consumes two apples, two kelp and two apples across represses, and none at full hunger. Client and server counts agree. The server fix-only reversal stops after one apple. This is not varied-seed or equal-server-tick-phase coverage. |
 | Chat and commands | Native-gated | 2026-11-26 `native-command-feedback`; 2026-11-15 `native-chat-visibility` | Chat visibility 26/26 (full, commands-only, hidden). 33 rows. No vanilla-client run of chat settings or command suggestions |
 | Movement, physics, combat | Native-gated | 2026-11-24 `native-elytra`, `issue1-19-hostile-motion` | 7 and 13 passing runs. The vanilla player differential (diagonal sprint, attribute swapping; [quirk gate](QUIRK_PARITY.md)) has no retained receipt |
@@ -105,6 +106,13 @@ second birth (`VILLAGER-SECOND-BIRTH-NEIGHBOR-ORDER`, promoted with the
 construction again finishes the Spanish blueprints
 (`SPAININTEG-F5-BREAKS-PAID-RESIDENT-CONSTRUCTION`: the detached builder's
 carry read no longer answers NotFound).
+
+Windowed native construction checks cover the
+[simulated builder stall window and shun rotation](bugs/rows/SPAININTEG-F4-BUILDER-SHUN.toml)
+and [a paid church roof beside an unreachable neighboring stand](bugs/rows/SPAININTEG-F6-PERIMETER-ROUTE.toml).
+Their fix-only controls respectively release the builder early and leave the
+watched roof cell unbuilt. The restored runs select the expected builders and
+place the roof cell without moving the builder through a fixture command.
 
 A native settlement regression covers an available resident claiming the first
 farm slot ahead of a competing lumber camp once Storage is certified, harvesting
