@@ -1,0 +1,82 @@
+{
+  "id": "NOTE-BLOCK-SECONDARY-USE-TUNES-WITH-HELD-ITEM",
+  "verdict": "promoted",
+  "fix_commit": "5bc59c6a016062bc7c3396fd19d299880f324da5",
+  "fix_commit_full": "5bc59c6a016062bc7c3396fd19d299880f324da5",
+  "promoted_at": "2026-12-08T17:25:39+00:00",
+  "tree_head": "226c9dfd054b4352590a8da3997497c445767e33",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "1de5081e4c1dd735d3eb20ba60142c938219bd2a1e1fc56f0d6312634900c8df",
+  "control_tree_head": "226c9dfd054b4352590a8da3997497c445767e33",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": null,
+  "reversed_files": [
+    "crates/mc-core/src/tick/input/interact.rs"
+  ],
+  "kept_test_files": [
+    "crates/mc-core/src/interact_parity_tests.rs"
+  ],
+  "negative_control": {
+    "cargo:mc-core:interact_parity_tests::note_block_sneak_bypass_depends_on_both_hands": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/interact_parity_tests.rs",
+        "line": 70,
+        "error": "panic",
+        "class": "assertion",
+        "column": 9
+      }
+    },
+    "cargo:mc-core:interact_parity_tests::note_block_sneak_bypass_still_places_held_block": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/interact_parity_tests.rs",
+        "line": 95,
+        "error": "panic",
+        "class": "assertion",
+        "column": 5
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:interact_parity_tests::note_block_sneak_bypass_depends_on_both_hands": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:interact_parity_tests::note_block_sneak_bypass_still_places_held_block": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11266,
+      "after": 11270,
+      "lost": [],
+      "newly_ignored": [],
+      "added": [
+        "ci/mc-core::interact_parity_tests::note_block_sneak_bypass_depends_on_both_hands",
+        "ci/mc-core::interact_parity_tests::note_block_sneak_bypass_still_places_held_block",
+        "mc-core::interact_parity_tests::note_block_sneak_bypass_depends_on_both_hands",
+        "mc-core::interact_parity_tests::note_block_sneak_bypass_still_places_held_block"
+      ]
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83HeldActionsNote/.analysis/validation/20261208T171949-ledger-promote-jtok5xwk"
+}

@@ -1,0 +1,19 @@
+[[bug]]
+id = "NOTE-BLOCK-SECONDARY-USE-TUNES-WITH-HELD-ITEM"
+title = "Sneak-use retunes a note block even when a hand holds an item"
+area = "gameplay"
+severity = "minor"
+status = "fixed"
+repro = "cargo"
+regression = [
+  "cargo:mc-core:interact_parity_tests::note_block_sneak_bypass_depends_on_both_hands",
+  "cargo:mc-core:interact_parity_tests::note_block_sneak_bypass_still_places_held_block",
+]
+fix_commit = "5bc59c6a016062bc7c3396fd19d299880f324da5"
+failing_first = "reported"
+source = "Private stock 26.3 and Horizon captures during the shield investigation: for the fourth UseItemOn on the same target, with crouch and a shield held, Core d6 changed note 3 to 4 but stock stayed at 3. See receipts/D83HeldActionsShield/note-route.U5fq4ai1/SHIELD-ROUTE-PROOF.sha256. This is separate from PLAYER-SHIELD-HOLD-REPEATS-BEFORE-RAISE. Owner: Main, gameplay input."
+repro_check = [
+  "Drive UseItemOn through the normal server input path at note 3. Primary use tunes to 4; sneak-use with either hand occupied keeps the note at 3; sneaking with both hands empty tunes to 4. A held block can still be placed on the face and spends one item while keeping note 3. Stock 26.3 confirmed every case in receipts/D83HeldActionsNote/stock-rule.eWfwyfDQ/STOCK-NOTE-RULE.sha256.",
+  "On the exact promotion tree, the physical Horizon hold and sneak transition ended at note 3. With only the production guard reversed, that same input ended at note 4. Both arms sent one shield UseItem and one ReleaseUseItem. See receipts/D83HeldActionsNote/live-note.pUsXIMhD/NOTE-LIVE-PROOF.sha256.",
+]
+promotion = "docs/bugs/promotions/NOTE-BLOCK-SECONDARY-USE-TUNES-WITH-HELD-ITEM.json"

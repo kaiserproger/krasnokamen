@@ -35,6 +35,71 @@ fn install(state: &mut TickState, name: &str, props: &[(&str, &str)]) -> u32 {
     put(state, POS.x, POS.y, POS.z, id);
     id
 }
+
+#[test]
+fn note_block_sneak_bypass_depends_on_both_hands() {
+    let (mut state, actor) = setup();
+    give(&mut state, actor, "shield", 1);
+    let player = &state.players[&actor];
+    let main = crate::tick::held_slot_index(player, Hand::Main);
+    let off = crate::tick::held_slot_index(player, Hand::Off);
+    let shield = player.inventory.slots[main].item_id;
+    let properties = |note| [("instrument", "harp"), ("note", note), ("powered", "false")];
+    for (sneaking, held, expected_note) in [
+        (false, Some(Hand::Main), "4"),
+        (true, Some(Hand::Main), "3"),
+        (true, Some(Hand::Off), "3"),
+        (true, None, "4"),
+    ] {
+        install(&mut state, "note_block", &properties("3"));
+        let slots = &mut state.players.get_mut(&actor).unwrap().inventory.slots;
+        slots[main] = ItemStack::EMPTY;
+        slots[off] = ItemStack::EMPTY;
+        if let Some(hand) = held {
+            let slot = if hand == Hand::Main { main } else { off };
+            slots[slot] = ItemStack::new(shield, 1);
+        }
+        run_tick(
+            &mut state,
+            &[PlayerInput::Sneak {
+                connection: ConnectionId(1),
+                sneaking,
+            }],
+        );
+        use_on(&mut state, POS, 3, [0.5, 0.5, 1.0]);
+        assert_eq!(
+            state.world.block_at(POS.x, POS.y, POS.z),
+            Some(block(&state, "note_block", &properties(expected_note))),
+            "sneaking={sneaking}, held={held:?}",
+        );
+    }
+}
+
+#[test]
+fn note_block_sneak_bypass_still_places_held_block() {
+    let (mut state, actor) = setup();
+    let note = install(
+        &mut state,
+        "note_block",
+        &[("instrument", "harp"), ("note", "3"), ("powered", "false")],
+    );
+    give(&mut state, actor, "stone", 2);
+    run_tick(
+        &mut state,
+        &[PlayerInput::Sneak {
+            connection: ConnectionId(1),
+            sneaking: true,
+        }],
+    );
+    use_on(&mut state, POS, 3, [0.5, 0.5, 1.0]);
+    assert_eq!(state.world.block_at(POS.x, POS.y, POS.z), Some(note));
+    assert_eq!(
+        state.world.block_at(POS.x, POS.y, POS.z + 1),
+        Some(state.registry.states.stone),
+    );
+    assert_eq!(state.players[&actor].inventory.slots[0].count, 1);
+}
+
 #[test]
 fn interact_parity_axes_preserve_properties_and_wear() {
     let (mut state, actor) = setup();

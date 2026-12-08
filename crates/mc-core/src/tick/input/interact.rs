@@ -301,8 +301,11 @@ pub(in crate::tick) fn use_item_on(
     if use_bell(state, *connection, *position, *face) {
         return;
     }
-    // Interactive blocks react to the hand (doors, gates, levers).
-    if use_interactive_block(state, entity, *hand, *position, intents) {
+    // An occupied hand while sneaking skips the block reaction, not the
+    // held item's use-on-block path below.
+    if !crate::tick::secondary_use(state, entity)
+        && use_interactive_block(state, entity, *hand, *position, intents)
+    {
         return;
     }
     // Otherwise place the held block item (vanilla placement
