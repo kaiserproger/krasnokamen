@@ -1,0 +1,44 @@
+{
+  "id": "LOADER-TIMED-USE-HOLD-EXCEEDS-CLIENT-TICK-SPAN",
+  "verdict": "promoted",
+  "fix_commit": "loader:6e96ff4b91892732673475b55a39efb4454f29c1",
+  "fix_commit_full": "6e96ff4b91892732673475b55a39efb4454f29c1",
+  "promoted_at": "2026-12-08T01:23:04+00:00",
+  "tree_head": "7ee01746f8da893eb93a0a530a7ca96a4777a191",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "loader_fix": true,
+  "control": "loader_reversal",
+  "control_tree": "loader_head",
+  "fix_patch_sha256": "6507e3ef3e816443e0e617f5dbe6ff9b3e342124d5e0fd716ad39ad10299e5c2",
+  "reversed_files": [
+    "java-agent/src/main/java/dev/krasnokamen/agent/javaagent/MinecraftClientFacade.java",
+    "java-agent/src/main/java/dev/krasnokamen/agent/javaagent/ClientStateEvents.java"
+  ],
+  "kept_test_files": [],
+  "loader_checkout": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83KeyClockPromote",
+    "head": "675e4fbd0305b47b071c1acc3f7d2983901a7080",
+    "untracked": []
+  },
+  "negative_control": {
+    "loader:gradle:java-agent:dev.krasnokamen.agent.javaagent.MinecraftTimedInputTest": {
+      "state": "red",
+      "detail": "nativeKeyHoldEndsAtTheRequestedCompletedTickDespiteMcpBacklog() AssertionError",
+      "assertion": {
+        "file": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-loader-control-p1/java-agent/src/test/java/dev/krasnokamen/agent/javaagent/MinecraftTimedInputTest.java",
+        "line": 108,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "loader:gradle:java-agent:dev.krasnokamen.agent.javaagent.MinecraftTimedInputTest": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "graphical_assertions": null,
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83KeyClockPromoteCore/.analysis/validation/20261208T012244-ledger-promote-i7i5o3dl"
+}

@@ -1,0 +1,21 @@
+[[bug]]
+id = "LOADER-TIMED-USE-HOLD-EXCEEDS-CLIENT-TICK-SPAN"
+title = "A timed native use hold stays down past its requested client ticks when MCP dispatch is backlogged"
+area = "harness"
+severity = "major"
+status = "fixed"
+repro = "source"
+regression = ["loader:gradle:java-agent:dev.krasnokamen.agent.javaagent.MinecraftTimedInputTest"]
+control_files = [
+  "java-agent/src/main/java/dev/krasnokamen/agent/javaagent/MinecraftClientFacade.java",
+  "java-agent/src/main/java/dev/krasnokamen/agent/javaagent/ClientStateEvents.java",
+]
+fix_commit = "loader:6e96ff4b91892732673475b55a39efb4454f29c1"
+failing_first = "reported"
+source = "The unchanged MinecraftTimedInputTest invokes the public pressInputs facade and completed-tick publisher with a native game/key mapping fixture and a backlogged MCP executor. The real published 6fe5cf88e8fa8cb2908f5f2a206ef888a8fc67b6 preimage compiles but leaves native use down after 45 completed player ticks, failing the explicit assertion at line 108. The corrected implementation releases at the requested tick and returns only after key-up for spans 45, 1 and 255. This is a deterministic input-contract defect, not proof that local input timing was the sole cause of the separate food-count variance. Test commit: loader 675e4fbd0305b47b071c1acc3f7d2983901a7080. Evidence: receipts/D83KeyClockRegression/{control-preimage.log,control-hold-tests.log,restored-hold-and-state-tests.log,gradle-hold-and-state-tests.log}."
+repro_check = [
+  "Reverse only the two existing facade/tick-publisher files to their real preimage while retaining the new test and the unused new helper type. The native use mapping must still be down at the same 45-tick assertion; a compile, setup or timeout failure is not a negative control.",
+  "Restoration must pass exact key-active spans 45, 1 and 255, retain key-down before the last tick and complete the MCP response only after release. The test and existing state-event tests passed 15/15 together; the registered Gradle path also passed.",
+  "Separately retained real-client candidate and stock traces show exact native spans 82,45,45,45,82 with use_down true then false on the published-source lineage. Three unchanged four-case food scenarios passed. See receipts/D83KeyClockLanding/PUBLICATION-LIVE-PASS.json. These are integration evidence, not equal server-phase or every-key/death/disconnect coverage. HARNESS-JAVA-FOOD-KELP-TICK-WINDOW-VARIANCE stays open until its own original food-count assertion has a valid control.",
+]
+promotion = "docs/bugs/promotions/LOADER-TIMED-USE-HOLD-EXCEEDS-CLIENT-TICK-SPAN.json"
