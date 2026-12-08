@@ -9,14 +9,14 @@ use std::sync::Arc;
 
 use mc_physics::BlockMaterial;
 
-use crate::boundary::ExplosionEvent;
+use crate::boundary::{ExplosionEvent, MobBowPose};
 use crate::entities::{EntityKind, EntitySlot};
 use crate::intent::{Footprint, Intent, IntentKind};
 use crate::natural_spawn::Rng;
 use crate::tick::TickState;
 use mc_blueprint::{GoalKind, MobBlueprint};
 use mc_data::entity_data_value::EntityDataValue;
-use mc_domain::EntityId;
+use mc_domain::{EntityId, Hand};
 use mc_survival::Difficulty;
 use mc_target_grid::TargetGrid;
 
@@ -64,8 +64,9 @@ pub(crate) fn special_of(blueprint: &MobBlueprint) -> Option<Special> {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct BowDraw {
+    hand: Hand,
     ticks: u32,
     unseen: u32,
 }
@@ -75,7 +76,8 @@ struct BowDraw {
 #[derive(Debug, Default)]
 pub struct HostileState {
     fuses: HashMap<EntityId, u32>,
-    bows: HashMap<EntityId, BowDraw>,
+    // An engaged bow goal remains present between draws, until it loses its target or bow.
+    bows: HashMap<EntityId, Option<BowDraw>>,
     /// Goal-based chase memory only; rebuilt from live rows each tick, never
     /// persisted or used as a wake subscription.
     pub(crate) targets: rustc_hash::FxHashMap<EntityId, (mc_target_grid::Target, f64)>,
@@ -248,7 +250,7 @@ impl HostileState {
     /// this tick's serial pass. The caller has already established target
     /// absence (see [`has_live_targets`]).
     ///
-    /// Ranged is skippable only without an in-progress bow draw; Swell only
+    /// Ranged is skippable only without an engaged bow goal; Swell only
     /// with fuse 0 and neutral swell metadata (`swell_metadata_neutral`).
     /// Every other special never skips, so a positive fuse or retained
     /// swelling metadata still reaches the serial pass to unwind/reset.
@@ -304,7 +306,7 @@ pub(crate) fn run(
     let target_grid = TargetGrid::for_consumers(&targets, specials.len());
     let mut gone: Vec<EntityId> = Vec::new();
     for &(id, special) in specials {
-        // Targetless no-bow Ranged skips before any slot/ColdRow lookup.
+        // Targetless, disengaged Ranged skips before any slot/ColdRow lookup.
         // Swell never skips here (neutrality needs the row, so `false`
         // defers it to the post-lookup guard); Ranged ignores the flag.
         let targets_empty = targets.is_empty() && !state.hostile.targets.contains_key(&id);
@@ -541,6 +543,51 @@ pub(crate) fn set_zombie_arms(state: &mut TickState, slot: EntitySlot, id: Entit
 
 // --- skeleton ---------------------------------------------------------
 
+pub(crate) fn bow_hand(
+    registry: &crate::registry::CoreRegistry,
+    row: &crate::entities::ColdRow,
+) -> Option<Hand> {
+    [Hand::Main, Hand::Off]
+        .into_iter()
+        .zip(&row.appearance.equipment)
+        .find_map(|(hand, stack)| {
+            let item = stack.as_ref().filter(|stack| !stack.is_empty())?;
+            registry
+                .items
+                .name_of(item.item_id)
+                .is_some_and(|name| name.as_str() == "minecraft:bow")
+                .then_some(hand)
+        })
+}
+
+pub(crate) fn archer_melee_in_range(
+    registry: &crate::registry::CoreRegistry,
+    entities: &crate::entities::EntityStore,
+    actor: EntitySlot,
+    target: EntityId,
+) -> bool {
+    let Some(target) = entities.slot_of(target) else {
+        return false;
+    };
+    let range = entities.row(actor).appearance.equipment[0]
+        .as_ref()
+        .and_then(|held| registry.item_facts.facts_for_stack(held, &registry.items))
+        .and_then(|facts| facts.attack_range);
+    crate::battle::in_melee_range(entities, actor, target, crate::battle::melee_reach(range))
+}
+
+fn set_bow_pose(state: &mut TickState, slot: EntitySlot, pose: Option<MobBowPose>) {
+    if state.entities.row(slot).appearance.mob_bow_pose != pose {
+        Arc::make_mut(&mut state.entities.row_mut(slot).appearance).mob_bow_pose = pose;
+    }
+}
+
+fn stop_bow(state: &mut TickState, slot: EntitySlot, id: EntityId) {
+    if state.hostile.bows.remove(&id).is_some() {
+        set_bow_pose(state, slot, None);
+    }
+}
+
 /// Shoot the nearest visible player in range once the cooldown ran down
 /// (vanilla `AbstractSkeleton.performRangedAttack`: aim at the target's
 /// body with a gravity lift, 1.6 blocks/tick, inaccuracy `14 - 4 *
@@ -551,32 +598,46 @@ fn shoot(state: &mut TickState, id: EntityId, targets: &TargetGrid<'_>) {
     };
     let body = state.entities.body(slot);
     let row = state.entities.row(slot);
-    if body.attack_cooldown > 0 {
+    let Some(hand) = bow_hand(&state.registry, row) else {
+        stop_bow(state, slot, id);
         return;
-    }
+    };
     let (reach, height, base_damage) =
         (f64::from(row.attack_reach), body.height, row.attack_damage);
     let pos = state.entities.pos(slot);
     let Some((target, _)) = nearest(state, id, targets, pos, reach) else {
-        state.hostile.bows.remove(&id);
+        stop_bow(state, slot, id);
         return;
     };
+    if body.attack_cooldown > 0 {
+        return;
+    }
     let eye = [pos[0], pos[1] + height * 0.85, pos[2]];
     let visible = sight_clear(state, eye, [target[0], target[1] + PLAYER_EYE, target[2]]);
-    if let Some(draw) = state.hostile.bows.get_mut(&id) {
+    let bow = state.hostile.bows.entry(id).or_default();
+    if let Some(draw) = bow.as_mut().filter(|draw| draw.hand == hand) {
         draw.ticks = draw.ticks.saturating_add(1);
         draw.unseen = if visible { 0 } else { draw.unseen + 1 };
         if !visible && draw.unseen > BOW_UNSEEN_TIMEOUT {
-            state.hostile.bows.remove(&id);
+            *bow = None;
+            set_bow_pose(state, slot, Some(MobBowPose::Ready));
             return;
         }
         if !visible || draw.ticks < BOW_DRAW_TICKS {
             return;
         }
     } else {
-        if visible {
-            state.hostile.bows.insert(id, BowDraw::default());
-        }
+        *bow = visible.then_some(BowDraw {
+            hand,
+            ticks: 0,
+            unseen: 0,
+        });
+        let pose = if visible {
+            MobBowPose::Drawing(hand)
+        } else {
+            MobBowPose::Ready
+        };
+        set_bow_pose(state, slot, Some(pose));
         return;
     }
     let muzzle = [eye[0], eye[1] - 0.1, eye[2]];
@@ -599,7 +660,8 @@ fn shoot(state: &mut TickState, id: EntityId, targets: &TargetGrid<'_>) {
         (aim[axis] / length + (rng.unit() - rng.unit()) * spread) * ARROW_SPEED
     });
     if launch_arrow(state, id, muzzle, velocity, base_damage).is_some() {
-        state.hostile.bows.remove(&id);
+        state.hostile.bows.insert(id, None);
+        set_bow_pose(state, slot, Some(MobBowPose::Ready));
         state.entities.body_mut(slot).attack_cooldown = if state.difficulty == Difficulty::Hard {
             HARD_BOW_INTERVAL
         } else {
@@ -700,7 +762,7 @@ pub(crate) fn ignite(
         let Ok(wear) = crate::copper::prepare_tool_wear(state, actor, hand) else {
             return true;
         };
-        crate::copper::apply_tool_wear(state, actor, wear);
+        state.apply_player_tool_wear(actor, wear);
     } else {
         if crate::tick::held_debit_below_floor(state, actor, hand, 1) {
             return true;

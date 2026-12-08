@@ -228,11 +228,11 @@ pub enum IntentKind {
         pos: BlockPos,
         give: Option<u32>,
     },
-    /// Till soil with a hoe or grow a crop with bone meal: the footprint
-    /// rewrites the target (and takes the bone meal); `wear` is the damage
-    /// the hoe takes on acceptance.
+    /// Cultivation or shovel flattening, with held-tool wear on acceptance.
     Cultivate {
         pos: BlockPos,
+        hand: mc_domain::Hand,
+        held: Box<mc_data::ItemStack>,
         wear: i32,
     },
     /// A supported landing converts farmland; no mining loot or tool payment.

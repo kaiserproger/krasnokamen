@@ -2,6 +2,10 @@
 //!
 //! Metadata indices are an exact entity contract per type, asserted below.
 use super::*;
+use mc_core::boundary::MobBowPose;
+use mc_protocol::packets::play::{
+    LIVING_ENTITY_DATA_FLAGS_INDEX, LIVING_ENTITY_FLAG_OFF_HAND, LIVING_ENTITY_FLAG_USING_ITEM,
+};
 
 /// Entity's fourth defineId call uses BOOLEAN (26.1.2 javap Entity static ctor).
 const ENTITY_DATA_CUSTOM_NAME_VISIBLE_INDEX: u8 = 3;
@@ -161,6 +165,32 @@ pub(super) fn push_appearance_with(
     for (index, value) in appearance.extra.iter() {
         values.push(map_extra(*index, value));
     }
+    if appearance.mob_bow_pose.is_some() || previous.is_some_and(|old| old.mob_bow_pose.is_some()) {
+        let use_flags = match appearance.mob_bow_pose {
+            Some(MobBowPose::Drawing(Hand::Main)) => LIVING_ENTITY_FLAG_USING_ITEM,
+            Some(MobBowPose::Drawing(Hand::Off)) => {
+                LIVING_ENTITY_FLAG_USING_ITEM | LIVING_ENTITY_FLAG_OFF_HAND
+            }
+            _ => 0,
+        };
+        overlay_byte(
+            &mut values,
+            LIVING_ENTITY_DATA_FLAGS_INDEX,
+            LIVING_ENTITY_FLAG_USING_ITEM | LIVING_ENTITY_FLAG_OFF_HAND,
+            use_flags,
+        );
+        // Mob.DATA_MOB_FLAGS: preserve NoAI and left-handedness when rendering a draw.
+        overlay_byte(
+            &mut values,
+            15,
+            4,
+            if appearance.mob_bow_pose.is_some() {
+                4
+            } else {
+                0
+            },
+        );
+    }
     if values.len() > 64 {
         values.truncate(64);
     }
@@ -248,6 +278,17 @@ pub(super) fn push_appearance_with(
                 holder_entity_id: appearance.leash_holder.map(|id| id.0),
             },
         );
+    }
+}
+
+fn overlay_byte(values: &mut Vec<WireEntityDataValue>, index: u8, mask: i8, bits: i8) {
+    if let Some(value) = values.iter_mut().find_map(|entry| match entry {
+        WireEntityDataValue::Byte { index: at, value } if *at == index => Some(value),
+        _ => None,
+    }) {
+        *value = (*value & !mask) | bits;
+    } else {
+        values.push(WireEntityDataValue::Byte { index, value: bits });
     }
 }
 

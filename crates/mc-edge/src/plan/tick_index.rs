@@ -624,6 +624,8 @@ pub(super) fn event_subject(event: EntityEvent) -> EntityId {
         EntityEvent::Swing { entity, .. }
         | EntityEvent::Punch { entity, .. }
         | EntityEvent::Hurt { entity }
+        | EntityEvent::EquipmentBroken { entity, .. }
+        | EntityEvent::Sound { entity, .. }
         | EntityEvent::Damage { entity, .. }
         | EntityEvent::ShieldBlock { entity, .. }
         | EntityEvent::GoldenDandelion { entity, .. }

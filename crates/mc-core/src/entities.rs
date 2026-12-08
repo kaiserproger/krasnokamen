@@ -17,6 +17,7 @@ pub(crate) use hot::take_cold_row_reads;
 use {mc_blueprint::MovementClass, mc_domain::EntityId};
 
 mod hot;
+mod motion;
 mod motion_gate;
 
 /// Dense entity index: position in every column.
@@ -114,6 +115,8 @@ pub struct ColdRow {
     pub frog_prey: Option<(EntityId, [f64; 3])>,
     /// Runtime only: ticks of the running tongue attack.
     pub frog_tongue_ticks: u8,
+    /// Transient vanilla walk-distance remainder for mob footstep cues.
+    step_sound_distance: f32,
 }
 
 /// Store `value` in a boxed rare component, overwriting an existing box
@@ -834,6 +837,7 @@ impl EntityStore {
             last_player_hit: None,
             frog_prey: None,
             frog_tongue_ticks: 0,
+            step_sound_distance: 0.0,
         });
         self.touched_flag.push(true);
         self.changed_tick.push(self.captured_tick + 1);
@@ -1626,42 +1630,6 @@ impl EntityStore {
         self.mark_motion_dirty(index);
         self.mark_changed(index);
         &mut self.cold[index]
-    }
-
-    /// Serial movement writeback after the parallel entity step.
-    /// Only air is a retained image key. Impulse and attack/pickup timers are
-    /// transient or covered by full images, and none changes the wire view.
-    pub(crate) fn set_motion_state(
-        &mut self,
-        slot: EntitySlot,
-        horizontal_impulse: [f64; 2],
-        air_supply: i32,
-        pickup_delay: u32,
-        attack_cooldown: u32,
-    ) {
-        let index = slot.0 as usize;
-        let body = &self.bodies[index];
-        if self.impulse[index] != horizontal_impulse
-            || body.air_supply != air_supply
-            || body.pickup_delay != pickup_delay
-            || body.attack_cooldown != attack_cooldown
-        {
-            if body.air_supply != air_supply {
-                let (body, _) = self.parts_mut(slot);
-                body.air_supply = air_supply;
-                body.pickup_delay = pickup_delay;
-                body.attack_cooldown = attack_cooldown;
-                self.impulse[index] = horizontal_impulse;
-            } else {
-                self.mark_motion_dirty(index);
-                if self.bodies[index].pickup_delay != pickup_delay {
-                    self.mark_changed(index);
-                }
-                self.bodies[index].pickup_delay = pickup_delay;
-                self.bodies[index].attack_cooldown = attack_cooldown;
-                self.impulse[index] = horizontal_impulse;
-            }
-        }
     }
 
     /// Serial movement writeback for one entity step: pos/vel/rotation/ground

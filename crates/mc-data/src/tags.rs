@@ -52,6 +52,11 @@ pub const ENTITY_TYPE_REGISTRY: &str = "minecraft:entity_type";
 /// Block registry, for gameplay tag lookups by block raw id.
 pub const BLOCK_REGISTRY: &str = "minecraft:block";
 
+/// Blocks transformed into paths by a shovel.
+pub const TURNS_INTO_DIRT_PATH: &str = "minecraft:turns_into_dirt_path";
+/// Air blocks accepted above block transformations.
+pub const AIR: &str = "minecraft:air";
+
 /// Entity types whose block hits may break blocks (`Projectile.mayBreak`).
 pub const IMPACT_PROJECTILES: &str = "minecraft:impact_projectiles";
 

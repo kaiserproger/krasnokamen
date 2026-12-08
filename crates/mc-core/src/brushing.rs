@@ -276,7 +276,7 @@ pub(crate) fn run(state: &mut TickState) {
             let id = crate::tick::spawn_item_entity(state, point, item);
             state.hostile.spawned.push(id);
         }
-        crate::copper::apply_tool_wear(state, actor, wear);
+        state.apply_player_tool_wear(actor, wear);
     }
     let mut progress = std::mem::take(&mut state.brushing.progress);
     progress.retain(|key, entry| {

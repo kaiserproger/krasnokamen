@@ -166,7 +166,7 @@ fn plan_change(change: &PlayerChange, viewer: &mut ViewerState, out: &mut Vec<Pl
                 event_id: 24 + (*level).min(4) as i8,
             },
         ),
-        PlayerChange::ProjectileStatus { entity, event, .. } => push_reliable(
+        PlayerChange::EntityStatus { entity, event, .. } => push_reliable(
             out,
             conn,
             &WireEntityEvent {

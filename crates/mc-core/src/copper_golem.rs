@@ -839,7 +839,7 @@ pub(crate) fn interact(
             state.push_player(connection, change);
         }
     } else {
-        crate::copper::apply_tool_wear(state, actor, tool_wear);
+        state.apply_player_tool_wear(actor, tool_wear);
     }
     state.appearance_changed.push(target);
     true

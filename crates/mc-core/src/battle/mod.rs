@@ -34,7 +34,7 @@ mod targeting;
 // Two main weapons per soldier: swap decisions (combat.rs), kit (staging.rs).
 mod weapons;
 
-pub(crate) use faction::{Relation, battle_row, relation, special};
+pub(crate) use faction::{Relation, battle_row, in_melee_range, melee_reach, relation, special};
 pub use faction::{enemies, retained_enemy};
 pub use targeting::{
     CELL_BLOCKS, EnemyTarget, MELEE_ENGAGEMENT_REACH, Query, RETARGET_TICKS, TargetGrid, Unit,

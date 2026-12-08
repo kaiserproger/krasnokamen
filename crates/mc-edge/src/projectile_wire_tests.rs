@@ -125,7 +125,7 @@ fn cloud_particle_attachment_and_projectile_events_use_exact_wire_serializers() 
         }
     );
     let changes = [
-        PlayerChange::ProjectileStatus {
+        PlayerChange::EntityStatus {
             entity: EntityId(42),
             event: 17,
         },

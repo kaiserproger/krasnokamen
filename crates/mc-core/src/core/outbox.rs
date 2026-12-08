@@ -405,7 +405,7 @@ impl PlayerChange {
             Self::Statistics { stats } => vec_heap(stats),
             Self::VehicleCorrected { .. }
             | Self::PermissionLevel { .. }
-            | Self::ProjectileStatus { .. }
+            | Self::EntityStatus { .. }
             | Self::LocalLevelEvent { .. }
             | Self::DigCrack { .. }
             | Self::RemoveMobEffect { .. }

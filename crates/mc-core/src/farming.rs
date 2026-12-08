@@ -108,6 +108,7 @@ pub struct FarmStates {
     kinds: Vec<Kind>,
     /// Farmland by `moisture` 0..=7.
     farmland: [u32; 8],
+    dirt_path: u32,
 }
 
 impl FarmStates {
@@ -124,12 +125,18 @@ impl FarmStates {
                 .map(|state| state.0)
                 .ok_or_else(|| CoreError::Registry(format!("missing farmland {moisture}")))?;
         }
+        let dirt_path = blocks
+            .states()
+            .find(|state| kind_of(state.block.id.path()) == Kind::DirtPath)
+            .map(|state| state.id.0)
+            .ok_or_else(|| CoreError::Registry("missing dirt path".into()))?;
         Ok(Self {
             kinds: blocks
                 .states()
                 .map(|state| kind_of(state.block.id.path()))
                 .collect(),
             farmland,
+            dirt_path,
         })
     }
 
@@ -286,7 +293,7 @@ pub fn can_plant(state: &TickState, placed: u32, pos: BlockPos) -> bool {
         return state.raw_brightness(pos.x, pos.y, pos.z) >= 8;
     }
     let flower = state.registry.tags.contains_raw_id(
-        "minecraft:block",
+        mc_data::tags::BLOCK_REGISTRY,
         "minecraft:small_flowers",
         block.block.raw_id,
     ) || matches!(
@@ -420,6 +427,8 @@ pub(crate) fn plan_use_intent_at(
             seq: 0,
             kind: IntentKind::Cultivate {
                 pos: clicked,
+                hand,
+                held: Box::new(held.clone()),
                 wear: 0,
             },
             footprint,
@@ -443,6 +452,40 @@ pub(crate) fn plan_use_intent_at(
             i32::from(!player.creative()),
             0,
         )
+    } else if item.ends_with("_shovel")
+        && !held
+            .item_model
+            .as_deref()
+            .is_some_and(|model| state.registry.item_facts.custom(model).is_some())
+    {
+        let above = BlockPos {
+            y: clicked.y + 1,
+            ..clicked
+        };
+        let above_state = state.world.block_at(above.x, above.y, above.z)?;
+        let above_block = state.registry.blocks.by_id(BlockStateId(above_state))?;
+        let source = state.registry.blocks.by_id(BlockStateId(current))?;
+        if face == Face::Down
+            || !state.registry.tags.contains_raw_id(
+                mc_data::tags::BLOCK_REGISTRY,
+                mc_data::tags::TURNS_INTO_DIRT_PATH,
+                source.block.raw_id,
+            )
+            || (above_state != state.registry.states.air
+                && !state.registry.tags.contains_raw_id(
+                    mc_data::tags::BLOCK_REGISTRY,
+                    mc_data::tags::AIR,
+                    above_block.block.raw_id,
+                ))
+        {
+            return None;
+        }
+        (
+            farming.dirt_path,
+            Some((above, above_state)),
+            i32::from(!player.creative()),
+            0,
+        )
     } else if item == "bone_meal" && kind == Kind::Crop {
         let grown = bone_meal_state(state, clicked, use_hash(planning_tick, entity, clicked))?;
         (grown, None, 0, i32::from(!player.creative()))
@@ -461,7 +504,12 @@ pub(crate) fn plan_use_intent_at(
     Some(Intent {
         actor: entity,
         seq: 0,
-        kind: IntentKind::Cultivate { pos: clicked, wear },
+        kind: IntentKind::Cultivate {
+            pos: clicked,
+            hand,
+            held: Box::new(held.clone()),
+            wear,
+        },
         footprint,
     })
 }
@@ -495,6 +543,42 @@ pub(crate) fn accepted_use(state: &mut TickState, intent: &Intent, pos: BlockPos
         result,
         held,
     );
+    if result == Some(state.registry.farming.dirt_path) {
+        let location = [
+            f64::from(pos.x) + 0.5,
+            f64::from(pos.y) + 0.5,
+            f64::from(pos.z) + 0.5,
+        ];
+        let listeners: Vec<_> = state
+            .players
+            .iter()
+            .filter_map(|(id, player)| {
+                // Vanilla plays the sound locally for the acting player.
+                if *id == intent.actor {
+                    return None;
+                }
+                let slot = state.entities.slot_of(*id)?;
+                let at = state.entities.pos(slot);
+                let squared: f64 = (0..3).map(|axis| (at[axis] - location[axis]).powi(2)).sum();
+                (squared < 256.0).then_some(player.connection)
+            })
+            .collect();
+        let sound = mc_data::Identifier::parse("minecraft:item.shovel.flatten")
+            .expect("vanilla shovel sound");
+        for connection in listeners {
+            state.push_player(
+                connection,
+                crate::boundary::PlayerChange::CommandSound {
+                    sound: sound.clone(),
+                    fixed_range: None,
+                    source: 4,
+                    position: location.map(|value| (value * 8.0).floor() as i32),
+                    volume: 1.0,
+                    pitch: 1.0,
+                },
+            );
+        }
+    }
     // Tall-flower duplication: the plan edits nothing; the duplicate drops
     // only when the bone meal is actually paid (the debit commits with the
     // intent, so a raced-out stack must not conjure a flower; creative pays

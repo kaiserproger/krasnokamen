@@ -1,3 +1,4 @@
+use super::entity_phase::sounds;
 use super::{DamagePiece, TickState, spawn_item_entity};
 use crate::boundary::{EntityEvent, PlayerChange};
 use crate::entities::{EntityKind, EntitySlot};
@@ -463,6 +464,7 @@ impl TickState {
                         crate::settlements::migration::note_death(self, settlement);
                     }
                     deaths.push(id);
+                    events.extend(sounds::death(self, slot));
                     events.push(EntityEvent::Death { entity: id });
                     let victim_uuid = self.entities.row(slot).uuid;
                     crate::plugin_npcs::record_death(self, victim_uuid);
@@ -516,6 +518,11 @@ impl TickState {
                         let pos = self.entities.pos(slot);
                         crate::experience_orbs::award(self, pos, xp, &mut spawned);
                     }
+                } else if health > 0.0
+                    && health < previous_health
+                    && body.hurt_at() == Some(self.tick)
+                {
+                    events.extend(sounds::hurt(self, slot));
                 }
             }
         }
@@ -1192,14 +1199,12 @@ impl TickState {
             CustomStat::DamageBlockedByShield,
             (piece.amount * 10.0).round() as i32,
         );
-        let effects = player.apply_tool_wear(plan);
-        let broke = player.raised_shield(&rules).is_none();
+        self.apply_player_tool_wear(id, Some(plan));
+        let player = self.players.get_mut(&id).expect("blocking player");
+        let broke = player.raised_shield(&self.registry.item_rules()).is_none();
         // Vanilla rechecks the blocking item after durability; a broken
         // shield has already stopped use and cannot receive a cooldown.
         let cooldown = (disables && !broke).then(|| player.disable_shield());
-        for change in effects.changes {
-            self.push_player(connection, change);
-        }
         if let Some(change) = cooldown {
             self.push_player(connection, change);
         }

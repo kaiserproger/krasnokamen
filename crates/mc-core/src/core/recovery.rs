@@ -722,6 +722,7 @@ pub(super) fn restore_appearance(
         baby: image.baby,
         pose: image.pose,
         shared_flags: image.shared_flags,
+        mob_bow_pose: None,
         health: record.health,
         respawn_count: 0,
         custom_name: image.custom_name.clone(),

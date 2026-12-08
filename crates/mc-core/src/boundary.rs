@@ -733,6 +733,8 @@ pub struct EntityAppearance {
     pub leash_holder: Option<EntityId>,
     /// Transient presentation-only stair seat; never part of entity persistence.
     pub villager_seat: Option<BlockPos>,
+    /// Transient mob bow goal, absent when the goal is stopped.
+    pub mob_bow_pose: Option<MobBowPose>,
     pub baby: bool,
     /// Vanilla pose ordinal (standing, sleeping, swimming, crouching, ...).
     pub pose: u8,
@@ -756,6 +758,12 @@ pub struct EntityAppearance {
     /// Type-specific values the client needs (variant, color, profession,
     /// sheared, saddled, ...), as `(protocol data index, value)`.
     pub extra: Vec<(u8, EntityDataValue)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MobBowPose {
+    Ready,
+    Drawing(Hand),
 }
 
 /// Vanilla particle options produced by built-in status effects.
@@ -792,6 +800,19 @@ pub enum EntityEvent {
     Status {
         entity: EntityId,
         event: i8,
+    },
+    /// The owner gets this before its inventory correction on the reliable stream.
+    EquipmentBroken {
+        entity: EntityId,
+        event: i8,
+    },
+    Sound {
+        entity: EntityId,
+        sound: &'static str,
+        position: [f64; 3],
+        source: i32,
+        volume: f32,
+        seed: i64,
     },
     Swing {
         entity: EntityId,
@@ -990,8 +1011,8 @@ pub enum PlayerChange {
     PermissionLevel {
         level: u8,
     },
-    /// Retained projectile one-shot animation (for example firework status 17).
-    ProjectileStatus {
+    /// An entity status that must precede the corresponding inventory or world change.
+    EntityStatus {
         entity: EntityId,
         event: i8,
     },

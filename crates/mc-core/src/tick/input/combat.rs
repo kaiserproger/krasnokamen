@@ -232,7 +232,7 @@ pub(in crate::tick) fn attack(
     if !player.creative() && hit.weapon_wear > 0 {
         player.vitals.add_exhaustion(mc_survival::ATTACK_EXHAUSTION);
     }
-    let effects = player.apply_tool_wear(wear);
+    let (_, effects) = state.commit_player_tool_wear(entity, wear);
     apply_player_effects(state, *connection, entity, effects, changes);
     let seq = state.next_seq(entity);
     let source = if let Some(attack) = mace {
@@ -549,7 +549,7 @@ pub(in crate::tick) fn stab(
             player.vitals.add_exhaustion(mc_survival::ATTACK_EXHAUSTION);
         }
     }
-    let effects = player.apply_tool_wear(wear);
+    let (_, effects) = state.commit_player_tool_wear(entity, wear);
     apply_player_effects(state, *connection, entity, effects, changes);
     let bonus_knockback = if piercing.deals_knockback {
         mc_survival::combat::HIT_KNOCKBACK + hit.bonus_knockback

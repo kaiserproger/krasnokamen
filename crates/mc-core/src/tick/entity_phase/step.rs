@@ -356,21 +356,30 @@ pub(in crate::tick) fn step_entity(
             && target_admitted
         {
             look_target = Some(target_pos);
+            let unarmed_archer = row.special == Some(crate::hostile::Special::Ranged)
+                && crate::hostile::bow_hand(ctx.registry, ctx.entities.row(row.slot)).is_none();
+            let in_reach = if unarmed_archer {
+                crate::hostile::archer_melee_in_range(ctx.registry, ctx.entities, row.slot, target)
+            } else {
+                dist <= f64::from(row.attack_reach)
+            };
             if row.standing {
                 // A creeper mid-fuse stands still.
                 acted = true;
-            } else if dist <= f64::from(row.attack_reach) {
+            } else if in_reach {
                 // In reach the mob stands and swings once per interval; a
                 // bow user backs off from a close target instead.
-                let ranged = matches!(
-                    row.special,
-                    Some(crate::hostile::Special::Ranged | crate::hostile::Special::Native(_))
-                ) && !matches!(
-                    row.special,
-                    Some(crate::hostile::Special::Native(
-                        mc_blueprint::GoalKind::SonicBoom | mc_blueprint::GoalKind::VexLife
-                    ))
-                );
+                let ranged = !unarmed_archer
+                    && matches!(
+                        row.special,
+                        Some(crate::hostile::Special::Ranged | crate::hostile::Special::Native(_))
+                    )
+                    && !matches!(
+                        row.special,
+                        Some(crate::hostile::Special::Native(
+                            mc_blueprint::GoalKind::SonicBoom | mc_blueprint::GoalKind::VexLife
+                        ))
+                    );
                 let attack_damage = if row.is_slime_size_one {
                     0.0
                 } else {

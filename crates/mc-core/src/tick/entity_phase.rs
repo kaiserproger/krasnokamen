@@ -6,6 +6,7 @@ use super::*;
 mod coreperf;
 mod prepare;
 mod rest;
+pub(super) mod sounds;
 mod step;
 mod worker;
 pub(crate) use coreperf::coreperf_block_region;
@@ -547,6 +548,9 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
                 attack_cooldown,
             },
         );
+        if write.ground && !state.players.is_empty() {
+            sounds::after_step(state, write.slot, old, write.pos);
+        }
         if matches!(
             state.entities.body(write.slot).kind,
             EntityKind::Item { .. }

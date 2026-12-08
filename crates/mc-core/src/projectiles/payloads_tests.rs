@@ -864,7 +864,7 @@ fn firework_retains_lifetime_and_uses_26_1_item_attachment_angle_metadata() {
         state.outbox[&ConnectionId(1)]
             .iter()
             .any(|change| matches!(change,
-        PlayerChange::ProjectileStatus { entity, event: 17, .. } if *entity == id))
+        PlayerChange::EntityStatus { entity, event: 17, .. } if *entity == id))
     );
 }
 

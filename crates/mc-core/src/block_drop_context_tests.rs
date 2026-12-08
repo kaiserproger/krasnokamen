@@ -36,6 +36,125 @@ fn setup() -> (TickState, mc_domain::EntityId, BlockPos, u32) {
     (state, actor, pos, current)
 }
 
+#[test]
+fn full_registry_gravel_break_rolls_flint_and_fortune_three_guarantees_it() {
+    let (state, _, pos, _) = setup();
+    let gravel = block(&state, "gravel", &[]);
+    let flint = stack(&state, "flint", 1);
+    let gravel_item = stack(&state, "gravel", 1);
+    let mut shovel = stack(&state, "diamond_shovel", 1);
+    let mut saw_flint = false;
+    let mut saw_gravel = false;
+    for seed in 0..128 {
+        let drops = super::roll(&state, pos, gravel, &shovel, seed, true).unwrap();
+        saw_flint |= drops == vec![flint.clone()];
+        saw_gravel |= drops == vec![gravel_item.clone()];
+    }
+    assert!(
+        saw_flint && saw_gravel,
+        "ordinary gravel must vary its drop"
+    );
+    shovel.enchantments.push(mc_data::ItemEnchantment {
+        id: mc_data::Identifier::parse("minecraft:fortune").unwrap(),
+        level: 3,
+    });
+    for seed in 0..32 {
+        assert_eq!(
+            super::roll(&state, pos, gravel, &shovel, seed, true).unwrap(),
+            vec![flint.clone()]
+        );
+    }
+}
+
+#[test]
+fn full_registry_oak_leaves_keep_the_complete_builtin_tool_and_drop_branches() {
+    let (state, _, pos, _) = setup();
+    let leaves = block(&state, "oak_leaves", &[("distance", "7")]);
+    let leaf_item = stack(&state, "oak_leaves", 1);
+    let shears = stack(&state, "shears", 1);
+    let mut silk = stack(&state, "diamond_hoe", 1);
+    silk.enchantments.push(mc_data::ItemEnchantment {
+        id: mc_data::Identifier::parse("minecraft:silk_touch").unwrap(),
+        level: 1,
+    });
+    for tool in [&shears, &silk] {
+        assert_eq!(
+            super::roll(&state, pos, leaves, tool, 7, true).unwrap(),
+            vec![leaf_item.clone()]
+        );
+    }
+
+    let ids = ["oak_sapling", "stick", "apple"].map(|name| stack(&state, name, 1).item_id);
+    let mut seen = [false; 3];
+    for seed in 0..2_048 {
+        let drops = super::roll(&state, pos, leaves, &ItemStack::EMPTY, seed, true).unwrap();
+        for (index, item) in ids.iter().enumerate() {
+            seen[index] |= drops
+                .iter()
+                .any(|drop| drop.item_id == *item && drop.count > 0);
+        }
+        if seen.iter().all(|seen| *seen) {
+            break;
+        }
+    }
+    assert_eq!(seen, [true; 3], "oak drops saplings, sticks and apples");
+}
+
+#[test]
+fn full_registry_mature_wheat_varies_seed_count_and_fortune_increases_it() {
+    let (state, _, pos, _) = setup();
+    let wheat = block(&state, "wheat", &[("age", "7")]);
+    let wheat_item = stack(&state, "wheat", 1).item_id;
+    let seeds = stack(&state, "wheat_seeds", 1).item_id;
+    let mut tool = stack(&state, "diamond_hoe", 1);
+    let mut bare_max = 0;
+    for seed in 0..128 {
+        let drops = super::roll(&state, pos, wheat, &tool, seed, true).unwrap();
+        assert_eq!(
+            drops
+                .iter()
+                .filter(|item| item.item_id == wheat_item)
+                .map(|item| item.count)
+                .sum::<i32>(),
+            1
+        );
+        let count = drops
+            .iter()
+            .filter(|item| item.item_id == seeds)
+            .map(|item| item.count)
+            .sum::<i32>();
+        assert!((1..=4).contains(&count), "seed count {count}");
+        bare_max = bare_max.max(count);
+    }
+    assert!(
+        bare_max > 1,
+        "mature wheat must not always yield one seed; rule: {:?}",
+        state
+            .registry
+            .loot
+            .block_loot(&mc_data::Identifier::parse("minecraft:wheat").unwrap())
+    );
+    tool.enchantments.push(mc_data::ItemEnchantment {
+        id: mc_data::Identifier::parse("minecraft:fortune").unwrap(),
+        level: 3,
+    });
+    let mut fortune_max = 0;
+    for seed in 0..128 {
+        let drops = super::roll(&state, pos, wheat, &tool, seed, true).unwrap();
+        let count = drops
+            .iter()
+            .filter(|item| item.item_id == seeds)
+            .map(|item| item.count)
+            .sum::<i32>();
+        assert!((1..=7).contains(&count), "Fortune III seed count {count}");
+        fortune_max = fortune_max.max(count);
+    }
+    assert!(
+        fortune_max > 4,
+        "Fortune III must increase possible seed yield"
+    );
+}
+
 fn check_contents(state: &TickState, item: &ItemStack) {
     let fields = mc_data::item_nbt::stack_to_fields(&state.registry.items, item).unwrap();
     let Tag::Compound(components) = mc_data::item_nbt::field(&fields, "components").unwrap() else {

@@ -849,7 +849,7 @@ fn firework_event(state: &mut TickState, id: EntityId, position: [f64; 3]) {
     for connection in recipients {
         state.push_player(
             connection,
-            PlayerChange::ProjectileStatus {
+            PlayerChange::EntityStatus {
                 entity: id,
                 event: 17,
             },

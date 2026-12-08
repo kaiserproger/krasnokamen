@@ -664,7 +664,7 @@ pub(crate) fn death(state: &mut TickState, slot: EntitySlot) {
 pub(crate) fn status(state: &mut TickState, entity: EntityId, event: i8) {
     let connections: Vec<_> = state.connections.all_connections().collect();
     for connection in connections {
-        state.push_player(connection, PlayerChange::ProjectileStatus { entity, event });
+        state.push_player(connection, PlayerChange::EntityStatus { entity, event });
     }
 }
 fn clear_rider(state: &mut TickState, slot: EntitySlot, uuid: Uuid) {

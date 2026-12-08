@@ -863,17 +863,12 @@ fn real_crop_fixtures_load_state_conditioned_pools_when_present() {
 #[test]
 fn fortune_level_zero_preserves_baseline_count_sampling() {
     let drop = BlockLootDrop {
-        drop: LootDrop::uniform(Identifier::parse("minecraft:lapis_lazuli").unwrap(), 4, 9),
         fortune_bonus: Some(FortuneBonus::OreDrops),
-        random_chance: None,
-        fortune_chances: Vec::new(),
-        survives_explosion: false,
-        explosion_decay: false,
-        rolls: LootCount::Fixed(1),
-        bonus_rolls: LootCount::Fixed(0),
-        copy_components: Vec::new(),
-        copy_state: Vec::new(),
-        dynamic_sherds: false,
+        ..BlockLootDrop::plain(LootDrop::uniform(
+            Identifier::parse("minecraft:lapis_lazuli").unwrap(),
+            4,
+            9,
+        ))
     };
 
     for roll in 0..12 {

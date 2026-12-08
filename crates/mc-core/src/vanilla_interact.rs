@@ -73,7 +73,7 @@ pub(crate) fn axe(state: &mut TickState, actor: EntityId, hand: Hand, pos: Block
         return true;
     };
     state.write_block(pos, next.0);
-    crate::copper::apply_tool_wear(state, actor, wear);
+    state.apply_player_tool_wear(actor, wear);
     crate::advancements::accepted_block(
         state,
         actor,

@@ -32,6 +32,102 @@ fn block_context<'a>(
 }
 
 #[test]
+fn vanilla_gravel_alternatives_choose_flint_and_preserve_silk_and_fortune() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../data/vanilla/26.3/data/minecraft/loot_table");
+    let loot = load_vanilla_subset(root).unwrap();
+    let block = id("minecraft:gravel");
+    let bare = LootContextItem::empty();
+    let silk = LootContextItem::new(id("minecraft:diamond_shovel"))
+        .try_with_enchantment(id("minecraft:silk_touch"), 1)
+        .unwrap();
+    let fortune: Vec<_> = (1..=3)
+        .map(|level| {
+            LootContextItem::new(id("minecraft:diamond_shovel"))
+                .try_with_enchantment(id("minecraft:fortune"), level)
+                .unwrap()
+        })
+        .collect();
+    let mut flint = 0;
+    let mut gravel = 0;
+    let mut bonus_counts = [0; 3];
+    for seed in 0..256 {
+        let output = |tool| {
+            loot.evaluate_block(&block_context(
+                &block,
+                &[],
+                tool,
+                Some("minecraft:blocks/gravel"),
+                seed,
+            ))
+            .unwrap()
+            .unwrap()
+        };
+        match output(&bare).as_slice() {
+            [item] if item.item == id("minecraft:flint") => flint += 1,
+            [item] if item.item == block => gravel += 1,
+            other => panic!("unexpected gravel drops: {other:?}"),
+        }
+        assert_eq!(output(&silk), vec![LootDrop::single(block.clone())]);
+        for (level, tool) in fortune.iter().enumerate() {
+            match output(tool).as_slice() {
+                [item] if item.item == id("minecraft:flint") => bonus_counts[level] += 1,
+                [item] if item.item == block => {}
+                other => panic!("unexpected Fortune gravel drops: {other:?}"),
+            }
+        }
+    }
+    assert!(
+        flint > 0 && gravel > 0,
+        "bare gravel must produce both outcomes"
+    );
+    assert!(bonus_counts[0] > flint && bonus_counts[1] > bonus_counts[0]);
+    assert_eq!(bonus_counts[2], 256, "Fortune III always drops flint");
+}
+
+#[test]
+fn gilded_blackstone_keeps_silk_and_rolls_its_own_fortune_count() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../data/vanilla/26.3/data/minecraft/loot_table");
+    let loot = load_vanilla_subset(root).unwrap();
+    let block = id("minecraft:gilded_blackstone");
+    let silk = LootContextItem::new(id("minecraft:diamond_pickaxe"))
+        .try_with_enchantment(id("minecraft:silk_touch"), 1)
+        .unwrap();
+    let fortune = LootContextItem::new(id("minecraft:diamond_pickaxe"))
+        .try_with_enchantment(id("minecraft:fortune"), 3)
+        .unwrap();
+    let output = |tool, seed| {
+        loot.evaluate_block(&block_context(
+            &block,
+            &[],
+            tool,
+            Some("minecraft:blocks/gilded_blackstone"),
+            seed,
+        ))
+        .unwrap()
+        .unwrap()
+    };
+    assert_eq!(output(&silk, 7), vec![LootDrop::single(block.clone())]);
+    let mut counts = [false; 4];
+    for seed in 0..64 {
+        match output(&fortune, seed).as_slice() {
+            [
+                LootDrop {
+                    item,
+                    count: LootCount::Fixed(count @ 2..=5),
+                    ..
+                },
+            ] if item == &id("minecraft:gold_nugget") => {
+                counts[(*count - 2) as usize] = true;
+            }
+            other => panic!("unexpected gilded blackstone drops: {other:?}"),
+        }
+    }
+    assert_eq!(counts, [true; 4]);
+}
+
+#[test]
 fn an_empty_this_entity_predicate_requires_an_acting_entity() {
     // Vanilla source: data/vanilla/26.3/data/minecraft/loot_table/blocks/snow.json:7-10.
     for predicate in [

@@ -41,6 +41,13 @@ impl TickState {
             return false;
         }
         match &intent.kind {
+            IntentKind::Cultivate { hand, held, .. } => {
+                self.players.get(&intent.actor).is_some_and(|player| {
+                    let slot = held_slot_index(player, *hand);
+                    let claim = &intent.footprint.inv[0];
+                    slot == usize::from(claim.slot) && player.inventory.slots[slot] == **held
+                })
+            }
             IntentKind::FeedAnimal { target } => {
                 self.entities.slot_of(*target).is_some_and(|slot| {
                     crate::entity_life::can_feed(self.entities.body(slot), self.entities.row(slot))
@@ -213,7 +220,8 @@ impl TickState {
                 // Drops read the broken state now (merge precedes writes).
                 if let Some(broken) = self.world.block_at(pos.x, pos.y, pos.z) {
                     let wear = self.block_break_tool_wear(intent.actor, broken);
-                    let Ok(wear) = self.player_tool_wear_plan(intent.actor, wear) else {
+                    let Ok(wear) = self.player_tool_wear_plan(intent.actor, Hand::Main, wear)
+                    else {
                         return false;
                     };
                     let xp = self.block_break_experience(intent.actor, broken);
@@ -327,8 +335,10 @@ impl TickState {
                     );
                 }
             }
-            IntentKind::Cultivate { pos, wear } => {
-                let Ok(plan) = self.player_tool_wear_plan(intent.actor, *wear) else {
+            IntentKind::Cultivate {
+                pos, hand, wear, ..
+            } => {
+                let Ok(plan) = self.player_tool_wear_plan(intent.actor, *hand, *wear) else {
                     return false;
                 };
                 crate::farming::accepted_use(self, intent, *pos);
@@ -342,7 +352,7 @@ impl TickState {
                     .extend_from_slice(&intent.footprint.block_write);
             }
             IntentKind::BlockTool { wear, give } => {
-                let Ok(plan) = self.player_tool_wear_plan(intent.actor, *wear) else {
+                let Ok(plan) = self.player_tool_wear_plan(intent.actor, Hand::Main, *wear) else {
                     return false;
                 };
                 self.apply_player_tool_wear(intent.actor, plan);
@@ -653,6 +663,18 @@ impl TickState {
                 if let (Some(contents), Some(connection)) =
                     (sync, self.connections.by_entity.get(&intent.actor).copied())
                 {
+                    if matches!(intent.kind, IntentKind::Cultivate { .. }) {
+                        for &(position, _) in &intent.footprint.block_write {
+                            if let Some(block) =
+                                self.world.block_at(position.x, position.y, position.z)
+                            {
+                                self.push_player(
+                                    connection,
+                                    PlayerChange::BlockResynced { position, block },
+                                );
+                            }
+                        }
+                    }
                     self.push_player(connection, contents);
                 }
             }
@@ -974,12 +996,13 @@ impl TickState {
     pub(super) fn player_tool_wear_plan(
         &self,
         actor: EntityId,
+        hand: Hand,
         amount: i32,
     ) -> Result<Option<crate::player::NativeToolWearPlan>, ()> {
         let Some(player) = self.players.get(&actor) else {
             return Ok(None);
         };
-        let plan = player.plan_held_tool_wear(&self.registry.item_rules(), amount);
+        let plan = player.plan_tool_wear(&self.registry.item_rules(), hand, amount);
         if crate::plugin_inventories::below_player_debit_floors(
             self,
             actor,
@@ -991,22 +1014,51 @@ impl TickState {
         Ok(Some(plan))
     }
 
-    pub(super) fn apply_player_tool_wear(
+    pub(crate) fn apply_player_tool_wear(
         &mut self,
         actor: EntityId,
         plan: Option<crate::player::NativeToolWearPlan>,
     ) {
         if let Some(plan) = plan {
-            let player = self
-                .players
-                .get_mut(&actor)
-                .expect("prepared native tool owner");
-            let connection = player.connection;
-            let effects = player.apply_tool_wear(plan);
+            let (connection, effects) = self.commit_player_tool_wear(actor, plan);
             for change in effects.changes {
                 self.push_player(connection, change);
             }
         }
+    }
+
+    pub(super) fn commit_player_tool_wear(
+        &mut self,
+        actor: EntityId,
+        plan: crate::player::NativeToolWearPlan,
+    ) -> (mc_domain::ConnectionId, crate::player::PlayerEffects) {
+        let slot = plan.broken_slot();
+        let player = self
+            .players
+            .get_mut(&actor)
+            .expect("prepared native tool owner");
+        let connection = player.connection;
+        let effects = player.apply_tool_wear(plan);
+        if let Some(slot) = slot {
+            // The break particle/sound reads the corresponding still-held stack.
+            let event = if slot == mc_inventory::OFF_HAND {
+                48
+            } else {
+                47
+            };
+            self.push_player(
+                connection,
+                PlayerChange::EntityStatus {
+                    entity: actor,
+                    event,
+                },
+            );
+            self.hostile.events.push(EntityEvent::EquipmentBroken {
+                entity: actor,
+                event,
+            });
+        }
+        (connection, effects)
     }
 
     pub(super) fn record_block_mined(&mut self, actor: EntityId, broken: u32) {

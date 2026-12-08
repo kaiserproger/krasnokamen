@@ -3,6 +3,20 @@
 
 use super::*;
 
+fn wrap_respawn_yaw(yaw: f32) -> f32 {
+    if (-180.0..=180.0).contains(&yaw) {
+        return yaw;
+    }
+    let yaw = yaw % 360.0;
+    if yaw > 180.0 {
+        yaw - 360.0
+    } else if yaw < -180.0 {
+        yaw + 360.0
+    } else {
+        yaw
+    }
+}
+
 /// Encode a complete player image without touching filesystem state.
 pub fn player_to_tag(
     record: &ReplayPlayer,
@@ -25,6 +39,18 @@ pub(super) fn player_image_to_tag(
     persistent: bool,
 ) -> Result<mc_nbt::Tag, CoreError> {
     use mc_data::player_nbt::{VanillaPlayer, player_to_fields};
+    if persistent || record.respawn.is_some() {
+        if !record.respawn_yaw.is_finite() {
+            return Err(CoreError::Storage(
+                "player record: respawn.yaw: expected finite float".into(),
+            ));
+        }
+        if !(-90.0..=90.0).contains(&record.respawn_pitch) {
+            return Err(CoreError::Storage(
+                "player record: respawn.pitch: expected finite float in -90..=90".into(),
+            ));
+        }
+    }
     crate::ender_chest::contents(&record.opaque_player_fields, items)?;
     let mut opaque_fields = if record.opaque_player_fields.is_empty() {
         Vec::new()
@@ -150,6 +176,7 @@ pub(super) fn player_image_to_tag(
             fields.push((key, value));
         }
     }
+    let respawn_yaw = wrap_respawn_yaw(record.respawn_yaw);
     if let Some(position) = record.respawn {
         fields.push((
             "respawn".into(),
@@ -159,7 +186,7 @@ pub(super) fn player_image_to_tag(
                     mc_nbt::Tag::String(record.respawn_dimension.name().into()),
                 ),
                 ("pos".into(), mc_nbt::Tag::IntArray(position.to_vec())),
-                ("yaw".into(), mc_nbt::Tag::Float(record.respawn_yaw)),
+                ("yaw".into(), mc_nbt::Tag::Float(respawn_yaw)),
                 ("pitch".into(), mc_nbt::Tag::Float(record.respawn_pitch)),
                 (
                     "forced".into(),
@@ -176,7 +203,7 @@ pub(super) fn player_image_to_tag(
                     "dimension".into(),
                     mc_nbt::Tag::String(record.respawn_dimension.name().into()),
                 ),
-                ("yaw".into(), mc_nbt::Tag::Float(record.respawn_yaw)),
+                ("yaw".into(), mc_nbt::Tag::Float(respawn_yaw)),
                 ("pitch".into(), mc_nbt::Tag::Float(record.respawn_pitch)),
                 (
                     "forced".into(),
@@ -525,18 +552,21 @@ pub fn player_from_tag(
         Some(mc_nbt::Tag::Byte(value)) if matches!(value, 0 | 1) => *value != 0,
         _ => return Err(failure("respawn.forced", "expected boolean".into())),
     };
-    let spawn_angle = |key, bound: f32| -> Result<f32, CoreError> {
-        match respawn_field(key) {
-            None if respawn_fields.is_none() => Ok(0.0),
-            Some(mc_nbt::Tag::Float(value))
-                if value.is_finite() && (-bound..=bound).contains(value) =>
-            {
-                Ok(*value)
-            }
-            _ => Err(failure(
-                &format!("respawn.{key}"),
-                format!("expected finite float in -{bound}..={bound}"),
-            )),
+    // Older checkpoints could store the bed user's unwrapped movement yaw.
+    // A whole turn does not change the respawn direction; pitch is not cyclic.
+    let respawn_yaw = match respawn_field("yaw") {
+        None if respawn_fields.is_none() => 0.0,
+        Some(mc_nbt::Tag::Float(value)) if value.is_finite() => wrap_respawn_yaw(*value),
+        _ => return Err(failure("respawn.yaw", "expected finite float".into())),
+    };
+    let respawn_pitch = match respawn_field("pitch") {
+        None if respawn_fields.is_none() => 0.0,
+        Some(mc_nbt::Tag::Float(value)) if (-90.0..=90.0).contains(value) => *value,
+        _ => {
+            return Err(failure(
+                "respawn.pitch",
+                "expected finite float in -90..=90".into(),
+            ));
         }
     };
     let opaque_fields: Vec<_> = entries
@@ -606,8 +636,8 @@ pub fn player_from_tag(
         respawn,
         respawn_dimension,
         respawn_forced,
-        respawn_yaw: spawn_angle("yaw", 180.0)?,
-        respawn_pitch: spawn_angle("pitch", 90.0)?,
+        respawn_yaw,
+        respawn_pitch,
         active_effects: active_effects_from_fields(entries),
         enchantment_seed: match find("KrasnokamenGameplaySeed") {
             None => 0,

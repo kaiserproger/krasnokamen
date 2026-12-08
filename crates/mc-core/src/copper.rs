@@ -176,7 +176,7 @@ pub(crate) fn use_on(state: &mut TickState, actor: EntityId, hand: Hand, pos: Bl
             return true;
         };
         if crate::copper_golem::revive(state, pos) {
-            apply_tool_wear(state, actor, wear);
+            state.apply_player_tool_wear(actor, wear);
             crate::advancements::accepted_block(
                 state,
                 actor,
@@ -256,7 +256,7 @@ pub(crate) fn use_on(state: &mut TickState, actor: EntityId, hand: Hand, pos: Bl
             state.push_player(connection, change);
         }
     } else if axe {
-        apply_tool_wear(state, actor, wear);
+        state.apply_player_tool_wear(actor, wear);
     }
     if let Some(before) = before {
         crate::advancements::accepted_block(
@@ -299,22 +299,6 @@ pub(crate) fn prepare_tool_wear(
         return Err(());
     }
     Ok(Some(plan))
-}
-
-pub(crate) fn apply_tool_wear(
-    state: &mut TickState,
-    actor: EntityId,
-    plan: Option<crate::player::NativeToolWearPlan>,
-) {
-    let Some(plan) = plan else { return };
-    let Some(player) = state.players.get_mut(&actor) else {
-        return;
-    };
-    let connection = player.connection;
-    let effects = player.apply_tool_wear(plan);
-    for change in effects.changes {
-        state.push_player(connection, change);
-    }
 }
 
 #[cfg(test)]

@@ -268,6 +268,67 @@ fn hoe_tills_dirt_and_grass_with_air_above_and_wears() {
 }
 
 #[test]
+fn shovel_makes_paths_from_vanilla_soils_and_wears_the_used_hand() {
+    let (mut state, player) = setup();
+    give(&mut state, player, "iron_shovel", 1);
+    let path = block(&state, "dirt_path", &[]);
+    for (x, name) in [
+        "dirt",
+        "grass_block",
+        "coarse_dirt",
+        "podzol",
+        "mycelium",
+        "rooted_dirt",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let x = x as i32;
+        let id = mc_data::Identifier::parse(format!("minecraft:{name}")).unwrap();
+        let source = state.registry.blocks.block(&id).unwrap().default.0;
+        put(&mut state, x, Y, 0, source);
+        near(&mut state, player, x, Y, 0);
+        use_on(&mut state, x, Y, 0, 1);
+        assert_eq!(at(&state, x, Y, 0), path, "{name}");
+        assert_eq!(held(&state, player).damage, Some(x + 1));
+    }
+    let dirt = state.registry.states.dirt;
+    let stone = state.registry.states.stone;
+    put(&mut state, 0, Y, 0, dirt);
+    put(&mut state, 0, Y + 1, 0, stone);
+    near(&mut state, player, 0, Y, 0);
+    use_on(&mut state, 0, Y, 0, 1);
+    assert_eq!(at(&state, 0, Y, 0), dirt);
+    assert_eq!(held(&state, player).damage, Some(6));
+    let air = state.registry.states.air;
+    put(&mut state, 0, Y + 1, 0, air);
+    use_on(&mut state, 0, Y, 0, 0);
+    assert_eq!(at(&state, 0, Y, 0), dirt, "downward face is disallowed");
+    assert_eq!(held(&state, player).damage, Some(6));
+
+    let shovel = held(&state, player);
+    state.players.get_mut(&player).unwrap().inventory.slots[mc_inventory::OFF_HAND] = shovel;
+    give(&mut state, player, "apple", 1);
+    let _ = run_tick(
+        &mut state,
+        &[PlayerInput::UseItemOn {
+            connection: ConnectionId(1),
+            hand: Hand::Off,
+            position: BlockPos { x: 0, y: Y, z: 0 },
+            face: 1,
+            cursor: [0.5, 1.0, 0.5],
+            sequence: 2,
+        }],
+    );
+    assert_eq!(at(&state, 0, Y, 0), path);
+    assert_eq!(
+        state.players[&player].inventory.slots[mc_inventory::OFF_HAND].damage,
+        Some(7)
+    );
+    assert_eq!(held(&state, player).count, 1, "main hand must not pay");
+}
+
+#[test]
 fn seeds_plant_on_farmland_not_on_dirt() {
     let (mut state, player) = setup();
     let air = state.registry.states.air;

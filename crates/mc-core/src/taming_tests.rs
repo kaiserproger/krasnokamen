@@ -228,7 +228,7 @@ fn failed_tame_roll_spends_one_food_without_granting_ownership() {
     assert!(!state.entities.row(slot).entity_life.tamed);
     assert!(drains.iter().filter(|(connection,_)|*connection==mc_domain::ConnectionId(1))
         .flat_map(|(_,changes)|changes).any(|change|
-        matches!(change,crate::boundary::PlayerChange::ProjectileStatus { entity,event:6,.. } if *entity==wolf)));
+        matches!(change,crate::boundary::PlayerChange::EntityStatus { entity,event:6,.. } if *entity==wolf)));
 }
 
 #[test]

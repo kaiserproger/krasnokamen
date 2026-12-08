@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::boundary::PlayerInput;
+use crate::boundary::{MobBowPose, PlayerInput};
 use crate::hostile::{CREEPER_SWELL_DIR_INDEX, launch_arrow};
 use crate::projectiles::{ARROW_IN_GROUND_INDEX, ARROW_STUCK_TICKS};
 use crate::registry::CoreRegistry;
@@ -10,7 +10,7 @@ use crate::tick::{TickState, run_tick};
 use crate::world::ChunkWorld;
 use mc_blueprint::FUSE_TICKS;
 use mc_data::entity_data_value::EntityDataValue;
-use mc_domain::{ConnectionId, EntityId};
+use mc_domain::{ConnectionId, EntityId, Hand};
 
 /// Platform height: far above the flat fixture floor.
 const Y: i32 = 200;
@@ -272,11 +272,24 @@ fn skeleton_draws_for_twenty_ticks_and_uses_difficulty_bow_intervals() {
         state.day_time = 14_000;
         let skeleton = type_id(&state, "minecraft:skeleton");
         let arrow = type_id(&state, "minecraft:arrow");
-        state.spawn_mob(skeleton, centre, 20.0);
+        let archer = state.spawn_mob(skeleton, centre, 20.0);
         let mut seen = std::collections::HashSet::new();
         let mut shots = Vec::new();
         for elapsed in 1..=second_shot {
             let (output, _, _) = run_tick(&mut state, &[]);
+            let pose = output
+                .snapshot
+                .entities
+                .get(archer)
+                .unwrap()
+                .appearance
+                .mob_bow_pose;
+            let expected = if elapsed <= 20 || (second_shot - 20..second_shot).contains(&elapsed) {
+                MobBowPose::Drawing(Hand::Main)
+            } else {
+                MobBowPose::Ready
+            };
+            assert_eq!(pose, Some(expected), "{difficulty:?}, tick {elapsed}");
             for entity in output.snapshot.entities.iter() {
                 if entity.type_id == arrow && seen.insert(entity.id) {
                     shots.push(elapsed);
@@ -285,6 +298,49 @@ fn skeleton_draws_for_twenty_ticks_and_uses_difficulty_bow_intervals() {
         }
         assert_eq!(shots, vec![21, second_shot], "{difficulty:?}");
     }
+}
+
+#[test]
+fn skeleton_disarmed_mid_draw_pursues_and_hits_without_shooting() {
+    let (mut state, player, centre) = setup(8.0);
+    state.day_time = 18_000;
+    state.difficulty = mc_survival::Difficulty::Normal;
+    state.players.get_mut(&player).unwrap().vitals.food = 17;
+    let archer = state.spawn_mob(type_id(&state, "minecraft:skeleton"), centre, 20.0);
+    let arrow = type_id(&state, "minecraft:arrow");
+    let (output, _, _) = run_tick(&mut state, &[]);
+    let pose = |output: &crate::boundary::TickOutput| {
+        output
+            .snapshot
+            .entities
+            .get(archer)
+            .unwrap()
+            .appearance
+            .mob_bow_pose
+    };
+    assert_eq!(pose(&output), Some(MobBowPose::Drawing(Hand::Main)));
+    let slot = state.entities.slot_of(archer).unwrap();
+    Arc::make_mut(&mut state.entities.row_mut(slot).appearance).equipment[0] = None;
+    let (output, _, _) = run_tick(&mut state, &[]);
+    assert_eq!(pose(&output), None);
+    assert_eq!(health(&state, player), 20.0, "no melee from eight blocks");
+    for _ in 0..120 {
+        let (output, _, _) = run_tick(&mut state, &[]);
+        assert!(
+            !output
+                .snapshot
+                .entities
+                .iter()
+                .any(|entity| entity.type_id == arrow)
+        );
+        if health(&state, player) < 20.0 {
+            break;
+        }
+    }
+    assert!(
+        health(&state, player) < 20.0,
+        "the unarmed skeleton walked into melee"
+    );
 }
 
 #[test]

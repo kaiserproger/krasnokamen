@@ -689,10 +689,26 @@ fn plan_viewer_inner(
     for &event in &scratch.events {
         let event = &changes.entity_events[event];
         let subject = event_subject(*event);
-        if subject == viewer.entity_id && matches!(event, EntityEvent::Punch { .. }) {
+        if subject == viewer.entity_id
+            && matches!(
+                event,
+                EntityEvent::Punch { .. } | EntityEvent::EquipmentBroken { .. }
+            )
+        {
             continue;
         }
         if subject != viewer.entity_id && !viewer.tracked_entities.contains_key(&subject) {
+            continue;
+        }
+        if let EntityEvent::Sound { position, .. } = *event
+            && viewer
+                .position
+                .iter()
+                .zip(position)
+                .map(|(a, b)| (a - b).powi(2))
+                .sum::<f64>()
+                > 256.0
+        {
             continue;
         }
         if !try_push(&mut out, &mut credit, |out| {

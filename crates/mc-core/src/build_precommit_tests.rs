@@ -1490,6 +1490,92 @@ async fn bone_meal_keep_freezes_growth_roll_across_ticks_and_deny_preserves_crop
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn shovel_path_respects_build_hook_and_does_not_wear_on_denial() {
+    for decision in [HookDecision::Keep, HookDecision::Cancel] {
+        let (mut state, actor) = fixture(None);
+        state.registry = std::sync::Arc::new(crate::tick_tests::full_registry());
+        let dirt = state.registry.states.dirt;
+        let air = state.registry.states.air;
+        let path = block(&state, "dirt_path", &[]);
+        plant(&mut state, BASE, dirt);
+        plant(&mut state, POS, air);
+        held(&mut state, actor, "iron_shovel", 1);
+        let inventory = state.players[&actor].inventory.slots.clone();
+        let (gateway, _boundary, mut endpoint) = hooked(&mut state);
+        let (result, edits) = through_host(
+            &mut state,
+            &gateway,
+            &mut endpoint,
+            use_on(BASE, Hand::Main, 1),
+            |request| request.answer(decision, Vec::new()).unwrap(),
+        )
+        .await;
+        assert_eq!(
+            edits,
+            vec![BuildEdit::new(BASE.x, BASE.y, BASE.z, dirt, path)]
+        );
+        let submitted = match result {
+            Ok(admitted) => admitted,
+            Err(refusal) => {
+                assert_eq!(decision, HookDecision::Cancel);
+                PlayerInput::BuildResync {
+                    request: refusal.correction,
+                }
+            }
+        };
+        let (output, _, _) = run_tick(&mut state, &[submitted]);
+        if decision == HookDecision::Keep {
+            assert_committed(&mut state, &output, &edits);
+            assert_eq!(state.world.block_at(BASE.x, BASE.y, BASE.z), Some(path));
+            assert_eq!(state.players[&actor].inventory.slots[0].damage, Some(1));
+        } else {
+            assert_eq!(state.world.block_at(BASE.x, BASE.y, BASE.z), Some(dirt));
+            assert_eq!(state.players[&actor].inventory.slots, inventory);
+            assert_no_build_journal(&mut state, &output);
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn shovel_path_same_tick_slot_or_stack_change_repairs_without_wearing_either_tool() {
+    for swap in [false, true] {
+        let (mut state, actor) = fixture(None);
+        state.registry = std::sync::Arc::new(crate::tick_tests::full_registry());
+        let dirt = state.registry.states.dirt;
+        let air = state.registry.states.air;
+        plant(&mut state, BASE, dirt);
+        plant(&mut state, POS, air);
+        let original = stack(&state, "iron_shovel", 1);
+        let mut other = original.clone();
+        other.damage = Some(11);
+        let other_slot = if swap { mc_inventory::OFF_HAND } else { 1 };
+        let player = state.players.get_mut(&actor).unwrap();
+        player.inventory.slots[0] = original.clone();
+        player.inventory.slots[other_slot] = other.clone();
+        let change = if swap {
+            PlayerInput::SwapHands {
+                connection: CONNECTION,
+            }
+        } else {
+            PlayerInput::SelectSlot {
+                connection: CONNECTION,
+                slot: 1,
+            }
+        };
+        let (output, drains, _) = run_tick(&mut state, &[use_on(BASE, Hand::Main, 1), change]);
+        assert_eq!(state.world.block_at(BASE.x, BASE.y, BASE.z), Some(dirt));
+        let slots = &state.players[&actor].inventory.slots;
+        if swap {
+            assert_eq!((&slots[0], &slots[other_slot]), (&other, &original));
+        } else {
+            assert_eq!((&slots[0], &slots[other_slot]), (&original, &other));
+        }
+        assert_repair(&state, actor, &changes_for_player(drains), &[BASE]);
+        assert_no_build_journal(&mut state, &output);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn real_chance_based_composter_fill_keep_and_deny_preserve_native_roll_and_debit() {
     for decision in [HookDecision::Keep, HookDecision::Cancel] {
         let (mut state, actor) = fixture(None);

@@ -58,7 +58,7 @@ pub(super) fn push_entity_event(
     event: EntityEvent,
 ) {
     match event {
-        EntityEvent::Status { entity, event } => {
+        EntityEvent::Status { entity, event } | EntityEvent::EquipmentBroken { entity, event } => {
             push_best_effort(
                 out,
                 conn,
@@ -68,6 +68,26 @@ pub(super) fn push_entity_event(
                 },
             );
         }
+        EntityEvent::Sound {
+            sound,
+            position,
+            source,
+            volume,
+            seed,
+            ..
+        } => push_best_effort(
+            out,
+            conn,
+            &mc_protocol::packets::play::ClientboundSound {
+                sound: mc_protocol::codec::Identifier::parse(sound).expect("registered mob sound"),
+                fixed_range: None,
+                source,
+                position: position.map(|v| (v * 8.0) as i32),
+                volume,
+                pitch: 1.0,
+                seed,
+            },
+        ),
         EntityEvent::SweepAttack {
             entity,
             position,

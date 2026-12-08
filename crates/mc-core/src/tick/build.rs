@@ -634,7 +634,7 @@ pub(crate) fn plan_client_build_at(
                 return None;
             }
             let item = state.registry.items.name_of(held.item_id)?;
-            if item.as_str() == "minecraft:bone_meal" {
+            if item.as_str() == "minecraft:bone_meal" || item.path().ends_with("_shovel") {
                 return crate::farming::plan_use_intent_at(
                     state,
                     entity,

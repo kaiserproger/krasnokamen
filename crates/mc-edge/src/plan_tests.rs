@@ -2785,6 +2785,46 @@ fn explosion_reaches_nearby_viewers_with_their_knockback() {
     });
 }
 
+#[test]
+fn skeletal_bow_pose_reaches_new_trackers_and_clears_on_disarm() {
+    use mc_core::boundary::MobBowPose;
+    use mc_data::entity_data_value::EntityDataValue;
+    let types = mc_data::entity_types::krasnokamen_required_entity_types();
+    let skeleton = types
+        .id_of(&mc_data::Identifier::parse("minecraft:skeleton").unwrap())
+        .unwrap();
+    let idle = EntityAppearance {
+        extra: vec![(15, EntityDataValue::Byte(2))],
+        ..EntityAppearance::default()
+    };
+    let drawing = EntityAppearance {
+        mob_bow_pose: Some(MobBowPose::Drawing(Hand::Off)),
+        ..idle.clone()
+    };
+    for (now, previous, use_flags, mob_flags) in
+        [(&drawing, None, 3, 6), (&idle, Some(&drawing), 0, 2)]
+    {
+        let mut packets = Vec::new();
+        push_appearance_for(
+            &mut packets,
+            ConnectionId(1),
+            EntityId(5),
+            now,
+            skeleton,
+            previous,
+        );
+        let packet = ClientboundSetEntityData::decode(&mut body_of(&packets[0])).unwrap();
+        for (index, value) in [(8, use_flags), (15, mob_flags)] {
+            let flags: Vec<_> = packet
+                .values
+                .iter()
+                .filter(|value| value.index() == index)
+                .collect();
+            assert_eq!(flags, vec![&WireEntityDataValue::Byte { index, value }]);
+        }
+    }
+}
+
 /// Arrows are no living entities: a health float at index 9 would hit the
 /// client's `PIERCE_LEVEL` byte accessor and kill the session.
 #[test]

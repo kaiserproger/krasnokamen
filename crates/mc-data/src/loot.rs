@@ -16,6 +16,7 @@ mod embedded_block_components;
 mod embedded_enchantments;
 pub mod entity_26_1_2;
 pub mod fishing_26_1_2;
+mod fortune_alternatives;
 
 pub use context::{
     BlockLootContext, LootContextError, LootContextItem, LootEnchantments, LootExplosion,
@@ -183,6 +184,7 @@ pub struct BlockLootDrop {
     pub fortune_bonus: Option<FortuneBonus>,
     random_chance: Option<f32>,
     fortune_chances: Vec<f32>,
+    fortune_fallback: Option<Box<LootDrop>>,
     survives_explosion: bool,
     explosion_decay: bool,
     rolls: LootCount,
@@ -200,6 +202,7 @@ impl BlockLootDrop {
             fortune_bonus: None,
             random_chance: None,
             fortune_chances: Vec::new(),
+            fortune_fallback: None,
             survives_explosion: false,
             explosion_decay: false,
             rolls: LootCount::Fixed(1),
@@ -254,6 +257,46 @@ impl BlockLootDrop {
             LootCount::Fixed(count) => Some(count),
             LootCount::UniformInclusive { .. } => None,
         }
+    }
+
+    fn select_drop(
+        &self,
+        context: &BlockLootContext<'_>,
+        random: &mut context::LootRandom,
+    ) -> Result<Option<&LootDrop>, BlockLootEvaluationError> {
+        let explosion = context.explosion().filter(|_| self.survives_explosion);
+        let fortune_chance = || {
+            let level = context.tool().fortune_level() as usize;
+            self.fortune_chances
+                .get(level)
+                .or_else(|| self.fortune_chances.last())
+                .copied()
+        };
+        if let Some(fallback) = self.fortune_fallback.as_deref() {
+            // This wrapper must pass before the Fortune condition draws,
+            // including when that condition has a chance of 0 or 1.
+            if explosion.is_some_and(|explosion| !survives_explosion(explosion, random)) {
+                return Ok(None);
+            }
+            let chance = fortune_chance().expect("Fortune fallback has a chance table");
+            return Ok(Some(if random.next_float() < chance {
+                &self.drop
+            } else {
+                fallback
+            }));
+        }
+        if let Some(chance) = fortune_chance().or(self.random_chance) {
+            if !chance.is_finite() || !(0.0..=1.0).contains(&chance) {
+                return Err(BlockLootEvaluationError::InvalidProbability);
+            }
+            if chance == 0.0 || (chance < 1.0 && random.next_float() >= chance) {
+                return Ok(None);
+            }
+        }
+        if explosion.is_some_and(|explosion| !survives_explosion(explosion, random)) {
+            return Ok(None);
+        }
+        Ok(Some(&self.drop))
     }
 }
 
@@ -366,9 +409,6 @@ impl FortuneBonus {
                                 operation: "applying binomial Fortune bonus",
                             })
                     });
-                }
-                if fortune_level == 0 {
-                    return Ok(count);
                 }
                 let mut count = count;
                 for _ in 0..rounds {
@@ -676,27 +716,9 @@ impl LootTables {
             let roll_count =
                 sample_block_pool_roll_count(&mut random, drop.rolls, drop.bonus_rolls)?;
             for _ in 0..roll_count {
-                let chance = if drop.fortune_chances.is_empty() {
-                    drop.random_chance
-                } else {
-                    let level = (context.tool().fortune_level() as usize)
-                        .min(drop.fortune_chances.len() - 1);
-                    Some(drop.fortune_chances[level])
-                };
-                if let Some(chance) = chance {
-                    if !chance.is_finite() || !(0.0..=1.0).contains(&chance) {
-                        return Err(BlockLootEvaluationError::InvalidProbability);
-                    }
-                    if chance == 0.0 || (chance < 1.0 && random.next_float() >= chance) {
-                        continue;
-                    }
-                }
-                if let Some(explosion) = context.explosion()
-                    && drop.survives_explosion
-                    && !survives_explosion(explosion, &mut random)
-                {
+                let Some(selected) = drop.select_drop(context, &mut random)? else {
                     continue;
-                }
+                };
                 if drop.dynamic_sherds {
                     let sherds = block_components::sherds(context, &drop.drop.item)?;
                     // Templates produce fixed counts; do not consume RNG.
@@ -722,7 +744,7 @@ impl LootTables {
                     continue;
                 }
 
-                let mut baseline = sample_loot_count(drop.drop.count, &mut random)?;
+                let mut baseline = sample_loot_count(selected.count, &mut random)?;
                 for function in counts {
                     if function.predicate.matches_context(context) {
                         baseline = sample_loot_count(function.count, &mut random)?;
@@ -764,7 +786,7 @@ impl LootTables {
                             maximum: MAX_BLOCK_OUTPUT_ITEMS,
                         });
                     }
-                    let mut sampled_drop = LootDrop::fixed(drop.drop.item.clone(), count);
+                    let mut sampled_drop = LootDrop::fixed(selected.item.clone(), count);
                     let mut components = Vec::new();
                     for function in &drop.copy_components {
                         function.apply(context, &mut components)?;
@@ -839,6 +861,7 @@ impl LootTables {
                     fortune_bonus: None,
                     random_chance: None,
                     fortune_chances: Vec::new(),
+                    fortune_fallback: None,
                     survives_explosion: true,
                     explosion_decay: false,
                     rolls: LootCount::Fixed(1),
@@ -1147,6 +1170,15 @@ fn block_loot_from_table(
     };
     if pools.iter().any(has_unsupported_pool_rolls) {
         return Ok(None);
+    }
+    if let Some((silk, regular)) = fortune_alternatives::compile(path, value, pools)? {
+        return Ok(Some(BlockLoot {
+            random_sequence,
+            silk_touch_drops: vec![silk],
+            tool_drops: None,
+            regular_drops: vec![regular],
+            conditional_pools: Vec::new(),
+        }));
     }
 
     let mut silk_touch_drops = Vec::new();
@@ -1698,6 +1730,7 @@ fn contextual_regular_drop(
         fortune_bonus,
         random_chance,
         fortune_chances: Vec::new(),
+        fortune_fallback: None,
         survives_explosion: has_survives_explosion_condition(entry),
         explosion_decay: has_explosion_decay_function(entry),
         rolls,
