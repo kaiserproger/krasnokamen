@@ -1073,6 +1073,17 @@ SCENARIOS: dict[str, Scenario] = {
         proves="the peer receives no active draw after death and respawn; the same bow and ammo can shoot only after a new press",
         limits="covers the keepInventory form; an original saved-game grave recovery is separate evidence",
     ),
+    "mob-skeleton-bow": _entry(
+        id="mob-skeleton-bow",
+        summary="A skeleton aims before shooting and stops shooting when disarmed",
+        owner="core:harness", evidence="graphical", profile="entities",
+        scenario_id="mob-skeleton-bow", requires=("sibling:solaris-loader", "xvfb"),
+        sources=("tools/harness/backends/mob_skeleton_bow.py", "tools/harness/backends/java_sprint_swim.py",
+                 "tools/harness/backends/fauna_float.py"),
+        fixture="one normally equipped skeleton, a survival Java 26.3 target and a creative Horizon witness",
+        proves="both clients receive the same shooter and its arrow; draw precedes launch; the disarmed actor does not shoot",
+        limits="single skeleton; inspect the frozen Horizon idle, pre-arrow draw and disarm frames separately",
+    ),
     "java-stair-descent": _entry(
         id="java-stair-descent",
         summary="Real Java stair sprint preserves health while a six-block fall still hurts",

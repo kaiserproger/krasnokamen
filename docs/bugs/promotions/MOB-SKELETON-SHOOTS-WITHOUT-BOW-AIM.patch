@@ -1,0 +1,66 @@
+diff --git a/crates/mc-edge/src/plan/entity_appearance.rs b/crates/mc-edge/src/plan/entity_appearance.rs
+index 7c234075c6a5d92dadea02c73729be00e350ba1d..2124b5d041839553014fd28f609324f780229c7b 100644
+--- a/crates/mc-edge/src/plan/entity_appearance.rs
++++ b/crates/mc-edge/src/plan/entity_appearance.rs
+@@ -2,6 +2,10 @@
+ //!
+ //! Metadata indices are an exact entity contract per type, asserted below.
+ use super::*;
++use mc_core::boundary::MobBowPose;
++use mc_protocol::packets::play::{
++    LIVING_ENTITY_DATA_FLAGS_INDEX, LIVING_ENTITY_FLAG_OFF_HAND, LIVING_ENTITY_FLAG_USING_ITEM,
++};
+ 
+ /// Entity's fourth defineId call uses BOOLEAN (26.1.2 javap Entity static ctor).
+ const ENTITY_DATA_CUSTOM_NAME_VISIBLE_INDEX: u8 = 3;
+@@ -161,6 +165,32 @@ pub(super) fn push_appearance_with(
+     for (index, value) in appearance.extra.iter() {
+         values.push(map_extra(*index, value));
+     }
++    if appearance.mob_bow_pose.is_some() || previous.is_some_and(|old| old.mob_bow_pose.is_some()) {
++        let use_flags = match appearance.mob_bow_pose {
++            Some(MobBowPose::Drawing(Hand::Main)) => LIVING_ENTITY_FLAG_USING_ITEM,
++            Some(MobBowPose::Drawing(Hand::Off)) => {
++                LIVING_ENTITY_FLAG_USING_ITEM | LIVING_ENTITY_FLAG_OFF_HAND
++            }
++            _ => 0,
++        };
++        overlay_byte(
++            &mut values,
++            LIVING_ENTITY_DATA_FLAGS_INDEX,
++            LIVING_ENTITY_FLAG_USING_ITEM | LIVING_ENTITY_FLAG_OFF_HAND,
++            use_flags,
++        );
++        // Mob.DATA_MOB_FLAGS: preserve NoAI and left-handedness when rendering a draw.
++        overlay_byte(
++            &mut values,
++            15,
++            4,
++            if appearance.mob_bow_pose.is_some() {
++                4
++            } else {
++                0
++            },
++        );
++    }
+     if values.len() > 64 {
+         values.truncate(64);
+     }
+@@ -251,6 +281,17 @@ pub(super) fn push_appearance_with(
+     }
+ }
+ 
++fn overlay_byte(values: &mut Vec<WireEntityDataValue>, index: u8, mask: i8, bits: i8) {
++    if let Some(value) = values.iter_mut().find_map(|entry| match entry {
++        WireEntityDataValue::Byte { index: at, value } if *at == index => Some(value),
++        _ => None,
++    }) {
++        *value = (*value & !mask) | bits;
++    } else {
++        values.push(WireEntityDataValue::Byte { index, value: bits });
++    }
++}
++
+ // The core writes sheep wool at the protocol's own index.
+ const _: () = assert!(
+     mc_blueprint::SHEEP_WOOL_DATA_INDEX == mc_protocol::packets::play::SHEEP_ENTITY_DATA_WOOL_INDEX

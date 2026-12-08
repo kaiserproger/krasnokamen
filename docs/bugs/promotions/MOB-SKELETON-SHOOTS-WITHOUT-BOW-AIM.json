@@ -1,0 +1,94 @@
+{
+  "id": "MOB-SKELETON-SHOOTS-WITHOUT-BOW-AIM",
+  "verdict": "promoted",
+  "fix_commit": "patch:ff85298d0b5497c60bb599a1c3ec245bbdc32c9036a0c263a1dc4e9f45c5db41",
+  "fix_commit_full": "patch:ff85298d0b5497c60bb599a1c3ec245bbdc32c9036a0c263a1dc4e9f45c5db41",
+  "promoted_at": "2026-12-08T17:21:47+00:00",
+  "tree_head": "e9ed57c7479c400861e3246ef62d6e6b1668c96a",
+  "tree_dirty": true,
+  "tree_sha256": "0264b382fc16113036c47df4630e07a39f19ef289d1f8e74944252b862920450",
+  "control_tree": "head",
+  "control_tree_sha256": "d122c65392babeef1c5ae6ac736c604e7d10582bb24cc4330c7feaf73b80834c",
+  "control_tree_head": "e9ed57c7479c400861e3246ef62d6e6b1668c96a",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "ff85298d0b5497c60bb599a1c3ec245bbdc32c9036a0c263a1dc4e9f45c5db41",
+  "reversed_files": [
+    "crates/mc-edge/src/plan/entity_appearance.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:hostile_tests::skeleton_draws_for_twenty_ticks_and_uses_difficulty_bow_intervals": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:hostile_tests::skeleton_disarmed_mid_draw_pursues_and_hits_without_shooting": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-edge:plan::plan_tests::skeletal_bow_pose_reaches_new_trackers_and_clears_on_disarm": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-edge/src/plan_tests.rs",
+        "line": 2823,
+        "error": "panic",
+        "class": "assertion",
+        "column": 13
+      }
+    },
+    "harness:entities:mob-skeleton-bow": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario mob-skeleton-bow --client java exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83NativeSkeletonGate/.analysis/validation/20261208T171659-ledger-promote-faco_4tv/regressions-client-6.log",
+      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83NativeSkeletonGate/.analysis/validation/20261208T171659-ledger-promote-faco_4tv/client-artifacts/20261208T172057-mob-skeleton-bow-png7on6k/result.json",
+      "assertion": {
+        "name": "armed_skeleton_aims_before_its_arrow"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:hostile_tests::skeleton_draws_for_twenty_ticks_and_uses_difficulty_bow_intervals": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:hostile_tests::skeleton_disarmed_mid_draw_pursues_and_hits_without_shooting": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-edge:plan::plan_tests::skeletal_bow_pose_reaches_new_trackers_and_clears_on_disarm": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83NativeSkeletonGate/.analysis/validation/20261208T170218-mob-skeleton-bow-4tx6qm9a/result.json",
+    "tree_head": "e9ed57c7479c400861e3246ef62d6e6b1668c96a",
+    "tree_dirty": true,
+    "tree_sha256": "0264b382fc16113036c47df4630e07a39f19ef289d1f8e74944252b862920450",
+    "server_binary_sha256": "a8efd4defb63c9da38075e71030a16000f173894357c220550769a63ee755054",
+    "covers": [
+      "harness:entities:mob-skeleton-bow"
+    ],
+    "profile": "entities"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-edge"
+    ],
+    "tests": {
+      "baseline": 2174,
+      "after": 2174,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83NativeSkeletonGate/.analysis/validation/20261208T171659-ledger-promote-faco_4tv"
+}
