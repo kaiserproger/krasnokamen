@@ -548,6 +548,14 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
                 attack_cooldown,
             },
         );
+        if let Some(leaping) = write.spider_leap {
+            let id = state.entities.body(write.slot).id;
+            if leaping {
+                state.hostile.spider_leaps.insert(id);
+            } else {
+                state.hostile.spider_leaps.remove(&id);
+            }
+        }
         if write.ground && !state.players.is_empty() {
             sounds::after_step(state, write.slot, old, write.pos);
         }

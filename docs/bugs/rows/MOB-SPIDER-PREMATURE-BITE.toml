@@ -1,0 +1,15 @@
+[[bug]]
+id = "MOB-SPIDER-PREMATURE-BITE"
+title = "Spiders bite before reaching the player and do not lunge"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+failing_first = "reported"
+regression = [
+  "cargo:mc-core:hostile_tests::spiders_bite_only_after_closing_the_gap",
+  "cargo:mc-core:hostile_tests::spiders_leap_toward_the_player_from_ground",
+  "cargo:mc-core:hostile_tests::spider_far_from_players_leaps_and_keeps_the_goal_without_horizontal_momentum",
+]
+source = "Owner reports 2026-12-06 20:07 and 21:06: a spider seemed to hit from about five blocks without lunging. Real Java 26.3 on private b4c05b197ca6 reproduced premature bites for normal and cave spiders, not a bite starting five blocks away. From a five-block start, their first hits were at 2.500 and 1.850 blocks before knockback; stock 26.3 waited for hitbox contact. Matched evidence: receipts/D83SpiderContact/matched.1tedmodp. Proof owner: D83SpiderContact."
+repro_check = "Run python3 -m tools.harness.spider_contact under the private Java scene slot with the stock 26.3 jar and the candidate server separately. Record both species, health and positions on the same frozen world ticks, and visible contact bites after unrestricted chases starting five blocks away. A stationary spider at five blocks or the shorter gap outside stock contact must not damage the player. For the separate hop case, keep the active mob at 3.9 blocks with zero walk speed until the grounded leap goal admits it. Use the production-only patch for the control; its pre-image is the private b4 pin. Keep the original report open until the five-block field symptom is resolved; post-bite knockback distance is not attack reach."

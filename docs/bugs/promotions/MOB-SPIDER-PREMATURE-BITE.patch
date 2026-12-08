@@ -1,0 +1,323 @@
+diff --git a/crates/mc-core/src/hostile.rs b/crates/mc-core/src/hostile.rs
+index 906cf5793638bf5095ed760764cac3f6247455b0..e892bc4662f3ecad134e595149df1222df45f5b9 100644
+--- a/crates/mc-core/src/hostile.rs
++++ b/crates/mc-core/src/hostile.rs
+@@ -81,6 +81,8 @@ pub struct HostileState {
+     /// Goal-based chase memory only; rebuilt from live rows each tick, never
+     /// persisted or used as a wake subscription.
+     pub(crate) targets: rustc_hash::FxHashMap<EntityId, (mc_target_grid::Target, f64)>,
++    /// Active LeapAtTargetGoal bodies, independent of their remaining momentum.
++    pub(crate) spider_leaps: rustc_hash::FxHashSet<EntityId>,
+     pub(crate) native: crate::special_mobs::Runtime,
+     pub(crate) battle: crate::battle::BattleState,
+     pub(crate) events: Vec<crate::boundary::EntityEvent>,
+@@ -105,9 +107,53 @@ pub(crate) fn retains_target(blueprint: &MobBlueprint) -> bool {
+             ))
+ }
+ 
++pub(crate) fn is_spider(blueprint: &MobBlueprint) -> bool {
++    matches!(
++        blueprint.name.as_str(),
++        "minecraft:spider" | "minecraft:cave_spider"
++    )
++}
++
++pub(crate) fn spider_leap_phase(id: EntityId, game_tick: u64) -> bool {
++    // The clock is at the output frame; the existing activation phase uses
++    // the input frame. Keep the stagger aligned until a tick is held.
++    (id.0 as u64 ^ game_tick.saturating_sub(1)) & 1 == 0
++}
++
++pub(crate) fn spider_has_controlling_rider(
++    registry: &crate::registry::CoreRegistry,
++    entities: &crate::entities::EntityStore,
++    spider: EntitySlot,
++) -> bool {
++    let Some(rider) = entities
++        .row(spider)
++        .entity_life
++        .mount
++        .riders
++        .first()
++        .and_then(|uuid| entities.slot_of_uuid(*uuid))
++    else {
++        return false;
++    };
++    let EntityKind::Mob { type_id } = entities.body(rider).kind else {
++        return false;
++    };
++    !registry.tags.contains_raw_id(
++        mc_data::tags::ENTITY_TYPE_REGISTRY,
++        "minecraft:non_controlling_rider",
++        type_id as i32,
++    )
++}
++
+ /// Exact one-target validation, including eligibility changes that must not
+ /// leave creative, disconnected or dimension-transferred players attackable.
+ pub(crate) fn refresh_targets(state: &mut TickState) {
++    state.hostile.spider_leaps.retain(|&id| {
++        state.entities.slot_of(id).is_some_and(|slot| {
++            let body = state.entities.body(slot);
++            body.alive && !state.entities.ground(slot) && !state.entities.row(slot).controls.no_ai
++        })
++    });
+     let sky_darken = if state.dimension.has_weather() {
+         mc_light::sky_darken(state.day_time, state.rain_level, state.thunder_level)
+     } else {
+@@ -560,7 +606,7 @@ pub(crate) fn bow_hand(
+         })
+ }
+ 
+-pub(crate) fn archer_melee_in_range(
++pub(crate) fn mob_melee_in_range(
+     registry: &crate::registry::CoreRegistry,
+     entities: &crate::entities::EntityStore,
+     actor: EntitySlot,
+diff --git a/crates/mc-core/src/tick/entity_phase.rs b/crates/mc-core/src/tick/entity_phase.rs
+index 173ef0dcc1d4536be97831c9568fc91a3804e127..250b601c11e76a728c9a5179f4228b35c3f0bfa1 100644
+--- a/crates/mc-core/src/tick/entity_phase.rs
++++ b/crates/mc-core/src/tick/entity_phase.rs
+@@ -548,6 +548,14 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent>
+                 attack_cooldown,
+             },
+         );
++        if let Some(leaping) = write.spider_leap {
++            let id = state.entities.body(write.slot).id;
++            if leaping {
++                state.hostile.spider_leaps.insert(id);
++            } else {
++                state.hostile.spider_leaps.remove(&id);
++            }
++        }
+         if write.ground && !state.players.is_empty() {
+             sounds::after_step(state, write.slot, old, write.pos);
+         }
+diff --git a/crates/mc-core/src/tick/entity_phase/prepare.rs b/crates/mc-core/src/tick/entity_phase/prepare.rs
+index 2aa1500ad27837a88f3b5ed65a0d22c0a8f4cefb..2316f4b690cb1dfebf9ae21d6144348c2fc1a880 100644
+--- a/crates/mc-core/src/tick/entity_phase/prepare.rs
++++ b/crates/mc-core/src/tick/entity_phase/prepare.rs
+@@ -541,7 +541,8 @@ fn read_row_with(
+     // exists and `isDealsDamage` holds (any magma size, slime size > 1;
+     // `Slime.isDealsDamage`, `MagmaCube.canDealDamage`). An idle hopper keeps
+     // the full delay.
+-    let has_retained_target = view.hostile.targets.contains_key(&body.id);
++    let retained_target = view.hostile.targets.get(&body.id);
++    let has_retained_target = retained_target.is_some();
+     let aggressive = hops
+         && has_retained_target
+         && blueprint.is_some_and(|blueprint| {
+@@ -550,7 +551,16 @@ fn read_row_with(
+     let hop_tick = hops
+         && !fields.no_ai()
+         && mc_entity_motion::hop_due(body.id.0, view.tick, hop_delay_scale, aggressive);
+-    let think = battle || motion_thinks(view.tick, flags, period) || hop_tick;
++    let spider = blueprint.is_some_and(crate::hostile::is_spider);
++    let think = battle
++        || motion_thinks(view.tick, flags, period)
++        || hop_tick
++        // An activation ring can have the opposite parity from simulated time
++        // after a freeze. Don't suppress a retained target's leap opportunity.
++        || (spider
++            && view.ground[slot.0 as usize]
++            && retained_target.is_some_and(|(_, distance)| (2.0..=4.0).contains(distance))
++            && crate::hostile::spider_leap_phase(body.id, view.world.game_tick()));
+     let needs_rare = match cold {
+         Some(row) => {
+             crate::enderman::needs_state(row)
+@@ -646,6 +656,8 @@ fn read_row_with(
+     let read = ReadRow {
+         think,
+         battle,
++        spider,
++        spider_leaping: spider && view.hostile.spider_leaps.contains(&body.id),
+         has_retained_target,
+         retain_target: !battle && blueprint.is_some_and(crate::hostile::retains_target),
+         enderman_target: rare.enderman_target,
+diff --git a/crates/mc-core/src/tick/entity_phase/step.rs b/crates/mc-core/src/tick/entity_phase/step.rs
+index 152b5ef43cc445c7bd29d2d1e08264543e1067d4..259acdff73c87ad3791c9b74632a746d66b3432d 100644
+--- a/crates/mc-core/src/tick/entity_phase/step.rs
++++ b/crates/mc-core/src/tick/entity_phase/step.rs
+@@ -84,6 +84,7 @@ pub(in crate::tick) fn step_entity(
+                 ground: body.on_ground,
+                 wall_climbing: false,
+                 horizontal_impulse: [0.0; 2],
++                spider_leap: None,
+                 rotation: row.rotation,
+                 air_supply: row.air_supply,
+             },
+@@ -101,6 +102,7 @@ pub(in crate::tick) fn step_entity(
+                 ground: row.ground,
+                 wall_climbing: false,
+                 horizontal_impulse: [0.0; 2],
++                spider_leap: None,
+                 rotation: row.rotation,
+                 air_supply: row.air_supply,
+             },
+@@ -117,6 +119,7 @@ pub(in crate::tick) fn step_entity(
+                 ground: row.ground,
+                 wall_climbing: false,
+                 horizontal_impulse: [0.0; 2],
++                spider_leap: None,
+                 rotation: row.rotation,
+                 air_supply: row.air_supply,
+             },
+@@ -130,6 +133,9 @@ pub(in crate::tick) fn step_entity(
+     let think = row.think;
+     let mut look_target = None;
+     let mut vel = [0.0; 3];
++    let mut vertical_velocity = row.vel[1];
++    let mut impulse = row.horizontal_impulse;
++    let mut started_spider_leap = false;
+     if row.battle {
+         if !row.standing {
+             let index = row.slot.0 as usize;
+@@ -151,9 +157,10 @@ pub(in crate::tick) fn step_entity(
+     } else if let RareMotion::Plugin(target) = row.rare_motion {
+         vel = mc_entity_motion::steer(row.movement, row.pos, target, f64::from(row.speed));
+         look_target = Some(target);
+-    } else if row.standing {
+-        // Riding/sitting suppress decisions, never gravity or collision.
+-        if row.leash_follow {
++    } else if row.standing || row.spider_leaping {
++        // An active leap owns MOVE until landing, even if a collision killed its impulse.
++        // Riding/sitting also suppress decisions but not gravity or collision.
++        if row.standing && row.leash_follow {
+             vel = row.vel;
+         }
+     } else if row.panic_multiplier > 0.0 {
+@@ -252,6 +259,7 @@ pub(in crate::tick) fn step_entity(
+                     ground: true,
+                     wall_climbing: false,
+                     horizontal_impulse: [0.0; 2],
++                    spider_leap: None,
+                     rotation: row.rotation,
+                     air_supply: row.air_supply,
+                 },
+@@ -358,14 +366,22 @@ pub(in crate::tick) fn step_entity(
+             look_target = Some(target_pos);
+             let unarmed_archer = row.special == Some(crate::hostile::Special::Ranged)
+                 && crate::hostile::bow_hand(ctx.registry, ctx.entities.row(row.slot)).is_none();
+-            let in_reach = if unarmed_archer {
+-                crate::hostile::archer_melee_in_range(ctx.registry, ctx.entities, row.slot, target)
++            let in_reach = if unarmed_archer || row.spider {
++                crate::hostile::mob_melee_in_range(registry, ctx.entities, row.slot, target)
+             } else {
+                 dist <= f64::from(row.attack_reach)
+             };
+             if row.standing {
+                 // A creeper mid-fuse stands still.
+                 acted = true;
++            } else if row.spider
++                && let Some(launch) = spider_leap(row, ctx.world.game_tick(), target_pos, dist)
++                && !crate::hostile::spider_has_controlling_rider(registry, ctx.entities, row.slot)
++            {
++                vertical_velocity = launch[1];
++                impulse = [launch[0], launch[2]];
++                started_spider_leap = true;
++                acted = true;
+             } else if in_reach {
+                 // In reach the mob stands and swings once per interval; a
+                 // bow user backs off from a close target instead.
+@@ -556,7 +572,7 @@ pub(in crate::tick) fn step_entity(
+         mc_entity_motion::MotionInput {
+             body: mc_physics::EntityBody {
+                 position: mc_physics::Vec3::new(row.pos[0], row.pos[1], row.pos[2]),
+-                velocity: mc_physics::Vec3::new(row.vel[0], row.vel[1], row.vel[2]),
++                velocity: mc_physics::Vec3::new(row.vel[0], vertical_velocity, row.vel[2]),
+                 aabb: mc_physics::Aabb {
+                     half_width: row.half_width,
+                     height: row.height,
+@@ -565,7 +581,7 @@ pub(in crate::tick) fn step_entity(
+             },
+             movement: row.movement,
+             drive: vel,
+-            impulse: row.horizontal_impulse,
++            impulse,
+             rotation: row.rotation,
+             look_target,
+             facing: battle_motion
+@@ -643,6 +659,11 @@ pub(in crate::tick) fn step_entity(
+             ground: motion.body.on_ground,
+             wall_climbing: motion.wall_climbing,
+             horizontal_impulse: motion.impulse,
++            spider_leap: if motion.body.on_ground {
++                row.spider_leaping.then_some(false)
++            } else {
++                started_spider_leap.then_some(true)
++            },
+             rotation: motion.rotation,
+             air_supply: motion.air_supply,
+         },
+@@ -730,6 +751,33 @@ pub(in crate::tick) fn collect_pickup_intents_from(
+     }
+ }
+ 
++fn spider_leap(row: &ReadRow, game_tick: u64, target: [f64; 3], distance: f64) -> Option<[f64; 3]> {
++    // Stock 26.3 checks new goals on alternate ticks. LeapAtTargetGoal
++    // requires grounded feet two to four blocks away and nextInt(ceil(5/2)) == 0.
++    if !row.ground
++        || !(2.0..=4.0).contains(&distance)
++        || !crate::hostile::spider_leap_phase(row.id, game_tick)
++        || mc_entity_motion::unit(row.id.0, game_tick) >= 1.0 / 3.0
++    {
++        return None;
++    }
++    let dx = target[0] - row.pos[0];
++    let dz = target[2] - row.pos[2];
++    let length_squared = dx * dx + dz * dz;
++    let dt = mc_physics::TICK_SECONDS;
++    let speed = 0.4 / dt;
++    let horizontal = if length_squared > 1.0e-7 {
++        let scale = speed / length_squared.sqrt();
++        [dx * scale + row.vel[0] * 0.2, dz * scale + row.vel[2] * 0.2]
++    } else {
++        [dx / dt, dz / dt]
++    };
++    // Vanilla travel moves by +0.4 blocks before gravity/drag. The native
++    // solver applies both before moving, so invert them for the launch tick.
++    let lift = speed / 0.98 + mc_physics::GRAVITY_BLOCKS_PER_SECOND_SQUARED * dt;
++    Some([horizontal[0], lift, horizontal[1]])
++}
++
+ #[cfg(test)]
+ #[path = "step_tests.rs"]
+ mod tests;
+diff --git a/crates/mc-core/src/tick/entity_phase/worker.rs b/crates/mc-core/src/tick/entity_phase/worker.rs
+index 2a40209e411e73ed279c893783262764b22dcd43..8b599177f673e2990fff5513f37eab187322654f 100644
+--- a/crates/mc-core/src/tick/entity_phase/worker.rs
++++ b/crates/mc-core/src/tick/entity_phase/worker.rs
+@@ -46,6 +46,8 @@ pub(in crate::tick) struct ReadRow {
+     pub(super) is_slime_size_one: bool,
+     /// Blueprint locomotion capabilities read by the motion step.
+     pub(super) climbs_walls: bool,
++    pub(super) spider: bool,
++    pub(super) spider_leaping: bool,
+     pub(super) floats_in_fluid: bool,
+     pub(super) head_follows_body: bool,
+     pub(in crate::tick) hops: bool,
+@@ -89,6 +91,8 @@ pub(in crate::tick) struct MoveWrite {
+     pub(super) ground: bool,
+     pub(super) wall_climbing: bool,
+     pub(super) horizontal_impulse: [f64; 2],
++    /// `Some` starts or ends the transient launch; other motion leaves it alone.
++    pub(super) spider_leap: Option<bool>,
+     /// Only a newly acquired target needs serial memory writeback.
+     pub(super) chase_target: mc_target_grid::Nearest,
+ }
+diff --git a/crates/mc-core/src/world/clocks.rs b/crates/mc-core/src/world/clocks.rs
+index 609abde940af96e7a1f41a157a42265acc809721..43ed86291bc55f9ca8b3e83f0b42ca052b7c5877 100644
+--- a/crates/mc-core/src/world/clocks.rs
++++ b/crates/mc-core/src/world/clocks.rs
+@@ -438,6 +438,11 @@ impl ChunkWorld {
+         self.sim_held_before_tick = held_before_tick;
+     }
+ 
++    /// Game tick at the current output frame, excluding frozen ticks.
++    pub(crate) fn game_tick(&self) -> u64 {
++        self.sim_tick.saturating_sub(self.sim_held_ticks)
++    }
++
+     /// Parent-computed active set with hysteresis, called pre-gameplay, after
+     /// inputs and after ensure at the same output tick (tick+1) idempotently.
+     /// Transition-based (no same-tick skip): residency gates activation, so

@@ -81,6 +81,8 @@ pub struct HostileState {
     /// Goal-based chase memory only; rebuilt from live rows each tick, never
     /// persisted or used as a wake subscription.
     pub(crate) targets: rustc_hash::FxHashMap<EntityId, (mc_target_grid::Target, f64)>,
+    /// Active LeapAtTargetGoal bodies, independent of their remaining momentum.
+    pub(crate) spider_leaps: rustc_hash::FxHashSet<EntityId>,
     pub(crate) native: crate::special_mobs::Runtime,
     pub(crate) battle: crate::battle::BattleState,
     pub(crate) events: Vec<crate::boundary::EntityEvent>,
@@ -105,9 +107,53 @@ pub(crate) fn retains_target(blueprint: &MobBlueprint) -> bool {
             ))
 }
 
+pub(crate) fn is_spider(blueprint: &MobBlueprint) -> bool {
+    matches!(
+        blueprint.name.as_str(),
+        "minecraft:spider" | "minecraft:cave_spider"
+    )
+}
+
+pub(crate) fn spider_leap_phase(id: EntityId, game_tick: u64) -> bool {
+    // The clock is at the output frame; the existing activation phase uses
+    // the input frame. Keep the stagger aligned until a tick is held.
+    (id.0 as u64 ^ game_tick.saturating_sub(1)) & 1 == 0
+}
+
+pub(crate) fn spider_has_controlling_rider(
+    registry: &crate::registry::CoreRegistry,
+    entities: &crate::entities::EntityStore,
+    spider: EntitySlot,
+) -> bool {
+    let Some(rider) = entities
+        .row(spider)
+        .entity_life
+        .mount
+        .riders
+        .first()
+        .and_then(|uuid| entities.slot_of_uuid(*uuid))
+    else {
+        return false;
+    };
+    let EntityKind::Mob { type_id } = entities.body(rider).kind else {
+        return false;
+    };
+    !registry.tags.contains_raw_id(
+        mc_data::tags::ENTITY_TYPE_REGISTRY,
+        "minecraft:non_controlling_rider",
+        type_id as i32,
+    )
+}
+
 /// Exact one-target validation, including eligibility changes that must not
 /// leave creative, disconnected or dimension-transferred players attackable.
 pub(crate) fn refresh_targets(state: &mut TickState) {
+    state.hostile.spider_leaps.retain(|&id| {
+        state.entities.slot_of(id).is_some_and(|slot| {
+            let body = state.entities.body(slot);
+            body.alive && !state.entities.ground(slot) && !state.entities.row(slot).controls.no_ai
+        })
+    });
     let sky_darken = if state.dimension.has_weather() {
         mc_light::sky_darken(state.day_time, state.rain_level, state.thunder_level)
     } else {
@@ -560,7 +606,7 @@ pub(crate) fn bow_hand(
         })
 }
 
-pub(crate) fn archer_melee_in_range(
+pub(crate) fn mob_melee_in_range(
     registry: &crate::registry::CoreRegistry,
     entities: &crate::entities::EntityStore,
     actor: EntitySlot,

@@ -438,6 +438,11 @@ impl ChunkWorld {
         self.sim_held_before_tick = held_before_tick;
     }
 
+    /// Game tick at the current output frame, excluding frozen ticks.
+    pub(crate) fn game_tick(&self) -> u64 {
+        self.sim_tick.saturating_sub(self.sim_held_ticks)
+    }
+
     /// Parent-computed active set with hysteresis, called pre-gameplay, after
     /// inputs and after ensure at the same output tick (tick+1) idempotently.
     /// Transition-based (no same-tick skip): residency gates activation, so

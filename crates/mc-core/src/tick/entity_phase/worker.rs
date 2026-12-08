@@ -46,6 +46,8 @@ pub(in crate::tick) struct ReadRow {
     pub(super) is_slime_size_one: bool,
     /// Blueprint locomotion capabilities read by the motion step.
     pub(super) climbs_walls: bool,
+    pub(super) spider: bool,
+    pub(super) spider_leaping: bool,
     pub(super) floats_in_fluid: bool,
     pub(super) head_follows_body: bool,
     pub(in crate::tick) hops: bool,
@@ -89,6 +91,8 @@ pub(in crate::tick) struct MoveWrite {
     pub(super) ground: bool,
     pub(super) wall_climbing: bool,
     pub(super) horizontal_impulse: [f64; 2],
+    /// `Some` starts or ends the transient launch; other motion leaves it alone.
+    pub(super) spider_leap: Option<bool>,
     /// Only a newly acquired target needs serial memory writeback.
     pub(super) chase_target: mc_target_grid::Nearest,
 }

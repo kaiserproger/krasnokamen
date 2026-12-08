@@ -572,6 +572,9 @@ fn arrow_damage_is_ceil_of_speed_times_base_and_scaled_by_difficulty() {
 #[test]
 fn spider_attacks_at_night_and_is_neutral_by_day() {
     let (mut state, player, centre) = setup(0.0);
+    let vitals = &mut state.players.get_mut(&player).expect("player").vitals;
+    vitals.food = 17;
+    vitals.saturation = 0.0;
     let spider = type_id(&state, "minecraft:spider");
     state.spawn_mob(spider, [centre[0] + 1.5, centre[1], centre[2]], 16.0);
     state.day_time = 6_000;
@@ -580,12 +583,160 @@ fn spider_attacks_at_night_and_is_neutral_by_day() {
     }
     assert_eq!(health(&state, player), 20.0, "neutral in daylight");
     state.day_time = 18_000;
+    let mut first_bite = None;
     for _ in 0..40 {
         let _ = run_tick(&mut state, &[]);
+        let remaining = health(&state, player);
+        if first_bite.is_none() && remaining < 20.0 {
+            first_bite = Some(20.0 - remaining);
+        }
     }
+    assert_eq!(first_bite, Some(2.0), "first bite is two damage on Easy");
     let lost = 20.0 - health(&state, player);
     assert!(lost >= 2.0, "hostile at night");
     assert_eq!(lost % 2.0, 0.0, "2 point bites, easy keeps 2");
+}
+
+#[test]
+fn spiders_bite_only_after_closing_the_gap() {
+    for (name, gap) in [("minecraft:spider", 1.9), ("minecraft:cave_spider", 1.7)] {
+        let (mut state, player, centre) = setup(0.0);
+        state.day_time = 18_000;
+        let mob = state.spawn_mob(
+            type_id(&state, name),
+            [centre[0] + gap, centre[1], centre[2]],
+            16.0,
+        );
+        let slot = state.entities.slot_of(mob).unwrap();
+        let speed = state.entities.row(slot).speed;
+        state.entities.row_mut(slot).speed = 0.0;
+        for _ in 0..12 {
+            run_tick(&mut state, &[]);
+        }
+        assert_eq!(health(&state, player), 20.0, "{name} bit across the gap");
+
+        state.entities.row_mut(slot).speed = speed;
+        for _ in 0..12 {
+            run_tick(&mut state, &[]);
+            if health(&state, player) < 20.0 {
+                break;
+            }
+        }
+        assert!(health(&state, player) < 20.0, "{name} never closed and bit");
+    }
+}
+
+#[test]
+fn spiders_leap_toward_the_player_from_ground() {
+    for name in ["minecraft:spider", "minecraft:cave_spider"] {
+        let (mut state, _, centre) = setup(0.0);
+        state.day_time = 18_000;
+        let start = [centre[0] + 3.9, centre[1], centre[2]];
+        let mob = state.spawn_mob(type_id(&state, name), start, 16.0);
+        let slot = state.entities.slot_of(mob).unwrap();
+        // Keep the target in the admission band until the grounded goal fires.
+        state.entities.row_mut(slot).speed = 0.0;
+        let command = |text: &str| PlayerInput::Command {
+            connection: ConnectionId(1),
+            command: text.to_owned(),
+            permission_level: 4,
+        };
+        run_tick(&mut state, &[command("tick freeze")]);
+        // The console command and simulated step each advance the raw clock.
+        // Start the pair so every simulated step lands on the opposite raw parity.
+        if ((state.tick + 1) ^ mob.0 as u64) & 1 == 0 {
+            run_tick(&mut state, &[]);
+        }
+        let mut launch = None;
+        for _ in 0..32 {
+            let grounded = state.entities.ground(slot);
+            run_tick(&mut state, &[command("tick step 1")]);
+            run_tick(&mut state, &[]);
+            let after = state.entities.pos(slot);
+            if grounded && after[1] > start[1] + 0.25 {
+                launch = Some(after);
+                break;
+            }
+        }
+        assert!(
+            launch.is_some_and(|after| after[0] < start[0] - 0.25),
+            "{name} did not leap from the floor toward its target: {launch:?}"
+        );
+    }
+}
+
+#[test]
+fn spider_far_from_players_leaps_and_keeps_the_goal_without_horizontal_momentum() {
+    for player_chunks in [3, 5] {
+        assert_spider_leap_after_held_tick(player_chunks);
+    }
+}
+
+fn assert_spider_leap_after_held_tick(player_chunks: i32) {
+    let (mut state, player, centre) = setup(0.0);
+    state.day_time = 18_000;
+    state.config_sim_distance = player_chunks + 1;
+    // The retaliation target is nearby, but the player puts the spider in
+    // the middle or far motion activation ring (two- or four-tick AI period).
+    let player_slot = state.entities.slot_of(player).unwrap();
+    let far_x = ((centre[0].floor() as i32).div_euclid(16) + player_chunks) * 16 + 8;
+    state
+        .entities
+        .set_pos(player_slot, [f64::from(far_x) + 0.5, centre[1], centre[2]]);
+    let spider = state.spawn_mob(type_id(&state, "minecraft:spider"), centre, 16.0);
+    let slot = state.entities.slot_of(spider).unwrap();
+    let mut target_pos = [centre[0], centre[1] + 3.9, centre[2]];
+    let target = state.spawn_mob(type_id(&state, "minecraft:iron_golem"), target_pos, 100.0);
+    let target_slot = state.entities.slot_of(target).unwrap();
+    let controls = &mut state.entities.row_mut(target_slot).controls;
+    controls.no_ai = true;
+    controls.no_gravity = true;
+    crate::hostile::retaliate(&mut state, slot, target);
+
+    let command = |text: &str| PlayerInput::Command {
+        connection: ConnectionId(1),
+        command: text.to_owned(),
+        permission_level: 4,
+    };
+    run_tick(&mut state, &[command("tick freeze")]);
+    run_tick(&mut state, &[command("tick unfreeze")]);
+    assert_eq!(
+        state.tick - state.tick_control.game_ticks(state.tick),
+        1,
+        "one held tick"
+    );
+    for _ in 0..32 {
+        run_tick(&mut state, &[]);
+        if state.entities.pos(slot)[1] > centre[1] + 0.25 {
+            break;
+        }
+    }
+    assert!(
+        state.entities.pos(slot)[1] > centre[1] + 0.25,
+        "at {player_chunks} chunks from the player, an odd held tick must not block leaps"
+    );
+
+    target_pos[0] += 4.0;
+    state.entities.set_pos(target_slot, target_pos);
+    for _ in 0..16 {
+        run_tick(&mut state, &[]);
+        assert_eq!(
+            state.entities.pos(slot)[0],
+            centre[0],
+            "a vertical leap still owns movement until landing"
+        );
+        if state.entities.ground(slot) {
+            break;
+        }
+    }
+    assert!(state.entities.ground(slot), "spider landed");
+    for _ in 0..4 {
+        run_tick(&mut state, &[]);
+    }
+    assert!(
+        state.entities.pos(slot)[0] > centre[0],
+        "chases again after landing"
+    );
 }
 
 #[test]

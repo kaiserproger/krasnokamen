@@ -84,6 +84,7 @@ pub(in crate::tick) fn step_entity(
                 ground: body.on_ground,
                 wall_climbing: false,
                 horizontal_impulse: [0.0; 2],
+                spider_leap: None,
                 rotation: row.rotation,
                 air_supply: row.air_supply,
             },
@@ -101,6 +102,7 @@ pub(in crate::tick) fn step_entity(
                 ground: row.ground,
                 wall_climbing: false,
                 horizontal_impulse: [0.0; 2],
+                spider_leap: None,
                 rotation: row.rotation,
                 air_supply: row.air_supply,
             },
@@ -117,6 +119,7 @@ pub(in crate::tick) fn step_entity(
                 ground: row.ground,
                 wall_climbing: false,
                 horizontal_impulse: [0.0; 2],
+                spider_leap: None,
                 rotation: row.rotation,
                 air_supply: row.air_supply,
             },
@@ -130,6 +133,9 @@ pub(in crate::tick) fn step_entity(
     let think = row.think;
     let mut look_target = None;
     let mut vel = [0.0; 3];
+    let mut vertical_velocity = row.vel[1];
+    let mut impulse = row.horizontal_impulse;
+    let mut started_spider_leap = false;
     if row.battle {
         if !row.standing {
             let index = row.slot.0 as usize;
@@ -151,9 +157,10 @@ pub(in crate::tick) fn step_entity(
     } else if let RareMotion::Plugin(target) = row.rare_motion {
         vel = mc_entity_motion::steer(row.movement, row.pos, target, f64::from(row.speed));
         look_target = Some(target);
-    } else if row.standing {
-        // Riding/sitting suppress decisions, never gravity or collision.
-        if row.leash_follow {
+    } else if row.standing || row.spider_leaping {
+        // An active leap owns MOVE until landing, even if a collision killed its impulse.
+        // Riding/sitting also suppress decisions but not gravity or collision.
+        if row.standing && row.leash_follow {
             vel = row.vel;
         }
     } else if row.panic_multiplier > 0.0 {
@@ -252,6 +259,7 @@ pub(in crate::tick) fn step_entity(
                     ground: true,
                     wall_climbing: false,
                     horizontal_impulse: [0.0; 2],
+                    spider_leap: None,
                     rotation: row.rotation,
                     air_supply: row.air_supply,
                 },
@@ -358,13 +366,21 @@ pub(in crate::tick) fn step_entity(
             look_target = Some(target_pos);
             let unarmed_archer = row.special == Some(crate::hostile::Special::Ranged)
                 && crate::hostile::bow_hand(ctx.registry, ctx.entities.row(row.slot)).is_none();
-            let in_reach = if unarmed_archer {
-                crate::hostile::archer_melee_in_range(ctx.registry, ctx.entities, row.slot, target)
+            let in_reach = if unarmed_archer || row.spider {
+                crate::hostile::mob_melee_in_range(registry, ctx.entities, row.slot, target)
             } else {
                 dist <= f64::from(row.attack_reach)
             };
             if row.standing {
                 // A creeper mid-fuse stands still.
+                acted = true;
+            } else if row.spider
+                && let Some(launch) = spider_leap(row, ctx.world.game_tick(), target_pos, dist)
+                && !crate::hostile::spider_has_controlling_rider(registry, ctx.entities, row.slot)
+            {
+                vertical_velocity = launch[1];
+                impulse = [launch[0], launch[2]];
+                started_spider_leap = true;
                 acted = true;
             } else if in_reach {
                 // In reach the mob stands and swings once per interval; a
@@ -556,7 +572,7 @@ pub(in crate::tick) fn step_entity(
         mc_entity_motion::MotionInput {
             body: mc_physics::EntityBody {
                 position: mc_physics::Vec3::new(row.pos[0], row.pos[1], row.pos[2]),
-                velocity: mc_physics::Vec3::new(row.vel[0], row.vel[1], row.vel[2]),
+                velocity: mc_physics::Vec3::new(row.vel[0], vertical_velocity, row.vel[2]),
                 aabb: mc_physics::Aabb {
                     half_width: row.half_width,
                     height: row.height,
@@ -565,7 +581,7 @@ pub(in crate::tick) fn step_entity(
             },
             movement: row.movement,
             drive: vel,
-            impulse: row.horizontal_impulse,
+            impulse,
             rotation: row.rotation,
             look_target,
             facing: battle_motion
@@ -643,6 +659,11 @@ pub(in crate::tick) fn step_entity(
             ground: motion.body.on_ground,
             wall_climbing: motion.wall_climbing,
             horizontal_impulse: motion.impulse,
+            spider_leap: if motion.body.on_ground {
+                row.spider_leaping.then_some(false)
+            } else {
+                started_spider_leap.then_some(true)
+            },
             rotation: motion.rotation,
             air_supply: motion.air_supply,
         },
@@ -728,6 +749,33 @@ pub(in crate::tick) fn collect_pickup_intents_from(
             break;
         }
     }
+}
+
+fn spider_leap(row: &ReadRow, game_tick: u64, target: [f64; 3], distance: f64) -> Option<[f64; 3]> {
+    // Stock 26.3 checks new goals on alternate ticks. LeapAtTargetGoal
+    // requires grounded feet two to four blocks away and nextInt(ceil(5/2)) == 0.
+    if !row.ground
+        || !(2.0..=4.0).contains(&distance)
+        || !crate::hostile::spider_leap_phase(row.id, game_tick)
+        || mc_entity_motion::unit(row.id.0, game_tick) >= 1.0 / 3.0
+    {
+        return None;
+    }
+    let dx = target[0] - row.pos[0];
+    let dz = target[2] - row.pos[2];
+    let length_squared = dx * dx + dz * dz;
+    let dt = mc_physics::TICK_SECONDS;
+    let speed = 0.4 / dt;
+    let horizontal = if length_squared > 1.0e-7 {
+        let scale = speed / length_squared.sqrt();
+        [dx * scale + row.vel[0] * 0.2, dz * scale + row.vel[2] * 0.2]
+    } else {
+        [dx / dt, dz / dt]
+    };
+    // Vanilla travel moves by +0.4 blocks before gravity/drag. The native
+    // solver applies both before moving, so invert them for the launch tick.
+    let lift = speed / 0.98 + mc_physics::GRAVITY_BLOCKS_PER_SECOND_SQUARED * dt;
+    Some([horizontal[0], lift, horizontal[1]])
 }
 
 #[cfg(test)]

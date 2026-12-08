@@ -541,7 +541,8 @@ fn read_row_with(
     // exists and `isDealsDamage` holds (any magma size, slime size > 1;
     // `Slime.isDealsDamage`, `MagmaCube.canDealDamage`). An idle hopper keeps
     // the full delay.
-    let has_retained_target = view.hostile.targets.contains_key(&body.id);
+    let retained_target = view.hostile.targets.get(&body.id);
+    let has_retained_target = retained_target.is_some();
     let aggressive = hops
         && has_retained_target
         && blueprint.is_some_and(|blueprint| {
@@ -550,7 +551,16 @@ fn read_row_with(
     let hop_tick = hops
         && !fields.no_ai()
         && mc_entity_motion::hop_due(body.id.0, view.tick, hop_delay_scale, aggressive);
-    let think = battle || motion_thinks(view.tick, flags, period) || hop_tick;
+    let spider = blueprint.is_some_and(crate::hostile::is_spider);
+    let think = battle
+        || motion_thinks(view.tick, flags, period)
+        || hop_tick
+        // An activation ring can have the opposite parity from simulated time
+        // after a freeze. Don't suppress a retained target's leap opportunity.
+        || (spider
+            && view.ground[slot.0 as usize]
+            && retained_target.is_some_and(|(_, distance)| (2.0..=4.0).contains(distance))
+            && crate::hostile::spider_leap_phase(body.id, view.world.game_tick()));
     let needs_rare = match cold {
         Some(row) => {
             crate::enderman::needs_state(row)
@@ -646,6 +656,8 @@ fn read_row_with(
     let read = ReadRow {
         think,
         battle,
+        spider,
+        spider_leaping: spider && view.hostile.spider_leaps.contains(&body.id),
         has_retained_target,
         retain_target: !battle && blueprint.is_some_and(crate::hostile::retains_target),
         enderman_target: rare.enderman_target,
