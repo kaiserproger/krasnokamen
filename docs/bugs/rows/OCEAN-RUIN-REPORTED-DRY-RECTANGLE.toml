@@ -5,7 +5,14 @@ area = "gameplay"
 severity = "major"
 status = "open"
 repro = "client"
-regression = []
+regression = ["cargo:mc-worldgen:overworld_structures::tests::ocean_ruin_template_air_preserves_ocean_water"]
 failing_first = "reported"
 source = "Owner Horizon 26.3 screenshots at 21.07.37 and 21.08.25 show straight vertical water faces around exposed ruins; no debug coordinates are visible. Ownership of the discrepancy is not yet established. Proof owner: D83 world/client parity lane."
 repro_check = "Pin dimension and coordinates. On a detached copy, compare saved block and fluid states inside, across and outside the edges, the chunk data sent to matched stock/Horizon observers, and their renders. Use an untouched adjacent water column and a genuine local fixture with the same ocean ruin template as controls. Do not infer a missing chunk, terrain placement or a rendering issue from the screenshots alone."
+# A stopped owner checkpoint contains a matching 16-block air/water edge at x=64..79,
+# y=55, z=-154, but the screenshots carry no coordinates and cannot be bound to it.
+# Detached control-owner2 confirms those states on both client wire streams.
+# Fresh generated worlds and true-inverse/fixed controls are sealed in
+# receipts/D83OceanRuinParity/fresh-receipt.sha256: both clients observed water
+# instead of air at the edge with the generation fix, retaining the ruin blocks.
+# This only changes future generation; already persisted chunks are not repaired.

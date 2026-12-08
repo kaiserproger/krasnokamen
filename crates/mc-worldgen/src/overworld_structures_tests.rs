@@ -80,6 +80,36 @@ fn archaeology_ocean_ruins_generate_seeded_loot() {
 }
 
 #[test]
+fn ocean_ruin_template_air_preserves_ocean_water() {
+    let registry = registry();
+    let template = StructureTemplate::from_nbt_file(
+        root().join("data/minecraft/structure/underwater_ruin/big_brick_8.nbt"),
+        &registry,
+    )
+    .unwrap();
+    let template = clean_template(template, "ocean_ruin_cold", &registry).unwrap();
+    let water = state(&registry, "minecraft:water").unwrap();
+    let mut chunk = Chunk::empty(ChunkPos { x: 4, z: -10 }, water, id("minecraft:ocean"));
+    fill_box(&mut chunk, 52, 67, water);
+    paste_template(
+        &mut chunk,
+        &template,
+        BlockPos {
+            x: 64,
+            y: 52,
+            z: -160,
+        },
+        -4227634870293935746,
+    );
+    assert_eq!(chunk.get_block(0, 55, 0), Some(water));
+    assert_eq!(chunk.get_block(6, 55, 6), Some(water));
+    assert_eq!(
+        chunk.get_block(8, 52, 8),
+        Some(state(&registry, "minecraft:spruce_planks").unwrap())
+    );
+}
+
+#[test]
 fn generated_fully_eyed_stronghold_activates_portal() {
     let registry = registry();
     let original = stronghold(&registry).unwrap();

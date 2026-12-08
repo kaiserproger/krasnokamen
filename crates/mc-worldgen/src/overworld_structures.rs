@@ -772,10 +772,13 @@ fn clean_template(
         .filter(|b| !is_marker(b.state))
         .copied()
         .collect();
-    blocks.extend(template.air_cells().iter().map(|pos| TemplateBlock {
-        pos: *pos,
-        state: air,
-    }));
+    let ocean_ruin = matches!(name, "ocean_ruin_warm" | "ocean_ruin_cold");
+    if !ocean_ruin {
+        blocks.extend(template.air_cells().iter().map(|pos| TemplateBlock {
+            pos: *pos,
+            state: air,
+        }));
+    }
     blocks.extend(template.jigsaws().iter().map(|j| TemplateBlock {
         pos: j.pos,
         state: j.final_state,
@@ -811,10 +814,12 @@ fn clean_template(
             ("igloo", Some("chest")) => Some("minecraft:chests/igloo_chest"),
             _ => None,
         };
-        blocks.push(TemplateBlock {
-            pos: entity.pos,
-            state: air,
-        });
+        if !ocean_ruin {
+            blocks.push(TemplateBlock {
+                pos: entity.pos,
+                state: air,
+            });
+        }
         if let Some(table) = table {
             if let Some(chest) = chests
                 .iter_mut()
@@ -840,7 +845,7 @@ fn clean_template(
         .filter(|e| !is_marker(e.state))
         .cloned()
         .collect();
-    if matches!(name, "ocean_ruin_warm" | "ocean_ruin_cold") {
+    if ocean_ruin {
         let warm = name == "ocean_ruin_warm";
         let ordinary = state(
             registry,
