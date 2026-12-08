@@ -41,7 +41,7 @@ from tools import blueprints
 
 from .. import runtime
 from ..profiles import ProfileContext, SplitPart, run_split, split_part_label
-from . import native_client
+from . import civ_construction_controls, native_client
 from .civ_local_scan_fixture import LOCAL_SCAN, RETURN as LOCAL_SCAN_RETURN
 from .civ_read_fixtures import PLANNER_BLOCKED, STORAGE_REPLY, PlannerBlockedReadProbe, StorageReplyLog
 from .civ_remote_scan_fixture import REMOTE_SCAN
@@ -841,7 +841,8 @@ def run(ctx: ProfileContext, *, owner_order: bool = False, civilization: bool = 
                 and len(ctx.extra_args) == 3
                 and ctx.extra_args[2] in (
                     STORAGE_REPLY, PLANNER_BLOCKED, LOCAL_SCAN, REMOTE_SCAN,
-                    civilization_seed_qa.STORAGE_WORKSITE_REPLAY, *REMAINING_CIV_FIXTURES)):
+                    civilization_seed_qa.STORAGE_WORKSITE_REPLAY, *REMAINING_CIV_FIXTURES,
+                    *civ_construction_controls.FOCUSED)):
             focused = ctx.extra_args[2]
         if ctx.parts > 1 and split_part_label() is None:
             # One observation world per part: the stages are time-ordered on a
@@ -882,8 +883,11 @@ def run(ctx: ProfileContext, *, owner_order: bool = False, civilization: bool = 
                       if civilization and focused == civilization_seed_qa.STORAGE_WORKSITE_REPLAY else "")
     if civilization and focused == civilization_seed_qa.STORAGE_WORKSITE_REPLAY and not storage_replay:
         raise ValueError("storage_worksite_replay requires KRASNOKAMEN_STORAGE_WORKSITE_REPLAY")
-    resume_world = storage_replay or os.environ.get("VILLAGE_AUTONOMY_RESUME_WORLD", "")
-    if civilization and resume_world and not storage_replay:
+    construction_replay = focused in civ_construction_controls.FOCUSED
+    construction_world, construction_meta = (
+        civ_construction_controls.input_for(focused) if construction_replay else (None, {}))
+    resume_world = construction_world or storage_replay or os.environ.get("VILLAGE_AUTONOMY_RESUME_WORLD", "")
+    if civilization and resume_world and not (storage_replay or construction_replay):
         raise ValueError("civilization-seed-qa requires a fresh world for the server game-time baseline")
     override = os.environ.get("KRASNOKAMEN_SERVER_BINARY")
     if not override:
@@ -902,7 +906,7 @@ def run(ctx: ProfileContext, *, owner_order: bool = False, civilization: bool = 
         port=server_port,
         world_dir=(artifact / "world").relative_to(runtime.REPO_ROOT).as_posix(),
         plugins_dir=str(artifact / "plugins"),
-        seed=SEED,
+        seed=construction_meta.get("seed", SEED),
         civilization=civilization,
     )
     config.write_text(source)
@@ -930,9 +934,8 @@ def run(ctx: ProfileContext, *, owner_order: bool = False, civilization: bool = 
         server_binary_path=str(binary),
         server_binary_sha256=server_hash,
         world_dir=str(artifact / "world"),
-        seed=SEED,
-        village_center=list(VILLAGE_CENTER),
-        spawn=list(SPAWN),
+        seed=construction_meta.get("seed", SEED),
+        **({} if construction_replay else {"village_center": list(VILLAGE_CENTER), "spawn": list(SPAWN)}),
     )
     server = client_process = xvfb = mcp = None
     peer_process = peer_mcp = None
@@ -954,9 +957,8 @@ def run(ctx: ProfileContext, *, owner_order: bool = False, civilization: bool = 
         if civilization:
             env["RUST_LOG"] = (env.get("RUST_LOG") or "info") + ",settlement_audit=info"
         server_command = [str(binary), "--config", str(config)]
-        if storage_replay:
-            # Preserve the retained incumbent until the client can apply NoAI;
-            # startup reconciliation must not reassign the original project.
+        if storage_replay or construction_replay:
+            # Keep the original project and pose until the client observes the stopped world.
             server_command.append("--start-frozen")
         server = subprocess.Popen(
             server_command,
@@ -996,6 +998,11 @@ def run(ctx: ProfileContext, *, owner_order: bool = False, civilization: bool = 
             def read_container(pos: tuple[int, int, int]) -> dict[str, int]:
                 return _read_storage_container(server, server_log_path, pos, min(15.0, probe.remaining()))
 
+            if construction_replay:
+                verdicts = ctx.client_evidence["verdicts"]
+                civ_construction_controls.run(focused, probe, detail, artifact, server,
+                                              server_log_path, construction_meta, verdicts)
+                return {"scenario": probe.report}
             if civilization and storage_replay:
                 detail["verdicts"] = ctx.client_evidence["verdicts"]
                 civilization_seed_qa.storage_replay_scenario(

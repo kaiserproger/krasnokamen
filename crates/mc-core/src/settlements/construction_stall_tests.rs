@@ -1719,6 +1719,14 @@ fn a_frozen_simulation_adds_no_builder_stall_window() {
     let handle = state.settlements.get(id).unwrap().projects[0]
         .structure
         .clone();
+    // Keep the next pickup out of immediate reach so the first-fetch
+    // admission gate does not mask a prematurely expired stall window.
+    state.entities.set_pos(builder, [8.5, 201.0, 0.5]);
+    let project = &state.settlements.get(id).unwrap().projects[0];
+    let next = executor::next_cell(&state, id, &handle).unwrap().unwrap();
+    assert!(!crate::villager::building::ready_for_admission(
+        &state, builder, project, next
+    ));
     let game = state.tick_control.game_ticks(state.tick);
     let warnings = Warnings::default();
     tracing::subscriber::with_default(warnings.clone(), || {

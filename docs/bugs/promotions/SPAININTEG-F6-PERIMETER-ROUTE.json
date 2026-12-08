@@ -1,0 +1,123 @@
+{
+  "id": "SPAININTEG-F6-PERIMETER-ROUTE",
+  "verdict": "promoted",
+  "fix_commit": "patch:709e8c24f33885528c5a3a26d9f101e251b18c4c107969dff9b5ba048449f97f",
+  "fix_commit_full": "patch:709e8c24f33885528c5a3a26d9f101e251b18c4c107969dff9b5ba048449f97f",
+  "promoted_at": "2026-12-08T04:21:24+00:00",
+  "tree_head": "fc2ce82699752bd8db27baf3d564e9cb43a14c52",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "d6ec8c738491492895b39a1898e323803dd9b28ceef9eb5dfc49cc81ec6138a3",
+  "control_tree_head": "fc2ce82699752bd8db27baf3d564e9cb43a14c52",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "709e8c24f33885528c5a3a26d9f101e251b18c4c107969dff9b5ba048449f97f",
+  "reversed_files": [
+    "crates/mc-core/src/villager/building.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:villager::building::site_reach_tests::a_builder_does_not_wait_beneath_a_neighbours_roof_stand": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/villager/building_site_reach_tests.rs",
+        "line": 188,
+        "error": "panic",
+        "class": "assertion",
+        "column": 5
+      }
+    },
+    "harness:civilization-seed-qa:church_roof_uses_walkable_perimeter": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run civilization-seed-qa --client native --windowed --timeout-seconds 900 -- --scenario church_roof_uses_walkable_perimeter exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpainF4F6Current/.analysis/validation/20261208T041809-ledger-promote-y4p_e8n2/regressions-client-6.log",
+      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpainF4F6Current/.analysis/validation/20261208T041809-ledger-promote-y4p_e8n2/client-artifacts/20261208T042042-civilization-seed-qa-rhi84_26/result.json"
+    },
+    "python:tools.harness.test_gathering_audit:GatheringAuditTests.test_finalizer_without_block_frames_never_requests_an_empty_native_probe": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_gathering_audit:GatheringAuditTests.test_finalizer_without_census_keeps_real_block_preimages_and_no_warehouse_proof": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_retained_storehouse:RetainedAcceptanceTests.test_transient_construction_ground_rejects_gate": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_retained_storehouse:RetainedCadenceTests.test_off_shift_runs_large_batches_without_a_full_census": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_retained_storehouse:RetainedCadenceTests.test_only_the_boundary_and_work_shift_pay_a_full_census": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_retained_storehouse:RetainedWindowTests.test_window_reaches_the_next_work_shift_from_the_checkpoint_phase": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "restored": {
+    "cargo:mc-core:villager::building::site_reach_tests::a_builder_does_not_wait_beneath_a_neighbours_roof_stand": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_gathering_audit:GatheringAuditTests.test_finalizer_without_block_frames_never_requests_an_empty_native_probe": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_gathering_audit:GatheringAuditTests.test_finalizer_without_census_keeps_real_block_preimages_and_no_warehouse_proof": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_retained_storehouse:RetainedAcceptanceTests.test_transient_construction_ground_rejects_gate": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_retained_storehouse:RetainedCadenceTests.test_off_shift_runs_large_batches_without_a_full_census": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_retained_storehouse:RetainedCadenceTests.test_only_the_boundary_and_work_shift_pay_a_full_census": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_retained_storehouse:RetainedWindowTests.test_window_reaches_the_next_work_shift_from_the_checkpoint_phase": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpainF4F6Current/.analysis/validation/20261208T041751-civilization-seed-qa-346e4hdt/result.json",
+    "tree_head": "fc2ce82699752bd8db27baf3d564e9cb43a14c52",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "26ffc3d6975fe8959187f0cfc2ae5bdde0354d58bf73e3728a9794c27f9d42ae",
+    "covers": [
+      "harness:civilization-seed-qa:church_roof_uses_walkable_perimeter"
+    ],
+    "profile": "civilization-seed-qa"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11244,
+      "after": 11244,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpainF4F6Current/.analysis/validation/20261208T041809-ledger-promote-y4p_e8n2"
+}

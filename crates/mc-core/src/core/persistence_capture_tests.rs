@@ -9,6 +9,9 @@ use mc_world::native::NativeCheckpointImage;
 use serde_json::{Value, json};
 use std::path::Path;
 
+#[path = "persistence_capture_tests/construction_controls.rs"]
+mod construction_controls;
+
 const K: u64 = 1;
 const T: u64 = 3;
 

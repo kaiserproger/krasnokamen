@@ -1,62 +1,30 @@
 # SPAININTEG-F6-PERIMETER-ROUTE — forward-ported patch map
 
-Original fix: `ebba113ff932faf13c7557813e7bfb85c7dbf43e` ("port the perimeter route
-goal and the retained growth gate"). The row's symptom is the perimeter goal: a
-stand the router cannot walk to is no goal, so the church beside a house finishes.
-Patch: `docs/bugs/fix-patches/SPAININTEG-F6-PERIMETER-ROUTE.patch`, sha256
-`441d57533452434e600e098d71abb56c29c7deaf92b8f7cd580ff9ec7c23d1c3`, reverses on
-HEAD `42c2bb8fb` with `git apply -R --check`. This is the kept-helper shape: the
-created harness modules stay, only the `villager/building.rs` dispatch reverses.
+Original fix: `ebba113ff932faf13c7557813e7bfb85c7dbf43e`; its parent
+`af9094c23373c99c033ceeb2759591c95bbf8272` and the fix are both ancestors of
+`e893778a987ce8ed5d0115c32e33dd23b92d0d41`. The row patch, SHA-256
+`709e8c24f33885528c5a3a26d9f101e251b18c4c107969dff9b5ba048449f97f`, reverse-applies
+on that base and each contiguous minus block matches the Git parent byte for byte.
 
-## Carried hunks (HEAD equivalent)
+| `villager/building.rs` change | Reversal |
+|---|---|
+| Perimeter-specific `STAND_ROUTES` and `ROUTE_NODES` | Remove; keep `WALK_NODES` and `walks` for the retained Rust test. `REACH` visibility is unchanged context. |
+| Original parent lines 278, 320, 323–328 | Restore nearest-supported-stand selection and the original unchecked committed goal. Keep the later body and placement-distance vetoes. |
 
-| original hunk | file | HEAD equivalent |
-|---|---|---|
-| `@@ -14,6 +14,13 @@ MARGIN` | `crates/mc-core/src/villager/building.rs` | carried: `STAND_ROUTES`/`ROUTE_NODES`/`WALK_NODES` removed; later drift made `REACH` `pub(crate)`, kept as HEAD has it |
-| `@@ -233,6 +240,35 @@ preparation_stand` | same | carried: the `walks` helper removed |
-| `@@ -275,7 +311,7 @@ site_target` | same | carried: `best` restored in place of `candidates` |
-| `@@ -317,15 +353,42 @@` | same | carried: committed-goal and router-walk selection restored to the nearest stand |
+The six retained-gate Python refs stay registered: they exercise day-phase
+timing, census cadence, failure finalization and transient ground, not the
+production route choice. Their harness modules remain unchanged in the control.
 
-## Omitted hunks
+Replay the same exported seed-42 stopped checkpoint on both servers with the
+same windowed native client:
+`civilization-seed-qa --client native --windowed -- --scenario church_roof_uses_walkable_perimeter`.
+`KRASNOKAMEN_SPAIN_CONSTRUCTION_FIXTURES` points to the fixture parent;
+the ignored `export_spain_construction_control_worlds` test can create it under
+`SPAIN_CONSTRUCTION_FIXTURE_OUT`. The exporter sets up a paid project with four
+roof cells pending and checks the router rejects the neighboring roof but accepts
+a west-side stand from the initial pose. The client reads a pending roof cell
+and project progress before and after simulation, without moving the builder.
 
-- `tools/harness/gathering_audit.py` `@@ -0,0 +1,334 @@` — **(b) kept-helper.** The
-  fix created it; the row's python refs
-  (`test_gathering_audit:GatheringAuditTests::*`) import it, and every caller of
-  it is the carried `building.rs` dispatch. Reversing it would make two refs
-  unrunnable.
-- `tools/harness/gathering_natural.py` `@@ -0,0 +1,165 @@` — **(b) kept-helper**
-  (imported by `gathering_audit`/`retained_storehouse`; three python refs).
-- `tools/harness/growth_accounting.py` `@@ -0,0 +1,141 @@` — **(b) kept-helper**.
-- `tools/harness/growth_io.py` `@@ -0,0 +1,41 @@` — **(b) kept-helper**.
-- `tools/harness/journal_witness.py` `@@ -0,0 +1,81 @@` — **(b) kept-helper**.
-- `tools/harness/retained_storehouse.py` `@@ -0,0 +1,386 @@` — **(b) kept-helper**
-  (`RetainedWindowTests`/`RetainedCadenceTests`/`RetainedAcceptanceTests` import it).
-- `tools/harness/test_gathering_audit.py`, `test_growth_accounting.py`,
-  `test_retained_storehouse.py` — test files; patch mode never reverses HEAD tests.
-- `crates/mc-core/src/villager/building_site_reach_tests.rs` — the row's cargo test
-  file; kept.
-- `docs/AGENT_TOOLING.md`, `docs/bugs/rows/SPAININTEG-F6-PERIMETER-ROUTE.toml` — docs.
-
-## a/-side adaptation
-
-`pub(crate) const REACH: f64 = 12.0;` — the pre-image line is `const REACH`; a
-later commit made it `pub(crate)`, and other HEAD modules use it, so the
-visibility is keeled to HEAD's. No behaviour changes; it only lets the reversed
-tree compile.
-
-## Control (measured 2026-11-29, tree `42c2bb8fb`, reversed tree)
-
-Proving ref: `cargo:mc-core:villager::building::site_reach_tests::a_builder_does_not_wait_beneath_a_neighbours_roof_stand`.
-On the reversed tree the builder's goal is the neighbour's roof top again and the
-test reds at its own assertion; on HEAD it is green
-(`receipts/SpainCloseout/probe-20261129.json`). The six python refs are green on
-both sides: they test the kept modules, not the dispatch, so they are excluded
-from `proving_refs` as non-proving.
-
-## Graphical ref this row still needs
-
-`repro = "client"` and no graphical ref is registered. CivReceipts must register
-and run one real-client ref on the promoting tree; the closeout's candidate is
-`buildings-qa:perimeter.wall_built` (usable only if reversing this patch reds it
-and restoring greens it). Until a passed `result.json` exists, `ledger promote`
-refuses at rule 3 before any control work.
+Historical evidence is not current-tree proof: the `1f769dfa…` patch and
+`receipts/SpainCloseout/probe-20261129.json` describe `42c2bb8fb`; the later paired
+graphical observations are recorded in the `SpainF4F6Batch` handoff.

@@ -1,11 +1,11 @@
 [[bug]]
 id = "SPAININTEG-F4-BUILDER-SHUN"
-title = "Builder shun rotation and the stall window counted in simulated ticks are absent from current main; the parked wt/SpainInteg family-4 commits are unported"
+title = "Frozen ticks can release a stalled builder early, and a released builder can be picked again before the shun expires"
 area = "gameplay"
 repro = "client"
 severity = "major"
-status = "open"
-source = "Re-port family of receipts/D142/SPAIN-DISPOSITION.md (owner D142/D143: port feature by feature, no wholesale merge; branch wt/SpainInteg 99b3bf0154da vs main 2123 commits ahead). Source commits: 0cd64cdbe (rotate builders across the shun and read the watch once), e1d84f9c5 (count the builder stall window in simulated ticks). Added symbols the disposition table marks missing on main: SHUNNED_PRIORITY, a_builder_shun_lifts_on_its_game_tick_deadline, a_frozen_simulation_does_not_lift_a_builder_shun, a_sole_shunned_native_builder_is_still_assigned, an_unshunned_retrain_candidate_is_bound_before_a_shunned_native_builder, a_frozen_simulation_adds_no_builder_stall_window, a_held_day_clock_does_not_stop_the_builder_stall_window, a_released_builder_is_not_rebound_before_an_unshunned_builder. Nothing is retired from the branch and nothing is merged yet."
+status = "fixed"
+source = "Family 4 of receipts/D142/SPAIN-DISPOSITION.md: port 0cd64cdbe (builder shun rotation) and e1d84f9c5 (the simulated-tick stall window) from wt/SpainInteg. The runtime port landed as 23444357e."
 regression = [
   "cargo:mc-core:settlements::construction::stall_tests::a_builder_shun_lifts_on_its_game_tick_deadline",
   "cargo:mc-core:settlements::construction::stall_tests::a_frozen_simulation_does_not_lift_a_builder_shun",
@@ -14,22 +14,17 @@ regression = [
   "cargo:mc-core:settlements::construction::stall_tests::a_frozen_simulation_adds_no_builder_stall_window",
   "cargo:mc-core:settlements::construction::stall_tests::a_held_day_clock_does_not_stop_the_builder_stall_window",
   "cargo:mc-core:settlements::construction::stall_tests::a_released_builder_is_not_rebound_before_an_unshunned_builder",
+  "harness:civilization-seed-qa:builder_shun_rotates_on_simulated_ticks",
 ]
-fix_commit = "patch:9f86e05ce0fd1f0de025f966a0abaea2ed19f1f0b224a3e88059bf16b1231d70"
+fix_commit = "patch:95373eec138f2d23fea296872d109edbfc82b84085ad4e08ceeae7452e320c6a"
 proving_refs = [
   "cargo:mc-core:settlements::construction::stall_tests::a_builder_shun_lifts_on_its_game_tick_deadline",
   "cargo:mc-core:settlements::construction::stall_tests::a_frozen_simulation_does_not_lift_a_builder_shun",
   "cargo:mc-core:settlements::construction::stall_tests::an_unshunned_retrain_candidate_is_bound_before_a_shunned_native_builder",
   "cargo:mc-core:settlements::construction::stall_tests::a_frozen_simulation_adds_no_builder_stall_window",
   "cargo:mc-core:settlements::construction::stall_tests::a_released_builder_is_not_rebound_before_an_unshunned_builder",
+  "harness:civilization-seed-qa:builder_shun_rotates_on_simulated_ticks",
 ]
-repro_check = "Forward-ported control (CorePromote4, 2026-11-29, tree 42c2bb8fb): docs/bugs/fix-patches/SPAININTEG-F4-BUILDER-SHUN.patch reverses 23444357e's production hunks on HEAD (a/-side from git show 23444357e^, three-way for the doc-comment drift), keeping only the shun helper the kept tests call; the map is docs/bugs/promotions/SPAININTEG-F4-BUILDER-SHUN.hunks.md. On the reversed tree five proving refs are red at their own assertions (construction_stall_tests.rs:941/1050/1127/1162/1184) and two are green (a_sole_shunned_native_builder_is_still_assigned, a_held_day_clock_does_not_stop_the_builder_stall_window) so they are excluded as non-proving; HEAD keeps all seven green (receipts/SpainCloseout/probe-20261129.json). The row still needs a passed graphical real-client receipt (CivReceipts) before ledger promote can run."
-
-# Provenance recorded 2026-11-29 (wt/SpainCloseout): the behaviour landed on main as
-# 23444357e (the port commit the merge 2d1ecfe91 carries; `git blame` gives it the
-# `shun_list`/game-tick lines at construction_builders.rs:257-295 and the stall window in
-# construction.rs). Promotion is patch-mode: that commit's non-test hunks no longer
-# reverse-apply on HEAD (`git apply -R --check` fails at construction.rs:2089, D131), so
-# docs/bugs/fix-patches/ and a promotions/ hunks map are still owed. The row is also
-# `repro = "client"` and registers no graphical ref, so `ledger promote` refuses it at
-# rule 3 until a real-client assertion carries the symptom.
+proving_assertions = { "harness:civilization-seed-qa:builder_shun_rotates_on_simulated_ticks" = "builder_stall_requires_simulated_window" }
+repro_check = "Reverse the production clock, release and priority hunks to their 23444357e^ behavior, keeping the directly tested shun helper. Replay the same stopped checkpoint with the same windowed native client on both trees. The graphical control must fail if the original builder is released before the simulated stall window; the restore also checks assignments by UUID before and after the shun deadline."
+promotion = "docs/bugs/promotions/SPAININTEG-F4-BUILDER-SHUN.json"

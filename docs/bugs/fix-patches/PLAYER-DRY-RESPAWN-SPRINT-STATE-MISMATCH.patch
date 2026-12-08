@@ -1,0 +1,24 @@
+diff --git a/crates/mc-core/src/player.rs b/crates/mc-core/src/player.rs
+index 3de6cd3b3..b6f1cb8db 100644
+--- a/crates/mc-core/src/player.rs
++++ b/crates/mc-core/src/player.rs
+@@ -1400,6 +1400,7 @@ impl PlayerState {
+         self.attribute_equipment = None;
+         self.sent_attributes.clear();
+         self.using = None;
++        self.sprinting = false;
+         self.fall_distance = 0.0;
+         self.fall_flying = false;
+         self.fall_flying_ticks = 0;
+diff --git a/crates/mc-core/src/tick/players.rs b/crates/mc-core/src/tick/players.rs
+index bdf4d6185..1bb26ca4c 100644
+--- a/crates/mc-core/src/tick/players.rs
++++ b/crates/mc-core/src/tick/players.rs
+@@ -745,6 +745,7 @@ pub(crate) fn respawn_player(
+         .get_mut(&entity)
+         .map(|player| player.respawn(position, yaw, pitch, state.dimension))
+         .unwrap_or_default();
++    update_player_swimming(state, entity, slot);
+     apply_player_effects(state, connection, entity, effects, changes);
+     crate::bossbar::sync_dimension(state, connection);
+     true

@@ -324,6 +324,8 @@ _BOOLEAN_PROFILE_VERDICTS = {
         'remote_house_door_load_fenced',
         'iron_recipe_outlives_collected_output',
         'birth_capture_beside_baby',
+        'builder_shun_rotates_on_simulated_ticks',
+        'church_roof_uses_walkable_perimeter',
         # Adoption certifies the generated Houses before any construction; not a
         # milestone of the four, but the only direct measurement of that fact.
         'adopted_houses_certified',
@@ -372,6 +374,10 @@ _PROFILE_VERDICT_RUN = {
         'native', ['--', '--scenario', 'iron_recipe_outlives_collected_output']),
     ('civilization-seed-qa', 'birth_capture_beside_baby'): (
         'native', ['--', '--scenario', 'birth_capture_beside_baby']),
+    ('civilization-seed-qa', 'builder_shun_rotates_on_simulated_ticks'): (
+        'native', ['--', '--scenario', 'builder_shun_rotates_on_simulated_ticks']),
+    ('civilization-seed-qa', 'church_roof_uses_walkable_perimeter'): (
+        'native', ['--', '--scenario', 'church_roof_uses_walkable_perimeter']),
     ('settlement-map-qa', 'localized_text'): ('java', ['--', '--language', 'ru_ru']),
     # The starter chest founded under block churn in its chunk (row JAVA-CLIENT-MISSES-FOUNDING-STARTER-CHEST-BLOCK
     # was seen on vanilla Java 26.3); the scenario's default race: 4 observer clocks, founded 100 ticks after the pad.
@@ -397,6 +403,8 @@ _PROFILE_VERDICT_RUN = {
 }
 _PROFILE_RUN_OPTIONS = {
     'civilization-seed-qa': ['--timeout-seconds', '7200'],
+    ('civilization-seed-qa', 'builder_shun_rotates_on_simulated_ticks'): ['--timeout-seconds', '900'],
+    ('civilization-seed-qa', 'church_roof_uses_walkable_perimeter'): ['--timeout-seconds', '900'],
     'settlement-map-qa': ['--timeout-seconds', '3600'],
 }
 _PROFILE_VERDICTS = {
@@ -492,8 +500,9 @@ def _profile_command(profile, verdict):
     if not valid:
         raise ValueError(f'unknown verdict {profile}:{verdict}')
     client, tail = _PROFILE_VERDICT_RUN.get((profile, verdict), ('native', []))
+    options = _PROFILE_RUN_OPTIONS.get((profile, verdict), _PROFILE_RUN_OPTIONS.get(profile, []))
     command = [sys.executable, '-m', 'tools.harness', 'run', profile,
-               '--client', client, '--windowed', *_PROFILE_RUN_OPTIONS.get(profile, []), *tail]
+               '--client', client, '--windowed', *options, *tail]
     if profile == 'native-matrix' and verdict != 'all':
         return [*command, '--only-id', verdict.removeprefix('26.3.')]
     if profile == 'buildings-qa' and verdict != 'all':
