@@ -1,0 +1,180 @@
+{
+  "id": "SPAININTEG-F5-RELEASED-CARRY",
+  "verdict": "promoted",
+  "fix_commit": "patch:3e62f4fd7f0d30eedcdf67edcab5a0cf33c0fb16466def30b58a7b0980442a80",
+  "fix_commit_full": "patch:3e62f4fd7f0d30eedcdf67edcab5a0cf33c0fb16466def30b58a7b0980442a80",
+  "promoted_at": "2026-12-08T05:37:14+00:00",
+  "tree_head": "fb2abdb8882432186c1d4ed3869414b5c2dedc7a",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "19bf0870f6ef8c8fd27350bdd9e32295b5fb37798b587a56be6a72d454a56845",
+  "control_tree_head": "fb2abdb8882432186c1d4ed3869414b5c2dedc7a",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "3e62f4fd7f0d30eedcdf67edcab5a0cf33c0fb16466def30b58a7b0980442a80",
+  "reversed_files": [
+    "crates/mc-core/src/plugin_structures/settlement_builds.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:settlements::construction::carry_release_tests::released_fences_unblock_full_bank_storehouse_next_cell": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/construction_carry_release_tests.rs",
+        "line": 190,
+        "error": "panic",
+        "class": "assertion",
+        "column": 5
+      }
+    },
+    "cargo:mc-core:settlements::construction::carry_release_tests::donor_arrival_and_handoff_share_the_exact_body_distance": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::carry_release_tests::physical_handoff_is_bounded_by_the_duty_and_preserves_stack_components": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::carry_release_tests::two_debtors_in_one_cell_debit_only_the_selected_body": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::carry_release_tests::a_bank_and_a_resident_in_one_cell_debit_the_selected_body": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::construction_carry_tests::released_construction_handoff_replays_both_carries_and_the_return_duty": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::carry_release_tests::a_return_duty_reserves_only_its_addressable_physical_stock": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/construction_carry_release_tests.rs",
+        "line": 391,
+        "error": "panic",
+        "class": "assertion",
+        "column": 5
+      }
+    },
+    "cargo:mc-core:settlements::construction::carry_release_tests::bank_crafting_is_preferred_to_a_released_resident_pickup": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::carry_release_tests::worksite_release_returns_26_planks_and_the_next_builder_collects_all_four_fences": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/construction_carry_release_tests.rs",
+        "line": 226,
+        "error": "panic",
+        "class": "assertion",
+        "column": 5
+      }
+    },
+    "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::construction_carry_tests::unpublished_construction_handoff_recovers_the_original_custody_and_duty": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::carry_release_tests::a_handoff_leaves_the_unpaid_part_of_the_duty_recorded": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::carry_release_tests::a_smaller_duty_caps_the_handoff_before_the_remaining_haul": {
+      "state": "green",
+      "detail": ""
+    },
+    "harness:scene-shot:native-f5-released-carry": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-f5-released-carry --client native --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpainCarryProof/.analysis/validation/20261208T053144-ledger-promote-r1jnmw3y/regressions-client-6.log",
+      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpainCarryProof/.analysis/validation/20261208T053144-ledger-promote-r1jnmw3y/client-artifacts/20261208T053606-native-f5-released-carry-o0knvqx0/result.json",
+      "assertion": {
+        "name": "f5_fence_placed_from_released_carry"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:settlements::construction::carry_release_tests::released_fences_unblock_full_bank_storehouse_next_cell": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::carry_release_tests::donor_arrival_and_handoff_share_the_exact_body_distance": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::carry_release_tests::physical_handoff_is_bounded_by_the_duty_and_preserves_stack_components": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::carry_release_tests::two_debtors_in_one_cell_debit_only_the_selected_body": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::carry_release_tests::a_bank_and_a_resident_in_one_cell_debit_the_selected_body": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::construction_carry_tests::released_construction_handoff_replays_both_carries_and_the_return_duty": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::carry_release_tests::a_return_duty_reserves_only_its_addressable_physical_stock": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::carry_release_tests::bank_crafting_is_preferred_to_a_released_resident_pickup": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::carry_release_tests::worksite_release_returns_26_planks_and_the_next_builder_collects_all_four_fences": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::construction_carry_tests::unpublished_construction_handoff_recovers_the_original_custody_and_duty": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::carry_release_tests::a_handoff_leaves_the_unpaid_part_of_the_duty_recorded": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::carry_release_tests::a_smaller_duty_caps_the_handoff_before_the_remaining_haul": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpainCarryProof/.analysis/validation/20261208T053030-native-f5-released-carry-hqz704ja/result.json",
+    "tree_head": "fb2abdb8882432186c1d4ed3869414b5c2dedc7a",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "f6ec00564042845b2653ce42da8c6d63ae6c35cb9d9dbe5f88dc740f03398d10",
+    "covers": [
+      "harness:scene-shot:native-f5-released-carry"
+    ],
+    "profile": "scene-shot"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11246,
+      "after": 11246,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpainCarryProof/.analysis/validation/20261208T053144-ledger-promote-r1jnmw3y"
+}

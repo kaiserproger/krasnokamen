@@ -1,0 +1,56 @@
+diff --git a/crates/mc-core/src/settlements/construction_founding.rs b/crates/mc-core/src/settlements/construction_founding.rs
+--- a/crates/mc-core/src/settlements/construction_founding.rs
++++ b/crates/mc-core/src/settlements/construction_founding.rs
+@@ -7,6 +7,9 @@
+ 
+ const FOUNDING_POPULATION: usize = 24;
+ const CHILD_RADIUS: u32 = 32;
++/// Half-chunk spacing keeps neighbouring outpost footprints overlapping while
++/// each planning pass still surveys only one candidate.
++const SITE_STEP: i32 = 8;
+ const CLAIM_SIZE: [i32; 3] = [25, 11, 31];
+ 
+ #[path = "construction_founding_access.rs"]
+@@ -276,6 +279,22 @@
+     chosen
+ }
+ 
++/// Lateral position of one ring candidate, in `SITE_STEP` units. Near offsets
++/// come first (0, +1, -1, ...) and every face walks the half-open side
++/// `[-span, span)`, so the corners are sampled once per sweep and never twice.
++fn lateral_offset(index: u32, per_face: u32) -> i32 {
++    debug_assert!(index < per_face);
++    let span = i32::try_from(per_face / 2).expect("bounded ring");
++    if index + 1 == per_face {
++        return -span;
++    }
++    if index % 2 == 1 {
++        i32::try_from(index.div_ceil(2)).expect("bounded ring")
++    } else {
++        -i32::try_from(index / 2).expect("bounded ring")
++    }
++}
++
+ pub(super) fn site_reserved(
+     state: &TickState,
+     parent: SettlementId,
+@@ -372,10 +391,15 @@
+     };
+     let anchor = record.anchor;
+     let distance = i32::try_from(record.radius).expect("bounded radius") + 40;
+-    let [dx, dz] =
+-        [[1, 0], [0, 1], [-1, 0], [0, -1]][cursor as usize / record.households.len() % 4];
+-    let x = record.anchor[0].checked_add(dx * distance);
+-    let z = record.anchor[2].checked_add(dz * distance);
++    // The four compass points can all be steep even when a neighbouring loaded
++    // lot is legal, so sweep the whole square ring. Each face walks its
++    // half-open side, which keeps the four corners unique within one sweep.
++    let per_face = 2 * u32::try_from(distance / SITE_STEP).expect("bounded radius");
++    let [dx, dz] = [[1, 0], [0, 1], [-1, 0], [0, -1]][(cursor % 4) as usize];
++    let lateral = (cursor / 4) % per_face;
++    let offset = lateral_offset(lateral, per_face) * SITE_STEP;
++    let x = anchor[0].checked_add(dx * distance - dz * offset);
++    let z = anchor[2].checked_add(dz * distance + dx * offset);
+     let candidate = x.zip(z).and_then(|(x, z)| {
+         surface_y(state, anchor[1], x, z).map(|y| FoundingExpedition {
+             destination: [x, y, z],

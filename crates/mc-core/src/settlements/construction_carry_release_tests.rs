@@ -187,14 +187,17 @@ fn released_fences_unblock_full_bank_storehouse_next_cell() {
     let before = accounted(&state, id, &handle);
     let uuid = state.entities.row(builder).uuid;
     let planks = item(&state, "minecraft:acacia_planks");
-    executor::fetch(
-        &mut state,
-        uuid,
-        &handle,
-        executor::Pickup::bank([1, 201, 1]),
-        planks,
-    )
-    .unwrap();
+    assert_eq!(
+        executor::fetch(
+            &mut state,
+            uuid,
+            &handle,
+            executor::Pickup::bank([1, 201, 1]),
+            planks,
+        ),
+        Ok(()),
+        "the released duty makes the next paid plank haul affordable",
+    );
     assert_eq!(accounted(&state, id, &handle), before);
     let next = executor::next_cell(&state, id, &handle).unwrap().unwrap();
     advance_one(&mut state, id, &handle, builder);
@@ -220,14 +223,17 @@ fn worksite_release_returns_26_planks_and_the_next_builder_collects_all_four_fen
     let donor_uuid = state.entities.row(donor).uuid;
     let planks = item(&state, "minecraft:acacia_planks");
     let fence = item(&state, "minecraft:acacia_fence");
-    executor::fetch(
-        &mut state,
-        uuid,
-        &handle,
-        executor::Pickup::bank([1, 201, 1]),
-        planks,
-    )
-    .unwrap();
+    assert_eq!(
+        executor::fetch(
+            &mut state,
+            uuid,
+            &handle,
+            executor::Pickup::bank([1, 201, 1]),
+            planks,
+        ),
+        Ok(()),
+        "the next builder can haul the returned planks while the released fences remain owed",
+    );
     for _ in 0..26 {
         advance_one(&mut state, id, &handle, builder);
     }
@@ -382,14 +388,17 @@ fn a_return_duty_reserves_only_its_addressable_physical_stock() {
         .unwrap()
         .carry_pending
         .insert(donor_uuid, vec![(fence, 4)]);
-    executor::fetch(
-        &mut state,
-        uuid,
-        &handle,
-        executor::Pickup::bank([1, 201, 1]),
-        planks,
-    )
-    .expect("an addressable duty funds future work");
+    assert_eq!(
+        executor::fetch(
+            &mut state,
+            uuid,
+            &handle,
+            executor::Pickup::bank([1, 201, 1]),
+            planks,
+        ),
+        Ok(()),
+        "an addressable duty funds future work",
+    );
 }
 
 #[test]
@@ -477,6 +486,22 @@ fn donor_arrival_and_handoff_share_the_exact_body_distance() {
     let donor_uuid = state.entities.row(donor).uuid;
     let planks = item(&state, "minecraft:acacia_planks");
     let fence = item(&state, "minecraft:acacia_fence");
+    // Borrow the seven filler stacks while paying the 26 plank cells. The
+    // bank can reserve a future fence recipe, but the builder has only the
+    // plank slot free and cannot haul fences before testing donor arrival.
+    let bank = (1, 201, 1);
+    let contents = &mut state.block_entities.get_mut(&bank).unwrap().slots;
+    let carry = &mut state
+        .entities
+        .row_mut(builder)
+        .villager
+        .as_mut()
+        .unwrap()
+        .inventory;
+    for (slot, stack) in carry[1..].iter_mut().zip(&mut contents[20..]) {
+        assert!(slot.is_none());
+        *slot = Some(std::mem::take(stack));
+    }
     executor::fetch(
         &mut state,
         uuid,
@@ -487,6 +512,19 @@ fn donor_arrival_and_handoff_share_the_exact_body_distance() {
     .unwrap();
     for _ in 0..26 {
         advance_one(&mut state, id, &handle, builder);
+    }
+    let contents = &mut state.block_entities.get_mut(&bank).unwrap().slots;
+    let carry = &mut state
+        .entities
+        .row_mut(builder)
+        .villager
+        .as_mut()
+        .unwrap()
+        .inventory;
+    assert!(carry[0].is_none(), "the 26 paid planks exhausted the haul");
+    for (slot, stack) in carry[1..].iter_mut().zip(&mut contents[20..]) {
+        assert!(stack.is_empty(), "no recipe output displaced bank filler");
+        *stack = slot.take().unwrap();
     }
     state.entities.set_pos(donor, [14.99, 201.0, 14.99]);
     state.entities.set_pos(builder, [12.1, 201.0, 14.5]);

@@ -1,0 +1,269 @@
+{
+  "id": "SPAININTEG-F2-FOUNDING-OUTPOSTS",
+  "verdict": "promoted",
+  "fix_commit": "patch:1f02d36af5e4e05411c7e278f0940a8af8d236a3eb3babb52d795d194cdaa401",
+  "fix_commit_full": "patch:1f02d36af5e4e05411c7e278f0940a8af8d236a3eb3babb52d795d194cdaa401",
+  "promoted_at": "2026-12-08T06:13:42+00:00",
+  "tree_head": "a7e8c35285d9733c1afae0d7eb6d5ec18d5b69a4",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "80825f9a611781d85901bc5f77e93c8de29e84e9679d251b094319395ed67d65",
+  "control_tree_head": "a7e8c35285d9733c1afae0d7eb6d5ec18d5b69a4",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "1f02d36af5e4e05411c7e278f0940a8af8d236a3eb3babb52d795d194cdaa401",
+  "reversed_files": [
+    "crates/mc-core/src/settlements/construction_founding.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:settlements::construction::founding::tests::split_tests::founding_split_sigkill_recovers_whole_admission_or_unsplit_parent": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::access_tests::forestless_outpost_requires_a_route": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::split_tests::founding_split_surveys_each_site_once_with_multiple_households": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/construction_founding_split_tests.rs",
+        "line": 367,
+        "error": "panic",
+        "class": "assertion",
+        "column": 5
+      }
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::split_tests::founding_split_skips_reserved_adults_without_reordering_available_ids": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::split_tests::founding_split_admission_preserves_parent_children_beds_and_every_item": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::founding_surveys_neighbouring_lots_after_all_four_compass_sites_refuse": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/construction_founding_tests.rs",
+        "line": 341,
+        "error": "panic",
+        "class": "assertion",
+        "column": 5
+      }
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::split_tests::founding_split_refused_site_has_no_household_or_membership_effect": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::access_tests::outpost_corridor_trees_restart_credits_each_log_once": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::access_tests::one_blocked_apron_column_after_admission_keeps_other_sites_startable": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::split_tests::founding_split_hungry_pair_without_bread_cannot_change_civil_state": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::split_tests::founding_split_skips_wandering_builders_and_outbound_walkers": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::split_tests::founding_split_selects_largest_then_lowest_key_and_keeps_an_adult": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::split_tests::founding_split_whole_household_goes_first_despite_cursor_on_larger_family": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::split_tests::founding_split_counts_the_adult_staying_in_another_dimension": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::access_tests::founding_survey_continues_after_replay_without_a_civil_change": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::access_tests::founding_survey_sweeps_every_ring_position_exactly_once": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/construction_founding_access_tests.rs",
+        "line": 513,
+        "error": "panic",
+        "class": "assertion",
+        "column": 9
+      }
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::access_tests::outpost_corridor_stays_inside_the_reserved_volume_height": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::access_tests::survey_reaches_a_lateral_site_during_funded_autonomous_site_search": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/construction_founding_access_tests.rs",
+        "line": 88,
+        "error": "panic",
+        "class": "assertion",
+        "column": 5
+      }
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::access_tests::player_touched_corridor_log_is_avoided_and_preserved": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::forested_outpost_uses_its_own_access_and_conserves_felled_logs": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::split_tests::founding_refuses_a_family_whose_child_is_in_another_world": {
+      "state": "green",
+      "detail": ""
+    },
+    "harness:buildings-qa:house.settlement_founded": {
+      "state": "green",
+      "detail": "",
+      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpainOutpostFixture/.analysis/validation/20261208T053316-ledger-promote-b_8ejf5p/client-artifacts/20261208T053841-buildings-qa-8430hga2/result.json"
+    },
+    "harness:scene-shot:native-f2-daughter-outpost": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-f2-daughter-outpost --client native --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpainOutpostFixture/.analysis/validation/20261208T053316-ledger-promote-b_8ejf5p/regressions-client-7.log",
+      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpainOutpostFixture/.analysis/validation/20261208T053316-ledger-promote-b_8ejf5p/client-artifacts/20261208T055323-native-f2-daughter-outpost-9vhmmy73/result.json",
+      "assertion": {
+        "name": "f2_autonomous_daughter_became_visible_contains_0"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:settlements::construction::founding::tests::split_tests::founding_split_sigkill_recovers_whole_admission_or_unsplit_parent": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::access_tests::forestless_outpost_requires_a_route": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::split_tests::founding_split_surveys_each_site_once_with_multiple_households": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::split_tests::founding_split_skips_reserved_adults_without_reordering_available_ids": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::split_tests::founding_split_admission_preserves_parent_children_beds_and_every_item": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::founding_surveys_neighbouring_lots_after_all_four_compass_sites_refuse": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::split_tests::founding_split_refused_site_has_no_household_or_membership_effect": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::access_tests::outpost_corridor_trees_restart_credits_each_log_once": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::access_tests::one_blocked_apron_column_after_admission_keeps_other_sites_startable": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::split_tests::founding_split_hungry_pair_without_bread_cannot_change_civil_state": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::split_tests::founding_split_skips_wandering_builders_and_outbound_walkers": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::split_tests::founding_split_selects_largest_then_lowest_key_and_keeps_an_adult": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::split_tests::founding_split_whole_household_goes_first_despite_cursor_on_larger_family": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::split_tests::founding_split_counts_the_adult_staying_in_another_dimension": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::access_tests::founding_survey_continues_after_replay_without_a_civil_change": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::access_tests::founding_survey_sweeps_every_ring_position_exactly_once": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::access_tests::outpost_corridor_stays_inside_the_reserved_volume_height": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::access_tests::survey_reaches_a_lateral_site_during_funded_autonomous_site_search": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::access_tests::player_touched_corridor_log_is_avoided_and_preserved": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::forested_outpost_uses_its_own_access_and_conserves_felled_logs": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::founding::tests::split_tests::founding_refuses_a_family_whose_child_is_in_another_world": {
+      "state": "green",
+      "detail": ""
+    },
+    "harness:buildings-qa:house.settlement_founded": {
+      "state": "green",
+      "detail": "",
+      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpainOutpostFixture/.analysis/validation/20261208T053316-ledger-promote-b_8ejf5p/client-artifacts/20261208T055920-buildings-qa-rkyoxz3y/result.json"
+    }
+  },
+  "client_receipt": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpainOutpostFixture/.analysis/validation/20261208T052118-native-f2-daughter-outpost-qdxcy10q/result.json",
+    "tree_head": "a7e8c35285d9733c1afae0d7eb6d5ec18d5b69a4",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "80a9ba0c1b6c6d6d3e86424f5f300154f4653083e55dd5dd0acdaa918e9f29d9",
+    "covers": [
+      "harness:scene-shot:native-f2-daughter-outpost"
+    ],
+    "profile": "scene-shot"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11246,
+      "after": 11246,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpainOutpostFixture/.analysis/validation/20261208T053316-ledger-promote-b_8ejf5p"
+}

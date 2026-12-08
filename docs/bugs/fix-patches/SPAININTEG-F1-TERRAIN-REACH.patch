@@ -1,0 +1,128 @@
+diff --git a/crates/mc-core/src/settlements/construction_terrain.rs b/crates/mc-core/src/settlements/construction_terrain.rs
+--- a/crates/mc-core/src/settlements/construction_terrain.rs
++++ b/crates/mc-core/src/settlements/construction_terrain.rs
+@@ -601,16 +601,15 @@
+     None
+ }
+ 
+-/// The ordered head of one stage built from a ramp: its own cells first, then
+-/// every uncovered cell in the order the builder passes the stands. `units`
+-/// receives the pass's real work (a cell read per path stand), so an expensive
+-/// arrangement is billed like the search that produced it.
++/// Build the ramp first, then serve its work on the way back and close the
++/// ramp after the rest of the dry fill. Return the length of the ramp work
++/// separately: rim cleanup has the ordinary fill admission rules.
+ fn arrange(
+     ramp: &Ramp<'_>,
+     path: &[Step],
+     cells: &[[i32; 3]],
+     units: &mut u32,
+-) -> Option<Vec<[i32; 3]>> {
++) -> Option<(Vec<[i32; 3]>, usize)> {
+     let cost = (cells.len() as u64)
+         .saturating_mul(path.len().max(1) as u64 + HEAD as u64)
+         .min(u64::from(u32::MAX)) as u32;
+@@ -640,8 +639,7 @@
+             }
+         }
+     }
+-    let placed: HashSet<[i32; 3]> = order.iter().copied().collect();
+-    let mut taken = placed.clone();
++    let mut taken: HashSet<_> = order.iter().copied().collect();
+     // Back along the ramp: each cell goes to the last stand that reaches it.
+     for (rank, (column, f)) in path.iter().enumerate().rev() {
+         let mut mine: Vec<[i32; 3]> = cells
+@@ -658,10 +656,63 @@
+         }
+         order.extend(mine);
+     }
+-    cells
++    if cells.iter().any(|cell| !taken.contains(cell)) {
++        return None;
++    }
++    let ramp_work = order.len();
++    if ramp.kind == Kind::Fill {
++        // The liquid stage runs before the ramp exists and cannot use it.
++        if order.iter().any(|&cell| fluid_at(ramp.state, cell)) {
++            return None;
++        }
++        finish_fill(ramp, path, &taken, &mut order, units)?;
++    }
++    Some((order, ramp_work))
++}
++
++/// The upper band is still part of the ramped fill: a shallow block can
++/// replace the step leading out of deep work with a one-way drop. Keep each
++/// step's swept headroom open while placing the other dry cells. Then close
++/// the steps from low to high, working from above as on the way back.
++fn finish_fill(
++    ramp: &Ramp<'_>,
++    path: &[Step],
++    taken: &HashSet<[i32; 3]>,
++    order: &mut Vec<[i32; 3]>,
++    units: &mut u32,
++) -> Option<()> {
++    let floor = ramp.lot.origin[1];
++    let visits = ramp
++        .ground
++        .values()
++        .map(|&g| (floor - g).max(0) as u32)
++        .sum();
++    *units = units.saturating_add(visits);
++    if *units > PLAN_WORK {
++        return None;
++    }
++    let tail = order.len();
++    order.extend(
++        ramp.ground
++            .iter()
++            .flat_map(|(&[x, z], &g)| (g + 1..=floor).map(move |y| [x, y, z]))
++            .filter(|cell| !taken.contains(cell) && !fluid_at(ramp.state, *cell)),
++    );
++    let remaining = (order.len() - tail) as u32;
++    if remaining == 0 {
++        return Some(());
++    }
++    let ordering = remaining.saturating_mul(remaining.ilog2() + 1);
++    *units = units.saturating_add(ordering + path.len() as u32 * HEAD as u32);
++    if *units > PLAN_WORK {
++        return None;
++    }
++    let headroom: HashSet<_> = path
+         .iter()
+-        .all(|cell| taken.contains(cell))
+-        .then_some(order)
++        .flat_map(|&([x, z], f)| (f..f + HEAD).map(move |y| [x, y, z]))
++        .collect();
++    order[tail..].sort_unstable_by_key(|cell| (headroom.contains(cell), cell[1], cell[0], cell[2]));
++    Some(())
+ }
+ 
+ /// Whether the real router walks from `from` to `to`.
+@@ -888,15 +939,10 @@
+         let Some((path, root)) = search(&ramp, &fixed, &uncovered, &mut verdict.units) else {
+             return Err(denied(verdict.units, Why::NoAccess));
+         };
+-        let Some(order) = arrange(&ramp, &path, &uncovered, &mut verdict.units) else {
++        let Some((order, ramp_work)) = arrange(&ramp, &path, &uncovered, &mut verdict.units) else {
+             return Err(denied(verdict.units, Why::NoAccess));
+         };
+-        // Fluid sources fill before any dry fill (the ledger's leading liquid
+-        // stage), so none may wait for a ramp support or a stand not yet built.
+-        if fill_kind && order.iter().any(|cell| fluid_at(state, *cell)) {
+-            return Err(denied(verdict.units, Why::NoAccess));
+-        }
+-        // Every step the builder stands on and every cell it edits: the territory.
++        // Every ramp step and ramp-dependent edit must be within the territory.
+         let beyond = if fill_kind {
+             Why::FillBeyondTerritory
+         } else {
+@@ -905,7 +951,7 @@
+         let steps = path
+             .iter()
+             .map(|(column, f)| [column[0], *f, column[1]])
+-            .chain(order.iter().copied());
++            .chain(order[..ramp_work].iter().copied());
+         if territory.is_none_or(|record| steps.clone().any(|cell| !record.contains(cell))) {
+             return Err(denied(verdict.units, beyond));
+         }

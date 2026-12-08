@@ -45,6 +45,11 @@ the untouched public-base behavior retained.
 The native-health lane reported "31 unit tests passed" and asked Main to squash-land its tree; those were the Python harness tests, while the Rust lib tests did not compile — a new `tick_health` field on `TickChannels` was never added to the crash-test initializer (E0063), and it is `#[cfg(unix)]`-only so the bare initializer would also break Windows. Main's `cargo test -p mc-core --lib` caught it after the squash. A reported test count is not a compile proof for the whole tree: before landing a core change, build the Rust lib tests on the landing tree, and when a struct gains a field check every initializer plus its `cfg` gates (a Linux build cannot catch a Windows-only break).
 
 A wrong module-path filter produced two `running 0 tests` passes during the 2026-12-02 test-only integrations; compilation succeeded, but neither named test ran. Treat a zero-test filtered run as no test evidence: list the matching tests, use the actual module path, and require a positive executed-test count. Check: the log names the intended test and reports at least one passed, not merely exit status 0.
+The 2026-12-08 Spain integration repeated this mistake: the file is
+`construction_carry_release_tests.rs`, but `construction.rs` registers it as
+`carry_release_tests`. Nextest's `--no-tests=fail` correctly refused the
+filename-derived filter after compilation. Read the `#[path]` and `mod` pair,
+then list and run that registered module; a filename is not a test filter.
 
 **One physical line was mistaken for one assertion.** A pre-landing control-A matcher accepted
 `assert!(true); assert ! [false];` as one assertion: Rust permits spaces, comments and newlines

@@ -125,6 +125,9 @@ NAMED_FIXTURES = {
     "native-gait-spider": "gait_phase_scene.json",
     "native-death-tilt": "death_tilt_scene.json",
     "native-command-feedback": "command_feedback_scene.json",
+    "native-f1-terrain-reach": "spain_terrain_reach_scene.json",
+    "native-f2-daughter-outpost": "spain_daughter_outpost_scene.json",
+    "native-f5-released-carry": "spain_released_carry_scene.json",
     "native-f3-construction-supply": "f3_construction_supply_scene.json",
     "native-basin-builder": "basin_builder_scene.json",
     "native-low-roof-house": "low_roof_house_scene.json",
@@ -354,6 +357,15 @@ def run(
         from .f3_construction_supply import retained_world
 
         scenario["world"] = retained_world()
+    if ctx.scenario_id == "native-f2-daughter-outpost":
+        from .spain_daughter_outpost import retained_world
+
+        scenario["world"] = retained_world()
+    if ctx.scenario_id in ("native-f1-terrain-reach", "native-f2-daughter-outpost",
+                           "native-f5-released-carry"):
+        from .spain_construction_observation import execute as observe_construction
+
+        script = partial(observe_construction, ctx.scenario_id)
     if ctx.scenario_id == "native-basin-builder":
         from .basin_builder import execute as script
     if ctx.scenario_id == "native-gameplay-toasts":

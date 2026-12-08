@@ -1,0 +1,456 @@
+{
+  "seed": 100,
+  "username": "TerrainQA",
+  "operator": true,
+  "server_view_distance": 8,
+  "settings": {
+    "graphics_preset": "low",
+    "render_distance": 4
+  },
+  "steps": [
+    {
+      "wait_play": true
+    },
+    {
+      "cmd": "gamemode creative"
+    },
+    {
+      "tp": [
+        1000.5,
+        201,
+        1000.5,
+        0,
+        0
+      ]
+    },
+    {
+      "wait_ticks": 60
+    },
+    {
+      "cmd": "gamerule advance_time false"
+    },
+    {
+      "cmd": "gamerule spawn_mobs false"
+    },
+    {
+      "cmd": "gamerule random_tick_speed 0"
+    },
+    {
+      "cmd": "time set 3000"
+    },
+    {
+      "cmd": "fill 975 200 975 1024 200 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 975 201 975 975 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 975 201 1003 975 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 976 201 975 976 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 976 201 1003 976 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 977 201 975 977 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 977 201 1003 977 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 978 201 975 978 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 978 201 1003 978 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 979 201 975 979 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 979 201 1003 979 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 980 201 975 980 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 980 201 1003 980 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 981 201 975 981 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 981 201 1003 981 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 982 201 975 982 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 982 201 1003 982 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 983 201 975 983 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 983 201 1003 983 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 984 201 975 984 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 984 201 1003 984 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 985 201 975 985 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 985 201 1003 985 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 986 201 975 986 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 986 201 1003 986 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 987 201 975 987 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 987 201 1003 987 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 988 201 975 988 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 988 201 1003 988 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 989 201 975 989 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 989 201 1003 989 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 990 201 975 990 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 990 201 1003 990 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 991 201 975 991 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 991 201 1003 991 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 992 201 975 992 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 992 201 1003 992 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 993 201 975 993 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 993 201 1003 993 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 994 201 975 994 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 994 201 1003 994 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 995 201 975 995 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 995 201 1003 995 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 996 201 975 996 250 995 minecraft:stone"
+    },
+    {
+      "cmd": "fill 996 201 1005 996 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 997 201 975 997 250 995 minecraft:stone"
+    },
+    {
+      "cmd": "fill 997 201 1005 997 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1003 201 975 1003 250 995 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1003 201 1005 1003 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1004 201 975 1004 250 995 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1004 201 1005 1004 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1005 201 975 1005 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1005 201 1008 1005 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1006 201 975 1006 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1006 201 1008 1006 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1007 201 975 1007 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1007 201 1008 1007 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1008 201 975 1008 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1008 201 1008 1008 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1009 201 975 1009 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1009 201 1008 1009 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1010 201 975 1010 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1010 201 1008 1010 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1011 201 975 1011 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1011 201 1008 1011 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1012 201 975 1012 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1012 201 1008 1012 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1013 201 975 1013 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1013 201 1008 1013 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1014 201 975 1014 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1014 201 1003 1014 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1015 201 975 1015 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1015 201 1003 1015 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1016 201 975 1016 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1016 201 1003 1016 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1017 201 975 1017 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1017 201 1003 1017 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1018 201 975 1018 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1018 201 1003 1018 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1019 201 975 1019 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1019 201 1003 1019 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1020 201 975 1020 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1020 201 1003 1020 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1021 201 975 1021 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1021 201 1003 1021 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1022 201 975 1022 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1022 201 1003 1022 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1023 201 975 1023 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1023 201 1003 1023 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1024 201 975 1024 250 997 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1024 201 1003 1024 250 1024 minecraft:stone"
+    },
+    {
+      "cmd": "fill 1005 180 1003 1006 180 1007 minecraft:stone"
+    },
+    {
+      "tp": [
+        1000.5,
+        201,
+        1000.5,
+        0,
+        0
+      ]
+    },
+    {
+      "cmd": "fill 1005 181 1003 1006 200 1007 minecraft:air"
+    },
+    {
+      "cmd": "summon minecraft:villager 1002.5 201 1000.5"
+    },
+    {
+      "cmd": "settlement create terrainqa 48"
+    },
+    {
+      "cmd": "say f1_founded"
+    },
+    {
+      "wait_chat": "f1_founded"
+    },
+    {
+      "assert_chat": {
+        "name": "f1_parent",
+        "contains": [
+          "Founded terrainqa"
+        ],
+        "excludes": []
+      }
+    },
+    {
+      "cmd": "data get block 1001 201 1000"
+    },
+    {
+      "cmd": "say f1_storage"
+    },
+    {
+      "wait_chat": "f1_storage"
+    },
+    {
+      "assert_chat": {
+        "name": "f1_starter_chest",
+        "contains": [
+          "Items:"
+        ],
+        "excludes": []
+      }
+    },
+    {
+      "cmd": "item replace block 1001 201 1000 container.0 with minecraft:oak_log 64"
+    },
+    {
+      "cmd": "item replace block 1001 201 1000 container.1 with minecraft:oak_log 64"
+    },
+    {
+      "cmd": "item replace block 1001 201 1000 container.2 with minecraft:cobblestone 64"
+    },
+    {
+      "cmd": "item replace block 1001 201 1000 container.3 with minecraft:cobblestone 64"
+    },
+    {
+      "cmd": "item replace block 1001 201 1000 container.4 with minecraft:coal 16"
+    },
+    {
+      "cmd": "item replace block 1001 201 1000 container.5 with minecraft:dirt 63"
+    },
+    {
+      "cmd": "item replace block 1001 201 1000 container.6 with minecraft:dirt 63"
+    },
+    {
+      "cmd": "item replace block 1001 201 1000 container.7 with minecraft:dirt 63"
+    },
+    {
+      "cmd": "item replace block 1001 201 1000 container.8 with minecraft:dirt 63"
+    },
+    {
+      "tp": [
+        1006.5,
+        202,
+        1001.5,
+        0,
+        36
+      ]
+    },
+    {
+      "cmd": "say f1_fixture_ready"
+    },
+    {
+      "wait_chat": "f1_fixture_ready"
+    },
+    {
+      "assert_block": {
+        "name": "f1_deep_cell_starts_empty",
+        "args": {
+          "x": 1005,
+          "y": 181,
+          "z": 1003
+        },
+        "expect": "minecraft:air"
+      }
+    },
+    {
+      "shot": "f1-trench-before"
+    },
+    {
+      "cmd": "settlement build storage"
+    },
+    {
+      "wait_ticks": 20
+    },
+    {
+      "assert_block": {
+        "name": "f1_paid_fill_reaches_the_bottom",
+        "args": {
+          "x": 1005,
+          "y": 181,
+          "z": 1003
+        },
+        "expect": "minecraft:dirt"
+      }
+    },
+    {
+      "assert_block": {
+        "name": "f1_fill_reaches_the_upper_row",
+        "args": {
+          "x": 1006,
+          "y": 199,
+          "z": 1007
+        },
+        "expect": "minecraft:dirt"
+      }
+    },
+    {
+      "shot": "f1-trench-after"
+    }
+  ]
+}

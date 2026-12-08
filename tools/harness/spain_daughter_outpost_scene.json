@@ -1,0 +1,372 @@
+{
+  "seed": 42,
+  "username": "FoundingQA",
+  "operator": true,
+  "server_view_distance": 10,
+  "settings": {
+    "graphics_preset": "low",
+    "render_distance": 4
+  },
+  "steps": [
+    {
+      "wait_play": true
+    },
+    {
+      "cmd": "tick freeze"
+    },
+    {
+      "cmd": "gamemode creative"
+    },
+    {
+      "cmd": "gamerule spawn_mobs false"
+    },
+    {
+      "cmd": "gamerule random_tick_speed 0"
+    },
+    {
+      "cmd": "gamerule advance_time false"
+    },
+    {
+      "cmd": "time set 1000"
+    },
+    {
+      "cmd": "settlement list"
+    },
+    {
+      "cmd": "say f2_only_the_parent_exists_readback"
+    },
+    {
+      "wait_chat": "f2_only_the_parent_exists_readback"
+    },
+    {
+      "assert_chat": {
+        "name": "f2_only_the_parent_exists",
+        "contains": [
+          "builders"
+        ],
+        "excludes": [
+          "colony_2"
+        ]
+      }
+    },
+    {
+      "cmd": "forceload add 0 -12 175 43"
+    },
+    {
+      "tp": [
+        8.5,
+        203,
+        8.5,
+        -90,
+        25
+      ]
+    },
+    {
+      "wait_ticks": 100
+    },
+    {
+      "cmd": "fill 0 200 0 31 200 31 minecraft:stone"
+    },
+    {
+      "cmd": "fill 0 201 0 31 205 31 minecraft:air"
+    },
+    {
+      "cmd": "setblock 1 201 1 minecraft:chest"
+    },
+    {
+      "cmd": "setblock 4 201 4 minecraft:barrel"
+    },
+    {
+      "cmd": "setblock 4 201 8 minecraft:barrel"
+    },
+    {
+      "cmd": "setblock 8 201 4 minecraft:barrel"
+    },
+    {
+      "cmd": "setblock 8 201 8 minecraft:barrel"
+    },
+    {
+      "cmd": "say f2_certified_bank_placed"
+    },
+    {
+      "wait_chat": "f2_certified_bank_placed"
+    },
+    {
+      "assert_block": {
+        "name": "f2_bank_4_4",
+        "args": {
+          "x": 4,
+          "y": 201,
+          "z": 4
+        },
+        "expect": "minecraft:barrel"
+      }
+    },
+    {
+      "assert_block": {
+        "name": "f2_bank_4_8",
+        "args": {
+          "x": 4,
+          "y": 201,
+          "z": 8
+        },
+        "expect": "minecraft:barrel"
+      }
+    },
+    {
+      "assert_block": {
+        "name": "f2_bank_8_4",
+        "args": {
+          "x": 8,
+          "y": 201,
+          "z": 4
+        },
+        "expect": "minecraft:barrel"
+      }
+    },
+    {
+      "assert_block": {
+        "name": "f2_bank_8_8",
+        "args": {
+          "x": 8,
+          "y": 201,
+          "z": 8
+        },
+        "expect": "minecraft:barrel"
+      }
+    },
+    {
+      "cmd": "fill 142 200 6 170 200 46 minecraft:stone"
+    },
+    {
+      "cmd": "fill 142 201 6 170 211 46 minecraft:air"
+    },
+    {
+      "cmd": "fill 142 212 6 170 222 46 minecraft:air"
+    },
+    {
+      "cmd": "setblock 145 202 9 minecraft:obsidian"
+    },
+    {
+      "cmd": "tp @e[type=minecraft:villager,x=0,y=0,z=0,dx=16,dy=250,dz=16] 2.5 201 2.5"
+    },
+    {
+      "shot": "f2-existing-parent"
+    },
+    {
+      "cmd": "fill 14 200 9 143 200 14 minecraft:stone"
+    },
+    {
+      "cmd": "fill 14 201 9 143 203 14 minecraft:air"
+    },
+    {
+      "cmd": "item replace block 1 201 1 container.0 with minecraft:calcite 64"
+    },
+    {
+      "cmd": "item replace block 1 201 1 container.1 with minecraft:calcite 64"
+    },
+    {
+      "cmd": "item replace block 1 201 1 container.2 with minecraft:calcite 64"
+    },
+    {
+      "cmd": "item replace block 1 201 1 container.3 with minecraft:calcite 53"
+    },
+    {
+      "cmd": "item replace block 1 201 1 container.4 with minecraft:red_sandstone_stairs 64"
+    },
+    {
+      "cmd": "item replace block 1 201 1 container.5 with minecraft:red_sandstone_stairs 62"
+    },
+    {
+      "cmd": "item replace block 1 201 1 container.6 with minecraft:terracotta 64"
+    },
+    {
+      "cmd": "item replace block 1 201 1 container.7 with minecraft:terracotta 64"
+    },
+    {
+      "cmd": "item replace block 1 201 1 container.8 with minecraft:terracotta 64"
+    },
+    {
+      "cmd": "item replace block 1 201 1 container.9 with minecraft:terracotta 64"
+    },
+    {
+      "cmd": "item replace block 1 201 1 container.10 with minecraft:terracotta 64"
+    },
+    {
+      "cmd": "item replace block 1 201 1 container.11 with minecraft:terracotta 7"
+    },
+    {
+      "cmd": "item replace block 1 201 1 container.12 with minecraft:white_bed 1"
+    },
+    {
+      "cmd": "item replace block 1 201 1 container.13 with minecraft:white_bed 1"
+    },
+    {
+      "cmd": "item replace block 1 201 1 container.14 with minecraft:white_bed 1"
+    },
+    {
+      "cmd": "item replace block 1 201 1 container.15 with minecraft:chest 3"
+    },
+    {
+      "cmd": "item replace block 1 201 1 container.16 with minecraft:crafting_table 3"
+    },
+    {
+      "cmd": "item replace block 1 201 1 container.17 with minecraft:furnace 3"
+    },
+    {
+      "cmd": "item replace block 1 201 1 container.18 with minecraft:oak_door 3"
+    },
+    {
+      "cmd": "item replace block 1 201 1 container.19 with minecraft:oak_fence 35"
+    },
+    {
+      "cmd": "item replace block 1 201 1 container.20 with minecraft:oak_pressure_plate 3"
+    },
+    {
+      "cmd": "item replace block 1 201 1 container.21 with minecraft:oak_stairs 6"
+    },
+    {
+      "cmd": "item replace block 1 201 1 container.22 with minecraft:torch 9"
+    },
+    {
+      "cmd": "item replace block 1 201 1 container.23 with minecraft:barrel 4"
+    },
+    {
+      "cmd": "item replace block 1 201 1 container.24 with minecraft:bell 1"
+    },
+    {
+      "cmd": "item replace block 1 201 1 container.25 with minecraft:stone_bricks 49"
+    },
+    {
+      "cmd": "item replace block 1 201 1 container.26 with minecraft:bread 32"
+    },
+    {
+      "cmd": "item replace block 4 201 4 container.0 with minecraft:calcite 64"
+    },
+    {
+      "cmd": "item replace block 4 201 4 container.1 with minecraft:calcite 15"
+    },
+    {
+      "cmd": "item replace block 4 201 4 container.2 with minecraft:red_sandstone_stairs 42"
+    },
+    {
+      "cmd": "item replace block 4 201 4 container.3 with minecraft:terracotta 64"
+    },
+    {
+      "cmd": "item replace block 4 201 4 container.4 with minecraft:terracotta 42"
+    },
+    {
+      "cmd": "item replace block 4 201 4 container.5 with minecraft:white_bed 1"
+    },
+    {
+      "cmd": "item replace block 4 201 4 container.6 with minecraft:chest 1"
+    },
+    {
+      "cmd": "item replace block 4 201 4 container.7 with minecraft:crafting_table 1"
+    },
+    {
+      "cmd": "item replace block 4 201 4 container.8 with minecraft:furnace 1"
+    },
+    {
+      "cmd": "item replace block 4 201 4 container.9 with minecraft:oak_door 1"
+    },
+    {
+      "cmd": "item replace block 4 201 4 container.10 with minecraft:oak_fence 9"
+    },
+    {
+      "cmd": "item replace block 4 201 4 container.11 with minecraft:oak_pressure_plate 1"
+    },
+    {
+      "cmd": "item replace block 4 201 4 container.12 with minecraft:oak_stairs 2"
+    },
+    {
+      "cmd": "item replace block 4 201 4 container.13 with minecraft:torch 3"
+    },
+    {
+      "cmd": "data merge entity 2a5778d3-9c23-481a-9468-14d7521bf251 {NoAI:0b}"
+    },
+    {
+      "cmd": "data get entity 2a5778d3-9c23-481a-9468-14d7521bf251 NoAI"
+    },
+    {
+      "cmd": "say f2_builder_ai_readback"
+    },
+    {
+      "wait_chat": "f2_builder_ai_readback"
+    },
+    {
+      "assert_chat": {
+        "name": "f2_retained_builder_can_walk",
+        "contains": [
+          "Villager has the following entity data: 0b"
+        ],
+        "excludes": []
+      }
+    },
+    {
+      "tp": [
+        76.0,
+        207,
+        9.5,
+        -90,
+        8
+      ]
+    },
+    {
+      "cmd": "time set 3000"
+    },
+    {
+      "cmd": "settlement list"
+    },
+    {
+      "cmd": "say f2_autonomous_daughter_became_visible_readback"
+    },
+    {
+      "wait_chat": "f2_autonomous_daughter_became_visible_readback"
+    },
+    {
+      "assert_chat": {
+        "name": "f2_autonomous_daughter_became_visible",
+        "contains": [
+          "colony_2"
+        ],
+        "excludes": []
+      }
+    },
+    {
+      "cmd": "settlement info colony_2"
+    },
+    {
+      "cmd": "say f2_daughter_carries_the_split_pair_readback"
+    },
+    {
+      "wait_chat": "f2_daughter_carries_the_split_pair_readback"
+    },
+    {
+      "assert_chat": {
+        "name": "f2_daughter_carries_the_split_pair",
+        "contains": [
+          "colony_2 | owner=",
+          "anchor=[161, 203, 24]",
+          "members=2 revision="
+        ],
+        "excludes": []
+      }
+    },
+    {
+      "tp": [
+        161.5,
+        211,
+        16.5,
+        90,
+        32
+      ]
+    },
+    {
+      "wait_ticks": 30
+    },
+    {
+      "shot": "f2-independent-daughter"
+    }
+  ]
+}

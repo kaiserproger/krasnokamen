@@ -1,0 +1,190 @@
+{
+  "id": "SPAININTEG-F1-TERRAIN-REACH",
+  "verdict": "promoted",
+  "fix_commit": "patch:a0045aa57dec9af95fe6eb3e8a3820418fc0d3eeae36776c4fa62513bc0b3b26",
+  "fix_commit_full": "patch:a0045aa57dec9af95fe6eb3e8a3820418fc0d3eeae36776c4fa62513bc0b3b26",
+  "promoted_at": "2026-12-08T05:18:07+00:00",
+  "tree_head": "374bf114f6ddff4ab3e0a6ce133f24e04a474367",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "311ee3d066585c7b38cd844e47e9e4b33e7d3907472fe9e6847f6a10e56bdca1",
+  "control_tree_head": "374bf114f6ddff4ab3e0a6ce133f24e04a474367",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "a0045aa57dec9af95fe6eb3e8a3820418fc0d3eeae36776c4fa62513bc0b3b26",
+  "reversed_files": [
+    "crates/mc-core/src/settlements/construction_terrain.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:settlements::construction::terrain_tests::the_terrain_rule_follows_the_cell_not_the_stage": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::terrain_tests::a_ramp_step_outside_the_territory_is_refused": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::terrain_tests::the_winner_recheck_is_debited_from_the_shared_site_budget": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::terrain_tests::a_pit_deeper_than_the_reach_is_ramped_and_filled_by_a_walking_builder": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::terrain_tests::a_lot_within_the_old_limits_costs_the_terrain_plan_nothing": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::terrain_tests::a_hillside_far_above_the_roof_is_cut_by_a_stair_the_builder_climbs": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::terrain_tests::late_lava_in_a_dry_fill_cell_is_refused_without_debit": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::terrain_tests::a_fluid_source_that_needs_the_ramp_is_a_named_refusal": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::terrain_tests::a_cut_under_a_late_falling_block_is_refused_without_debit": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::terrain_tests::a_deep_pocket_and_open_floor_gaps_complete_on_the_farm": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::terrain_tests::an_expensive_refusal_is_debited_from_the_shared_site_budget": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::terrain_tests::a_cut_under_the_builders_feet_is_refused_without_debit": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::terrain_tests::trench_fill_leaves_the_return_step_open_until_the_end": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/construction_terrain_tests.rs",
+        "line": 837,
+        "error": "panic",
+        "class": "assertion",
+        "column": 5
+      }
+    },
+    "cargo:mc-core:settlements::construction::terrain_tests::a_sealed_shaft_deeper_than_the_reach_is_a_named_refusal": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::terrain_tests::a_deep_fill_snapshot_is_taller_than_64_and_survives": {
+      "state": "green",
+      "detail": ""
+    },
+    "harness:scene-shot:native-f1-terrain-reach": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-f1-terrain-reach --client native --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpainFoundingCarry/.analysis/validation/20261208T051210-ledger-promote-1g832hpl/regressions-client-6.log",
+      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpainFoundingCarry/.analysis/validation/20261208T051210-ledger-promote-1g832hpl/client-artifacts/20261208T051555-native-f1-terrain-reach-qumtxqdn/result.json",
+      "assertion": {
+        "name": "f1_paid_trench_fills_both_depths"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:settlements::construction::terrain_tests::the_terrain_rule_follows_the_cell_not_the_stage": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::terrain_tests::a_ramp_step_outside_the_territory_is_refused": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::terrain_tests::the_winner_recheck_is_debited_from_the_shared_site_budget": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::terrain_tests::a_pit_deeper_than_the_reach_is_ramped_and_filled_by_a_walking_builder": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::terrain_tests::a_lot_within_the_old_limits_costs_the_terrain_plan_nothing": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::terrain_tests::a_hillside_far_above_the_roof_is_cut_by_a_stair_the_builder_climbs": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::terrain_tests::late_lava_in_a_dry_fill_cell_is_refused_without_debit": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::terrain_tests::a_fluid_source_that_needs_the_ramp_is_a_named_refusal": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::terrain_tests::a_cut_under_a_late_falling_block_is_refused_without_debit": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::terrain_tests::a_deep_pocket_and_open_floor_gaps_complete_on_the_farm": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::terrain_tests::an_expensive_refusal_is_debited_from_the_shared_site_budget": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::terrain_tests::a_cut_under_the_builders_feet_is_refused_without_debit": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::terrain_tests::trench_fill_leaves_the_return_step_open_until_the_end": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::terrain_tests::a_sealed_shaft_deeper_than_the_reach_is_a_named_refusal": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::construction::terrain_tests::a_deep_fill_snapshot_is_taller_than_64_and_survives": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpainFoundingCarry/.analysis/validation/20261208T045030-native-f1-terrain-reach-s_684gfs/result.json",
+    "tree_head": "374bf114f6ddff4ab3e0a6ce133f24e04a474367",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "74f9a1682042f5b19c0e895230a5912cc9108847b1e53d696ee9e8f454e6fde9",
+    "covers": [
+      "harness:scene-shot:native-f1-terrain-reach"
+    ],
+    "profile": "scene-shot"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11246,
+      "after": 11246,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpainFoundingCarry/.analysis/validation/20261208T051210-ledger-promote-1g832hpl"
+}
