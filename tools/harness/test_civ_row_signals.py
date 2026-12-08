@@ -22,7 +22,7 @@ ANCHOR = [132, 76, -215]
 def sprint(ticks: int, *, storage: dict[str, int] | None = None, projects: list[dict] | None = None,
            dialog: list[str] | None = None, entities: list[dict] | None = None,
            revision: int = 15) -> dict:
-    return {"ticks": ticks, "revision": revision, "storage": storage or {},
+    return {"ticks": ticks, "census_server_tick": ticks, "revision": revision, "storage": storage or {},
             "projects": projects or [], "dialog": dialog or [],
             "entities": entities or [], "anchor": ANCHOR}
 
@@ -154,32 +154,118 @@ class RowSignalTest(unittest.TestCase):
         self.assert_red_green("natural_forest_site_is_felled_and_housing_grows", red, green)
 
     def test_street_completion_releases_the_builder(self):
-        """CIVILIZATION-STREET-BUILDER-RETENTION: after the road completes nothing else moves."""
-        road = {"blueprint": "road", "level": 1, "phase": "Complete", "done": 30, "total": 30,
-                "origin": [132, 76, -215]}
-        stalled = {"blueprint": "house", "level": 1, "phase": "Prepared", "done": 0, "total": 60,
-                   "origin": [140, 76, -215]}
-        red = [sprint(0, projects=[road], storage={"minecraft:oak_log": 32}),
-               sprint(DAY // 2, projects=[road, stalled], storage={"minecraft:oak_log": 32}),
-               sprint(DAY, projects=[road, stalled], storage={"minecraft:oak_log": 32})]
-        green = [*red[:2], sprint(DAY, projects=[road, {**stalled, "done": 3, "phase": "Building"}],
-                                  storage={"minecraft:oak_log": 32})]
+        """A committed road must release its own builder and later work must advance."""
+        builder = "63c408b1-cd3f-7e58-72ae-41317235751d"
+        def entity(role, uuid=builder):
+            return {"entity_uuid": uuid, "received_metadata": {
+                "2": {"kind": "optional_component", "value": f"Ирина · {role} · работа"}}}
+        def completion(role, uuid=builder):
+            return {"settlement": 1, "structure": "settlement-1-42", "blueprint": "road",
+                    "origin": [132, 76, -215], "builder": uuid, "role": role,
+                    "tick": 1, "game_time": 1}
+        bank = {"minecraft:oak_log": 32}
+        stalled = house(done=0)
+        before = sprint(0, entities=[entity("строитель")], storage=bank)
+        cut = {**sprint(1, projects=[stalled], storage=bank),
+               "street_completions": [completion("None")]}
+        changed = sprint(DAY // 2, projects=[stalled], storage=bank,
+                         entities=[entity("безработный")])
+        advanced = sprint(DAY, projects=[{**stalled, "done": 3, "phase": "Building"}],
+                          storage=bank, entities=[entity("безработный")])
+        red = [before, {**cut, "street_completions": [completion("Builder")]}]
+        green = [before, cut, changed, advanced]
         self.assert_red_green("street_completion_releases_the_builder", red, green)
         observe = signals.street_completion_releases_the_builder
-        existing = {**stalled, "done": 3, "phase": "Building"}
-        bank = {"minecraft:oak_log": 32}
-        complete = sprint(0, projects=[road, existing], storage=bank)
         with self.subTest(case="old work is flat"):
-            self.assertIs(observe([complete, sprint(DAY, projects=[existing], storage=bank)]), False)
+            self.assertIs(observe([before, red[1], changed, sprint(DAY, projects=[stalled],
+                          storage=bank, entities=[entity("безработный")])]), False)
+        with self.subTest(case="released builder but full-day flat work and stock"):
+            self.assertIs(observe([before, cut, changed,
+                          sprint(DAY + 1, projects=[stalled], storage=bank,
+                                 entities=[entity("безработный")])]), False)
         cases = {
-            "other lot": sprint(300, projects=[{**existing, "origin": [141, 76, -215]}], storage=bank),
-            "other level": sprint(300, projects=[{**existing, "level": 2}], storage=bank),
-            "stock only": sprint(DAY, projects=[existing], storage={"minecraft:oak_log": 33}),
-            "bank not observed": {**sprint(DAY, projects=[existing]), "storage": None},
+            "other lot": sprint(DAY, projects=[{**stalled, "done": 3, "origin": [141, 76, -215]}],
+                                storage=bank, entities=[entity("безработный")]),
+            "other level": sprint(DAY, projects=[{**stalled, "done": 3, "level": 2}],
+                                  storage=bank, entities=[entity("безработный")]),
+            "stock only": sprint(DAY, projects=[stalled], storage={"minecraft:oak_log": 33},
+                                 entities=[entity("безработный")]),
+            "bank not observed": {**sprint(DAY, projects=[stalled],
+                                           entities=[entity("безработный")]), "storage": None},
+            "unchanged label": sprint(DAY, projects=[{**stalled, "done": 3}],
+                                      storage=bank, entities=[entity("строитель")]),
+            "different resident": sprint(DAY, projects=[{**stalled, "done": 3}], storage=bank,
+                                         entities=[entity("безработный", "other")]),
         }
         for case, row in cases.items():
             with self.subTest(case=case):
-                self.assertIsNone(observe([complete, row]))
+                self.assertIsNone(observe([before, cut, row]))
+        for event in (completion(None), completion("None", None)):
+            with self.subTest(event=event):
+                self.assertIsNone(observe([before, {**cut, "street_completions": [event]}, advanced]))
+
+    def test_committed_furnace_after_the_street_is_nonstreet_progress(self):
+        uuid = "63c408b1-cd3f-7e58-72ae-41317235751d"
+        def villager(role):
+            return {"entity_uuid": uuid, "received_metadata": {
+                "2": {"kind": "optional_component", "value": f"Ирина · {role} · работа"}}}
+        street = {"settlement": 1, "structure": "settlement-1-42", "blueprint": "road",
+                  "origin": [132, 76, -215], "builder": uuid, "role": "None",
+                  "tick": 10, "game_time": 10}
+        furnace = {"settlement": 1, "structure": "settlement-1-43", "blueprint": "furnace",
+                   "origin": [133, 76, -215], "builder": uuid, "role": "None",
+                   "tick": 12, "game_time": 12}
+        before = sprint(5, entities=[villager("строитель")])
+        cut = {**sprint(11), "street_completions": [street]}
+        later = {**sprint(20, entities=[villager("безработный")]), "street_completions": [furnace]}
+        observe = signals.street_completion_releases_the_builder
+        self.assertIs(observe([before, cut, later]), True)
+        with self.subTest(case="completion and fresh client role in the same sample"):
+            combined = {**sprint(20, entities=[villager("безработный")]),
+                        "street_completions": [street, furnace]}
+            self.assertIs(observe([before, combined]), True)
+        with self.subTest(case="event after pre-census fence"):
+            self.assertIsNone(observe([before, {**combined, "census_server_tick": 9}]))
+        with self.subTest(case="missing pre-census fence"):
+            self.assertIsNone(observe([before, {**combined, "census_server_tick": None}]))
+        for fence in (11, 12):
+            with self.subTest(case=f"furnace at or after census fence {fence}"):
+                self.assertIsNone(observe([before, {**combined, "census_server_tick": fence}]))
+        first_changed = sprint(11, entities=[villager("безработный")])
+        for later_role in ([], [villager("строитель")]):
+            with self.subTest(case="later furnace without matching role", entities=later_role):
+                delayed = {**sprint(20, entities=later_role), "street_completions": [furnace]}
+                self.assertIsNone(observe([before, cut, first_changed, delayed]))
+                end = sprint(DAY + 11, entities=later_role)
+                self.assertIsNone(observe([before, cut, first_changed, delayed, end]))
+        for name, bad in {
+            "old": {**furnace, "game_time": 9},
+            "same tick": {**furnace, "game_time": 10},
+            "other settlement": {**furnace, "settlement": 2},
+            "foreign builder": {**furnace, "builder": "12939df5-e2f9-8f90-58e3-633b775db4b9"},
+            "same structure": {**furnace, "structure": street["structure"]},
+            "missing structure": {**furnace, "structure": ""},
+            "missing origin": {**furnace, "origin": None},
+            "exact day": {**furnace, "game_time": 10 + DAY},
+            "after day": {**furnace, "game_time": 11 + DAY},
+            "street completion": {**furnace, "blueprint": "road"},
+        }.items():
+            with self.subTest(case=name):
+                self.assertIsNone(observe([before, cut, {**later, "street_completions": [bad]}]))
+
+    def test_street_completion_audit_distinguishes_unknown_from_unemployed(self):
+        uuid = "63c408b1-cd3f-7e58-72ae-41317235751d"
+        line = ("INFO settlement_audit: settlement_infra_completed settlement=1 "
+                "structure=settlement-1-42 blueprint=road origin=[132, 76, -215] "
+                f"builder=Some({uuid}) role=Some(None) tick=42 game_time=41")
+        event = signals.street_completion_audit(line)
+        self.assertEqual(event["builder"], uuid)
+        self.assertEqual(event["role"], "None")
+        self.assertIsNone(signals.street_completion_audit(
+            line.replace("settlement_infra_completed", "settlement_site_withdrawn")))
+        self.assertIsNone(signals.street_completion_audit(line.replace("builder=Some(", "builder=(")))
+        self.assertIsNone(signals.street_completion_audit(line.replace("role=Some(None)", "role=unknown")))
+        self.assertIsNone(signals.street_completion_audit(line.replace("tick=42", "tick=bad")))
 
     def test_unobserved_is_not_evidence(self):
         """A surface the run never recorded answers None, never red."""

@@ -103,6 +103,12 @@ pub(crate) fn take_project(record: &mut SettlementRecord, handle: &str) -> Optio
     Some(record.projects.remove(index))
 }
 
+/// Retire a committed project and publish its settlement revision.
+pub(super) fn retire_completed_project(record: &mut SettlementRecord, handle: &str) {
+    take_project(record, handle);
+    record.revision = record.revision.saturating_add(1);
+}
+
 /// Drop every active project. Only a settlement teardown uses this.
 /// The project this villager builds: the binding is the only authority (D8).
 /// An unbound resident builds nothing, so it can never stand at another

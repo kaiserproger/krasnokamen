@@ -346,40 +346,135 @@ def natural_forest_site_is_felled_and_housing_grows(rows: list[dict[str, Any]]) 
     return None
 
 
+_STREET_COMPLETION = re.compile(
+    r"\bsettlement_audit:\s+settlement_infra_completed "
+    r"settlement=(\d+) structure=(\S+) blueprint=(\S+) "
+    r"origin=\[(-?\d+), (-?\d+), (-?\d+)\] "
+    r"builder=(None|Some\([0-9a-f-]{36}\)) "
+    r"role=(None|Some\([A-Za-z]+\)) tick=(\d+) game_time=(\d+)\b"
+)
+_ROLE_LABELS = {
+    "None": "безработный", "Armorer": "бронник", "Butcher": "мясник",
+    "Cartographer": "картограф", "Cleric": "священник", "Farmer": "фермер",
+    "Fisherman": "рыбак", "Fletcher": "лучник", "Leatherworker": "кожевник",
+    "Librarian": "библиотекарь", "Mason": "каменщик", "Nitwit": "простак",
+    "Shepherd": "пастух", "Toolsmith": "инструментальщик", "Weaponsmith": "оружейник",
+    "Miner": "шахтёр", "Lumberjack": "лесоруб", "Builder": "строитель",
+    "Soldier": "солдат",
+}
+_ACTIVITIES = frozenset({"работа", "отдых", "встреча", "прогулка", "игра", "паника", "сон"})
+
+
+def street_completion_audit(line: str) -> dict[str, Any] | None:
+    """Decode only the server's committed infrastructure-completion event."""
+    match = _STREET_COMPLETION.search(line)
+    if not match:
+        return None
+    builder, role = match[7], match[8]
+    return {
+        "settlement": int(match[1]), "structure": match[2], "blueprint": match[3],
+        "origin": [int(match[4]), int(match[5]), int(match[6])],
+        "builder": None if builder == "None" else builder[5:-1],
+        "role": None if role == "None" else role[5:-1],
+        "tick": int(match[9]), "game_time": int(match[10]),
+    }
+
+
+def _visible_street_role(row: dict[str, Any], builder: str) -> tuple[str, str] | None:
+    """A received generated nameplate for exactly one matching resident."""
+    matches = [entity for entity in row.get("entities") or []
+               if isinstance(entity, dict) and entity.get("entity_uuid") == builder]
+    if len(matches) != 1:
+        return None
+    metadata = matches[0].get("received_metadata") or {}
+    name = (metadata.get("2") or {}).get("value")
+    parts = name.split(" · ") if isinstance(name, str) else []
+    if len(parts) != 3 or not parts[0] or parts[1] not in _ROLE_LABELS.values() or parts[2] not in _ACTIVITIES:
+        return None
+    return parts[0], parts[1]
+
+
 def street_completion_releases_the_builder(rows: list[dict[str, Any]]) -> bool | None:
-    """Track non-street work after an observed street completion, not old progress."""
+    """Observe this builder's terminal role and subsequent received role change."""
     from .village_autonomy_qa import _project_key
 
     def work(row: dict[str, Any]) -> dict[tuple[Any, ...], int]:
         return {(_project_key(project), _total(project)): _done(project)
                 for project in _projects(row) if _blueprint(project) not in STREET_BLUEPRINTS}
 
-    cut = next((index for index, row in enumerate(rows)
-                if any(_blueprint(project) in STREET_BLUEPRINTS and _complete(project)
-                       for project in _projects(row))), None)
-    if cut is None or (start := _ticks(rows[cut])) is None:
-        return None
+    if any(event.get("blueprint") in STREET_BLUEPRINTS and event.get("builder")
+           and event.get("role") == "Builder"
+           for row in rows for event in row.get("street_completions") or []):
+        return False
 
-    previous = work(rows[cut])
-    stock = rows[cut].get("storage")
-    flat_stock = isinstance(stock, dict)
     wool = re.compile(r"(?:^|:)(?:\w+_)?wool$")
-    for row in rows[cut + 1:]:
-        tick = _ticks(row)
-        if tick is None or tick <= start:
-            return None
-        current = work(row)
-        if any(key in previous and done > previous[key] for key, done in current.items()):
-            return True if tick - start <= DAY else None
-        previous = current
-        observed = row.get("storage")
-        flat_stock = (flat_stock and isinstance(observed, dict)
-                      and _logs(observed) <= _logs(stock)
-                      and _count(observed, wool) <= _count(stock, wool))
-        if tick - start >= DAY:
-            # Stock movement alone neither proves this builder was released nor
-            # matches the reported full day with no subsequent work or haul.
-            return False if flat_stock else None
+    for index, row in enumerate(rows):
+        for event in row.get("street_completions") or []:
+            if event.get("blueprint") not in STREET_BLUEPRINTS:
+                continue
+            builder, role = event.get("builder"), event.get("role")
+            if not builder or role not in _ROLE_LABELS:
+                continue
+            before = next((visible for prior in range(index, -1, -1)
+                           if isinstance(_ticks(rows[prior]), int)
+                           and _ticks(rows[prior]) < event.get("game_time", -1)
+                           and (visible := _visible_street_role(rows[prior], builder)) is not None), None)
+            if before is None or before[1] != _ROLE_LABELS["Builder"]:
+                continue
+            previous, stock = work(row), row.get("storage")
+            flat_stock = isinstance(stock, dict)
+            start = event.get("game_time")
+            if not isinstance(start, int):
+                continue
+            changed = moved = furnace_seen = False
+            for later_index in range(index, len(rows)):
+                later = rows[later_index]
+                tick = _ticks(later)
+                if tick is None:
+                    break
+                if tick <= start:
+                    if later_index == index:
+                        continue
+                    break
+                within_day = tick - start <= DAY
+                fence = later.get("census_server_tick")
+                if within_day and isinstance(fence, int) and start < fence:
+                    visible = _visible_street_role(later, builder)
+                    role_matches = visible == (before[0], _ROLE_LABELS[role])
+                    changed |= role_matches
+                    furnace_done = any(
+                        other.get("settlement") == event.get("settlement")
+                        and other.get("builder") == builder
+                        and other.get("blueprint") == "furnace"
+                        and isinstance(other.get("structure"), str)
+                        and other["structure"] not in ("", event.get("structure"))
+                        and isinstance(other.get("origin"), list)
+                        and len(other["origin"]) == 3
+                        and all(isinstance(coord, int) for coord in other["origin"])
+                        and isinstance(other.get("game_time"), int)
+                        and start < other["game_time"] < min(fence, start + DAY)
+                        for observed_row in rows[index:later_index + 1]
+                        for other in observed_row.get("street_completions") or []
+                    )
+                    furnace_seen |= furnace_done
+                    if role_matches and furnace_done:
+                        return True
+                current = work(later)
+                if later_index != index:
+                    moved |= any(key in previous and done > previous[key] for key, done in current.items())
+                if within_day and changed and moved:
+                    return True
+                if later_index == index:
+                    continue
+                observed = later.get("storage")
+                flat_stock = (flat_stock and isinstance(observed, dict)
+                              and _logs(observed) <= _logs(stock)
+                              and _count(observed, wool) <= _count(stock, wool))
+                if tick - start >= DAY:
+                    if changed and not moved and not furnace_seen and flat_stock:
+                        return False
+                    break
+                previous = current
     return None
 
 

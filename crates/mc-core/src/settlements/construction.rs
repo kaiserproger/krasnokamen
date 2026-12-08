@@ -3018,8 +3018,8 @@ pub(crate) fn finish_project(state: &mut TickState, id: SettlementId, structure:
         if project.blueprint == furnace::NAME {
             record.furnace_workstation = Some(project.structure.clone());
         }
-        access::take_project(record, &project.structure);
-        record.revision = record.revision.saturating_add(1);
+        access::retire_completed_project(record, &project.structure);
+        decision_log::infra_completed(state, id, &project);
         return true;
     }
     // A placed cell that a foreign edit emptied is queued for re-placement and
@@ -3048,8 +3048,7 @@ pub(crate) fn finish_project(state: &mut TickState, id: SettlementId, structure:
         // whole household can receive all certificates in the daughter.
         release_builder(state, id, project.builder);
         let record = state.settlements.get_mut(id).expect("finished outpost");
-        access::take_project(record, &project.structure);
-        record.revision = record.revision.saturating_add(1);
+        access::retire_completed_project(record, &project.structure);
         tracing::info!(target: "settlement_audit", settlement = id.0,
             blueprint = %project.blueprint, origin = ?project.origin,
             tick = state.tick, game_time = state.tick_control.game_ticks(state.tick),
@@ -3088,8 +3087,7 @@ pub(crate) fn finish_project(state: &mut TickState, id: SettlementId, structure:
         return false;
     }
     let record = state.settlements.get_mut(id).expect("certified settlement");
-    access::take_project(record, &project.structure);
-    record.revision = record.revision.saturating_add(1);
+    access::retire_completed_project(record, &project.structure);
     tracing::info!(
         target: "settlement_audit",
         settlement = id.0,

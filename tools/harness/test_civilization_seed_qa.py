@@ -423,11 +423,18 @@ class CivilizationEvidenceTests(unittest.TestCase):
             with self.assertRaisesRegex(TimeoutError, "sprint deadline expired"):
                 probe.remaining(limit=None)
 
+    def empty_server_log(self) -> Path:
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "server.log"
+        path.touch()
+        return path
+
     def observe(self, sprint, error="completion event awaited", workstations=(),
-                read_container=None, wait=None, planner=None, *, server_log="server.log",
+                read_container=None, wait=None, planner=None, *, server_log=None,
                 census=None, building_scan=None, console=None, member_counts=None, game_time=None,
                 workstation_scan=None):
         """Drive scenario() through its snapshots until the expected error."""
+        if server_log is None:
+            server_log = self.empty_server_log()
         player = {"player": {"x": 1.0, "y": 70.0, "z": 1.0}}
         with patch("tools.harness.backends.probe_steps.time.monotonic", return_value=100.0):
             probe = qa.ProbeSteps(Mock(), None, 7200.0, "sprint")
@@ -957,7 +964,7 @@ class CivilizationEvidenceTests(unittest.TestCase):
              patch.object(qa.native_client, "capture", return_value={}), \
              patch.object(qa, "baseline_server_tick", return_value=120):
             with self.assertRaisesRegex(RuntimeError, "observation begins"):
-                qa.scenario(probe, detail, "artifact", Mock(), "server.log", Mock())
+                qa.scenario(probe, detail, "artifact", Mock(), self.empty_server_log(), Mock())
         self.assertEqual(events, ["stock", f"gamemode creative {qa.village.USERNAME}"])
         self.assertEqual(detail["fixture_commands"],
                          [f"console: gamemode creative {qa.village.USERNAME}"])

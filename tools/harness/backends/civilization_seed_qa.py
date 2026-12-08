@@ -1551,6 +1551,11 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
     detail["baseline_info"] = village._recent_chat(village._send(probe, f"settlement info {name}"), 20)
     detail["baseline_population"] = population(detail["baseline_info"], name)
     detail["baseline_server_tick"] = baseline_server_tick(server, server_log, min(30.0, probe.remaining()))
+    with server_log.open(encoding="utf-8", errors="replace") as log:
+        claims, _ = birth_audit(log)
+        street_log_offset = log.seek(0, 2)
+    claimed_towns = {settlement for settlement, _ in claims}
+    street_settlement = next(iter(claimed_towns)) if len(claimed_towns) == 1 else None
     detail["birth_verdict"] = {"status": "unverified", "reason": BIRTHS_LIMITATION}
     detail["baseline_furnaces"] = workstation_blocks(probe, chest)
     baseline_furnaces = {tuple(int(block[axis]) for axis in ("x", "y", "z"))
@@ -1620,6 +1625,7 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
             if project["blueprint"] in blueprints and project not in projects:
                 projects.append(project)
         detail["projects_observed"] = list(projects)
+        census_server_tick = baseline_server_tick(server, server_log, min(30.0, probe.remaining()))
         entities = gated_census(probe)
         # This client census is location-bounded even when its pages are complete.
         # An unseen starting adult cannot veto real post-baseline birth UUIDs.
@@ -1694,6 +1700,19 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
         # which the ledger never reads as red.
         revision = re.search(r"revision=(\d+)", " ".join(info_now))
         buildings = village._listed_buildings(status["buildings_now"])
+        street_completions = []
+        with server_log.open(encoding="utf-8", errors="replace") as log:
+            log.seek(street_log_offset)
+            while True:
+                line_start = log.tell()
+                line = log.readline()
+                if not line or not line.endswith("\n"):
+                    log.seek(line_start)
+                    break
+                event = civ_row_signals.street_completion_audit(line)
+                if event is not None and event["settlement"] == street_settlement:
+                    street_completions.append(event)
+            street_log_offset = log.tell()
         detail.setdefault("row_signals", []).append({
             "index": advanced, "ticks": row["client_game_time"],
             "revision": int(revision[1]) if revision else None,
@@ -1706,12 +1725,15 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
             # None means no physical read; an observed empty bank is zero.
             "storage": status.get("storage_now"), "anchor": detail["settlement_anchor"],
             "entities": entities.get("entities") or [],
+            "census_server_tick": census_server_tick,
+            "street_completions": street_completions,
             "population": current_population,
         })
         for signal, value in civ_row_signals.evaluate({"sprints": detail["row_signals"]}).items():
             if value is not None:
                 verdicts[signal] = value
-                if signal == "first_farm_gets_seeds_from_cleared_ground" and value is False:
+                if signal in ("first_farm_gets_seeds_from_cleared_ground",
+                              "street_completion_releases_the_builder") and value is False:
                     probe.check(signal, value)
         if current_population >= detail["baseline_population"] + 2 and "growth_observation" not in detail:
             detail["growth_observation"] = {

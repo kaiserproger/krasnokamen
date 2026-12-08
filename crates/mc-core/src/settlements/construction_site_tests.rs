@@ -1177,6 +1177,56 @@ fn street_work_releases_its_builder_after_completion() {
     );
 }
 
+#[test]
+fn street_completion_audit_records_the_bound_residents_terminal_role() {
+    use std::io::{self, Write};
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Clone, Default)]
+    struct Output(Arc<Mutex<Vec<u8>>>);
+    impl Write for Output {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.0.lock().unwrap().write(bytes)
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    let output = Output::default();
+    let writer = output.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .without_time()
+        .with_writer(move || writer.clone())
+        .finish();
+    let (uuid, structure) = tracing::subscriber::with_default(subscriber, || {
+        let (mut state, id, slot) = active_street_fixture();
+        let uuid = state.entities.row(slot).uuid;
+        let structure = state.settlements.get(id).unwrap().projects[0]
+            .structure
+            .clone();
+        super::tests::complete(&mut state, id, slot);
+        let (mut cancelled, id, _) = active_street_fixture();
+        executor::cancel(&mut cancelled, id).unwrap();
+        (uuid, structure)
+    });
+    let text = String::from_utf8(output.0.lock().unwrap().clone()).unwrap();
+    let events: Vec<_> = text
+        .lines()
+        .filter(|line| line.contains("settlement_infra_completed"))
+        .collect();
+    assert_eq!(events.len(), 1, "{text}");
+    assert!(
+        events[0].contains(&format!("structure={structure} ")),
+        "{text}"
+    );
+    assert!(
+        events[0].contains(&format!("builder=Some({uuid}) ")),
+        "{text}"
+    );
+    assert!(events[0].contains("role=Some(None) "), "{text}");
+}
+
 /// Seed-24 civilization runs ufgbv77d and fx4gdz87: the Farm stayed unfunded
 /// on 'Wheat Seeds 0/12 — needs a farm' while the bread ran out, so no second
 /// birth. A farm's wheat cells cost seeds that only a farm produced. Builders

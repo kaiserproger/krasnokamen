@@ -1,4 +1,4 @@
-//! Runtime-only observations for `MC_CORE_PHASE_LOG`. No simulation dependencies.
+//! Runtime-only settlement observations. No simulation dependencies.
 //!
 //! The planner is the settlement's slowest and quietest decider: a town can sit
 //! a whole run without a project, and the existing `tracing::debug!` lines say
@@ -6,6 +6,36 @@
 //! records that verdict, and an aggregate of the courtship gates per town, on
 //! the phase log's cadence. It decides nothing: every value is read from state
 //! the pass already computed, and nothing here is persisted.
+
+pub(super) fn infra_completed(
+    state: &crate::tick::TickState,
+    id: super::SettlementId,
+    project: &super::construction::Project,
+) {
+    if !tracing::enabled!(target: "settlement_audit", tracing::Level::INFO) {
+        return;
+    }
+    let role = project.builder.and_then(|(uuid, _)| {
+        super::construction::residents(state, id).find_map(|slot| {
+            let row = state.entities.row(slot);
+            (row.uuid == uuid)
+                .then(|| row.villager.as_ref().map(|v| v.data.profession))
+                .flatten()
+        })
+    });
+    tracing::info!(
+        target: "settlement_audit",
+        settlement = id.0,
+        structure = %project.structure,
+        blueprint = %project.blueprint,
+        origin = ?project.origin,
+        builder = ?project.builder.map(|(uuid, _)| uuid),
+        role = ?role,
+        tick = state.tick,
+        game_time = state.tick_control.game_ticks(state.tick),
+        "settlement_infra_completed"
+    );
+}
 
 pub(crate) fn enabled() -> bool {
     static ENABLED: std::sync::LazyLock<bool> =
