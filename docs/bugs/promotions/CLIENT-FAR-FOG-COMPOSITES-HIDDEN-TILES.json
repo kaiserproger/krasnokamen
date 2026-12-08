@@ -1,0 +1,72 @@
+{
+  "id": "CLIENT-FAR-FOG-COMPOSITES-HIDDEN-TILES",
+  "verdict": "promoted",
+  "fix_commit": "client:be657f65b8f87fce9c72e561a8c03b19bcd52aaa",
+  "fix_commit_full": "be657f65b8f87fce9c72e561a8c03b19bcd52aaa",
+  "promoted_at": "2026-12-08T11:58:25+00:00",
+  "tree_head": "76321dcd25615fa43bafc303b99268b42c37a8f5",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "client_fix": true,
+  "control_tree": "client",
+  "control": "client_receipt_pair",
+  "negative_control": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83NativeLanding/alpha-control/20261208T115402-scene-shot-r995mic6/result.json",
+    "client_head": "632d309095a859054f8d576e0c024d84f3abb752",
+    "server_binary_sha256": "2f8d41f91853c6fc53f0b6a5611d3c95a671942228cc2d416adb8bfec557d7e8",
+    "red": [
+      "harness:scene-shot:all"
+    ],
+    "states": {
+      "harness:scene-shot:all": "red"
+    }
+  },
+  "restored": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83NativeLanding/alpha-restore/20261208T115502-scene-shot-_a3aok_l/result.json",
+    "client_head": "be657f65b8f87fce9c72e561a8c03b19bcd52aaa",
+    "server_binary_sha256": "2f8d41f91853c6fc53f0b6a5611d3c95a671942228cc2d416adb8bfec557d7e8",
+    "green": [
+      "harness:scene-shot:all"
+    ],
+    "states": {
+      "harness:scene-shot:all": "green"
+    },
+    "tree_head": "76321dcd25615fa43bafc303b99268b42c37a8f5",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "client_receipt": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83NativeLanding/alpha-restore/20261208T115502-scene-shot-_a3aok_l/result.json",
+    "client_head": "be657f65b8f87fce9c72e561a8c03b19bcd52aaa",
+    "server_binary_sha256": "2f8d41f91853c6fc53f0b6a5611d3c95a671942228cc2d416adb8bfec557d7e8",
+    "green": [
+      "harness:scene-shot:all"
+    ],
+    "states": {
+      "harness:scene-shot:all": "green"
+    },
+    "tree_head": "76321dcd25615fa43bafc303b99268b42c37a8f5",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "client_control_delta": {
+    "fix_patch_id": "1755d0bb7eb3d6082200495505a1d909e1136e07",
+    "paths": [
+      "src/render.rs",
+      "src/render/atmosphere.wgsl",
+      "src/render/far.rs",
+      "src/render/far.wgsl",
+      "src/render/frame.rs",
+      "src/render/graphics.rs",
+      "src/render/world_camera.wgsl",
+      "src/shader.wgsl"
+    ]
+  },
+  "candidate_refs": {
+    "client:krasnokamen-client:render::design_tests::farther_tiles_do_not_tint_the_nearest_fogged_surface": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83FarPromotion/.analysis/validation/20261208T115823-ledger-promote-aetwyqpk"
+}
