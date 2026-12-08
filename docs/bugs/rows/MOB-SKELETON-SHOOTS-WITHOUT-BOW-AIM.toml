@@ -1,0 +1,19 @@
+[[bug]]
+id = "MOB-SKELETON-SHOOTS-WITHOUT-BOW-AIM"
+title = "A skeleton shoots without a visible held bow or aiming pose"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+failing_first = "reported"
+source = "Owner live Horizon report, December 6: ‘добавьте скелетам анимацию прицеливания. а то они с пустыми руками стреляют’. The sealed deployed-versus-stock comparison in receipts/D83SkeletonAim/parity.H38VJbsn records the same skeleton's bow slot cleared in both clients before an arrow on deployed Core; stock 26.3 produced no arrow after disarm. The controlled disarm tests the missing-bow symptom but does not identify why the owner's skeleton looked empty. Owner: Main, gameplay and client rendering."
+regression = [
+  "cargo:mc-core:hostile_tests::skeleton_draws_for_twenty_ticks_and_uses_difficulty_bow_intervals",
+  "cargo:mc-core:hostile_tests::skeleton_disarmed_mid_draw_pursues_and_hits_without_shooting",
+  "cargo:mc-edge:plan::plan_tests::skeletal_bow_pose_reaches_new_trackers_and_clears_on_disarm",
+]
+repro_check = [
+  "The correction already in b4c05b197ca6 requires a held bow, records a twenty-tick draw, publishes the living hand-use and mob aggressive flags, and clears them on disarm. The sealed earlier candidate in receipts/D83SkeletonAim/candidate.FX2Tq5RG observed a held bow and draw on Java and Horizon about 1000 ms before its first arrow; neither observer received an arrow after disarm. These are retained observations, not promotion of the bundled fix on current main.",
+  "In that single-skeleton fixture, arena/horizon/spawn-bow-2.png shows angled arms and a bow before the capture loop observed the arrow; arena/horizon/stripped-bow-2.png shows the living disarmed skeleton with lowered empty arms. The bow beside it belongs to the previous dying actor. These frames do not establish the owner's original spawn context or exact live pin.",
+  "Use the retained owner-version Horizon kit and Java 26.3 in the same private encounter with a normally equipped skeleton and an explicit disarm control. Correlate held-item wire state, the rendered bow and aimed arms for the same entity before its arrow, and the clearance of both after disarm. Reuse the sealed evidence where identities match; do not substitute a static rig shot or only infer rendering from metadata.",
+]
