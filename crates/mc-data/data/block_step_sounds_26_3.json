@@ -1,0 +1,6432 @@
+{
+  "minecraft:acacia_button": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:acacia_door": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:acacia_fence": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:acacia_fence_gate": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:acacia_hanging_sign": [
+    "minecraft:block.hanging_sign.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:acacia_leaves": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:acacia_log": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:acacia_planks": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:acacia_pressure_plate": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:acacia_sapling": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:acacia_shelf": [
+    "minecraft:block.shelf.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:acacia_sign": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:acacia_slab": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:acacia_stairs": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:acacia_trapdoor": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:acacia_wall_hanging_sign": [
+    "minecraft:block.hanging_sign.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:acacia_wall_sign": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:acacia_wood": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:activator_rail": [
+    "minecraft:block.metal.step",
+    1.0,
+    1.5
+  ],
+  "minecraft:air": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:allium": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:amethyst_block": [
+    "minecraft:block.amethyst_block.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:amethyst_cluster": [
+    "minecraft:block.amethyst_cluster.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:ancient_debris": [
+    "minecraft:block.ancient_debris.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:andesite": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:andesite_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:andesite_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:andesite_wall": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:anvil": [
+    "minecraft:block.anvil.step",
+    0.3,
+    1.0
+  ],
+  "minecraft:attached_melon_stem": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:attached_pumpkin_stem": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:azalea": [
+    "minecraft:block.azalea.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:azalea_leaves": [
+    "minecraft:block.azalea_leaves.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:azure_bluet": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:bamboo": [
+    "minecraft:block.bamboo.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:bamboo_block": [
+    "minecraft:block.bamboo_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:bamboo_button": [
+    "minecraft:block.bamboo_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:bamboo_door": [
+    "minecraft:block.bamboo_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:bamboo_fence": [
+    "minecraft:block.bamboo_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:bamboo_fence_gate": [
+    "minecraft:block.bamboo_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:bamboo_hanging_sign": [
+    "minecraft:block.bamboo_wood_hanging_sign.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:bamboo_mosaic": [
+    "minecraft:block.bamboo_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:bamboo_mosaic_slab": [
+    "minecraft:block.bamboo_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:bamboo_mosaic_stairs": [
+    "minecraft:block.bamboo_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:bamboo_planks": [
+    "minecraft:block.bamboo_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:bamboo_pressure_plate": [
+    "minecraft:block.bamboo_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:bamboo_sapling": [
+    "minecraft:block.bamboo.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:bamboo_shelf": [
+    "minecraft:block.shelf.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:bamboo_sign": [
+    "minecraft:block.bamboo_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:bamboo_slab": [
+    "minecraft:block.bamboo_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:bamboo_stairs": [
+    "minecraft:block.bamboo_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:bamboo_trapdoor": [
+    "minecraft:block.bamboo_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:bamboo_wall_hanging_sign": [
+    "minecraft:block.bamboo_wood_hanging_sign.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:bamboo_wall_sign": [
+    "minecraft:block.bamboo_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:barrel": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:barrier": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:basalt": [
+    "minecraft:block.basalt.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:beacon": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:bedrock": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:bee_nest": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:beehive": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:beetroots": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:bell": [
+    "minecraft:block.anvil.step",
+    0.3,
+    1.0
+  ],
+  "minecraft:big_dripleaf": [
+    "minecraft:block.big_dripleaf.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:big_dripleaf_stem": [
+    "minecraft:block.big_dripleaf.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:birch_button": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:birch_door": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:birch_fence": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:birch_fence_gate": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:birch_hanging_sign": [
+    "minecraft:block.hanging_sign.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:birch_leaves": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:birch_log": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:birch_planks": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:birch_pressure_plate": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:birch_sapling": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:birch_shelf": [
+    "minecraft:block.shelf.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:birch_sign": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:birch_slab": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:birch_stairs": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:birch_trapdoor": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:birch_wall_hanging_sign": [
+    "minecraft:block.hanging_sign.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:birch_wall_sign": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:birch_wood": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:black_banner": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:black_bed": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:black_candle": [
+    "minecraft:block.candle.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:black_candle_cake": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:black_carpet": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:black_concrete": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:black_concrete_powder": [
+    "minecraft:block.sand.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:black_concrete_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:black_concrete_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:black_glazed_terracotta": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:black_shulker_box": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:black_stained_glass": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:black_stained_glass_pane": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:black_terracotta": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:black_wall_banner": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:black_wool": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:black_wool_slab": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:black_wool_stairs": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:blackstone": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:blackstone_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:blackstone_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:blackstone_wall": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:blast_furnace": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:blue_banner": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:blue_bed": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:blue_candle": [
+    "minecraft:block.candle.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:blue_candle_cake": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:blue_carpet": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:blue_concrete": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:blue_concrete_powder": [
+    "minecraft:block.sand.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:blue_concrete_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:blue_concrete_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:blue_glazed_terracotta": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:blue_ice": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:blue_orchid": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:blue_shulker_box": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:blue_stained_glass": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:blue_stained_glass_pane": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:blue_terracotta": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:blue_wall_banner": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:blue_wool": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:blue_wool_slab": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:blue_wool_stairs": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:bone_block": [
+    "minecraft:block.bone_block.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:bookshelf": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:brain_coral": [
+    "minecraft:block.wet_grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:brain_coral_block": [
+    "minecraft:block.coral_block.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:brain_coral_fan": [
+    "minecraft:block.wet_grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:brain_coral_wall_fan": [
+    "minecraft:block.wet_grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:brewing_stand": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:brick_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:brick_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:brick_wall": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:bricks": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:brown_banner": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:brown_bed": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:brown_candle": [
+    "minecraft:block.candle.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:brown_candle_cake": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:brown_carpet": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:brown_concrete": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:brown_concrete_powder": [
+    "minecraft:block.sand.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:brown_concrete_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:brown_concrete_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:brown_glazed_terracotta": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:brown_mushroom": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:brown_mushroom_block": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:brown_shulker_box": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:brown_stained_glass": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:brown_stained_glass_pane": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:brown_terracotta": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:brown_wall_banner": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:brown_wool": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:brown_wool_slab": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:brown_wool_stairs": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:bubble_column": [
+    "minecraft:intentionally_empty",
+    1.0,
+    1.0
+  ],
+  "minecraft:bubble_coral": [
+    "minecraft:block.wet_grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:bubble_coral_block": [
+    "minecraft:block.coral_block.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:bubble_coral_fan": [
+    "minecraft:block.wet_grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:bubble_coral_wall_fan": [
+    "minecraft:block.wet_grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:budding_amethyst": [
+    "minecraft:block.amethyst_block.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:bush": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cactus": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cactus_flower": [
+    "minecraft:intentionally_empty",
+    1.0,
+    1.0
+  ],
+  "minecraft:cake": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:calcite": [
+    "minecraft:block.calcite.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:calibrated_sculk_sensor": [
+    "minecraft:block.sculk_sensor.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:campfire": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:candle": [
+    "minecraft:block.candle.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:candle_cake": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:carrots": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cartography_table": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:carved_pumpkin": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cauldron": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cave_air": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cave_vines": [
+    "minecraft:block.cave_vines.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cave_vines_plant": [
+    "minecraft:block.cave_vines.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:chain_command_block": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cherry_button": [
+    "minecraft:block.cherry_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cherry_door": [
+    "minecraft:block.cherry_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cherry_fence": [
+    "minecraft:block.cherry_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cherry_fence_gate": [
+    "minecraft:block.cherry_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cherry_hanging_sign": [
+    "minecraft:block.cherry_wood_hanging_sign.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cherry_leaves": [
+    "minecraft:block.cherry_leaves.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cherry_log": [
+    "minecraft:block.cherry_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cherry_planks": [
+    "minecraft:block.cherry_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cherry_pressure_plate": [
+    "minecraft:block.cherry_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cherry_sapling": [
+    "minecraft:block.cherry_sapling.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cherry_shelf": [
+    "minecraft:block.shelf.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cherry_sign": [
+    "minecraft:block.cherry_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cherry_slab": [
+    "minecraft:block.cherry_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cherry_stairs": [
+    "minecraft:block.cherry_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cherry_trapdoor": [
+    "minecraft:block.cherry_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cherry_wall_hanging_sign": [
+    "minecraft:block.cherry_wood_hanging_sign.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cherry_wall_sign": [
+    "minecraft:block.cherry_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cherry_wood": [
+    "minecraft:block.cherry_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:chest": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:chipped_anvil": [
+    "minecraft:block.anvil.step",
+    0.3,
+    1.0
+  ],
+  "minecraft:chiseled_bookshelf": [
+    "minecraft:block.chiseled_bookshelf.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:chiseled_cinnabar": [
+    "minecraft:block.cinnabar.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:chiseled_copper": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:chiseled_deepslate": [
+    "minecraft:block.deepslate_bricks.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:chiseled_nether_bricks": [
+    "minecraft:block.nether_bricks.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:chiseled_polished_blackstone": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:chiseled_quartz_block": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:chiseled_red_sandstone": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:chiseled_resin_bricks": [
+    "minecraft:block.resin_bricks.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:chiseled_sandstone": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:chiseled_stone_bricks": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:chiseled_sulfur": [
+    "minecraft:block.sulfur.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:chiseled_tuff": [
+    "minecraft:block.tuff.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:chiseled_tuff_bricks": [
+    "minecraft:block.tuff_bricks.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:chorus_flower": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:chorus_plant": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cinnabar": [
+    "minecraft:block.cinnabar.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cinnabar_brick_slab": [
+    "minecraft:block.cinnabar.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cinnabar_brick_stairs": [
+    "minecraft:block.cinnabar.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cinnabar_brick_wall": [
+    "minecraft:block.cinnabar.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cinnabar_bricks": [
+    "minecraft:block.cinnabar.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cinnabar_slab": [
+    "minecraft:block.cinnabar.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cinnabar_stairs": [
+    "minecraft:block.cinnabar.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cinnabar_wall": [
+    "minecraft:block.cinnabar.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:clay": [
+    "minecraft:block.gravel.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:closed_eyeblossom": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:coal_block": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:coal_ore": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:coarse_dirt": [
+    "minecraft:block.gravel.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cobbled_deepslate": [
+    "minecraft:block.deepslate.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cobbled_deepslate_slab": [
+    "minecraft:block.deepslate.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cobbled_deepslate_stairs": [
+    "minecraft:block.deepslate.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cobbled_deepslate_wall": [
+    "minecraft:block.deepslate.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cobblestone": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cobblestone_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cobblestone_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cobblestone_wall": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cobweb": [
+    "minecraft:block.cobweb.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cocoa": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:command_block": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:comparator": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:composter": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:conduit": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:copper_bars": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:copper_block": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:copper_bulb": [
+    "minecraft:block.copper_bulb.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:copper_chain": [
+    "minecraft:block.chain.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:copper_chest": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:copper_door": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:copper_golem_statue": [
+    "minecraft:block.copper_golem_statue.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:copper_grate": [
+    "minecraft:block.copper_grate.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:copper_lantern": [
+    "minecraft:block.lantern.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:copper_ore": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:copper_torch": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:copper_trapdoor": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:copper_wall_torch": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cornflower": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cracked_deepslate_bricks": [
+    "minecraft:block.deepslate_bricks.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cracked_deepslate_tiles": [
+    "minecraft:block.deepslate_tiles.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cracked_nether_bricks": [
+    "minecraft:block.nether_bricks.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cracked_polished_blackstone_bricks": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cracked_stone_bricks": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:crafter": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:crafting_table": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:creaking_heart": [
+    "minecraft:block.creaking_heart.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:creeper_head": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:creeper_wall_head": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:crimson_button": [
+    "minecraft:block.nether_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:crimson_door": [
+    "minecraft:block.nether_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:crimson_fence": [
+    "minecraft:block.nether_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:crimson_fence_gate": [
+    "minecraft:block.nether_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:crimson_fungus": [
+    "minecraft:block.fungus.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:crimson_hanging_sign": [
+    "minecraft:block.nether_wood_hanging_sign.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:crimson_hyphae": [
+    "minecraft:block.stem.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:crimson_nylium": [
+    "minecraft:block.nylium.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:crimson_planks": [
+    "minecraft:block.nether_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:crimson_pressure_plate": [
+    "minecraft:block.nether_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:crimson_roots": [
+    "minecraft:block.roots.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:crimson_shelf": [
+    "minecraft:block.shelf.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:crimson_sign": [
+    "minecraft:block.nether_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:crimson_slab": [
+    "minecraft:block.nether_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:crimson_stairs": [
+    "minecraft:block.nether_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:crimson_stem": [
+    "minecraft:block.stem.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:crimson_trapdoor": [
+    "minecraft:block.nether_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:crimson_wall_hanging_sign": [
+    "minecraft:block.nether_wood_hanging_sign.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:crimson_wall_sign": [
+    "minecraft:block.nether_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:crying_obsidian": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cut_copper": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cut_copper_slab": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cut_copper_stairs": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cut_red_sandstone": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cut_red_sandstone_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cut_sandstone": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cut_sandstone_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cyan_banner": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cyan_bed": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cyan_candle": [
+    "minecraft:block.candle.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cyan_candle_cake": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cyan_carpet": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cyan_concrete": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cyan_concrete_powder": [
+    "minecraft:block.sand.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cyan_concrete_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cyan_concrete_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cyan_glazed_terracotta": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cyan_shulker_box": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cyan_stained_glass": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cyan_stained_glass_pane": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cyan_terracotta": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cyan_wall_banner": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cyan_wool": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cyan_wool_slab": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:cyan_wool_stairs": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:damaged_anvil": [
+    "minecraft:block.anvil.step",
+    0.3,
+    1.0
+  ],
+  "minecraft:dandelion": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dark_oak_button": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dark_oak_door": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dark_oak_fence": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dark_oak_fence_gate": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dark_oak_hanging_sign": [
+    "minecraft:block.hanging_sign.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dark_oak_leaves": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dark_oak_log": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dark_oak_planks": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dark_oak_pressure_plate": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dark_oak_sapling": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dark_oak_shelf": [
+    "minecraft:block.shelf.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dark_oak_sign": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dark_oak_slab": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dark_oak_stairs": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dark_oak_trapdoor": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dark_oak_wall_hanging_sign": [
+    "minecraft:block.hanging_sign.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dark_oak_wall_sign": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dark_oak_wood": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dark_prismarine": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dark_prismarine_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dark_prismarine_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:daylight_detector": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dead_brain_coral": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dead_brain_coral_block": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dead_brain_coral_fan": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dead_brain_coral_wall_fan": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dead_bubble_coral": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dead_bubble_coral_block": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dead_bubble_coral_fan": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dead_bubble_coral_wall_fan": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dead_bush": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dead_fire_coral": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dead_fire_coral_block": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dead_fire_coral_fan": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dead_fire_coral_wall_fan": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dead_horn_coral": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dead_horn_coral_block": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dead_horn_coral_fan": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dead_horn_coral_wall_fan": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dead_tube_coral": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dead_tube_coral_block": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dead_tube_coral_fan": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dead_tube_coral_wall_fan": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:decorated_pot": [
+    "minecraft:block.decorated_pot.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:deepslate": [
+    "minecraft:block.deepslate.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:deepslate_brick_slab": [
+    "minecraft:block.deepslate_bricks.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:deepslate_brick_stairs": [
+    "minecraft:block.deepslate_bricks.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:deepslate_brick_wall": [
+    "minecraft:block.deepslate_bricks.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:deepslate_bricks": [
+    "minecraft:block.deepslate_bricks.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:deepslate_coal_ore": [
+    "minecraft:block.deepslate.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:deepslate_copper_ore": [
+    "minecraft:block.deepslate.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:deepslate_diamond_ore": [
+    "minecraft:block.deepslate.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:deepslate_emerald_ore": [
+    "minecraft:block.deepslate.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:deepslate_gold_ore": [
+    "minecraft:block.deepslate.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:deepslate_iron_ore": [
+    "minecraft:block.deepslate.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:deepslate_lapis_ore": [
+    "minecraft:block.deepslate.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:deepslate_redstone_ore": [
+    "minecraft:block.deepslate.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:deepslate_tile_slab": [
+    "minecraft:block.deepslate_tiles.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:deepslate_tile_stairs": [
+    "minecraft:block.deepslate_tiles.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:deepslate_tile_wall": [
+    "minecraft:block.deepslate_tiles.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:deepslate_tiles": [
+    "minecraft:block.deepslate_tiles.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:detector_rail": [
+    "minecraft:block.metal.step",
+    1.0,
+    1.5
+  ],
+  "minecraft:diamond_block": [
+    "minecraft:block.metal.step",
+    1.0,
+    1.5
+  ],
+  "minecraft:diamond_ore": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:diorite": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:diorite_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:diorite_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:diorite_wall": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dirt": [
+    "minecraft:block.gravel.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dirt_path": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dispenser": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dragon_egg": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dragon_head": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dragon_wall_head": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dried_ghast": [
+    "minecraft:block.dried_ghast.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dried_kelp_block": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dripstone_block": [
+    "minecraft:block.dripstone_block.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:dropper": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:emerald_block": [
+    "minecraft:block.metal.step",
+    1.0,
+    1.5
+  ],
+  "minecraft:emerald_ore": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:enchanting_table": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:end_gateway": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:end_portal": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:end_portal_frame": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:end_rod": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:end_stone": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:end_stone_brick_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:end_stone_brick_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:end_stone_brick_wall": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:end_stone_bricks": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:ender_chest": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:exposed_chiseled_copper": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:exposed_copper": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:exposed_copper_bars": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:exposed_copper_bulb": [
+    "minecraft:block.copper_bulb.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:exposed_copper_chain": [
+    "minecraft:block.chain.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:exposed_copper_chest": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:exposed_copper_door": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:exposed_copper_golem_statue": [
+    "minecraft:block.copper_golem_statue.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:exposed_copper_grate": [
+    "minecraft:block.copper_grate.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:exposed_copper_lantern": [
+    "minecraft:block.lantern.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:exposed_copper_trapdoor": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:exposed_cut_copper": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:exposed_cut_copper_slab": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:exposed_cut_copper_stairs": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:exposed_lightning_rod": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:farmland": [
+    "minecraft:block.gravel.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:fern": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:fire": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:fire_coral": [
+    "minecraft:block.wet_grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:fire_coral_block": [
+    "minecraft:block.coral_block.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:fire_coral_fan": [
+    "minecraft:block.wet_grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:fire_coral_wall_fan": [
+    "minecraft:block.wet_grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:firefly_bush": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:fletching_table": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:flower_pot": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:flowering_azalea": [
+    "minecraft:block.flowering_azalea.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:flowering_azalea_leaves": [
+    "minecraft:block.azalea_leaves.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:frogspawn": [
+    "minecraft:block.frogspawn.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:frosted_ice": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:furnace": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:gilded_blackstone": [
+    "minecraft:block.gilded_blackstone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:glass": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:glass_pane": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:glow_lichen": [
+    "minecraft:block.vine.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:glowstone": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:gold_block": [
+    "minecraft:block.metal.step",
+    1.0,
+    1.5
+  ],
+  "minecraft:gold_ore": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:golden_dandelion": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:granite": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:granite_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:granite_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:granite_wall": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:grass_block": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:gravel": [
+    "minecraft:block.gravel.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:gray_banner": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:gray_bed": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:gray_candle": [
+    "minecraft:block.candle.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:gray_candle_cake": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:gray_carpet": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:gray_concrete": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:gray_concrete_powder": [
+    "minecraft:block.sand.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:gray_concrete_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:gray_concrete_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:gray_glazed_terracotta": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:gray_shulker_box": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:gray_stained_glass": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:gray_stained_glass_pane": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:gray_terracotta": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:gray_wall_banner": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:gray_wool": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:gray_wool_slab": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:gray_wool_stairs": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:green_banner": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:green_bed": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:green_candle": [
+    "minecraft:block.candle.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:green_candle_cake": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:green_carpet": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:green_concrete": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:green_concrete_powder": [
+    "minecraft:block.sand.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:green_concrete_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:green_concrete_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:green_glazed_terracotta": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:green_shulker_box": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:green_stained_glass": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:green_stained_glass_pane": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:green_terracotta": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:green_wall_banner": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:green_wool": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:green_wool_slab": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:green_wool_stairs": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:grindstone": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:hanging_roots": [
+    "minecraft:block.hanging_roots.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:hay_block": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:heavy_core": [
+    "minecraft:block.heavy_core.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:heavy_weighted_pressure_plate": [
+    "minecraft:block.iron.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:honey_block": [
+    "minecraft:block.honey_block.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:honeycomb_block": [
+    "minecraft:block.coral_block.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:hopper": [
+    "minecraft:block.metal.step",
+    1.0,
+    1.5
+  ],
+  "minecraft:horn_coral": [
+    "minecraft:block.wet_grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:horn_coral_block": [
+    "minecraft:block.coral_block.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:horn_coral_fan": [
+    "minecraft:block.wet_grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:horn_coral_wall_fan": [
+    "minecraft:block.wet_grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:ice": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:infested_chiseled_stone_bricks": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:infested_cobblestone": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:infested_cracked_stone_bricks": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:infested_deepslate": [
+    "minecraft:block.deepslate.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:infested_mossy_stone_bricks": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:infested_stone": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:infested_stone_bricks": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:iron_bars": [
+    "minecraft:block.iron.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:iron_block": [
+    "minecraft:block.iron.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:iron_chain": [
+    "minecraft:block.chain.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:iron_door": [
+    "minecraft:block.iron.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:iron_ore": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:iron_trapdoor": [
+    "minecraft:block.iron.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:jack_o_lantern": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:jigsaw": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:jukebox": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:jungle_button": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:jungle_door": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:jungle_fence": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:jungle_fence_gate": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:jungle_hanging_sign": [
+    "minecraft:block.hanging_sign.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:jungle_leaves": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:jungle_log": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:jungle_planks": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:jungle_pressure_plate": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:jungle_sapling": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:jungle_shelf": [
+    "minecraft:block.shelf.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:jungle_sign": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:jungle_slab": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:jungle_stairs": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:jungle_trapdoor": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:jungle_wall_hanging_sign": [
+    "minecraft:block.hanging_sign.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:jungle_wall_sign": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:jungle_wood": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:kelp": [
+    "minecraft:block.wet_grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:kelp_plant": [
+    "minecraft:block.wet_grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:ladder": [
+    "minecraft:block.ladder.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:lantern": [
+    "minecraft:block.lantern.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:lapis_block": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:lapis_ore": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:large_amethyst_bud": [
+    "minecraft:block.amethyst_cluster.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:large_fern": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:lava": [
+    "minecraft:intentionally_empty",
+    1.0,
+    1.0
+  ],
+  "minecraft:lava_cauldron": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:leaf_litter": [
+    "minecraft:block.leaf_litter.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:lectern": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:lever": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:light": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:light_blue_banner": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:light_blue_bed": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:light_blue_candle": [
+    "minecraft:block.candle.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:light_blue_candle_cake": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:light_blue_carpet": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:light_blue_concrete": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:light_blue_concrete_powder": [
+    "minecraft:block.sand.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:light_blue_concrete_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:light_blue_concrete_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:light_blue_glazed_terracotta": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:light_blue_shulker_box": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:light_blue_stained_glass": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:light_blue_stained_glass_pane": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:light_blue_terracotta": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:light_blue_wall_banner": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:light_blue_wool": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:light_blue_wool_slab": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:light_blue_wool_stairs": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:light_gray_banner": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:light_gray_bed": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:light_gray_candle": [
+    "minecraft:block.candle.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:light_gray_candle_cake": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:light_gray_carpet": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:light_gray_concrete": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:light_gray_concrete_powder": [
+    "minecraft:block.sand.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:light_gray_concrete_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:light_gray_concrete_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:light_gray_glazed_terracotta": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:light_gray_shulker_box": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:light_gray_stained_glass": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:light_gray_stained_glass_pane": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:light_gray_terracotta": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:light_gray_wall_banner": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:light_gray_wool": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:light_gray_wool_slab": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:light_gray_wool_stairs": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:light_weighted_pressure_plate": [
+    "minecraft:block.metal.step",
+    1.0,
+    1.5
+  ],
+  "minecraft:lightning_rod": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:lilac": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:lily_of_the_valley": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:lily_pad": [
+    "minecraft:block.big_dripleaf.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:lime_banner": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:lime_bed": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:lime_candle": [
+    "minecraft:block.candle.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:lime_candle_cake": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:lime_carpet": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:lime_concrete": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:lime_concrete_powder": [
+    "minecraft:block.sand.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:lime_concrete_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:lime_concrete_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:lime_glazed_terracotta": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:lime_shulker_box": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:lime_stained_glass": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:lime_stained_glass_pane": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:lime_terracotta": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:lime_wall_banner": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:lime_wool": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:lime_wool_slab": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:lime_wool_stairs": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:lodestone": [
+    "minecraft:block.lodestone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:loom": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:magenta_banner": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:magenta_bed": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:magenta_candle": [
+    "minecraft:block.candle.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:magenta_candle_cake": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:magenta_carpet": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:magenta_concrete": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:magenta_concrete_powder": [
+    "minecraft:block.sand.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:magenta_concrete_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:magenta_concrete_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:magenta_glazed_terracotta": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:magenta_shulker_box": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:magenta_stained_glass": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:magenta_stained_glass_pane": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:magenta_terracotta": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:magenta_wall_banner": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:magenta_wool": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:magenta_wool_slab": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:magenta_wool_stairs": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:magma_block": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:mangrove_button": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:mangrove_door": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:mangrove_fence": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:mangrove_fence_gate": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:mangrove_hanging_sign": [
+    "minecraft:block.hanging_sign.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:mangrove_leaves": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:mangrove_log": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:mangrove_planks": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:mangrove_pressure_plate": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:mangrove_propagule": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:mangrove_roots": [
+    "minecraft:block.mangrove_roots.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:mangrove_shelf": [
+    "minecraft:block.shelf.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:mangrove_sign": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:mangrove_slab": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:mangrove_stairs": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:mangrove_trapdoor": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:mangrove_wall_hanging_sign": [
+    "minecraft:block.hanging_sign.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:mangrove_wall_sign": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:mangrove_wood": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:medium_amethyst_bud": [
+    "minecraft:block.amethyst_cluster.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:melon": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:melon_stem": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:moss_block": [
+    "minecraft:block.moss.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:moss_carpet": [
+    "minecraft:block.moss_carpet.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:mossy_cobblestone": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:mossy_cobblestone_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:mossy_cobblestone_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:mossy_cobblestone_wall": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:mossy_stone_brick_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:mossy_stone_brick_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:mossy_stone_brick_wall": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:mossy_stone_bricks": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:moving_piston": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:mud": [
+    "minecraft:block.mud.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:mud_brick_slab": [
+    "minecraft:block.mud_bricks.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:mud_brick_stairs": [
+    "minecraft:block.mud_bricks.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:mud_brick_wall": [
+    "minecraft:block.mud_bricks.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:mud_bricks": [
+    "minecraft:block.mud_bricks.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:muddy_mangrove_roots": [
+    "minecraft:block.muddy_mangrove_roots.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:mushroom_stem": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:mycelium": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:nether_brick_fence": [
+    "minecraft:block.nether_bricks.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:nether_brick_slab": [
+    "minecraft:block.nether_bricks.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:nether_brick_stairs": [
+    "minecraft:block.nether_bricks.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:nether_brick_wall": [
+    "minecraft:block.nether_bricks.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:nether_bricks": [
+    "minecraft:block.nether_bricks.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:nether_gold_ore": [
+    "minecraft:block.nether_gold_ore.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:nether_portal": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:nether_quartz_ore": [
+    "minecraft:block.nether_ore.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:nether_sprouts": [
+    "minecraft:block.nether_sprouts.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:nether_wart": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:nether_wart_block": [
+    "minecraft:block.wart_block.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:netherite_block": [
+    "minecraft:block.netherite_block.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:netherrack": [
+    "minecraft:block.netherrack.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:note_block": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:oak_button": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:oak_door": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:oak_fence": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:oak_fence_gate": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:oak_hanging_sign": [
+    "minecraft:block.hanging_sign.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:oak_leaves": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:oak_log": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:oak_planks": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:oak_pressure_plate": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:oak_sapling": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:oak_shelf": [
+    "minecraft:block.shelf.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:oak_sign": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:oak_slab": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:oak_stairs": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:oak_trapdoor": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:oak_wall_hanging_sign": [
+    "minecraft:block.hanging_sign.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:oak_wall_sign": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:oak_wood": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:observer": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:obsidian": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:ochre_froglight": [
+    "minecraft:block.froglight.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:open_eyeblossom": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:orange_banner": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:orange_bed": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:orange_candle": [
+    "minecraft:block.candle.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:orange_candle_cake": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:orange_carpet": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:orange_concrete": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:orange_concrete_powder": [
+    "minecraft:block.sand.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:orange_concrete_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:orange_concrete_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:orange_glazed_terracotta": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:orange_poplar_leaves": [
+    "minecraft:block.poplar_leaves.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:orange_shulker_box": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:orange_stained_glass": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:orange_stained_glass_pane": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:orange_terracotta": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:orange_tulip": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:orange_wall_banner": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:orange_wool": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:orange_wool_slab": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:orange_wool_stairs": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:oxeye_daisy": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:oxidized_chiseled_copper": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:oxidized_copper": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:oxidized_copper_bars": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:oxidized_copper_bulb": [
+    "minecraft:block.copper_bulb.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:oxidized_copper_chain": [
+    "minecraft:block.chain.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:oxidized_copper_chest": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:oxidized_copper_door": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:oxidized_copper_golem_statue": [
+    "minecraft:block.copper_golem_statue.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:oxidized_copper_grate": [
+    "minecraft:block.copper_grate.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:oxidized_copper_lantern": [
+    "minecraft:block.lantern.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:oxidized_copper_trapdoor": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:oxidized_cut_copper": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:oxidized_cut_copper_slab": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:oxidized_cut_copper_stairs": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:oxidized_lightning_rod": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:packed_ice": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:packed_mud": [
+    "minecraft:block.packed_mud.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pale_hanging_moss": [
+    "minecraft:block.moss_carpet.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pale_moss_block": [
+    "minecraft:block.moss.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pale_moss_carpet": [
+    "minecraft:block.moss_carpet.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pale_oak_button": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pale_oak_door": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pale_oak_fence": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pale_oak_fence_gate": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pale_oak_hanging_sign": [
+    "minecraft:block.hanging_sign.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pale_oak_leaves": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pale_oak_log": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pale_oak_planks": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pale_oak_pressure_plate": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pale_oak_sapling": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pale_oak_shelf": [
+    "minecraft:block.shelf.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pale_oak_sign": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pale_oak_slab": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pale_oak_stairs": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pale_oak_trapdoor": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pale_oak_wall_hanging_sign": [
+    "minecraft:block.hanging_sign.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pale_oak_wall_sign": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pale_oak_wood": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pearlescent_froglight": [
+    "minecraft:block.froglight.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:peony": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:petrified_oak_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:piglin_head": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:piglin_wall_head": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pink_banner": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pink_bed": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pink_candle": [
+    "minecraft:block.candle.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pink_candle_cake": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pink_carpet": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pink_concrete": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pink_concrete_powder": [
+    "minecraft:block.sand.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pink_concrete_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pink_concrete_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pink_glazed_terracotta": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pink_petals": [
+    "minecraft:block.pink_petals.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pink_shulker_box": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pink_stained_glass": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pink_stained_glass_pane": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pink_terracotta": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pink_tulip": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pink_wall_banner": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pink_wool": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pink_wool_slab": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pink_wool_stairs": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:piston": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:piston_head": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pitcher_crop": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pitcher_plant": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:player_head": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:player_wall_head": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:podzol": [
+    "minecraft:block.gravel.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pointed_dripstone": [
+    "minecraft:block.pointed_dripstone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:polished_andesite": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:polished_andesite_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:polished_andesite_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:polished_basalt": [
+    "minecraft:block.basalt.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:polished_blackstone": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:polished_blackstone_brick_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:polished_blackstone_brick_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:polished_blackstone_brick_wall": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:polished_blackstone_bricks": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:polished_blackstone_button": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:polished_blackstone_pressure_plate": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:polished_blackstone_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:polished_blackstone_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:polished_blackstone_wall": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:polished_cinnabar": [
+    "minecraft:block.cinnabar.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:polished_cinnabar_slab": [
+    "minecraft:block.cinnabar.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:polished_cinnabar_stairs": [
+    "minecraft:block.cinnabar.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:polished_cinnabar_wall": [
+    "minecraft:block.cinnabar.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:polished_deepslate": [
+    "minecraft:block.polished_deepslate.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:polished_deepslate_slab": [
+    "minecraft:block.polished_deepslate.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:polished_deepslate_stairs": [
+    "minecraft:block.polished_deepslate.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:polished_deepslate_wall": [
+    "minecraft:block.polished_deepslate.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:polished_diorite": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:polished_diorite_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:polished_diorite_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:polished_granite": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:polished_granite_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:polished_granite_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:polished_sulfur": [
+    "minecraft:block.sulfur.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:polished_sulfur_slab": [
+    "minecraft:block.sulfur.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:polished_sulfur_stairs": [
+    "minecraft:block.sulfur.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:polished_sulfur_wall": [
+    "minecraft:block.sulfur.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:polished_tuff": [
+    "minecraft:block.polished_tuff.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:polished_tuff_slab": [
+    "minecraft:block.polished_tuff.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:polished_tuff_stairs": [
+    "minecraft:block.polished_tuff.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:polished_tuff_wall": [
+    "minecraft:block.polished_tuff.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:poplar_button": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:poplar_door": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:poplar_fence": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:poplar_fence_gate": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:poplar_hanging_sign": [
+    "minecraft:block.hanging_sign.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:poplar_log": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:poplar_planks": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:poplar_pressure_plate": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:poplar_sapling": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:poplar_shelf": [
+    "minecraft:block.shelf.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:poplar_sign": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:poplar_slab": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:poplar_stairs": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:poplar_trapdoor": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:poplar_wall_hanging_sign": [
+    "minecraft:block.hanging_sign.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:poplar_wall_sign": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:poplar_wood": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:poppy": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potatoes": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potent_sulfur": [
+    "minecraft:block.potent_sulfur.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_acacia_sapling": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_allium": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_azalea_bush": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_azure_bluet": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_bamboo": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_birch_sapling": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_blue_orchid": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_brown_mushroom": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_cactus": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_cherry_sapling": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_closed_eyeblossom": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_cornflower": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_crimson_fungus": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_crimson_roots": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_dandelion": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_dark_oak_sapling": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_dead_bush": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_fern": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_flowering_azalea_bush": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_golden_dandelion": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_jungle_sapling": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_lily_of_the_valley": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_mangrove_propagule": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_oak_sapling": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_open_eyeblossom": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_orange_tulip": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_oxeye_daisy": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_pale_oak_sapling": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_pink_tulip": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_poplar_sapling": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_poppy": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_red_mushroom": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_red_tulip": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_spruce_sapling": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_torchflower": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_warped_fungus": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_warped_roots": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_white_tulip": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:potted_wither_rose": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:powder_snow": [
+    "minecraft:block.powder_snow.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:powder_snow_cauldron": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:powered_rail": [
+    "minecraft:block.metal.step",
+    1.0,
+    1.5
+  ],
+  "minecraft:prismarine": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:prismarine_brick_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:prismarine_brick_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:prismarine_bricks": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:prismarine_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:prismarine_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:prismarine_wall": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pumpkin": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:pumpkin_stem": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:purple_banner": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:purple_bed": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:purple_candle": [
+    "minecraft:block.candle.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:purple_candle_cake": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:purple_carpet": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:purple_concrete": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:purple_concrete_powder": [
+    "minecraft:block.sand.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:purple_concrete_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:purple_concrete_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:purple_glazed_terracotta": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:purple_shulker_box": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:purple_stained_glass": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:purple_stained_glass_pane": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:purple_terracotta": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:purple_wall_banner": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:purple_wool": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:purple_wool_slab": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:purple_wool_stairs": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:purpur_block": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:purpur_pillar": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:purpur_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:purpur_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:quartz_block": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:quartz_bricks": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:quartz_pillar": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:quartz_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:quartz_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:rail": [
+    "minecraft:block.metal.step",
+    1.0,
+    1.5
+  ],
+  "minecraft:raw_copper_block": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:raw_gold_block": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:raw_iron_block": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:red_banner": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:red_bed": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:red_candle": [
+    "minecraft:block.candle.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:red_candle_cake": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:red_carpet": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:red_concrete": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:red_concrete_powder": [
+    "minecraft:block.sand.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:red_concrete_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:red_concrete_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:red_glazed_terracotta": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:red_mushroom": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:red_mushroom_block": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:red_nether_brick_slab": [
+    "minecraft:block.nether_bricks.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:red_nether_brick_stairs": [
+    "minecraft:block.nether_bricks.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:red_nether_brick_wall": [
+    "minecraft:block.nether_bricks.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:red_nether_bricks": [
+    "minecraft:block.nether_bricks.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:red_poplar_leaves": [
+    "minecraft:block.poplar_leaves.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:red_sand": [
+    "minecraft:block.sand.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:red_sandstone": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:red_sandstone_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:red_sandstone_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:red_sandstone_wall": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:red_shrub": [
+    "minecraft:intentionally_empty",
+    1.0,
+    1.0
+  ],
+  "minecraft:red_shulker_box": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:red_stained_glass": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:red_stained_glass_pane": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:red_terracotta": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:red_tulip": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:red_wall_banner": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:red_wool": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:red_wool_slab": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:red_wool_stairs": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:redstone_block": [
+    "minecraft:block.metal.step",
+    1.0,
+    1.5
+  ],
+  "minecraft:redstone_lamp": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:redstone_ore": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:redstone_torch": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:redstone_wall_torch": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:redstone_wire": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:reinforced_deepslate": [
+    "minecraft:block.deepslate.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:repeater": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:repeating_command_block": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:resin_block": [
+    "minecraft:block.resin.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:resin_brick_slab": [
+    "minecraft:block.resin_bricks.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:resin_brick_stairs": [
+    "minecraft:block.resin_bricks.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:resin_brick_wall": [
+    "minecraft:block.resin_bricks.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:resin_bricks": [
+    "minecraft:block.resin_bricks.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:resin_clump": [
+    "minecraft:block.resin.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:respawn_anchor": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:rooted_dirt": [
+    "minecraft:block.rooted_dirt.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:rose_bush": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:sand": [
+    "minecraft:block.sand.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:sandstone": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:sandstone_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:sandstone_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:sandstone_wall": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:scaffolding": [
+    "minecraft:block.scaffolding.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:sculk": [
+    "minecraft:block.sculk.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:sculk_catalyst": [
+    "minecraft:block.sculk_catalyst.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:sculk_sensor": [
+    "minecraft:block.sculk_sensor.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:sculk_shrieker": [
+    "minecraft:block.sculk_shrieker.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:sculk_vein": [
+    "minecraft:block.sculk_vein.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:sea_lantern": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:sea_pickle": [
+    "minecraft:block.slime_block.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:seagrass": [
+    "minecraft:block.wet_grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:shelf_mushroom": [
+    "minecraft:block.shelf_mushroom.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:short_dry_grass": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:short_grass": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:shroomlight": [
+    "minecraft:block.shroomlight.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:shulker_box": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:skeleton_skull": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:skeleton_wall_skull": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:slime_block": [
+    "minecraft:block.slime_block.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:small_amethyst_bud": [
+    "minecraft:block.amethyst_cluster.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:small_dripleaf": [
+    "minecraft:block.small_dripleaf.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:smithing_table": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:smoker": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:smooth_basalt": [
+    "minecraft:block.basalt.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:smooth_quartz": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:smooth_quartz_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:smooth_quartz_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:smooth_red_sandstone": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:smooth_red_sandstone_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:smooth_red_sandstone_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:smooth_sandstone": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:smooth_sandstone_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:smooth_sandstone_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:smooth_stone": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:smooth_stone_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:sniffer_egg": [
+    "minecraft:block.metal.step",
+    1.0,
+    1.5
+  ],
+  "minecraft:snow": [
+    "minecraft:block.snow.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:snow_block": [
+    "minecraft:block.snow.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:soul_campfire": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:soul_fire": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:soul_lantern": [
+    "minecraft:block.lantern.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:soul_sand": [
+    "minecraft:block.soul_sand.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:soul_soil": [
+    "minecraft:block.soul_soil.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:soul_torch": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:soul_wall_torch": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:spawner": [
+    "minecraft:block.spawner.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:sponge": [
+    "minecraft:block.sponge.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:spore_blossom": [
+    "minecraft:block.spore_blossom.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:spruce_button": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:spruce_door": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:spruce_fence": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:spruce_fence_gate": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:spruce_hanging_sign": [
+    "minecraft:block.hanging_sign.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:spruce_leaves": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:spruce_log": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:spruce_planks": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:spruce_pressure_plate": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:spruce_sapling": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:spruce_shelf": [
+    "minecraft:block.shelf.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:spruce_sign": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:spruce_slab": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:spruce_stairs": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:spruce_trapdoor": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:spruce_wall_hanging_sign": [
+    "minecraft:block.hanging_sign.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:spruce_wall_sign": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:spruce_wood": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:sticky_piston": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:stone": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:stone_brick_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:stone_brick_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:stone_brick_wall": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:stone_bricks": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:stone_button": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:stone_pressure_plate": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:stone_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:stone_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:stonecutter": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:straw_bed": [
+    "minecraft:block.straw_bed.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:stripped_acacia_log": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:stripped_acacia_wood": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:stripped_bamboo_block": [
+    "minecraft:block.bamboo_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:stripped_birch_log": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:stripped_birch_wood": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:stripped_cherry_log": [
+    "minecraft:block.cherry_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:stripped_cherry_wood": [
+    "minecraft:block.cherry_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:stripped_crimson_hyphae": [
+    "minecraft:block.stem.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:stripped_crimson_stem": [
+    "minecraft:block.stem.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:stripped_dark_oak_log": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:stripped_dark_oak_wood": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:stripped_jungle_log": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:stripped_jungle_wood": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:stripped_mangrove_log": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:stripped_mangrove_wood": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:stripped_oak_log": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:stripped_oak_wood": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:stripped_pale_oak_log": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:stripped_pale_oak_wood": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:stripped_poplar_log": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:stripped_poplar_wood": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:stripped_spruce_log": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:stripped_spruce_wood": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:stripped_warped_hyphae": [
+    "minecraft:block.stem.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:stripped_warped_stem": [
+    "minecraft:block.stem.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:structure_block": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:structure_void": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:sugar_cane": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:sulfur": [
+    "minecraft:block.sulfur.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:sulfur_brick_slab": [
+    "minecraft:block.sulfur.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:sulfur_brick_stairs": [
+    "minecraft:block.sulfur.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:sulfur_brick_wall": [
+    "minecraft:block.sulfur.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:sulfur_bricks": [
+    "minecraft:block.sulfur.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:sulfur_slab": [
+    "minecraft:block.sulfur.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:sulfur_spike": [
+    "minecraft:block.sulfur_spike.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:sulfur_stairs": [
+    "minecraft:block.sulfur.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:sulfur_wall": [
+    "minecraft:block.sulfur.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:sunflower": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:suspicious_gravel": [
+    "minecraft:block.suspicious_gravel.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:suspicious_sand": [
+    "minecraft:block.suspicious_sand.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:sweet_berry_bush": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:tall_dry_grass": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:tall_grass": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:tall_seagrass": [
+    "minecraft:block.wet_grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:target": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:terracotta": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:test_block": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:test_instance_block": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:tinted_glass": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:tnt": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:torch": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:torchflower": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:torchflower_crop": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:trapped_chest": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:trial_spawner": [
+    "minecraft:block.trial_spawner.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:tripwire": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:tripwire_hook": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:tube_coral": [
+    "minecraft:block.wet_grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:tube_coral_block": [
+    "minecraft:block.coral_block.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:tube_coral_fan": [
+    "minecraft:block.wet_grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:tube_coral_wall_fan": [
+    "minecraft:block.wet_grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:tuff": [
+    "minecraft:block.tuff.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:tuff_brick_slab": [
+    "minecraft:block.tuff_bricks.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:tuff_brick_stairs": [
+    "minecraft:block.tuff_bricks.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:tuff_brick_wall": [
+    "minecraft:block.tuff_bricks.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:tuff_bricks": [
+    "minecraft:block.tuff_bricks.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:tuff_slab": [
+    "minecraft:block.tuff.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:tuff_stairs": [
+    "minecraft:block.tuff.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:tuff_wall": [
+    "minecraft:block.tuff.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:turtle_egg": [
+    "minecraft:block.metal.step",
+    1.0,
+    1.5
+  ],
+  "minecraft:twisting_vines": [
+    "minecraft:block.weeping_vines.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:twisting_vines_plant": [
+    "minecraft:block.weeping_vines.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:vault": [
+    "minecraft:block.vault.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:verdant_froglight": [
+    "minecraft:block.froglight.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:vine": [
+    "minecraft:block.vine.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:void_air": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:wall_torch": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:warped_button": [
+    "minecraft:block.nether_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:warped_door": [
+    "minecraft:block.nether_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:warped_fence": [
+    "minecraft:block.nether_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:warped_fence_gate": [
+    "minecraft:block.nether_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:warped_fungus": [
+    "minecraft:block.fungus.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:warped_hanging_sign": [
+    "minecraft:block.nether_wood_hanging_sign.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:warped_hyphae": [
+    "minecraft:block.stem.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:warped_nylium": [
+    "minecraft:block.nylium.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:warped_planks": [
+    "minecraft:block.nether_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:warped_pressure_plate": [
+    "minecraft:block.nether_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:warped_roots": [
+    "minecraft:block.roots.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:warped_shelf": [
+    "minecraft:block.shelf.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:warped_sign": [
+    "minecraft:block.nether_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:warped_slab": [
+    "minecraft:block.nether_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:warped_stairs": [
+    "minecraft:block.nether_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:warped_stem": [
+    "minecraft:block.stem.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:warped_trapdoor": [
+    "minecraft:block.nether_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:warped_wall_hanging_sign": [
+    "minecraft:block.nether_wood_hanging_sign.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:warped_wall_sign": [
+    "minecraft:block.nether_wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:warped_wart_block": [
+    "minecraft:block.wart_block.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:water": [
+    "minecraft:intentionally_empty",
+    1.0,
+    1.0
+  ],
+  "minecraft:water_cauldron": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_chiseled_copper": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_copper_bars": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_copper_block": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_copper_bulb": [
+    "minecraft:block.copper_bulb.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_copper_chain": [
+    "minecraft:block.chain.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_copper_chest": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_copper_door": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_copper_golem_statue": [
+    "minecraft:block.copper_golem_statue.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_copper_grate": [
+    "minecraft:block.copper_grate.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_copper_lantern": [
+    "minecraft:block.lantern.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_copper_trapdoor": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_cut_copper": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_cut_copper_slab": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_cut_copper_stairs": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_exposed_chiseled_copper": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_exposed_copper": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_exposed_copper_bars": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_exposed_copper_bulb": [
+    "minecraft:block.copper_bulb.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_exposed_copper_chain": [
+    "minecraft:block.chain.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_exposed_copper_chest": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_exposed_copper_door": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_exposed_copper_golem_statue": [
+    "minecraft:block.copper_golem_statue.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_exposed_copper_grate": [
+    "minecraft:block.copper_grate.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_exposed_copper_lantern": [
+    "minecraft:block.lantern.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_exposed_copper_trapdoor": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_exposed_cut_copper": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_exposed_cut_copper_slab": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_exposed_cut_copper_stairs": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_exposed_lightning_rod": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_lightning_rod": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_oxidized_chiseled_copper": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_oxidized_copper": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_oxidized_copper_bars": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_oxidized_copper_bulb": [
+    "minecraft:block.copper_bulb.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_oxidized_copper_chain": [
+    "minecraft:block.chain.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_oxidized_copper_chest": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_oxidized_copper_door": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_oxidized_copper_golem_statue": [
+    "minecraft:block.copper_golem_statue.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_oxidized_copper_grate": [
+    "minecraft:block.copper_grate.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_oxidized_copper_lantern": [
+    "minecraft:block.lantern.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_oxidized_copper_trapdoor": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_oxidized_cut_copper": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_oxidized_cut_copper_slab": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_oxidized_cut_copper_stairs": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_oxidized_lightning_rod": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_weathered_chiseled_copper": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_weathered_copper": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_weathered_copper_bars": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_weathered_copper_bulb": [
+    "minecraft:block.copper_bulb.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_weathered_copper_chain": [
+    "minecraft:block.chain.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_weathered_copper_chest": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_weathered_copper_door": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_weathered_copper_golem_statue": [
+    "minecraft:block.copper_golem_statue.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_weathered_copper_grate": [
+    "minecraft:block.copper_grate.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_weathered_copper_lantern": [
+    "minecraft:block.lantern.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_weathered_copper_trapdoor": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_weathered_cut_copper": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_weathered_cut_copper_slab": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_weathered_cut_copper_stairs": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:waxed_weathered_lightning_rod": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:weathered_chiseled_copper": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:weathered_copper": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:weathered_copper_bars": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:weathered_copper_bulb": [
+    "minecraft:block.copper_bulb.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:weathered_copper_chain": [
+    "minecraft:block.chain.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:weathered_copper_chest": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:weathered_copper_door": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:weathered_copper_golem_statue": [
+    "minecraft:block.copper_golem_statue.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:weathered_copper_grate": [
+    "minecraft:block.copper_grate.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:weathered_copper_lantern": [
+    "minecraft:block.lantern.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:weathered_copper_trapdoor": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:weathered_cut_copper": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:weathered_cut_copper_slab": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:weathered_cut_copper_stairs": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:weathered_lightning_rod": [
+    "minecraft:block.copper.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:weeping_vines": [
+    "minecraft:block.weeping_vines.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:weeping_vines_plant": [
+    "minecraft:block.weeping_vines.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:wet_sponge": [
+    "minecraft:block.wet_sponge.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:wheat": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:white_banner": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:white_bed": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:white_candle": [
+    "minecraft:block.candle.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:white_candle_cake": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:white_carpet": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:white_concrete": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:white_concrete_powder": [
+    "minecraft:block.sand.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:white_concrete_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:white_concrete_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:white_glazed_terracotta": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:white_shulker_box": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:white_stained_glass": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:white_stained_glass_pane": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:white_terracotta": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:white_tulip": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:white_wall_banner": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:white_wool": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:white_wool_slab": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:white_wool_stairs": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:wildflowers": [
+    "minecraft:block.pink_petals.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:wither_rose": [
+    "minecraft:block.grass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:wither_skeleton_skull": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:wither_skeleton_wall_skull": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:yellow_banner": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:yellow_bed": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:yellow_candle": [
+    "minecraft:block.candle.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:yellow_candle_cake": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:yellow_carpet": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:yellow_concrete": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:yellow_concrete_powder": [
+    "minecraft:block.sand.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:yellow_concrete_slab": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:yellow_concrete_stairs": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:yellow_glazed_terracotta": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:yellow_poplar_leaves": [
+    "minecraft:block.poplar_leaves.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:yellow_shulker_box": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:yellow_stained_glass": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:yellow_stained_glass_pane": [
+    "minecraft:block.glass.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:yellow_terracotta": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:yellow_wall_banner": [
+    "minecraft:block.wood.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:yellow_wool": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:yellow_wool_slab": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:yellow_wool_stairs": [
+    "minecraft:block.wool.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:zombie_head": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ],
+  "minecraft:zombie_wall_head": [
+    "minecraft:block.stone.step",
+    1.0,
+    1.0
+  ]
+}

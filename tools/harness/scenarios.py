@@ -99,6 +99,21 @@ SCENARIOS: dict[str, Scenario] = {
         limits="Diagonals are four-tick server measurements with client spawn witnesses; no drowned conversion, routing, or waterlogged-shape claim",
     ),
 
+    "creeper-footsteps": _entry(
+        id="creeper-footsteps", summary="Creeper plays the supporting block's footsteps",
+        owner="core:gameplay", evidence="graphical", profile="mob-footsteps", scenario_id="creeper-footsteps",
+        requires=("xvfb",), sources=("tools/harness/backends/mob_footsteps.py",),
+        proves="Horizon receives minecraft:block.stone.step from the approaching creeper and plays it on a private sink",
+        limits="One hostile mob on a level stone floor; no general support-shape or cadence claim",
+    ),
+    "cave-spider-footsteps": _entry(
+        id="cave-spider-footsteps", summary="Cave spider plays inherited spider footsteps",
+        owner="core:gameplay", evidence="graphical", profile="mob-footsteps", scenario_id="cave-spider-footsteps",
+        requires=("xvfb",), sources=("tools/harness/backends/mob_footsteps.py",),
+        proves="Horizon receives minecraft:entity.spider.step from the approaching cave spider and plays it on a private sink",
+        limits="One hostile mob on a level stone floor; no climbing or jumping claim",
+    ),
+
     "native-v2-ledger-painting": _entry(
         id="native-v2-ledger-painting", summary="Place a painting and remove its support",
         owner="core:harness", evidence="graphical", profile="entities", scenario_id="native-v2-ledger-painting",

@@ -837,6 +837,12 @@ def _client_receipt(ctx, profiles, command, env, profile, check, is_profile, cwd
                    '--matrix', str(root / 'tools/harness/matrix_specs/matrix.yaml'),
                    '--ledger', str(ctx.artifact_dir / f'{Path(log_name).stem}-matrix.jsonl'),
                    '--data-dir', str(data_root / 'vanilla')]
+    if profile == 'mob-footsteps':
+        root = Path(cwd) if cwd is not None else REPO_ROOT
+        graph = ctx.artifact_dir / f'{Path(log_name).stem}-audio'
+        graph.mkdir()
+        env = {**env, 'KRASNOKAMEN_AUDIO_RECEIPT_DIR': str(graph)}
+        command = [str(root / 'tools/harness/screen_audio_graph.sh'), *command]
     failure = None
     xdg = _fresh_client_data(ctx, env, log_name)
     try:

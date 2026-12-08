@@ -27,6 +27,7 @@ _ARGUMENT_VALIDATORS = {
     'chat-visibility': 'chat_visibility',
     'datapack-reload': 'datapack_reload',
     'fauna-float': 'fauna_float',
+    'mob-footsteps': 'mob_footsteps',
     'dialogs': 'dialogs',
     'dh-gate': 'dh_gate',
     'claim-only-qa': 'claim_only_qa',

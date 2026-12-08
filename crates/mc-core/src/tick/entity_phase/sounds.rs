@@ -38,7 +38,6 @@ static SOUNDS: LazyLock<FxHashMap<&'static str, Sounds>> = LazyLock::new(|| {
 enum Cue {
     Hurt,
     Death,
-    Step,
 }
 
 fn cue(state: &TickState, slot: EntitySlot, kind: Cue) -> Option<EntityEvent> {
@@ -52,27 +51,47 @@ fn cue(state: &TickState, slot: EntitySlot, kind: Cue) -> Option<EntityEvent> {
     let sound = match kind {
         Cue::Hurt => profiles.hurt,
         Cue::Death => profiles.death,
-        Cue::Step => profiles.step,
     }?;
-    let volume = if matches!(kind, Cue::Step) {
-        0.15
-    } else if species == "cow" {
-        0.4
-    } else {
-        1.0
-    };
-    Some(EntityEvent::Sound {
-        entity: body.id,
+    let volume = if species == "cow" { 0.4 } else { 1.0 };
+    Some(event(
+        state,
+        slot,
+        blueprint.category.is_friendly(),
+        (sound, volume, 1.0),
+    ))
+}
+
+fn event(
+    state: &TickState,
+    slot: EntitySlot,
+    friendly: bool,
+    (sound, volume, pitch): (&'static str, f32, f32),
+) -> EntityEvent {
+    let entity = state.entities.body(slot).id;
+    EntityEvent::Sound {
+        entity,
         sound,
         position: state.entities.pos(slot),
-        source: if blueprint.category.is_friendly() {
-            6
-        } else {
-            5
-        },
+        source: if friendly { 6 } else { 5 },
         volume,
-        seed: (state.tick.rotate_left(32) ^ u64::from(body.id.0 as u32)) as i64,
-    })
+        pitch,
+        seed: (state.tick.rotate_left(32) ^ u64::from(entity.0 as u32)) as i64,
+    }
+}
+
+fn block_step(state: &TickState, [x, y, z]: [f64; 3]) -> Option<(&'static str, f32, f32)> {
+    // The default Entity.playStepSound uses the block at getOnPosLegacy.
+    let raw = state.world.block_at(
+        x.floor() as i32,
+        (y - f64::from(0.2_f32)).floor() as i32,
+        z.floor() as i32,
+    )?;
+    let block = state.registry.blocks.by_id(mc_world::BlockStateId(raw))?;
+    if matches!(block.block.id.path(), "air" | "cave_air" | "void_air") {
+        return None;
+    }
+    let (sound, volume, pitch) = mc_data::block_sounds_26_3::step(block.block.id.as_str())?;
+    Some((sound, volume * 0.15, pitch))
 }
 
 pub(in crate::tick) fn hurt(state: &TickState, slot: EntitySlot) -> Option<EntityEvent> {
@@ -87,12 +106,37 @@ pub(super) fn after_step(state: &mut TickState, slot: EntitySlot, old: [f64; 3],
     if old[0] == pos[0] && old[2] == pos[2] {
         return;
     }
-    let Some(event) = cue(state, slot, Cue::Step) else {
+    let EntityKind::Mob { type_id } = state.entities.body(slot).kind else {
         return;
+    };
+    let Some(blueprint) = state.registry.blueprint(type_id) else {
+        return;
+    };
+    let friendly = blueprint.category.is_friendly();
+    let Some(species) = blueprint.name.strip_prefix("minecraft:") else {
+        return;
+    };
+    // Only the creeper uses this inherited block cue. CaveSpider inherits
+    // Spider.playStepSound; its hurt and death cues still use its own species.
+    let cue = match species {
+        "creeper" => None,
+        species => {
+            let species = if species == "cave_spider" {
+                "spider"
+            } else {
+                species
+            };
+            let Some(sound) = SOUNDS.get(species).and_then(|profile| profile.step) else {
+                return;
+            };
+            Some((sound, 0.15, 1.0))
+        }
     };
     // Entity's vanilla walk distance advances at 0.6 times horizontal travel.
     let travel = mth::length2(pos[0] - old[0], pos[2] - old[2]) as f32;
-    if state.entities.crossed_step_sound(slot, travel * 0.6) {
-        state.hostile.events.push(event);
+    if state.entities.crossed_step_sound(slot, travel * 0.6)
+        && let Some(cue) = cue.or_else(|| block_step(state, pos))
+    {
+        state.hostile.events.push(event(state, slot, friendly, cue));
     }
 }

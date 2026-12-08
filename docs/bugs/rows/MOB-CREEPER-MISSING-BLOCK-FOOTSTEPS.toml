@@ -5,7 +5,8 @@ area = "gameplay"
 severity = "major"
 status = "open"
 repro = "client"
-regression = []
+regression = ["harness:mob-footsteps:creeper-footsteps"]
 failing_first = "reported"
 source = "Owner requested actual server-to-client packet checks before final real-client audio acceptance. On public Core 76321dcd2561, binary SHA-256 2f8d41f91853c6fc53f0b6a5611d3c95a671942228cc2d416adb8bfec557d7e8, a normal creeper autonomously traversed 9.635 blocks of the stone floor while the real Play recipient received zero block.stone.step packets. The stationary creeper sent none, and the same receiver got two zombie.step and six spider.step packets from their real movement. Evidence: receipts/D83MobMovementAudio/baseline-packets-763-completion-fenced/packets.json. Vanilla Entity.playStepSound reads the supporting block state's SoundType; Creeper inherits it. Owner: Main, existing gameplay/sound chain; related row MOB-CAVE-SPIDER-MISSING-INHERITED-FOOTSTEPS. Existing TODO: Repair creeper inherited block footsteps with packet and real audio proof."
 repro_check = "Replay receipts/D83MobMovementAudio/packet_probe.py against the pinned real server and stock 26.3. Require the exact inherited sound ID, source, volume, pitch, world position and intended Play recipient during actual autonomous movement, with no footsteps while stationary. No playsound, substituted events or mocked packets. Preserve the original real-client/private-PCM acceptance after the packet check and a genuine production inverse/restore."
+proving_assertions = { "harness:mob-footsteps:creeper-footsteps" = "moving_mob_sends_audible_inherited_step" }

@@ -812,6 +812,7 @@ pub enum EntityEvent {
         position: [f64; 3],
         source: i32,
         volume: f32,
+        pitch: f32,
         seed: i64,
     },
     Swing {

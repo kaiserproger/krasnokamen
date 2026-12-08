@@ -73,6 +73,7 @@ pub(super) fn push_entity_event(
             position,
             source,
             volume,
+            pitch,
             seed,
             ..
         } => push_best_effort(
@@ -84,7 +85,7 @@ pub(super) fn push_entity_event(
                 source,
                 position: position.map(|v| (v * 8.0) as i32),
                 volume,
-                pitch: 1.0,
+                pitch,
                 seed,
             },
         ),
