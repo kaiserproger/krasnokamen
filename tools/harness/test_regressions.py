@@ -1861,6 +1861,35 @@ class TestOnlyEvidenceTests(unittest.TestCase):
             self.assertIsNone(ledger._ref_test_file(
                 root, 'python:tools.harness.test_other:ExampleTests.test_guard', plants))
 
+    def test_inline_cfg_test_module_owns_its_changed_test_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            src = root / 'crates/oracle_fixture/src'
+            src.mkdir(parents=True)
+            (src / 'lib.rs').write_text('#[cfg(test)] mod guard_tests;\n')
+            test_file = src / 'guard_tests.rs'
+            test_file.write_text('#[test]\nfn proof() {}\n')
+            relative = test_file.relative_to(root).as_posix()
+            self.assertEqual(ledger._ref_test_file(
+                root, 'cargo:oracle_fixture:guard_tests::proof', [relative]), relative)
+
+    def test_conditional_path_never_credits_the_default_test_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            src = root / 'crates/oracle_fixture/src'
+            src.mkdir(parents=True)
+            (src / 'lib.rs').write_text(
+                '#[cfg_attr(\n    test,\n    path = "renamed_tests.rs"\n)]\n'
+                '#[cfg(test)]\nmod guard_tests;\n')
+            default = src / 'guard_tests.rs'
+            renamed = src / 'renamed_tests.rs'
+            default.write_text('#[test]\nfn proof() { panic!("wrong file"); }\n')
+            renamed.write_text('#[test]\nfn proof() {}\n')
+            self.assertIn(ledger._ref_test_file(
+                root, 'cargo:oracle_fixture:guard_tests::proof',
+                [path.relative_to(root).as_posix() for path in (default, renamed)]),
+                (None, renamed.relative_to(root).as_posix()))
+
 
 
 class ClientRefTests(unittest.TestCase):

@@ -1285,28 +1285,59 @@ def _split_test_hunks(diff, only=None):
     return ''.join(patch), files
 
 
-_MOD_DECL = re.compile(r'^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z0-9_]+)\s*;')
-_PATH_ATTR = re.compile(r'^\s*#\[path\s*=\s*"([^"]+)"\]\s*$')
+_MOD_DECL = re.compile(
+    r'(?m)(?:^|(?<=\]))[ \t]*(?P<decl>(?:pub(?:\([^)]*\))?\s+)?mod\s+(?P<name>[A-Za-z0-9_]+)\s*;)')
+_PATH_ATTR = re.compile(r'#\s*\[\s*path\s*=\s*"([^"\\]+)"\s*\]')
+
+
+def _outer_module_attributes(code, start):
+    """Yield spans of adjacent outer attributes, nearest first, in masked Rust."""
+    while start:
+        while start and code[start - 1].isspace():
+            start -= 1
+        end = start
+        if not end or code[end - 1] != ']':
+            return
+        depth = 1
+        start -= 1
+        while start and depth:
+            start -= 1
+            depth += (code[start] == ']') - (code[start] == '[')
+        if depth:
+            return
+        while start and code[start - 1].isspace():
+            start -= 1
+        if not start or code[start - 1] != '#':
+            return
+        start -= 1
+        yield start, end
 
 
 def _declared_module_file(source: Path, name: str):
-    """The file `mod <name>;` in `source` names, honouring a preceding `#[path = "..."]`."""
+    """Resolve `mod <name>;` with an ordinary path, or refuse a conditional path."""
     try:
-        lines = source.read_text(errors='surrogateescape').splitlines()
-    except OSError:
+        text = source.read_text(errors='surrogateescape')
+        code = _mask_rust(text)
+    except (OSError, Refused):
         return None
-    for index, line in enumerate(lines):
-        match = _MOD_DECL.match(line)
-        if match is None or match.group(1) != name:
+    for match in _MOD_DECL.finditer(code):
+        if match['name'] != name:
             continue
-        for back in range(index - 1, max(index - 5, -1), -1):
-            path_attr = _PATH_ATTR.match(lines[back])
-            if path_attr:
-                return source.parent / path_attr.group(1)
-            # Walk only over blank lines, attributes and comments: a blank line above the mod
-            # declaration is common and must not stop the walk, a statement must.
-            if lines[back].strip() and not lines[back].lstrip().startswith(('#[', '///', '//')):
-                break
+        start = match.start('decl')
+        override = None
+        for start, end in _outer_module_attributes(code, start):
+            attr = code[code.index('[', start, end) + 1:end - 1].lstrip()
+            if re.match(r'cfg_attr\b', attr) and re.search(r'\bpath\s*=', attr):
+                return None  # Cannot establish which file rustc loads under this configuration.
+            if re.match(r'path\b', attr):
+                path_attr = _PATH_ATTR.fullmatch(text, start, end)
+                if override is not None or path_attr is None:
+                    return None
+                override = path_attr[1]
+        if code[code.rfind('\n', 0, start) + 1:start].strip():
+            continue  # Neither the declaration nor its outer attributes start a line.
+        if override is not None:
+            return source.parent / override
         # A module declared in a non-mod.rs file lives under <stem>/<name>.rs, never beside it
         # (ReviewD123Harness1 9d: the sibling lookup could bind to an unrelated x.rs).
         if source.name not in ('mod.rs', 'lib.rs', 'main.rs'):
