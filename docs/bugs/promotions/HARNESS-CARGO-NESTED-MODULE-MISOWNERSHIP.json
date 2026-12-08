@@ -1,0 +1,58 @@
+{
+  "id": "HARNESS-CARGO-NESTED-MODULE-MISOWNERSHIP",
+  "verdict": "promoted",
+  "fix_commit": "84d724604f9c055cae7ab7db2a960e7b034a98c9",
+  "fix_commit_full": "84d724604f9c055cae7ab7db2a960e7b034a98c9",
+  "promoted_at": "2026-12-08T14:46:54+00:00",
+  "tree_head": "84d724604f9c055cae7ab7db2a960e7b034a98c9",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "259db7e51c0fcd6b39499efdd3a976238dcf155fe5815458984b6cff33d15d5f",
+  "control_tree_head": "84d724604f9c055cae7ab7db2a960e7b034a98c9",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": null,
+  "reversed_files": [
+    "tools/harness/ledger.py"
+  ],
+  "kept_test_files": [
+    "tools/harness/test_regressions.py"
+  ],
+  "negative_control": {
+    "python:tools.harness.test_regressions:TestOnlyEvidenceTests.test_nested_module_declaration_does_not_claim_an_unrelated_test_file": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_regressions.py",
+        "line": 1945,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.harness.test_regressions:TestOnlyEvidenceTests.test_nested_module_declaration_does_not_claim_an_unrelated_test_file": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19930,
+      "after": 19930,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83ClientHarnessLeadPromote/.analysis/validation/20261208T144226-ledger-promote-c9jdxexc"
+}

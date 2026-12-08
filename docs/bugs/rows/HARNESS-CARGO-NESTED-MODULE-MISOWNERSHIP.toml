@@ -1,0 +1,13 @@
+[[bug]]
+id = "HARNESS-CARGO-NESTED-MODULE-MISOWNERSHIP"
+title = "Cargo proof credits a nested module declaration to the crate root"
+area = "harness"
+severity = "major"
+status = "fixed"
+repro = "script"
+source = "The Cargo ref ownership resolver scans external module declarations without restricting them to the current module's scope. A nested other::guard_tests declaration makes it credit an unrelated root guard_tests.rs even though rustc runs the root inline guard_tests::proof instead. The advisor's real rustc witness is retained at receipts/D83AdvisorModuleScope.OZsCimUn/repro.py and repro.log. This is distinct from the inline cfg declaration and conditional path rows: neither involves a declaration in another lexical module."
+regression = ["python:tools.harness.test_regressions:TestOnlyEvidenceTests.test_nested_module_declaration_does_not_claim_an_unrelated_test_file"]
+repro_check = "Run the registered regression: rustc executes the root inline proof while the unrelated root file remains uncovered, then executes the root external proof and the resolver credits that file despite the same nested declaration."
+failing_first = "reported"
+fix_commit = "84d724604f9c055cae7ab7db2a960e7b034a98c9"
+promotion = "docs/bugs/promotions/HARNESS-CARGO-NESTED-MODULE-MISOWNERSHIP.json"

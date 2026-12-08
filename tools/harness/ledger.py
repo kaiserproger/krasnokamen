@@ -1332,7 +1332,16 @@ def _declared_module_file(source: Path, name: str):
         code = _mask_rust(text)
     except (OSError, Refused):
         return None
-    declarations = (match for match in _MOD_DECL.finditer(code) if match['name'] == name)
+    declarations = []
+    depth = 0
+    cursor = 0
+    for match in _MOD_DECL.finditer(code):
+        preceding = code[cursor:match.start('decl')]
+        depth += preceding.count('{') - preceding.count('}')
+        cursor = match.start('decl')
+        if depth == 0 and match['name'] == name:
+            declarations.append(match)
+    declarations = iter(declarations)
     match = next(declarations, None)
     if match is None or next(declarations, None) is not None:
         return None

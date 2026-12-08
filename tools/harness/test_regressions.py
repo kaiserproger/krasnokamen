@@ -1922,6 +1922,39 @@ class TestOnlyEvidenceTests(unittest.TestCase):
                     (src / 'lib.rs').write_text(declarations[1 if inactive_first else 0] + '\n')
                     self.assertEqual(ledger._uncovered_test_files(root, [actual_path], [ref]), [])
 
+    def test_nested_module_declaration_does_not_claim_an_unrelated_test_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            src = root / 'crates/oracle_fixture/src'
+            (src / 'other').mkdir(parents=True)
+            (src / 'lib.rs').write_text(
+                'mod other {\n    mod guard_tests;\n}\n'
+                'mod guard_tests {\n    #[test] fn proof() { println!("ACTUAL_INLINE"); }\n}\n')
+            (src / 'other/guard_tests.rs').write_text('')
+            wrong = src / 'guard_tests.rs'
+            wrong.write_text('#[test] fn proof() { panic!("WRONG_FILE"); }\n')
+            binary = root / 'oracle'
+            subprocess.run(['rustc', '--test', str(src / 'lib.rs'), '-o', str(binary)],
+                           check=True, capture_output=True, text=True)
+            run = subprocess.run([str(binary), '--exact', 'guard_tests::proof', '--nocapture'],
+                                 check=True, capture_output=True, text=True)
+            self.assertIn('ACTUAL_INLINE', run.stdout)
+            self.assertIn('1 passed', run.stdout)
+            path = wrong.relative_to(root).as_posix()
+            ref = 'cargo:oracle_fixture:guard_tests::proof'
+            self.assertEqual(ledger._uncovered_test_files(root, [path], [ref]), [path])
+
+            (src / 'lib.rs').write_text(
+                'mod other {\n    mod guard_tests;\n}\nmod guard_tests;\n')
+            wrong.write_text('#[test] fn proof() { println!("ACTUAL_EXTERNAL"); }\n')
+            subprocess.run(['rustc', '--test', str(src / 'lib.rs'), '-o', str(binary)],
+                           check=True, capture_output=True, text=True)
+            run = subprocess.run([str(binary), '--exact', 'guard_tests::proof', '--nocapture'],
+                                 check=True, capture_output=True, text=True)
+            self.assertIn('ACTUAL_EXTERNAL', run.stdout)
+            self.assertIn('1 passed', run.stdout)
+            self.assertEqual(ledger._uncovered_test_files(root, [path], [ref]), [])
+
 
 
 class ClientRefTests(unittest.TestCase):
