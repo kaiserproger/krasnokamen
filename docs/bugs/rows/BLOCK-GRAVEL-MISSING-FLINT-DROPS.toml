@@ -5,7 +5,9 @@ area = "gameplay"
 severity = "major"
 status = "open"
 repro = "client"
-regression = []
+regression = ["cargo:mc-core:block_drop_context::tests::full_registry_gravel_break_rolls_flint_and_fortune_three_guarantees_it", "harness:entities:native-v2-survival-gravel"]
+proving_assertions = { "harness:entities:native-v2-survival-gravel" = "fortune_three_gravel_drops_flint" }
+fix_commit = "patch:2f75ad9b36c618455dd676bed6547a8a1b6c0e682dbcf8d97aee5c25496cd7b6"
 failing_first = "reported"
 source = "Owner TODO 11, December 6 live report via 11383: «с гравия не падает кремень». Retained gravel/wheat fix and real client comparisons: receipts/GravelLootLive/loot.patch and receipts/D83LootComplete/player-loot.L5G2xLMy. The private/baseline runs and prior hotfix are not promotion on the current canonical tree. Owner: Main."
 repro_check = "Compare actual player gravel breaks, drops and collected inventory on frozen candidate, true pre-fix inverse and stock 26.3. Discriminate default flint chance from ordinary gravel; include Fortune levels and Silk Touch without treating one unlucky default drop as a failure. Keep the independent loot acceptance TODO and existing real client evidence."

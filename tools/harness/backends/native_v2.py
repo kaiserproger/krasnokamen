@@ -1304,7 +1304,18 @@ def _donkey_saddle_seat(steps: ProbeSteps, origin: tuple[int, int, int]) -> None
     run(steps, origin)
 
 
+def _survival_loot(steps: ProbeSteps, origin: tuple[int, int, int]) -> None:
+    from . import native_survival_loot
+
+    name = steps.report["id"].removeprefix("native-v2-survival-")
+    {"path": native_survival_loot.path, "gravel": native_survival_loot.gravel,
+     "wheat": native_survival_loot.wheat}[name](steps, origin)
+
+
 RUNNERS = {
+    "native-v2-survival-path": _survival_loot,
+    "native-v2-survival-gravel": _survival_loot,
+    "native-v2-survival-wheat": _survival_loot,
     "native-v2-happy-ghast-harness": _happy_ghast,
     "native-v2-camel-saddle-attachment": _camel_saddle,
     "native-v2-donkey-saddle-seat": _donkey_saddle_seat,

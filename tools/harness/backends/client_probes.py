@@ -154,6 +154,10 @@ def run(ctx: ProfileContext, kind: str) -> dict[str, Any]:
                 "native-lifecycle": native_lifecycle.REQUIRED_TOOLS}[kind]
     if v2_scenario:
         required = native_v2.REQUIRED_TOOLS
+    if ctx.scenario_id in ("native-v2-survival-path", "native-v2-survival-gravel", "native-v2-survival-wheat"):
+        required = required | {"client_capture"}
+    if ctx.scenario_id in ("native-v2-survival-gravel", "native-v2-survival-wheat"):
+        required = required | {"minecraft_break_block"}
     if auth_scenario:
         required = native_auth_budget.REQUIRED_TOOLS
     promotion_maps = (ctx.scenario_id or "").startswith("native-v2-map-")

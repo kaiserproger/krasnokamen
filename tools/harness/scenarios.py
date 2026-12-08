@@ -90,6 +90,27 @@ def _entry(**kwargs: object) -> Scenario:
 
 
 SCENARIOS: dict[str, Scenario] = {
+    "native-v2-survival-path": _entry(
+        id="native-v2-survival-path", summary="Make paths from grass and dirt with a shovel",
+        owner="core:gameplay", evidence="graphical", profile="entities", scenario_id="native-v2-survival-path",
+        requires=("xvfb",), sources=("tools/harness/backends/native_v2.py", "tools/harness/backends/native_survival_loot.py"),
+        proves="Grass and dirt become paths through main-hand use, with one shovel damage per transformation.",
+        limits="Does not cover offhand, denied transformations or same-tick tool changes.",
+    ),
+    "native-v2-survival-gravel": _entry(
+        id="native-v2-survival-gravel", summary="Mine gravel with Fortune III",
+        owner="core:gameplay", evidence="graphical", profile="entities", scenario_id="native-v2-survival-gravel",
+        requires=("xvfb",), sources=("tools/harness/backends/native_v2.py", "tools/harness/backends/native_survival_loot.py"),
+        proves="One gravel block mined with Fortune III gives one flint in the inventory or on the ground.",
+        limits="Does not cover ordinary gravel, Silk Touch or lower Fortune levels.",
+    ),
+    "native-v2-survival-wheat": _entry(
+        id="native-v2-survival-wheat", summary="Harvest mature wheat without Fortune",
+        owner="core:gameplay", evidence="graphical", profile="entities", scenario_id="native-v2-survival-wheat",
+        requires=("xvfb",), sources=("tools/harness/backends/native_v2.py", "tools/harness/backends/native_survival_loot.py"),
+        proves="Eight mature wheat crops broken without Fortune yield eight grain and more than eight seeds.",
+        limits="Does not cover young crops or compare Fortune yields.",
+    ),
     "fauna-float": _entry(
         id="fauna-float", summary="Land animals rise and bob in deep water but not in a shallow flow",
         owner="core:gameplay", evidence="graphical", profile="fauna-float", scenario_id="fauna-float",

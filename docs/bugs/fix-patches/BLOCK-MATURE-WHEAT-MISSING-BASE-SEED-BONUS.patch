@@ -1,0 +1,14 @@
+diff --git a/crates/mc-data/src/loot.rs b/crates/mc-data/src/loot.rs
+index e646c26a9..919112b6e 100644
+--- a/crates/mc-data/src/loot.rs
++++ b/crates/mc-data/src/loot.rs
+@@ -367,9 +410,6 @@ impl FortuneBonus {
+                             })
+                     });
+                 }
+-                if fortune_level == 0 {
+-                    return Ok(count);
+-                }
+                 let mut count = count;
+                 for _ in 0..rounds {
+                     if random.next_float() < probability {

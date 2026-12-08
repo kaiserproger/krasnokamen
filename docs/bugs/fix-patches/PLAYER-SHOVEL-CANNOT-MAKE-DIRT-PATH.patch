@@ -1,0 +1,45 @@
+diff --git a/crates/mc-core/src/farming.rs b/crates/mc-core/src/farming.rs
+index 6cc916c2f..ec6d2d941 100644
+--- a/crates/mc-core/src/farming.rs
++++ b/crates/mc-core/src/farming.rs
+@@ -443,6 +452,40 @@ pub(crate) fn plan_use_intent_at(
+             i32::from(!player.creative()),
+             0,
+         )
++    } else if item.ends_with("_shovel")
++        && !held
++            .item_model
++            .as_deref()
++            .is_some_and(|model| state.registry.item_facts.custom(model).is_some())
++    {
++        let above = BlockPos {
++            y: clicked.y + 1,
++            ..clicked
++        };
++        let above_state = state.world.block_at(above.x, above.y, above.z)?;
++        let above_block = state.registry.blocks.by_id(BlockStateId(above_state))?;
++        let source = state.registry.blocks.by_id(BlockStateId(current))?;
++        if face == Face::Down
++            || !state.registry.tags.contains_raw_id(
++                mc_data::tags::BLOCK_REGISTRY,
++                mc_data::tags::TURNS_INTO_DIRT_PATH,
++                source.block.raw_id,
++            )
++            || (above_state != state.registry.states.air
++                && !state.registry.tags.contains_raw_id(
++                    mc_data::tags::BLOCK_REGISTRY,
++                    mc_data::tags::AIR,
++                    above_block.block.raw_id,
++                ))
++        {
++            return None;
++        }
++        (
++            farming.dirt_path,
++            Some((above, above_state)),
++            i32::from(!player.creative()),
++            0,
++        )
+     } else if item == "bone_meal" && kind == Kind::Crop {
+         let grown = bone_meal_state(state, clicked, use_hash(planning_tick, entity, clicked))?;
+         (grown, None, 0, i32::from(!player.creative()))

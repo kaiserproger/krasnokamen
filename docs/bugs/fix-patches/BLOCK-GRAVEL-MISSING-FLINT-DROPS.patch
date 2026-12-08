@@ -1,0 +1,20 @@
+diff --git a/crates/mc-data/src/loot.rs b/crates/mc-data/src/loot.rs
+index e646c26a9..919112b6e 100644
+--- a/crates/mc-data/src/loot.rs
++++ b/crates/mc-data/src/loot.rs
+@@ -1148,6 +1171,15 @@ fn block_loot_from_table(
+     if pools.iter().any(has_unsupported_pool_rolls) {
+         return Ok(None);
+     }
++    if let Some((silk, regular)) = fortune_alternatives::compile(path, value, pools)? {
++        return Ok(Some(BlockLoot {
++            random_sequence,
++            silk_touch_drops: vec![silk],
++            tool_drops: None,
++            regular_drops: vec![regular],
++            conditional_pools: Vec::new(),
++        }));
++    }
+ 
+     let mut silk_touch_drops = Vec::new();
+     let mut regular_drops = Vec::new();

@@ -43,25 +43,34 @@ fn full_registry_gravel_break_rolls_flint_and_fortune_three_guarantees_it() {
     let flint = stack(&state, "flint", 1);
     let gravel_item = stack(&state, "gravel", 1);
     let mut shovel = stack(&state, "diamond_shovel", 1);
-    let mut saw_flint = false;
-    let mut saw_gravel = false;
-    for seed in 0..128 {
-        let drops = super::roll(&state, pos, gravel, &shovel, seed, true).unwrap();
-        saw_flint |= drops == vec![flint.clone()];
-        saw_gravel |= drops == vec![gravel_item.clone()];
+    for (level, min, max) in [(0, 50, 150), (1, 90, 200), (2, 180, 330), (3, 1024, 1024)] {
+        shovel.enchantments.clear();
+        if level > 0 {
+            shovel.enchantments.push(mc_data::ItemEnchantment {
+                id: mc_data::Identifier::parse("minecraft:fortune").unwrap(),
+                level,
+            });
+        }
+        let mut flint_count = 0;
+        for seed in 0..1024 {
+            let drops = super::roll(&state, pos, gravel, &shovel, seed, true).unwrap();
+            assert!(drops == vec![flint.clone()] || drops == vec![gravel_item.clone()]);
+            flint_count += usize::from(drops == vec![flint.clone()]);
+        }
+        assert!(
+            (min..=max).contains(&flint_count),
+            "Fortune {level}: {flint_count} flint"
+        );
     }
-    assert!(
-        saw_flint && saw_gravel,
-        "ordinary gravel must vary its drop"
-    );
+    shovel.enchantments.clear();
     shovel.enchantments.push(mc_data::ItemEnchantment {
-        id: mc_data::Identifier::parse("minecraft:fortune").unwrap(),
-        level: 3,
+        id: mc_data::Identifier::parse("minecraft:silk_touch").unwrap(),
+        level: 1,
     });
-    for seed in 0..32 {
+    for seed in 0..128 {
         assert_eq!(
             super::roll(&state, pos, gravel, &shovel, seed, true).unwrap(),
-            vec![flint.clone()]
+            vec![gravel_item.clone()]
         );
     }
 }
@@ -107,6 +116,13 @@ fn full_registry_mature_wheat_varies_seed_count_and_fortune_increases_it() {
     let wheat_item = stack(&state, "wheat", 1).item_id;
     let seeds = stack(&state, "wheat_seeds", 1).item_id;
     let mut tool = stack(&state, "diamond_hoe", 1);
+    let young = block(&state, "wheat", &[("age", "0")]);
+    for seed in 0..32 {
+        assert_eq!(
+            super::roll(&state, pos, young, &tool, seed, true).unwrap(),
+            vec![stack(&state, "wheat_seeds", 1)]
+        );
+    }
     let mut bare_max = 0;
     for seed in 0..128 {
         let drops = super::roll(&state, pos, wheat, &tool, seed, true).unwrap();
