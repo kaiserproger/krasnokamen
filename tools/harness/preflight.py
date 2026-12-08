@@ -28,6 +28,7 @@ _ARGUMENT_VALIDATORS = {
     'datapack-reload': 'datapack_reload',
     'fauna-float': 'fauna_float',
     'mob-footsteps': 'mob_footsteps',
+    'actor-mining-audio': 'actor_mining_audio',
     'dialogs': 'dialogs',
     'dh-gate': 'dh_gate',
     'claim-only-qa': 'claim_only_qa',

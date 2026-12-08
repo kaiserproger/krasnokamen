@@ -811,6 +811,12 @@ def run_mob_footsteps(ctx: ProfileContext) -> dict[str, Any]:
     return mob_footsteps.run(ctx)
 
 
+def run_actor_mining_audio(ctx: ProfileContext) -> dict[str, Any]:
+    from .backends import actor_mining_audio
+
+    return actor_mining_audio.run(ctx)
+
+
 def run_item_merge(ctx: ProfileContext) -> dict[str, Any]:
     """Real item consolidation followed by hopper transfer observed from a chest."""
     from .backends import item_merge
@@ -1592,6 +1598,11 @@ PROFILES: dict[str, dict[str, Any]] = {
         "description": "Horizon hears a moving mob's inherited step cue through private audio capture",
         "run": run_mob_footsteps,
     },
+    "actor-mining-audio": {
+        "scope": "real-client",
+        "description": "Horizon hears repeated block hits while physically holding a break",
+        "run": run_actor_mining_audio,
+    },
     "item-merge": {
         "scope": "functional-native",
         "description": "Live identical item merge, hopper pickup, and chest stack contents over the protocol wire",
@@ -1795,6 +1806,7 @@ PROFILE_PREREQUISITES = {
     "horizon-lod-live": (("optional_server_binary", "xvfb"), (), (), ()),
     "fauna-float": (("server_binary", "xvfb"), (), (), ()),
     "mob-footsteps": (("server_binary", "xvfb"), (), (), ()),
+    "actor-mining-audio": (("server_binary", "xvfb"), (), (), ()),
     "settlement-quickwins-horizon": (("optional_server_binary", "xvfb"), (), (), ()),
     "item-merge": (("optional_server_binary",), (), (), ()),
     "graves": (("optional_server_binary", "plugins_dir"), (), (), ()),

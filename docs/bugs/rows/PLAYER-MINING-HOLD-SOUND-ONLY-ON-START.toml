@@ -3,9 +3,12 @@ id = "PLAYER-MINING-HOLD-SOUND-ONLY-ON-START"
 title = "A mining player hears the block hit sound only when starting a held break"
 area = "client"
 severity = "major"
-status = "open"
+status = "fixed"
 repro = "client"
-regression = []
+regression = ["harness:actor-mining-audio:horizon-mining-actor"]
+proving_assertions = { "harness:actor-mining-audio:horizon-mining-actor" = "actor_hears_repeated_hits_before_destroying_stone" }
+fix_commit = "patch:930507115964e74682bda53a74281d918703da0d0a89d2dee35c67df8380dfd0"
 failing_first = "reported"
-source = "Owner TODO 4, live December 6, Horizon 26.3 with Core 6488b9bba138: «звук ломания блока только в начале поломки». The report is about repeated hit audio for the player holding the button, not the observer crack/arm swing fixed in DIG-OBSERVERS-MISS-BREAK-PROGRESS. The stopped-copy cave run captured block progress and nonquiet PCM but did not identify each actor hit cue: receipts/D83PrioritySound/original-cave.LbtHIrFh. Owner: Main, existing gameplay/sound chain."
-repro_check = "In the preserved cave copy use the same tools and a physical held break on Horizon, alongside a matching ordinary stock 26.3 client run. Separate the start and repeating hit cues from final destruction, drops, tool break, other players, and ambient audio. Record actor input, block progress and private PCM before the block breaks. No live-world changes."
+source = "Owner TODO 4, live December 6, Horizon 26.3 with Core 6488b9bba138: «звук ломания блока только в начале поломки». This is actor hit audio, not observer cracks or arm swings. On the private stopped-copy cave at [200,21,-379], 6488b9bba138 produced only the initial stone hit with the saved copper shovel; c3076bbab802 delivered six repeat events while the same target was held and did not break. The exact two-arm input, named playback, wire and PCM evidence is in receipts/D83HeldActions/actor-cave-pair.3IR5mwcf/ACTOR-DIFFERENTIAL.json and ACTOR-PROOF.sha256. Owner: Main, gameplay/sound chain."
+repro_check = "In the preserved cave copy, repeat the original physical held-break repro alongside a matching ordinary stock 26.3 client run. Hold and abort the same stone with the shovel, briefly hold and abort with the pickaxe, then finish with the pickaxe. The registered Core/Horizon gate independently separates initial and repeating hits, quiet after release, and final destruction using actor input, actual block state, named playback and private PCM. No live-world changes."
+promotion = "docs/bugs/promotions/PLAYER-MINING-HOLD-SOUND-ONLY-ON-START.json"

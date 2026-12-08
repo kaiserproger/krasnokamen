@@ -134,6 +134,15 @@ SCENARIOS: dict[str, Scenario] = {
         proves="Horizon receives minecraft:entity.spider.step from the approaching cave spider and plays it on a private sink",
         limits="One hostile mob on a level stone floor; no climbing or jumping claim",
     ),
+    "horizon-mining-actor": _entry(
+        id="horizon-mining-actor", summary="Hear stone hits while holding the break button",
+        owner="core:gameplay", evidence="graphical", profile="actor-mining-audio", scenario_id="horizon-mining-actor",
+        requires=("xvfb",), sources=("tools/harness/backends/actor_mining_audio.py",
+                                     "tools/harness/backends/mob_footsteps.py"),
+        fixture="One Horizon actor, isolated stone target, copper shovel and copper pickaxe, private audio sink",
+        proves="Target hit events, named playback and several PCM bursts while one physical press advances mining; release stops hits, finishing with the pickaxe destroys the target once and costs one durability",
+        limits="Core and Horizon only on one fixture; original cave and stock Java comparisons are separate evidence",
+    ),
 
     "native-v2-ledger-painting": _entry(
         id="native-v2-ledger-painting", summary="Place a painting and remove its support",

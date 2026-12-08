@@ -1,0 +1,52 @@
+diff --git a/crates/mc-core/src/tick/mining.rs b/crates/mc-core/src/tick/mining.rs
+--- a/crates/mc-core/src/tick/mining.rs
++++ b/crates/mc-core/src/tick/mining.rs
+@@ -17,6 +17,7 @@
+     dimension: crate::dimensions::Dimension,
+     progress: f32,
+     tick: u64,
++    started: u64,
+     face: u8,
+ }
+ 
+@@ -135,6 +136,8 @@
+         let Some(player) = state.players.get(&entity) else {
+             continue;
+         };
++        let was_delayed = player.delayed_dig.is_some();
++        let previous_tick = player.dig_progress.map(|dig| dig.tick);
+         let current = player
+             .dig_progress
+             .and_then(|dig| advanced(state, entity, dig));
+@@ -153,6 +156,23 @@
+         } else {
+             player.delayed_dig = None;
+         }
++        if let Some(dig) =
++            current.filter(|dig| !was_delayed && previous_tick.is_some_and(|tick| tick < dig.tick))
++        {
++            // ServerPlayerGameMode sends particles on active updates, with
++            // the hit sound every fourth mining tick.
++            let event = if (state.tick - dig.started).is_multiple_of(4) {
++                2020
++            } else {
++                2019
++            };
++            effect(MiningEffect {
++                position: dig.position,
++                event,
++                data: i32::from(dig.face),
++                except: None,
++            });
++        }
+     }
+ }
+ 
+@@ -333,6 +353,7 @@
+         dimension: state.dimension,
+         progress: rate.min(1.0),
+         tick: state.tick,
++        started: state.tick,
+         face,
+     });
+     tracing::trace!(

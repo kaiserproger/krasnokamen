@@ -1,0 +1,62 @@
+{
+  "id": "PLAYER-MINING-HOLD-SOUND-ONLY-ON-START",
+  "verdict": "promoted",
+  "fix_commit": "patch:930507115964e74682bda53a74281d918703da0d0a89d2dee35c67df8380dfd0",
+  "fix_commit_full": "patch:930507115964e74682bda53a74281d918703da0d0a89d2dee35c67df8380dfd0",
+  "promoted_at": "2026-12-08T16:08:52+00:00",
+  "tree_head": "4b667d76bf92d77aabd4f15873d6507c5f78afff",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "96789bb0f5a85f2e19c4513df7b0650a50b965bf2fb92b6b462baf919b5f029f",
+  "control_tree_head": "4b667d76bf92d77aabd4f15873d6507c5f78afff",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "930507115964e74682bda53a74281d918703da0d0a89d2dee35c67df8380dfd0",
+  "reversed_files": [
+    "crates/mc-core/src/tick/mining.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "harness:actor-mining-audio:horizon-mining-actor": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/screen_audio_graph.sh /usr/bin/python3 -m tools.harness run scenario horizon-mining-actor --client java exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83HeldActionsActorProof/.analysis/validation/20261208T160411-ledger-promote-4vt8wrgc/regressions-client-4.log",
+      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83HeldActionsActorProof/.analysis/validation/20261208T160411-ledger-promote-4vt8wrgc/client-artifacts/20261208T160824-horizon-mining-actor-xe5vqo5v/result.json",
+      "assertion": {
+        "name": "actor_hears_repeated_hits_before_destroying_stone"
+      }
+    }
+  },
+  "restored": {},
+  "client_receipt": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83HeldActionsActorProof/.analysis/validation/20261208T160331-horizon-mining-actor-mffeoix7/result.json",
+    "tree_head": "4b667d76bf92d77aabd4f15873d6507c5f78afff",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "aebe7d4401b72fe142416b8ccb38e8f2c6882a6b4457c71ea4c72e889cec2937",
+    "covers": [
+      "harness:actor-mining-audio:horizon-mining-actor"
+    ],
+    "profile": "actor-mining-audio"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11266,
+      "after": 11266,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83HeldActionsActorProof/.analysis/validation/20261208T160411-ledger-promote-4vt8wrgc"
+}
