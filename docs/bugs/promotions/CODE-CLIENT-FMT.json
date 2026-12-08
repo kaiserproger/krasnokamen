@@ -1,0 +1,47 @@
+{
+  "id": "CODE-CLIENT-FMT",
+  "verdict": "promoted",
+  "fix_commit": "client-test:30e11686a498f6534a6bc5643ea8f81183b1b072",
+  "fix_commit_full": "30e11686a498f6534a6bc5643ea8f81183b1b072",
+  "promoted_at": "2026-12-08T03:09:09+00:00",
+  "tree_head": "4cd31c899fad6fa9a7c46955867eb407f2ba9b26",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "client_fix": true,
+  "control": "client_test_reversal",
+  "control_tree": "client_head",
+  "fix_patch_sha256": "f2ffae323224d694658b7d0e21876cb555f535c4c7affd8715ded0cdae514ca1",
+  "reversed_files": [
+    "src/player/vehicle.rs"
+  ],
+  "kept_test_files": [
+    "src/entities/equipment.rs",
+    "src/session/observation.rs"
+  ],
+  "client_checkout": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83ClientFmt",
+    "head": "30e11686a498f6534a6bc5643ea8f81183b1b072",
+    "untracked": []
+  },
+  "negative_control": {
+    "client-gate:fmt-workspace": {
+      "state": "red",
+      "detail": "cargo fmt --all -- --check: diff: formatting differs (src/player/vehicle.rs:54)",
+      "assertion": {
+        "error": "gate-diagnostic",
+        "class": "assertion",
+        "file": "src/player/vehicle.rs",
+        "line": 54,
+        "detail": "formatting differs"
+      }
+    }
+  },
+  "restored": {
+    "client-gate:fmt-workspace": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83FormatGate/.analysis/validation/20261208T030846-ledger-promote-dufvbhp0"
+}

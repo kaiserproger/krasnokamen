@@ -237,6 +237,13 @@ Deliberate differences from vanilla ([P7](../DECISIONS.md#product)):
   players rely on, which the [quirk gate](QUIRK_PARITY.md) checks
   ([P2](../DECISIONS.md#product)).
 
+## Tooling checks
+
+The native workspace passes `cargo fmt --all -- --check`.
+[`CODE-CLIENT-FMT`](bugs/rows/CODE-CLIENT-FMT.toml) retains a production-hunk reversal
+that fails the same command. The `client-gate:fmt-workspace` check is command-only,
+not graphical or runtime acceptance.
+
 ## Priorities
 
 Work order: [decision P4](../DECISIONS.md#product). Current owner focus
