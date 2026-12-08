@@ -16,6 +16,14 @@ repro_check = "Pin dimension and coordinates. On a detached copy, compare saved 
 # y=62. Both detached client streams agree. See receipts/D83FieldMovement/selected-ruin-columns.txt.
 # This fits the owner's distance estimate, but the original screenshots have
 # no coordinates and the bay, village-left and rocky-islands-right match is unproven.
+# A read-only census of all 1,225 stored chunks in the selected 35×35 square
+# found only (4,-10) matching the ruin-material and fluid predicate at radius
+# 8–16. At origin (64,52,-160), the unrotated big_brick_8 matches all 88 brick
+# and 17 individually typed plank cells; no other tested rotation does.
+# Below and including exterior water level y=62, 2,190 template-air cells
+# are stored air and 293 are water. See receipts/D83FieldMovement/ocean-census-inputs.sha256
+# and ocean-template-align.txt. This identifies the saved ruin and real dry
+# volume, not the screenshot coordinates or an authorized repair.
 # Fresh generated worlds and true-inverse/fixed controls are sealed in
 # receipts/D83OceanRuinParity/fresh-receipt.sha256: both clients observed water
 # instead of air at the edge with the generation fix, retaining the ruin blocks.
