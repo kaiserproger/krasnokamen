@@ -3,7 +3,7 @@ id = "PLAYER-RESPAWN-RETAINS-BOW-DRAW"
 title = "A recovered bow can still look drawn to peers after death and respawn"
 area = "gameplay"
 severity = "major"
-status = "open"
+status = "fixed"
 repro = "client"
 regression = [
   "cargo:mc-core:tick_tests::player_use_metadata_tests::dying_with_a_drawn_bow_clears_charge_and_published_hand",
@@ -23,3 +23,4 @@ repro_check = [
   "The physical hold across the death UI did not open a grave in two retained attempts (receipts/D83PriorityBowGraveHold). The reachable repro releases on the death screen, then opens the actual grave using a new physical press. No synthetic use or item reissue. On the reported clean 6488b9bba138 server, Java and Horizon frames before the next shot show the same recovered damage-307 bow and 63 arrows, but the Horizon peer sees a drawn bow and receives living use flag 1. Even a later attempted fresh draw sent no UseItem and spent no arrow. The published c3076bbab802 server on the same copied save and inputs sends flag 0 and shows an undrawn bow in both views; an intentional new draw sends one UseItem and spends exactly one arrow and one durability. See receipts/D83HeldActions/reported-6488.nuPEwRB9/grave and receipts/D83HeldActions/published-restore.HEUNuDAl for inputs, frames and wire.",
   "Reverting only the two bow metadata clears at c3076bbab802 reproduced flag 1, the drawn peer frame, and zero UseItem on the attempted fresh draw, with the same grave contents and unchanged respawn incarnation. Receipt: receipts/D83HeldActions/bow-control-restore.mVzLCULq/inverse-grave. The inverse and restored catalog gate test the same symptom separately with keepInventory.",
 ]
+promotion = "docs/bugs/promotions/PLAYER-RESPAWN-RETAINS-BOW-DRAW.json"
