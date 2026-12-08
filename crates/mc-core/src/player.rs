@@ -1400,6 +1400,7 @@ impl PlayerState {
         self.attribute_equipment = None;
         self.sent_attributes.clear();
         self.using = None;
+        self.sprinting = false;
         self.fall_distance = 0.0;
         self.fall_flying = false;
         self.fall_flying_ticks = 0;

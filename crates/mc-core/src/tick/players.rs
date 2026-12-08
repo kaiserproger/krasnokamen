@@ -745,6 +745,7 @@ pub(crate) fn respawn_player(
         .get_mut(&entity)
         .map(|player| player.respawn(position, yaw, pitch, state.dimension))
         .unwrap_or_default();
+    update_player_swimming(state, entity, slot);
     apply_player_effects(state, connection, entity, effects, changes);
     crate::bossbar::sync_dimension(state, connection);
     true

@@ -749,6 +749,25 @@ fn global_spawnpoint_uses_source_dimension_and_cross_dimension_death_returns_the
         .map(|position| (position, 0))
         .collect();
     state.world.ensure_blocking(&want);
+    let (sprinting, _, _) = crate::tick::run_tick(
+        &mut state,
+        &[PlayerInput::Sprint {
+            connection: ConnectionId(2),
+            sprinting: true,
+        }],
+    );
+    assert_ne!(
+        sprinting.snapshot.dimensions[&Dimension::Nether]
+            .snapshot
+            .entities
+            .get(bob)
+            .unwrap()
+            .appearance
+            .shared_flags
+            & 0x08,
+        0,
+        "fixture: Bob sprints before dying in the Nether"
+    );
     command(&mut state, 1, "kill Bob");
     assert!(
         !state.other_dimensions[&Dimension::Nether]
@@ -769,6 +788,29 @@ fn global_spawnpoint_uses_source_dimension_and_cross_dimension_death_returns_the
             .entities
             .iter()
             .any(|entity| entity.id == bob)
+    );
+    assert_eq!(
+        output
+            .snapshot
+            .entities
+            .get(bob)
+            .unwrap()
+            .appearance
+            .shared_flags
+            & 0x18,
+        0,
+        "the first destination image must not inherit the previous life's sprint"
+    );
+    assert_eq!(
+        output.snapshot.entities.get(bob).unwrap().appearance.pose,
+        0
+    );
+    assert_eq!(
+        state
+            .entities
+            .body(travel::locate(&state, bob).unwrap().1)
+            .height,
+        mc_blueprint::PLAYER_BODY.height
     );
     assert!(
         drains

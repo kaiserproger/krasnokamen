@@ -2675,6 +2675,16 @@ SCENARIOS: dict[str, Scenario] = {
         proves="wading, submerged sprint pose and flags, speed, eye height, peer body and dry exit",
         limits="one 26.3 water course; no spectator, creative flight, respawn or terrain parity",
     ),
+    "java-dry-respawn-sprint": _entry(
+        id="java-dry-respawn-sprint", summary="Physical sprint-swim, death and dry respawn metadata",
+        owner="core:gameplay", evidence="graphical", profile="entities", scenario_id="java-dry-respawn-sprint",
+        requires=("xvfb",),
+        sources=("tools/harness/backends/java_dry_respawn.py", "tools/harness/backends/java_sprint_swim.py",
+                 "tools/harness/backends/client_probes.py"),
+        seed="81", fixture="private water course, real Horizon actor and stock Java observer, real Respawn",
+        proves="no sprint bit in either viewer's reset-bounded metadata through a dry living sample and ten ticks later; living dry actor stopped and new Java entity standing and not sprinting",
+        limits="one natural dry spawn; proxy timestamps precede delivery, client snapshots are not simultaneous, absent post-reset flags and pose are unknown; Horizon local swimming is not exposed",
+    ),
     "java-parrot-jukebox": _entry(
         id="java-parrot-jukebox", summary="Vanilla Java parrot dances on actual jukebox events",
         owner="core:harness", evidence="graphical", profile="entities", scenario_id="java-parrot-jukebox",

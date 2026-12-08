@@ -500,6 +500,77 @@ fn creative_flight_blocks_swimming_only_while_admitted_and_active() {
 }
 
 #[test]
+fn dry_respawn_publishes_standing_without_the_previous_lifes_sprint() {
+    for immediate in [false, true] {
+        let (mut state, player, pos) = flat_player_fixture();
+        begin_deep_sprint_swim(&mut state, player, pos);
+        state
+            .gamerules
+            .insert("immediate_respawn".into(), immediate.to_string());
+        let killed = run_tick(
+            &mut state,
+            &[PlayerInput::Command {
+                connection: ConnectionId(1),
+                command: "kill @s".into(),
+                permission_level: 2,
+            }],
+        );
+        let (respawned, drains, _) = if immediate {
+            killed
+        } else {
+            assert!(state.players[&player].vitals.is_dead());
+            run_tick(
+                &mut state,
+                &[PlayerInput::Respawn {
+                    connection: ConnectionId(1),
+                }],
+            )
+        };
+        assert!(
+            drains
+                .iter()
+                .flat_map(|(_, changes)| changes)
+                .any(|change| { matches!(change, PlayerChange::Respawned { .. }) })
+        );
+        let view = respawned.snapshot.entities.get(player).unwrap();
+        assert_eq!(view.appearance.health, 20.0);
+        assert_eq!(
+            view.appearance.shared_flags & 0x18,
+            0,
+            "first respawn image must not inherit sprint/swim, immediate={immediate}"
+        );
+        assert_eq!(view.appearance.pose, 0);
+        assert_eq!(
+            state
+                .entities
+                .body(state.entities.slot_of(player).unwrap())
+                .height,
+            mc_blueprint::PLAYER_BODY.height
+        );
+
+        let (running, _, _) = run_tick(
+            &mut state,
+            &[PlayerInput::Sprint {
+                connection: ConnectionId(1),
+                sprinting: true,
+            }],
+        );
+        assert_eq!(
+            running
+                .snapshot
+                .entities
+                .get(player)
+                .unwrap()
+                .appearance
+                .shared_flags
+                & 0x08,
+            0x08,
+            "the new life can start sprinting again"
+        );
+    }
+}
+
+#[test]
 fn creative_flight_resets_when_respawn_reissues_abilities() {
     let (mut state, player, _) = flat_player_fixture();
     movement_command(&mut state, "gamemode creative");
