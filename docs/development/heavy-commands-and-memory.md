@@ -23,8 +23,10 @@ Use one source tree per invocation; there is no per-agent cap on concurrent comm
 `mem-run.sh [-x] [-p] [-m SIZE] COMMAND ...` (that flag order).
 Four machine-wide admission slots limit independent runs, regardless of command
 type or agent. When all four are occupied, a new run waits for whichever slot
-frees first. Scene slots still serialize graphical gates. Pass actual build argv,
-not a build hidden inside `sh -c`/`bash -c`, so build-specific policies see it.
+frees first. This is command admission, not agent staffing or the old separate
+build-token gate. Graphical work also takes one of two scene slots first.
+Pass actual build argv, not a build hidden inside `sh -c`/`bash -c`, so
+build-specific policies see it.
 
 | Mechanism | Contract |
 |---|---|

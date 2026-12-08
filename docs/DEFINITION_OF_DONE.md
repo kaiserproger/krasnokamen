@@ -16,8 +16,8 @@ The scoped **80% vanilla parity** rule below remains required.
 The existing operational plan is `<work>/receipts/Stage3/ANNOUNCE-PLAN.md`;
 current ownership, ranked dependencies and evidence are in
 `<work>/receipts/Stage3/PLAN.md`. Receipt paths in this table are relative to
-`<work>/receipts/`. A named owner may be parked: ownership is not permission to
-execute outside the [owner's work limits](RULES.md#work).
+`<work>/receipts/`. A named owner may be parked; follow the
+[owner's queue and dispatch rules](RULES.md#work).
 Missing, old-candidate, incomplete or merely prepared evidence stays **blocked**.
 The freeze remains 19 November evening; 20 November is final QA/review; the
 target date does not turn a failed criterion into a pass.
@@ -55,9 +55,8 @@ crash/data loss/dupe/access bypass or broken ordinary advertised path. Require
 final integrated `correctness`, scoped real-client proof, independent
 [breaker acceptance](QA_AGENT_PROTOCOL.md), **two release reviewers**, and
 honest documented limits under the existing
-[release procedure](development/release-and-tags.md). These reviews run within
-the existing fleet limits. Reuse evidence only for the same candidate, inputs,
-environment and scope.
+[release procedure](development/release-and-tags.md). Reuse evidence only for
+the same candidate, inputs, environment and scope.
 
 Then set `release-ready`, stop/park automated development and send **one owner
 decision packet** for tag/announcement. Do not reopen broad audits, refactors,
@@ -164,6 +163,13 @@ Owner D60, 2026-11-19 (`receipts/Stage3/OWNER-DECISIONS-20261117-1000.md`):
   a real run).
 
 ## Stabilization criteria
+
+Landing under the [owner's publication rules](RULES.md#commits-reviews-and-publication)
+is not acceptance. A bug stays open until its original registered refs, its
+original or stricter real-client scenario where required, required independent
+review and breaker evidence, and a fix-only red control with a green restore
+are recorded by [ledger promotion](bugs/README.md). A staffing or resource wait
+does not waive any of that evidence.
 
 A stabilization milestone, and any `release-ready` claim, is done only when:
 

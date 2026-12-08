@@ -1,7 +1,7 @@
 # Running agents
 
-The [owner rules](../RULES.md#work) set queue order and the limit on unfinished
-product chains. This page describes how to assign, integrate and measure them.
+The [owner rules](../RULES.md#work) set queue order and when temporary
+concurrency limits apply. This page describes assignment, integration and timing.
 
 ## Size and roles
 ### Bug queue and progress reports
@@ -77,6 +77,22 @@ as-is: this spending brake is not a restart or a claimed dollar-budget cap.
   fails ordinary correct changes is fixed or deleted, never routinely raised
   or skipped, because a check everyone learns to override defends nothing.
 
+### D83 operating structure (2026-12-08)
+
+The owner authorized eight implementers: six in Core gameplay (including the
+already-running settlement streets lane) and two in Native client and harness
+proof. Two Sol 6.2 area leads assemble and check isolated candidates, one per
+area. This is the staffing for this work, not a standing cap. Do not assign
+Anthropic or Mistral to this wave; the standing independent reviewer and auditor
+remain separate from implementation.
+
+Implementers coordinate shared paths, exact proof inputs and blockers directly
+with the affected owner and their lead. Leads coordinate cross-area dependencies
+with each other and send Main one immutable integration package or the concrete
+blocker. This adds no approval step: Main maintains the one order, runs the
+combined L2 and is the only writer of shared `main` and public refs
+([publication rules](../RULES.md#commits-reviews-and-publication)).
+
 ### Generalist roster
 
 One executor owns each chain, including its repro, fix, regression and scoped
@@ -95,18 +111,10 @@ results or asking for status.
   the minecraft.wiki page and the feature's interface, never the implementation.
   It writes the acceptance test and the live-run scenario and never edits the
   implementation ([feature acceptance](../DEFINITION_OF_DONE.md#feature-acceptance)).
-- **Model by task and budget (owner D46 and D47, 2026-11-19).** Main chooses
-  each lane's model and records the choice and reason in
-  `receipts/Stage3/PLAN.md`. Implementation defaults to DeepSeek (owner D47:
-  «дикпик чаще берём. опус реже», restoring the D13–D15 default); Sol takes
-  hard long multi-step slices and Terra hard bounded ones. Opus only designs
-  persistence, protocol or item custody, or takes a task the OpenAI filter
-  refuses. Fable runs only when the owner explicitly asks for an architecture
-  design. Reviews run on Opus or Sol from a vendor other than the author's
-  (D14). Muse or DeepSeek take mechanical bulk. Edit-heavy slices go to Terra,
-  Sol or Astra: about 10% of their edits failed against 24–27% for Sonnet and
-  Mistral (owner, 2026-11-17). Use the [current model roster](#current-model-roster)
-  instead of these historical assignments where they conflict.
+- **Model by task and budget.** Main assigns models using the
+  [current model roster](#current-model-roster) and any owner restrictions for
+  the active wave. The November choices and edit-failure measurements are
+  historical (`receipts/Stage3/PLAN.md`, owner D46 and D47), not routing rules.
 - On actual context loss, use the [existing handoff](#handoff-across-context-loss-or-to-another-person);
   a completed step needs neither a fresh context nor a handoff file.
 
@@ -120,13 +128,12 @@ Mistral until 1 December (no reset time specified). Decisions:
 This section records historical routing. See the [current model roster](#current-model-roster)
 for new assignments.
 
-- **Main** stays on Opus until the Claude limit, then falls back to Sol 6.2
-  (host `retry.fallbackChains`: `anthropic/claude-opus-5-5` →
-  `openai-codex/gpt-6.2-sol:xhigh`).
-- **Critical jobs**: executor Sol 6.2 (`worker-sol`); DeepSeek and Mistral
-  normally review each one. Owner D84 replaces the unavailable Mistral seat
-  with independent actual Sol 6.2 (`openai-codex/gpt-6.2-sol`) for subsequent
-  reviews. Keep two separately conducted independent verdicts where required;
+- **Main** was routed to Opus with Sol 6.2 as fallback
+  (`anthropic/claude-opus-5-5` → `openai-codex/gpt-6.2-sol:xhigh`).
+- **Critical jobs** went to Sol 6.2 (`worker-sol`) with independent reviews.
+  Owner D84 replaced the unavailable Mistral seat with actual Sol 6.2
+  (`openai-codex/gpt-6.2-sol`) for that period.
+  Keep two separately conducted independent verdicts where required;
   an author cannot review its own change. Sol 6.1 and Sol 6.2 can be distinct
   reviewers when independent of the author, but both are OpenAI, not
   vendor-diverse. If an independent second reviewer cannot be arranged for an
@@ -135,17 +142,10 @@ for new assignments.
   Critical means the classes D47 sent to Opus (persistence, protocol, item
   custody) plus release-tag reviews (laptop reading, open to the owner's
   correction). Original tests, negative controls, L2 and release gates remain.
-- **Main load** (about 95%): executor DeepSeek (`worker-deepseek`), reviewed by
-  an independent Sol.
-- **No new Anthropic agents** (Opus, Sonnet, Fable, including their
-  `committee-*`, `worker-*` and `researcher-*` definitions): at the limit they
-  fall back silently to Sol or Terra and break the reviewer-vendor rule. Work
-  queued for a parked Anthropic agent moves to the routed model with its
-  handoff.
-- Every review receipt records the reviewer's actual model as read from its
-  session, not the definition's.
-- Not decided: GLM 5.3 as a reviewer (owner idea only) and whether this routing
-  ends with the Monday reset (ask the owner then).
+- **Main-load routing** used DeepSeek (`worker-deepseek`) with independent Sol
+  review. Anthropic dispatch was suspended: fallback to Sol or Terra could make
+  a nominal Anthropic review fail the vendor-diversity requirement. GLM 5.3
+  review was discussed but not authorized by that decision.
 
 ### Current model roster
 
@@ -160,9 +160,9 @@ models.
   `worker-kimi` and `worker-kimi2` seats use plain `kimi-code/k3.1-pro:high`,
   not the double-quota highspeed variant. Kimi Code uses a separate device login
   per host; never copy its OAuth refresh family between machines.
-- **Mistral** can execute and review. Required reviews remain read-only and
-  independent, with a different vendor than the implementer. Verify the actual
-  serving model from the session transcript, not the seat name.
+- **Mistral** can execute and review where the owner has not excluded it for
+  the active work. Required reviews remain read-only, independent and from a
+  different vendor than the implementer.
 - **DeepSeek** can execute where `opencode-go/deepseek-v4.1-flash` is available.
   Generalist executor seats also include `worker-sol62` (Sol 6.2),
   `worker-sol` (Sol 6.1) and `worker-terra` (Terra 6.1).
@@ -170,6 +170,9 @@ models.
 - Selectors are read from `omp models` on the host. Roles are written by the
   `/model` picker or `config.yml`; `omp config set modelRoles.*` fails with
   unknown setting.
+- For a handoff or review receipt, record the serving `message.provider` and
+  `message.model` from the session transcript. A seat name or configured
+  selector is not evidence; report any fallback under its actual identity.
 
 ### Fleet speed rules
 
@@ -309,9 +312,10 @@ and an overrun is visible without reading transcripts (owner, 2026-11-11).
   renewal, release and takeover).
 - **`tools/dev/fleet-status`** prints one screen: unreleased claims with
   agent, start, timebox left or `OVERRUN`, and lease end (`EXPIRED ..., can be
-  taken over`); build tokens in use with the holder's command and tree, and
-  the commands waiting for one; scene slots the same way; host load, memory
-  and running runner commands. Main and the owner read it instead of
+  taken over`), scene-slot holders and waiters, and host load, memory and running
+  runner commands. Its legacy `BUILD TOKENS` section does not report current
+  heavy-slot admission; use the [runner's wait and scope lines](heavy-commands-and-memory.md#how-toolsdevmem-runsh-works-current-since-2026-10-28)
+  for that. Main and the owner read it instead of
   reconstructing state from transcripts. Tests:
   `python3 tools/dev/test_task_claim.py`.
 
@@ -339,12 +343,12 @@ gap, not a reason to cancel a running job. No free text, credentials,
 commands or transcript content belong in these IDs or the timing log.
 
 Keep the phase `active` when doing work while a background build runs.
-`build-wait` means the task is actually blocked on **observed build-token
-admission**; elapsed time from submission to scope start is not necessarily
-token wait. `build-run` is waiting on admitted build/test work to finish,
+`build-wait` means the task is actually blocked on **observed runner
+admission**; elapsed time from submission to scope start alone does not prove
+admission wait. `build-run` is waiting on admitted build/test work to finish,
 not CPU utilization. If the distinction was not observed, use `unknown`;
-do not reconstruct a past boundary from a PID or lease. Use runner evidence
-(token wait and scope admission) and the harness terminal `result.json`
+do not reconstruct a past boundary from a PID or lease. Use the runner's wait
+and scope-admission lines and the harness terminal `result.json`
 (and its separately captured `[harness] stage=… exit=… in …s` output) for
 job timing. `fleet-status --task <task-id> --harness-receipt <result.json>`
 shows only receipt status and duration fields separately; it does not

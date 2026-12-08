@@ -477,10 +477,12 @@ limits are totals, not per process:
 | MemoryMax | 12G for `test`/`correctness` and `MEMORY_HEAVY_PROFILES` (`java-battle-functional`, `java`, `loader-live`, `scene-shot`, `battle-crash-recovery`; server+Java+Xvfb exceeded 4G); 4G otherwise; a named scenario inherits its profile | `KRASNOKAMEN_HARNESS_MEMORY_MAX` |
 | MemorySwapMax | 1G | `KRASNOKAMEN_HARNESS_MEMORY_SWAP_MAX` |
 
-Admission refuses when MemAvailable is below MemoryMax + 1 GiB; a refusal is not
-acceptance. On the owner host, Main's
-[`mem-run.sh`](development/heavy-commands-and-memory.md) wraps the run and sets
-`KRASNOKAMEN_HARNESS_CPU_SCOPE=1` so no second scope escapes it.
+When the harness creates its own scope, it requires MemAvailable of at least
+MemoryMax plus 1 GiB. A refusal is not acceptance. On the owner host,
+Main's [`mem-run.sh`](development/heavy-commands-and-memory.md#how-toolsdevmem-runsh-works-current-since-2026-10-28)
+owns heavy-command admission and sets `KRASNOKAMEN_HARNESS_CPU_SCOPE=1` so no
+second scope escapes it. Graphical runs take a scene slot before heavy
+admission. These are execution bounds, not agent or product-chain limits.
 
 ## Receipts and failure diagnosis
 
