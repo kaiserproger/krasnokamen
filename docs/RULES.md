@@ -23,10 +23,10 @@ Design choices are in [DECISIONS.md](../DECISIONS.md), mistakes already made in
 - An autonomous goal is the whole objective and queue: a finished or expired subtask does not end it. Take the next authorized item, or name the blocker and what will unblock it; stop only on an owner stop or the goal's own stop condition. (contract, D105)
 - Keep the complete ordered queue across compaction and handoff, blocked items included. Only the owner or a recorded dependency reorders it; side requests append. (contract, D106, D118)
 - Queue hygiene: the ledger is the only queue — `docs/bugs/rows/*.toml`, counted with `python3 -m tools.harness ledger list`. Count it at the start of a turn and before a final answer; while open > 0, name the next rows with their owners before the turn ends. A stale cursor or queue document is deleted, not appended. (owner D147 item 2; D148 withdrew the causal explanation of the 2026-11-28 idle gap, not this rule)
-- Ready fixes go to integration, review and proof before new inventories, reruns of unchanged green checks, reports or extra workers. (D118)
-- "Won't make it" does not exist: when behind, add agents, moderately, instead of cutting scope. (D20, D28)
+- Work from that queue on at most three unfinished active product chains, counting landed fixes in active acceptance. If more are active, finish them without interrupting live proof; start nothing new until fewer than three remain. (2026-12-08)
+- A chain takes no slot only while its sole next step depends entirely on the owner or an external resource. Keep the row open at the same priority with its owner, original refs and proof requirements intact; an internal handoff or a running gate does not free a slot. (2026-12-08)
 - Open bugs stay visible: reconcile the ledger at goal start and before status or release decisions, and report material open bugs while doing features. (D81)
-- Fix bugs in batches of related rows per agent, never one row per agent; one integrated L2 per compatible batch, while each row keeps its own control, client proof and reviews. (D80, D85, D117)
+- Assign one executor the original symptom, related rows, fix and scoped proof through acceptance, not a task per step. Main gets one integration package or a concrete exception; independent acceptance authors, reviewers and breakers keep their roles. (D60, D80, D85, D117; 2026-12-08)
 - Workers run only tests for changed modules and direct consumers. For an extraction, compare sorted `--list` outputs before and after to check registration parity; Main alone runs the full integrated L2 before push. (D152, D162)
 - At most three substantive updates per checkpoint (outcome, blocker, closeout); no per-command narration. (contract)
 - Conserve paid model quota: no needless calls, full rereads, status chatter or repeated checks. (D101, D120)
@@ -58,7 +58,7 @@ Design choices are in [DECISIONS.md](../DECISIONS.md), mistakes already made in
 
 ## Commits, reviews and publication
 
-- Main commits small Conventional Commits often and pushes core and sibling `main` after merged slices; a not-yet-green commit may land, a broken push gets a follow-up fix. (2026-11-07, 2026-11-15)
+- Main lands ready fixes in small Conventional Commits after required precommit checks and reviews, with one integrated L2 per compatible batch. Land and push `main` under the existing owner contract without waiting for the full graphical matrix, breaker or promotion controls. Landing does not close the row or authorize deployment. (2026-11-07, 2026-11-15; 2026-12-08)
 - After each push to `main` and its landing receipt, Main runs `tmux wait-for -S solaris-main-landed` on the host: that signal, not a poll, is how the owner's laptop hears about a landing, and it also marks the next batch ready. (2026-11-28, D140, D141)
 - Workers commit only on their own worktree branch and never push. Never change Git configuration, never reset, clean or stage unrelated dirty files, and keep hooks and signing.
 - Tags, releases and publication need the owner's explicit authorization and two read-only release reviewers; the advisor issues no `[approved]`. (2026-11-07)
@@ -75,7 +75,7 @@ Design choices are in [DECISIONS.md](../DECISIONS.md), mistakes already made in
 - Briefs and results follow the [templates](development/agent-fleet.md#briefs): implementers return `status: done|partial|blocked`, reviewers and breakers `verdict: pass|changes|blocked`; at most three messages to Main per task, only blockers or decisions; `partial` and gaps name only blockers outside the agent's reach. (2026-11-07)
 - Reviewers and breakers are read-only and neither edit nor delegate; workers spawn subagents only when the brief allows; exploit, fuzz, dupe or attack work goes to a worker role without a provider filter.
 - Main is Sol 6.2 with a Terra 6.1 advisor; route new work by the [current model roster](development/agent-fleet.md#current-model-roster) without reassigning active agents. Verify the model a session actually ran, never its alias. (2026-12-04)
-- No fixed fleet cap for now; size the fleet so agents work rather than wait on the machine, and keep Main under 32 GiB. (D24, D26, D130)
+- At most three concurrent builders. Otherwise size the fleet so agents work rather than wait on the machine, and keep Main under 32 GiB. (D24, D26, D130; 2026-12-08)
 - No build tokens and no per-agent heavy-command cap; mem-run memory scopes, the OOM watchdog and scene-slot isolation stay, and a heavy run refuses only below 20 GiB free. (D127)
 - Keep at least 280 GiB free on the games disk by cleaning, not by blocking runs. Delete only with per-item proof: no unique Git work, cited nowhere (all of `receipts/`, tracked files, ledger), not a failed run or control. (D127)
 - On the owner's laptop, runs are allowed but never take the screen, mouse, keyboard or audio without telling the owner first. (D56, D71)

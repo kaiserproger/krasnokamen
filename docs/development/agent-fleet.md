@@ -1,15 +1,13 @@
 # Running agents
 
-[AGENTS.md](../../AGENTS.md) "Execution and subagents" says when delegation is
-allowed and what a result looks like; the
-[Agent Constitution](../AGENT_CONSTITUTION.md) binds every agent. This page
-records how fleets were run on the owner's machine and what went wrong.
+The [owner rules](../RULES.md#work) set queue order and the limit on unfinished
+product chains. This page describes how to assign, integrate and measure them.
 
 ## Size and roles
 ### Bug queue and progress reports
 
 At goal start and before an owner progress report or release decision, Main
-reconciles open `docs/bugs/rows` with the single ordered work queue. Name
+reads the ordered bug queue in `docs/bugs/rows`; do not copy it into a lane plan. Name
 material open bugs, release blockers and, for the next eligible repair or
 proof, its owner and concrete result or blocker. If no repair is active and an
 unblocked priority row exists, schedule it within the owner's current limits,
@@ -18,56 +16,24 @@ constraint that prevents it. Feature work must not silently suppress eligible
 repairs. This is not a full ledger audit on every turn, nor does every open bug
 automatically block release.
 
-Bind each period's progress to its start and end timestamps and trees. Report
-the actual fixed, reopened and new IDs separately, not just a net count;
-distinguish older fix code from new proof and private, local Main and published
-states. Keep the evidence and original acceptance gates: neither a private
-promotion nor a passing unit test replaces a required real-client proof.
+For the existing progress report, give the interval and trees, IDs closed by
+canonical promotion, new IDs and reopened IDs separately. From existing
+receipts and session timing, give Main's response count and model seconds,
+handoffs per completed chain, and elapsed time from assignment to integration
+and from integration to acceptance. A landed fix is not a closure; an
+unfinished interval is not zero. Compare like intervals: 108 minutes and 45
+responses are diagnostic reference points, not a deadline, quota or gate.
 
 
 ### Announcement stabilization mode
 
-Owner-directed cutover, 2026-11-15, for the finite 21 November announcement;
-cap replaced by the owner on 2026-11-18 (D25/D26, ~00:10 host): **at most six
-live executors on this host, at most three holding build tokens and at most
-three editing or reading**, announcement rows and the off-screen settlement
-simulation goal together (fixers, implementers, readers, gate and heavy-run
-owners). Every other piece of work is a queued TODO item, not a live agent:
-Main starts the next item when a slot frees (pull, not push), pre-freeze items
-first. More throughput comes from the second server, not from agents waiting
-for this host's tokens. Backlog streams (the `Tail*` items) wait for the second
-server. One standing review committee serves every slice in batches by area;
-no per-task reviewer spawns. While owner D69 applies,
-[its routing](#model-routing-while-claude-is-out-owner-d69) replaces the
-committee's former Opus and Sol composition. Persistence and D7 changes still
-need two independent reviewer verdicts; other slices may take one.
-An agent that needs a build token runs one blocking command that waits for the
-token and then runs (the `mem-run` runner already does); never `timeout N true`,
-sleep or status-polling loops. Executors run only L0/L1 for their own crates
-(filtered tests, `fmt`, `code-health`); no `correctness`, full L2 or
-workspace-wide Clippy in a worktree. Main runs L2 once per merge wave on `main`
-(owner, 2026-11-18). Main's hourly report gives live executors, token
-holders, token waiters and their waiting time, CPU use and Main's RSS; the cap
-moves only on that data. The builder-token, disk-floor and `mem-run` limits are
-unchanged. This mode overrides the general fleet defaults/history below, until
-the [finite acceptance and stop condition](../DEFINITION_OF_DONE.md#finite-announcement-acceptance)
-is reached or the owner changes it.
-
-Main uses the single ranked critical path in `receipts/Stage3/PLAN.md`.
-Announcement release blockers follow the DoD admission rule; other open bugs
-remain in the same visible queue and are handled under the
-[bug queue and progress rule](#bug-queue-and-progress-reports), subject to
-the owner's priorities and current limits.
-
-Checkpoint and park excess owners at safe immutable commit/patch boundaries;
-preserve ownership and partial/negative proof, and never kill an in-flight
-proof merely to reduce the counter. A sealed review input is immutable: corrections
-go in a separate addendum with old and new identities, never by rewriting its
-manifest or referenced evidence. If bytes were lost, retain that gap; a hash
-alone cannot restore them. Waiting background commands consume no
-LLM turns, but cannot hide concurrently writing owners. Already allocated
-laptop W2 is a separate measurement job, not another host implementation
-slot. Existing build, memory and measurement safeguards remain.
+The November announcement's [acceptance criteria](../DEFINITION_OF_DONE.md#finite-announcement-acceptance)
+apply to that announcement. Its former staffing and build-token limits are not
+current fleet policy: use the [owner-host limits](../RULES.md#agents-and-the-owner-host).
+Keep the standing committee and required independent verdicts, including two
+for persistence and D7 changes. A sealed review input is immutable: correct it
+in an addendum naming both identities; never rewrite its evidence or treat a
+hash as recovery of missing bytes.
 
 The laptop is the owner's working machine (owner D56, 2026-11-19: «а с чего
 ради вы решили сегодня вечером записывать без предварительного уведомления
@@ -78,36 +44,14 @@ Taking over its screens, mouse or keyboard is not: no game windows, virtual
 monitors, window moves, screen recording or input on the owner's desktop
 without his explicit permission for that run.
 
-Workers return bounded immutable changes with affected L0/L1; Main batches
-integration and owns final integrated L2. Reuse the same clean pin for the
-same tree/inputs; do not repeat unchanged greens or sibling full suites.
-Checkpoints and completions are event-driven, without polling, empty wait
-loops, acknowledgement chains or repeated large transcript reads. Report
-newly integrated/accepted outcomes, remaining blocking rows and impediments,
-not agent count as progress.
-
 No new paid top-ups, saved resets, accounts or provider/credential changes
 without explicit owner authorization. Main's process/session/model stay
 as-is: this spending brake is not a restart or a claimed dollar-budget cap.
 
-- **Keep the fleet small.** On 2026-10-24 about 26 parallel agents burned 30%
-  of the owner's weekly usage on two accounts in one hour, and the owner
-  collapsed the fleet. General limits since 2026-11-14 (owner), **outside the
-  current announcement mode**, are at most 15 active agents plus 2 reviewers
-  (agents only waiting for builds/tests do not count), and 3 concurrent
-  builders enforced by the runner's
-  [build tokens](heavy-commands-and-memory.md#how-toolsdevmem-runsh-works-current-since-2026-10-28);
-  no child agent for a part under 30 minutes; reserve the
-  review and breaker budget before spawning builders. Long sessions re-read
-  their own growing context every turn (owner, 2026-11-15: BvItemCache ran
-  16.9 h and 1080 turns), so a generalist hands its lane over when its context
-  is nearly exhausted rather than running on. Larger
-  fleets (the 22-slice QA hunt of 2026-10-29) run only on explicit owner request.
-- **Batch related bugs.** Give one fixer a batch of related bugs (same module,
-  feature or repro), reuse compatible builds and keep each row's required proof;
-  route to the existing owner instead of spawning an agent per bug. Close agents
-  whose area is empty. Before assigning rows, reuse existing evidence and run
-  `ledger probe` where useful; a green check alone does not close an open row.
+- **Assign by symptom.** Check ownership and existing proof before dispatch;
+  `ledger probe` is useful when evidence is missing. Give related rows to the
+  executor already working on that product path. Reserve the required review
+  and breaker capacity; do not start another investigation of the same failure.
 - **Nested delegation.** A worker definition names the worker types it may
   spawn (`spawns:`), but a worker spawns only when its brief allows it. The
   spawner gives disjoint write sets and reviews every returned diff itself (see
@@ -129,20 +73,15 @@ as-is: this spending brake is not a restart or a claimed dollar-budget cap.
 
 ### Generalist roster
 
-Owner rule, 2026-11-16 (`receipts/Stage3/OWNER-RULE-GENERALISTS-20261116.md`):
-no agent per task. Main runs a few long-lived generalists, one per lane, each
-with a queue of tasks and a write set disjoint from the other lanes. New work
-joins the matching lane's queue. A new agent starts only for a new lane or when
-a generalist's context runs out; the new one takes over that lane's queue and
-the previous one's handoff.
+One executor owns each chain, including its repro, fix, regression and scoped
+checks. While a check runs, do other work on that chain; consume its completion
+once. A build wait is not a reason to take another row or hand the job to Main.
+Send one package when Main can land the fix: row and original repro refs,
+commit or patch, scoped receipts and the exact outstanding acceptance run and
+its owner, if any. Keep responsibility for that run after landing. Main
+integrates or resolves a named dependency rather than routing intermediate
+results or asking for status.
 
-- **Never idle on a wait.** A generalist starts its build, test, gate or trial
-  in the background, works on the next queued task, and handles the completion
-  when it arrives. With nothing else queued it tells Main it has free capacity
-  instead of waiting.
-- **One result per task.** Each finished task gets its YAML result (template
-  below) as a message to Main; the agent keeps going. Its last message hands
-  over whatever is left in its queue. Claims are per task, as below.
 - **Reviewers and breakers are not generalists.** They are separate, read-only,
   and from a different vendor than the author where possible.
 - **Acceptance-test authors are not implementers (owner D60, 2026-11-19).**
@@ -162,10 +101,8 @@ the previous one's handoff.
   Sol or Astra: about 10% of their edits failed against 24–27% for Sonnet and
   Mistral (owner, 2026-11-17). Use the [current model roster](#current-model-roster)
   instead of these historical assignments where they conflict.
-- **New context after each finished task.** After sending a task's result, a
-  generalist writes its remaining queue and state to its lane's handoff file
-  (`receipts/<lane>/HANDOFF.md`) and starts a new context before the next
-  task; it does not carry 150–260k tokens of a finished task into every turn.
+- On actual context loss, use the [existing handoff](#handoff-across-context-loss-or-to-another-person);
+  a completed step needs neither a fresh context nor a handoff file.
 
 ### Model routing while Claude is out (owner D69)
 
@@ -238,18 +175,20 @@ tests and builds; 55 h on Main, IRC or peers; 14% of edits failed).
   commands may use it (`/var/tmp/w/solaris/tools/dev/mem-run.sh` is Main's
   runner). If it is missing, recreate it with
   `ln -sfn /run/media/kaiserroman/games/solaris-work /var/tmp/w`.
-- **Gates.** Main builds one pin per merged `main` commit and every gate binds
-  to it. One gate lane runs the real-client gates and their repeats; a builder
-  runs its own change's red/green proof once and hands the exact repeat
-  command to Main instead of rerunning unchanged gates.
+- **Gates.** Freeze one integrated candidate for compatible checks. Share its
+  pin and receipts only for the exact identity (tree, binary and inputs),
+  environment and scope. Required repeats, independent checks and each row's
+  fix-reverted negative control are distinct evidence. A client row stays open
+  until its original refs and original or stricter real-client scenario pass,
+  the required controls and breaker pass, and `ledger promote` records it.
 - **Hand-in.** A finished branch merges cleanly into current `main`: merge
   `main` into it in the worktree, resolve conflicts there and rerun the
   affected L0 before sending the result. Independent parallel branches cannot
   both fast-forward `main` after the first lands, so Main applies a batch in order on a
   separate integration branch, rechecking each before applying it, runs the
   merged-tree checks there and then moves `main` with one `--ff-only`.
-- **Do not block on Main.** After sending a question, continue the queue's
-  other work; the answer arrives as a message.
+- **Do not block on Main.** Escalate only the decision or prerequisite the
+  executor cannot resolve. Continue any unaffected work on the chain.
 - **Ledger reads.** One row is one file: read
   `docs/bugs/rows/<ROW>.toml` (or `python3 -m tools.harness ledger show <ROW>`);
   `ledger list --status open` names rows without opening them. Never assemble
@@ -279,13 +218,8 @@ memory slots and a GO after the runner dropped both; deleted 2026-11-07).
 # Evidence   per row: cargo:<crate>:<test> | harness:<profile> (real client) |
 #            review-only
 # Commits    none (leave the diff and its SHA-256) | local commits on the branch
-# Limits     only what differs from the standing rules: wall budget, whether
-#            subagents are allowed. One build token per agent at a time (the
-#            next compile starts after the previous one finished);
-#            `env KRASNOKAMEN_BUILD_LANE=background` unless Main names this slice
-#            the priority or it is battle-video work. The one-token rule and
-#            priority gate are laptop proposals of 2026-11-18, pending owner
-#            confirmation; battle-video work gets resources first (owner, 2026-11-12).
+# Limits     only constraints specific to this chain (e.g. authorized
+#            subagents); shared resource limits come from the owner rules
 # Waiting    never end your turn while a background job you started is still
 #            running: a subagent that ends its turn is disposed and the job dies
 #            with it (owner, 2026-11-18: Perf1M's pin build, CutTick's L0 and
@@ -300,8 +234,8 @@ memory slots and a GO after the runner dropped both; deleted 2026-11-07).
 
 Standing rules a brief links and never repeats:
 
-- Precedence and conduct: [AGENTS.md](../../AGENTS.md) "Which rule wins", the
-  [Agent Constitution](../AGENT_CONSTITUTION.md).
+- Precedence and conduct: the [Agent Constitution](../AGENT_CONSTITUTION.md)
+  now points to the [owner rules](../RULES.md#which-rule-wins) and pitfalls.
 - Heavy commands, runner caps, the `-p`/`-x` lanes (no GO), disk floor:
   AGENTS.md "Build and validation",
   [heavy commands](heavy-commands-and-memory.md#disk).
@@ -313,9 +247,8 @@ Standing rules a brief links and never repeats:
   "Build and validation", [real-client gates](real-client-gates.md),
   [definition of done](../DEFINITION_OF_DONE.md); breakers also the
   [QA protocol](../QA_AGENT_PROTOCOL.md).
-- Gaps are work (partial only for a blocker outside the agent's reach), the
-  three-message limit, subagent limits, exploit/fuzz/dupe/attack routing, the
-  result: AGENTS.md "Execution and subagents" and the template below.
+- Blockers, messages and delegation: [agent rules](../RULES.md#agents-and-the-owner-host)
+  and the result template below.
 - Hygiene (owned here): no `git checkout/restore/stash/reset` or whole-file
   copies over shared sources; delete only your own artifacts by exact path;
   kill only your own PIDs; keep your files compiling.
@@ -430,16 +363,11 @@ Use the new lease identity after takeover or after renewing an expired lease.
 
 ### Handoff at timebox
 
-- **Slices close in hours; nothing claimed waits a day.** Main selects owners
-  from the current ranked critical path under the operating mode above, not
-  a historical “fill ten agents / battle first” schedule. A brief names its
-  bounded result and timebox; at expiry the owner returns immutable work and
-  evidence, or `partial` with the exact outside prerequisite. Main handles
-  that completion/overrun event by integrating, parking or reassigning; it
-  never polls fleet status on a schedule. Reassignment follows the previous
-  owner's checkpoint/release, so two owners never write the same task.
-  Release the claim when the result arrives. Deferred work stays visible in
-  the single queue, not automatically active for this announcement.
+A timebox expiry is not a deliverable. Keep the same owner while the chain
+can advance; renew the claim if needed. On loss of the executor, transfer the
+original refs, immutable work, live proof and next action. Do not duplicate
+its jobs or writers. Release the claim at completion or explicit transfer,
+not at each phase.
 
 ## Messaging
 
@@ -498,17 +426,9 @@ Before accepting a returned slice (procedure:
 
 ## Doc coherence check
 
-Run it after any change to AGENTS.md, the Constitution, AGENT_TOOLING,
-DEFINITION_OF_DONE, the QA protocol, the bug ledger README, the owner
-contract, this page or the heavy-commands page. During the owner-directed
-announcement cutover, Main performs this check **inline**, without a new
-docs reviewer/helper: read AGENTS and the touched owning pages as a new
-worker would; record concrete conflicting statements and their disposition.
-Outside this mode, a fresh read-only agent may perform that check.
-Fix contradictions in their owning page, not by copying policy elsewhere,
-then run `python3 tools/doclinks.py`. Code/persistence/release independence
-requirements remain unchanged and their reviewers use the same two slots.
-Record each concrete finding and its before/after disposition in the result.
+For a change to agent or acceptance rules, read the touched owning pages as
+a new worker would. Replace conflicting instructions at their source, then
+run `python3 tools/doclinks.py`; docs alone do not require a reviewer.
 
 ## Liveness and recovery
 
@@ -542,16 +462,12 @@ Record each concrete finding and its before/after disposition in the result.
 
 ## Handoff across context loss or to another person
 
-Tracked docs supply constraints, not a substitute for Main's complete ordered
-work queue. On the owner host load the complete current AND deferred ordered
-sections of `receipts/Stage3/PLAN.md`, including blocked rows, and the current
-`.analysis/MEMORY.md` index; read historical event logs only when needed.
-After every compaction/resume, read the actual tool TODO view and reconcile stable IDs,
-order, statuses, blockers and receipt links **before new dispatch**. Restore
-missing rows from the canonical plan/history without inventing completion;
-an active-pane summary alone is not proof that other rows were lost.
+After a real handoff or context loss, resume from the existing queue and the
+receipts for its active rows. A cursor may point to the running job, patch or
+next action; it does not set priorities or replace the ledger. Check existing
+ownership and in-flight proof before dispatching anything.
 
-A handoff, written at phase close or before a reboot (not per call), goes into
+A handoff before context loss, transfer or reboot (not at each phase) goes into
 `.analysis/MEMORY.md` on the owner host and into the result to the owner
 elsewhere. It lists for each slice in flight: worktree path, base commit and
 branch tip, state (committed, complete but unverified, or partial), receipt
@@ -572,12 +488,9 @@ with its rank, partial proof and receipts intact; it does not silently delete
 or demote it. Executing an eligible item while another is blocked does not
 rewrite their ranks.
 
-Side requests append to the existing queue, never `init`/replace it with only
-the new subtask. Keep current and future stable IDs in the plan, Main cursor
-and tool TODO. Cross-reference overlap rather than dropping either promise.
-Deferred phases remain **blocked**, with no automatic research/benchmark/
-implementation dispatch until announcement closure or explicit owner
-activation; the finite announcement's stop/owner-decision rule still applies.
+Side requests append to the existing queue. Cross-reference overlap rather
+than dropping either promise. Deferred work retains its owner-set order and
+activation conditions.
 
 
 ## Moving repositories while agents run
