@@ -161,6 +161,67 @@ class NativeLaunchEnvironmentTests(unittest.TestCase):
             launch_environment({}, windowed=True, display=None, run_dir=Path("/run"))
 
 
+class NativeStartupDiagnosticTests(unittest.TestCase):
+    def test_renderer_exit_exposes_only_allowlisted_facts(self) -> None:
+        from .backends import native_client
+
+        # Recorded private Xvfb stderr plus a value that must not be replayed.
+        dri3_line = "MESA: info: vulkan: No DRI3 support detected - required for presentation\n"
+        surface = (
+            "WARNING: radv is not a conformant Vulkan implementation, testing use only.\n"
+            f"{dri3_line}"
+            "Note: you can probably enable DRI3 in your Xorg config\n"
+            "client failed: renderer_initialization_failed: gpu_validation_failure: Validation Error\n"
+            "\nCaused by:\n  In Surface::configure\n    Invalid surface\n"
+            "private-credential-should-not-appear\n"
+        )
+        cases = ((surface, True, True),
+                 (surface.replace(dri3_line, ""), True, False),
+                 ("unrelated startup error private-credential-should-not-appear\n", False, False))
+        for output, expected, dri3 in cases:
+            with self.subTest(renderer=expected, dri3=dri3), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                template = root / "template"
+                data = template / "data" / "vanilla"
+                resources = template / "resources" / "assets"
+                assets = template / "assets"
+                for path in (data, resources, assets, template / "facts"):
+                    path.mkdir(parents=True)
+                index = assets / "asset-index.json"
+                index.write_text("{}")
+                binary = root / "client"
+                binary.write_text(f"#!{sys.executable}\nimport sys\nsys.stderr.write({output!r})\nsys.exit(7)\n")
+                binary.chmod(0o755)
+                ctx = profiles.ProfileContext(root / "result", client="native", windowed=True)
+                env = {"KRASNOKAMEN_CLIENT_DATA_DIR": str(data),
+                       "KRASNOKAMEN_CLIENT_RESOURCE_ROOT": str(resources.parent),
+                       "KRASNOKAMEN_CLIENT_ASSET_ROOT": str(assets),
+                       "KRASNOKAMEN_CLIENT_ASSET_INDEX": str(index)}
+                with mock.patch.object(runtime, "sibling_root", return_value=root), \
+                        mock.patch.dict(os.environ, env, clear=True), \
+                        self.assertRaises(runtime.ChildExited) as caught:
+                    native_client.start(ctx, binary, None, None, 10, display=":99")
+                message = str(caught.exception)
+                self.assertEqual(caught.exception.returncode, 7)
+                self.assertIn("startup failed during descriptor", message)
+                self.assertNotIn("private-credential-should-not-appear", message)
+                self.assertEqual(ctx.client_evidence["failure_stage"], "descriptor")
+                self.assertEqual(ctx.client_evidence["exit_code"], 7)
+                if expected:
+                    self.assertIn("Surface::configure: Invalid surface", message)
+                    self.assertEqual("No DRI3 support detected" in message, dri3)
+                    self.assertIn("log: native-client.log", message)
+                    facts = ["Surface::configure: Invalid surface"]
+                    if dri3:
+                        facts.append("No DRI3 support detected")
+                    self.assertEqual(ctx.client_evidence["renderer_initialization"],
+                                     {"facts": facts, "log": "native-client.log"})
+                else:
+                    self.assertNotIn("renderer_initialization", ctx.client_evidence)
+                    self.assertNotIn("Surface::configure", message)
+                    self.assertNotIn("DRI3", message)
+
+
 class McpLeaseRetryTests(unittest.TestCase):
     REVOKED = {"isError": True, "structuredContent": {
         "code": "controller_lease_revoked", "retryable": False, "stage": "automation"}}

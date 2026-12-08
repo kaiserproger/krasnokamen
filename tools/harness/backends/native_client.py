@@ -451,6 +451,19 @@ def start(
                 if isinstance(secret, str) and secret:
                     message = message.replace(secret, "[REDACTED]")
             wrapped = f"native client startup failed during {stage}: {message}"
+            if stage == "descriptor" and isinstance(exc, runtime.ChildExited):
+                with log_path.open("rb") as log:
+                    limit = 64 * 1024
+                    log.seek(0, os.SEEK_END)
+                    log.seek(max(0, log.tell() - limit))
+                    tail = log.read(limit)
+                if (b"renderer_initialization_failed: gpu_validation_failure" in tail
+                        and b"In Surface::configure" in tail and b"Invalid surface" in tail):
+                    facts = ["Surface::configure: Invalid surface"]
+                    if b"No DRI3 support detected - required for presentation" in tail:
+                        facts.append("No DRI3 support detected")
+                    evidence["renderer_initialization"] = {"facts": facts, "log": log_path.name}
+                    wrapped += f" ({'; '.join(facts)}; log: {log_path.name})"
             if isinstance(exc, runtime.ChildExited):
                 raise runtime.ChildExited(wrapped, exc.returncode, exc.log_path) from None
             raise RuntimeError(wrapped) from None
