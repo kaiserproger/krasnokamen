@@ -9,7 +9,8 @@ the client checkout and a client build, which L2 on the core tree does not do.
 
 A row that proves a gate fix reverses the client commit that made the gate pass in a disposable copy
 of the checkout (`fix_commit = "client-test:<sha>"`): the reversed tree has to make the gate exit
-non-zero with the compiler's own diagnostic, never a missing tool or a build error.
+non-zero with the compiler's own diagnostic or rustfmt's workspace diff, never a missing tool or a
+build error.
 """
 
 from __future__ import annotations
@@ -23,6 +24,10 @@ GATES: dict[str, tuple[str, list[str]]] = {
     'clippy-client-all-targets': (
         'cargo clippy -p krasnokamen-client --all-targets -- -D warnings',
         ['cargo', 'clippy', '-p', 'krasnokamen-client', '--all-targets', '--', '-D', 'warnings'],
+    ),
+    'fmt-workspace': (
+        'cargo fmt --all -- --check',
+        ['cargo', 'fmt', '--all', '--', '--check'],
     ),
 }
 

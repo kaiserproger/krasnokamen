@@ -441,7 +441,7 @@ class ClientTestPromotionTests(unittest.TestCase):
 
 
 class ClientGateTests(unittest.TestCase):
-    """`client-gate:<id>`: a registered client command whose red is its own compiler diagnostic."""
+    """`client-gate:<id>`: a registered client command whose red is its own workspace diagnostic."""
 
     GATE = 'clippy-workspace-all-targets'
     DIAGNOSTIC = ('    Checking krasnokamen-client v1.0.0-rc.5\n'
@@ -541,6 +541,55 @@ class ClientGateTests(unittest.TestCase):
         with patch.object(ledger, '_exec', return_value=(True, log)):
             results = ledger._run_client_gates(self.ctx(), {self.GATE}, self.root)
         self.assertEqual(results[self.GATE][0], ledger.GREEN)
+
+    def test_a_real_rustfmt_diff_reds_only_the_formatter_gate(self):
+        import subprocess
+
+        source = self.client / 'src/lib.rs'
+        source.write_text('pub fn answer()->u8{1}\n')
+        result = subprocess.run(['rustfmt', '--edition', '2024', '--check', str(source)],
+                                capture_output=True, text=True, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        with patch.object(ledger, '_exec', return_value=(False, result.stdout + result.stderr)):
+            states = ledger._run_client_gates(
+                self.ctx(), {self.GATE, 'fmt-workspace'}, self.root, pinned=False)
+        state, detail, assertion = states['fmt-workspace']
+        self.assertEqual(state, ledger.RED)
+        self.assertIn('formatting differs', detail)
+        self.assertEqual((assertion['file'], assertion['line']), ('src/lib.rs', 1))
+        self.assertTrue(detail.endswith('(src/lib.rs:1)'), detail)
+        self.assertEqual(states[self.GATE][0], ledger.UNRUNNABLE)
+
+    def test_formatting_evidence_excludes_parse_errors_and_non_workspace_diffs(self):
+        import subprocess
+
+        source = self.client / 'src/lib.rs'
+        source.write_text('pub fn (\n')
+        result = subprocess.run(['rustfmt', '--edition', '2024', '--check', str(source)],
+                                capture_output=True, text=True, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        parse_error = result.stdout + result.stderr
+        source.write_text('pub fn answer()->u8{1}\n')
+        diff = subprocess.run(['rustfmt', '--edition', '2024', '--check', str(source)],
+                              capture_output=True, text=True, check=False)
+        self.assertNotEqual(diff.returncode, 0)
+        diff_text = diff.stdout + diff.stderr
+        logs = [
+            parse_error,
+            diff_text + parse_error,
+            parse_error + diff_text,
+            "error: no such command: `fmt`\n",
+            f'Diff in {self.base / "foreign.rs"}:1:\n-fn a(){{}}\n+fn a() {{}}\n',
+            'Diff in vendor/winit/src/lib.rs:1:\n-fn a(){}\n+fn a() {}\n',
+            'Diff in src/lib.rs:1:\n fn a() {}\n',
+        ]
+        for log in logs:
+            with self.subTest(log=log), \
+                 patch.object(ledger, '_exec', return_value=(False, log)):
+                state, _, assertion = ledger._run_client_gates(
+                    self.ctx(), {'fmt-workspace'}, self.root, pinned=False)['fmt-workspace']
+                self.assertEqual(state, ledger.UNRUNNABLE)
+                self.assertIsNone(assertion)
 
     def test_a_dirty_client_checkout_is_refused(self):
         (self.client / 'src/lib.rs').write_text(CLIENT_LIB_FIXED + '\n// local edit\n')

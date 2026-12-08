@@ -622,18 +622,27 @@ def _run_client(ctx, tests, root, repo=None):
 _GATE_DIAGNOSTIC = re.compile(
     r'(?m)^(error(?:\[[A-Z]+\d+\])?|warning): (?P<message>[^\n]+)\n'
     r'\s*-->\s+(?P<file>[^\s:]+):(?P<line>\d+):(?P<column>\d+)')
+_FORMAT_DIAGNOSTIC = re.compile(
+    r'(?ms)^Diff in (?P<file>[^\n]+):(?P<line>[1-9]\d*):\r?\n'
+    r'(?P<diff>.*?)(?=^Diff in |\Z)')
 
 
-def _gate_diagnostic(text, repo, *, errors_only=False):
+def _gate_diagnostic(text, repo, *, errors_only=False, formatter=False):
     """The first workspace-source diagnostic (message and location) a gate log carries, else None.
 
     Only a lint in the checkout's own source counts: clippy/rustc print `error: <lint> ...` (or
     `error[E...]`) with a `--> path:line:column` location. A vendored dependency keeps its own lint
     settings and prints warnings even when the workspace denies them (`vendor/winit` under `--workspace`),
     and a cargo-level failure (`error: could not compile`, a download error) has no location block, so
-    neither is evidence about this row."""
-    for match in _GATE_DIAGNOSTIC.finditer(text):
+    neither is evidence about this row. A formatter gate instead requires rustfmt's located diff
+    with changed lines; syntax errors and a missing formatter are not formatting evidence."""
+    if formatter and re.search(r'(?m)^error(?:\[[A-Z]+\d+\])?:', text):
+        return None
+    pattern = _FORMAT_DIAGNOSTIC if formatter else _GATE_DIAGNOSTIC
+    for match in pattern.finditer(text):
         if errors_only and not match[1].startswith('error'):
+            continue
+        if formatter and not re.search(r'(?m)^[+-]', match.group('diff')):
             continue
         path = Path(match.group('file'))
         if not path.is_absolute():
@@ -644,18 +653,19 @@ def _gate_diagnostic(text, repo, *, errors_only=False):
             continue
         if relative.split('/', 1)[0] in ('vendor', 'target'):
             continue
-        return {'message': match.group('message').strip()[:200], 'file': relative,
-                'line': int(match.group('line')), 'column': int(match.group('column')),
-                'level': match.group(1).split('[', 1)[0]}
+        return {'message': 'formatting differs' if formatter else match.group('message').strip()[:200],
+                'file': relative, 'line': int(match.group('line')),
+                'column': None if formatter else int(match.group('column')),
+                'level': 'diff' if formatter else match.group(1).split('[', 1)[0]}
     return None
 
 
 def _run_client_gates(ctx, gates, root, repo=None, pinned=True):
     """Run `client-gate:<id>` refs {id} in the client checkout -> {id: (state, detail, assertion)}.
 
-    A gate is a registered whole-repository command (tools/harness/client_gates.py): green on exit 0
-    with no diagnostic, red when it exits non-zero over the compiler's own diagnostic, unrunnable for
-    an unregistered id, a missing or dirty checkout or a command that never reached the compiler.
+    A gate is a registered whole-repository command (tools/harness/client_gates.py): green on exit 0,
+    red when it exits non-zero over its own workspace diagnostic, unrunnable for an unregistered id,
+    a missing or dirty checkout, or a command that never reached its compiler or formatter.
     `pinned=False` is the reversal control copy: it carries the reversed hunks by construction and has
     no checkout revision of its own, so only the command decides there."""
     from . import client_gates
@@ -690,18 +700,20 @@ def _run_client_gates(ctx, gates, root, repo=None, pinned=True):
         if Path(repo).resolve() != client_repo(root).resolve():
             env = _client_control_env(env, root / '.analysis/client-sandbox' / time.strftime('%Y%m%dT%H%M%S'))
         ok, text = _exec(ctx, build_argv, f'gate-{gate[:24]}', repo, env)
-        diagnostic = _gate_diagnostic(text, repo)
+        diagnostic = None if ok else _gate_diagnostic(text, repo, formatter=argv[1] == 'fmt')
         if ok:
             results[gate] = (GREEN, '', None)
         elif diagnostic is not None:
-            results[gate] = (RED, f"{description}: {diagnostic['level']}: {diagnostic['message']} "
-                                  f"({diagnostic['file']}:{diagnostic['line']}:{diagnostic['column']})",
+            location = f"{diagnostic['file']}:{diagnostic['line']}"
+            if diagnostic['column'] is not None:
+                location += f":{diagnostic['column']}"
+            results[gate] = (RED, f"{description}: {diagnostic['level']}: {diagnostic['message']} ({location})",
                              {'error': 'gate-diagnostic', 'class': 'assertion',
                               'file': diagnostic['file'], 'line': diagnostic['line'],
                               'detail': diagnostic['message']})
         else:
-            results[gate] = (UNRUNNABLE, f'{description} did not reach the compiler with a diagnostic '
-                                         '(see log)', None)
+            results[gate] = (UNRUNNABLE, f'{description} did not reach the compiler or formatter with a '
+                                         'workspace diagnostic (see log)', None)
     return results
 
 
@@ -2902,10 +2914,10 @@ def _promote_client_test_fix(ident, *, row, fix, root, tree_now, dry_run, ctx, c
             if entry.get('state') != RED:
                 continue
             if ref.startswith(CLIENT_GATE_PREFIX):
-                # A gate's red is its own compiler diagnostic (class assertion), never an assert macro
-                # in the reversed test code: the command itself is the oracle the row names.
+                # A gate's red is its own workspace diagnostic (class assertion), never an assert
+                # macro in reversed test code: the command itself is the oracle the row names.
                 if (entry.get('assertion') or {}).get('class') != 'assertion':
-                    entry['detail'] = (entry.get('detail', '') + ' | the gate failed without a compiler '
+                    entry['detail'] = (entry.get('detail', '') + ' | the gate failed without its workspace '
                                        'diagnostic').strip(' |')
                     entry['state'] = UNPROVEN_PANIC
                 continue
