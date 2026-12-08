@@ -1,0 +1,12 @@
+[[bug]]
+id = "CLIENT-FAR-FOG-COMPOSITES-HIDDEN-TILES"
+title = "Fogged far terrain blends hidden tiles into the nearer depth-winning surface"
+area = "client"
+severity = "major"
+status = "open"
+source = "D83 landscape visibility candidate 1e34a81d9a92 exposed dark translucent tile-sized slabs in the real settled seed-24 valley. Source uses alpha blending with depth writes and unordered far-tile traversal, allowing a previously drawn farther tile to tint a later nearer fragment. Main inspected receipts/D83ClientLandscape/after-settled/20261208T094308-scene-shot-fqb9hyr_/screenshots/settled-valley.png and the final settled comparison. The earlier 13 pending near meshes are retained as a separate fixture failure, not used as evidence of full terrain readiness."
+repro = "client"
+regression = ["client:krasnokamen-client:render::design_tests::farther_tiles_do_not_tint_the_nearest_fogged_surface"]
+fix_commit = "client:be657f65b8f87fce9c72e561a8c03b19bcd52aaa"
+failing_first = "reported"
+repro_check = "The fix shares the existing camera and atmosphere calculation and outputs opaque sky-mixed color for extended clear terrain, retaining the existing depth/mask/pass and Low/special-fog branches. Final actual-window comparison has settled near/far terrain and no observed slabs. Main read opaque-fog-tests.log (13 passed) and alpha-only-control.log: the overlap assertion fails with hidden-tile pixel [82,201,16] versus isolated foreground [18,208,38]; clean restored candidate passes. Source and model-bound independent review is receipts/D83ClientLandscape/main-review.json. alpha-only-control.patch and its exact Git preimage provenance still require the canonical promoter's audit; this row remains open. Client 8aff4b0271d6 contains the fix, but no ledger promotion, full-scene hardware performance, release or universal-GPU acceptance is claimed."
