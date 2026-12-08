@@ -1,0 +1,55 @@
+diff --git a/crates/mc-edge/src/plan/player_changes.rs b/crates/mc-edge/src/plan/player_changes.rs
+index e604ca3dc..0dd97359e 100644
+--- a/crates/mc-edge/src/plan/player_changes.rs
++++ b/crates/mc-edge/src/plan/player_changes.rs
+@@ -739,16 +739,6 @@ fn plan_joined(
+     viewer.dimension = dimension;
+     // The initial join burst uses the connection's first teleport id.
+     push_reliable(out, conn, &position_sync(1, position, yaw, pitch));
+-    push_reliable(
+-        out,
+-        conn,
+-        &ClientboundContainerSetContent {
+-            container_id: 0,
+-            state_id: 1,
+-            items: vec![ItemStack::EMPTY; 46],
+-            carried_item: ItemStack::EMPTY,
+-        },
+-    );
+     push_reliable(
+         out,
+         conn,
+diff --git a/crates/mc-edge/src/play.rs b/crates/mc-edge/src/play.rs
+index 6cfe84973..5b0aa4c86 100644
+--- a/crates/mc-edge/src/play.rs
++++ b/crates/mc-edge/src/play.rs
+@@ -18,10 +18,10 @@ use mc_domain::EntityId;
+ use mc_protocol::frame::Compression;
+ use mc_protocol::packets::Packet;
+ use mc_protocol::packets::play::{
+-    ClientboundChangeDifficulty, ClientboundContainerSetContent, ClientboundInitializeBorder,
+-    ClientboundPlayerAbilities, ClientboundRecipeBookSettings, ClientboundSetHealth,
+-    ClientboundSetHeldSlot, ClientboundSetTime, GameEvent, LoginPlay, SetCenterChunk,
+-    SetChunkCacheRadius, SetDefaultSpawnPosition, SynchronizePlayerPosition,
++    ClientboundChangeDifficulty, ClientboundInitializeBorder, ClientboundPlayerAbilities,
++    ClientboundRecipeBookSettings, ClientboundSetHealth, ClientboundSetHeldSlot,
++    ClientboundSetTime, GameEvent, LoginPlay, SetCenterChunk, SetChunkCacheRadius,
++    SetDefaultSpawnPosition, SynchronizePlayerPosition,
+ };
+ 
+ use crate::connection::Connection;
+@@ -268,14 +268,6 @@ pub async fn send_join_burst(burst: JoinBurst<'_>) -> anyhow::Result<()> {
+         .await?;
+     conn.send_packet(&recipes.book).await?;
+ 
+-    conn.send_packet(&ClientboundContainerSetContent {
+-        container_id: 0,
+-        state_id: 1,
+-        items: vec![mc_data::item_stack::ItemStack::EMPTY; 46],
+-        carried_item: mc_data::item_stack::ItemStack::EMPTY,
+-    })
+-    .await?;
+-
+     conn.send_packet(&ClientboundSetHealth {
+         health: 20.0,
+         food: 20,

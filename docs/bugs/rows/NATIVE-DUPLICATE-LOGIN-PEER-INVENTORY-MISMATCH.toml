@@ -4,12 +4,18 @@ title = "The replacement native session can enter Play with a received inventory
 area = "gameplay"
 repro = "client"
 severity = "major"
-status = "open"
+status = "fixed"
 source = "D83NativeContent 20261204T204954-native-v2-duplicate-login-ew1kbbe5 and 20261204T205523-native-v2-duplicate-login-uxly48k6, exact retained client 27f47408902e and server 343248949af1. The incumbent observed one diamond, the server disconnected the incumbent with the duplicate-login reason, and the headless peer entered Play with the same UUID. Both failed second_login_inventory_moved_not_copied. In uxly48k6 the peer observed zero diamonds, container state 1 and no unknown standard slots. The stopped read-only probe of ew1kbbe5 found exactly one diamond in that UUID's slot 0 and none in the ground-item records at checkpoint 145; this is not evidence of item loss or duplication. See receipts/D83NativeContent/xvfb-backend-ab.qISP6C."
-regression = ["harness:entities:native-v2-duplicate-login"]
-proving_assertions = { "harness:entities:native-v2-duplicate-login" = "second_login_inventory_moved_not_copied" }
+regression = [
+  "cargo:mc-edge:server::duplicate_login_tests::newer_login_of_the_same_account_kicks_the_session_in_play_and_reaches_play",
+  "harness:entities:native-v2-duplicate-login",
+]
+proving_assertions = { "cargo:mc-edge:server::duplicate_login_tests::newer_login_of_the_same_account_kicks_the_session_in_play_and_reaches_play" = "crates/mc-edge/src/server_duplicate_login_tests.rs:174", "harness:entities:native-v2-duplicate-login" = "second_login_inventory_moved_not_copied" }
 failing_first = "reported"
+fix_commit = "patch:ae85f90078712bc8fd7a63f6f32d48ef439ce246632fe55fee2b93decb99d9e9"
 repro_check = [
   "Compare the live player's authoritative custody at the handoff with the first and subsequent received window-zero content and the peer's decoded inventory. The observed peer inventory was populated, so waiting for nonempty or known slots is not a remedy; do not wait for the expected diamond count. Keep both directions and the original kick assertions in the ordinary scene. This failure is distinct from entering Play, surface startup, the floor wait and missing peer content.",
-  "Current unchanged native-v2-duplicate-login passed once on frozen server 7ee01746f8da (26ffc3d6975f) and native client d732f80fa0cd (51103c888141): .analysis/validation/20261208T032721-native-v2-duplicate-login-spnwzh_w/result.json in wt/D83RespawnFieldProofs. Main read all 20 true assertions, the first replacement and reverse re-login inventory witnesses (one diamond each, state_id 0, no unknown standard slots), the same UUID and both replacement outcomes; Main opened the final Nether PNG with the held diamond. The historical missing-diamond symptom did not reproduce in this run. The original failures stay retained; there is no qualifying fix-only control, so the row stays OPEN. A prior attempt stopped before client launch because this diagnostic launcher incorrectly relocated the resource paths; its failed receipt 20261208T032530-native-v2-duplicate-login-uz2_wffk is environment evidence, not a product failure. The successful attempt uses the original native.env paths.",
+  "db04ddbb1d12 removed two synthetic empty, state-1 window-zero packets: one from the initial edge join burst and one from planning Joined. The same fix kept the authoritative core MenuContents and added the real TCP assertion on the first full window. The fix-only control restores those two packets (and the required old import) while retaining the wire test and ordinary native scene.",
+  "The promotion's wire control received zero diamonds in the first full replacement window at server_duplicate_login_tests.rs:174; the restore received one. The unarmed graphical control reproduced the historical known empty window (zero diamonds, state ID 1, all standard slots known) for the same UUID. Its restore passed all 20 assertions: both handoffs carried one diamond in state ID 0, and the Nether re-login PNG showed the held diamond. A read-only stopped restore probe found that same UUID's single diamond in slot zero, with no ground-item records. Stopped custody is not a first-window observation.",
 ]
+promotion = "docs/bugs/promotions/NATIVE-DUPLICATE-LOGIN-PEER-INVENTORY-MISMATCH.json"
