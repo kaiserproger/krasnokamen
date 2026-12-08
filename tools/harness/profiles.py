@@ -1251,12 +1251,22 @@ def run_java_battle(ctx: ProfileContext) -> dict[str, Any]:
                     and failed.get("checks", {}).get("pre_capture_setup") is False
                     and failed.get("error", "").startswith(f"RuntimeError: {setup} (")):
                 raise AssertionError(setup) from error
+            frame = "raised_shield_in_frame"
+            if (isinstance(failed, dict) and failed.get("functional_passed") is False
+                    and failed.get("checks", {}).get(frame) is False
+                    and failed.get("error", "").startswith(f"RuntimeError: {frame}: selected guard ")):
+                ctx.failure_scenario = {"assertions": {frame: False}, "error": failed["error"]}
+                raise AssertionError(f"java-battle-end-camera assertion failed: {frame}") from error
         raise
     result = json.loads(report_path.read_text())
     if not result.get("functional_passed"):
         raise RuntimeError(f"Java battle functional gate failed: {result.get('error', result)}")
-    if ctx.scenario_id == "java-battle-end-camera" and result.get("checks", {}).get("late_camera_capture") is not True:
-        raise AssertionError("java-battle-end-camera assertion failed: late_camera_capture")
+    if ctx.scenario_id == "java-battle-end-camera":
+        checks = result.get("checks", {})
+        if checks.get("late_camera_capture") is not True:
+            raise AssertionError("java-battle-end-camera assertion failed: late_camera_capture")
+        if checks.get("raised_shield_in_frame") is not True:
+            raise RuntimeError("java-battle-end-camera: missing same-frame raised shield proof")
     return result
 
 

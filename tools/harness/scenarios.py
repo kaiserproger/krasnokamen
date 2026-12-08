@@ -1780,7 +1780,8 @@ SCENARIOS: dict[str, Scenario] = {
         owner="core:harness", evidence="graphical", profile="java-battle-functional",
         scenario_id="java-battle-end-camera", requires=("xvfb", "sibling:solaris-loader"),
         sources=("tools/harness/profiles.py", "tools/battle/run-battle.py"),
-        proves="completion.ready precedes the real camera screenshot and completion.done; the runner stays alive until release",
+        proves="completion.ready precedes the screenshot of the selected guard blocking in frame; "
+        "the runner stays alive until completion.done",
         limits="NeoForge 26.1.2 seed 46 battle; requires battle world, pack and recorder inputs",
     ),
     "battle-kit-census": _entry(

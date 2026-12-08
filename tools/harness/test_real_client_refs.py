@@ -9,7 +9,7 @@ from tools.harness import ledger, profiles, regressions
 
 
 class RealClientRefTests(unittest.TestCase):
-    def test_battle_ref_requires_late_capture_result(self):
+    def test_battle_ref_requires_late_capture_and_same_frame_shield_proof(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             binary = root / "krasnokamen"
@@ -23,7 +23,12 @@ class RealClientRefTests(unittest.TestCase):
                 with self.assertRaisesRegex(AssertionError, "late_camera_capture"):
                     profiles.run_java_battle(ctx)
                 (root / "java-battle.json").write_text(json.dumps({"functional_passed": True, "checks": {"late_camera_capture": True}}))
-                self.assertTrue(profiles.run_java_battle(ctx)["checks"]["late_camera_capture"])
+                with self.assertRaisesRegex(RuntimeError, "missing same-frame raised shield proof"):
+                    profiles.run_java_battle(ctx)
+                (root / "java-battle.json").write_text(json.dumps({"functional_passed": True, "checks": {
+                    "late_camera_capture": True, "raised_shield_in_frame": True,
+                }}))
+                self.assertTrue(profiles.run_java_battle(ctx)["checks"]["raised_shield_in_frame"])
 
     def test_failed_battle_driver_reports_only_named_camera_or_setup_assertions(self):
         from tools.harness import __main__ as harness, preflight
@@ -48,6 +53,12 @@ class RealClientRefTests(unittest.TestCase):
                     ({"functional_passed": False, "checks": {"pre_capture_setup": False},
                       "error": f"RuntimeError: {scenario} assertion failed: pre_capture_setup (PovRed died before capture)"},
                      "pre_capture_setup"),
+                    ({"functional_passed": False, "checks": {"raised_shield_in_frame": False},
+                      "error": "RuntimeError: raised_shield_in_frame: selected guard guard-uuid is not live, "
+                               "clear and blocking in raised-shield-poses.png: {}"}, "raised_shield_in_frame"),
+                    ({"functional_passed": False, "checks": {"raised_shield_in_frame": False},
+                      "error": "RuntimeError: raised_shield_in_frame: no same-frame witness for raised-shield-poses.png"},
+                     None),
                     ({"functional_passed": False, "checks": {"pre_capture_setup": False},
                       "error": "RuntimeError: client left Play"}, None),
                     ({"functional_passed": True, "checks": {"late_camera_capture": True}}, None),
@@ -60,6 +71,11 @@ class RealClientRefTests(unittest.TestCase):
                         self.assertEqual(receipt["status"], "failed")
                         self.assertEqual(receipt["details"]["failure"]["exit_code"], 1)
                         self.assertEqual(ledger._scenario_assertion_failed(receipt, scenario), expected)
+                        ref = f"harness:java-battle-functional:{scenario}"
+                        self.assertEqual(
+                            ledger._client_ref_states(receipt, [ref], {ref: "raised_shield_in_frame"})[ref],
+                            ledger.RED if expected == "raised_shield_in_frame" else None,
+                        )
 
     def test_mixed_version_observer_detects_overwritten_or_deleted_classes(self):
         from tools.harness.loader_mixed_version import class_hashes
