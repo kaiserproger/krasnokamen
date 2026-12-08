@@ -1,0 +1,58 @@
+{
+  "id": "HARNESS-PYTHON-REF-IMPORTS-FOREIGN-CANDIDATE",
+  "verdict": "promoted",
+  "fix_commit": "16cae2ce533ac252bbea76f76b97f94f2d5fd22f",
+  "fix_commit_full": "16cae2ce533ac252bbea76f76b97f94f2d5fd22f",
+  "promoted_at": "2026-12-08T05:43:36+00:00",
+  "tree_head": "66e713990de4eca9493744ff27f225f682c241ad",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "be4834f70e439240c38887c07642587eceef62c4d800cec372d74a5955ccd344",
+  "control_tree_head": "66e713990de4eca9493744ff27f225f682c241ad",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": null,
+  "reversed_files": [
+    "tools/harness/ledger.py"
+  ],
+  "kept_test_files": [
+    "tools/harness/test_regressions.py"
+  ],
+  "negative_control": {
+    "python:tools.harness.test_regressions:LedgerToolTests.test_python_ref_never_imports_from_inherited_pythonpath": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_regressions.py",
+        "line": 2415,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.harness.test_regressions:LedgerToolTests.test_python_ref_never_imports_from_inherited_pythonpath": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19904,
+      "after": 19904,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83PythonIsolationPromotion/.analysis/validation/20261208T054040-ledger-promote-orw2b6cn"
+}
