@@ -3,10 +3,12 @@ id = "MOB-CAVE-SPIDER-MISSING-INHERITED-FOOTSTEPS"
 title = "A moving cave spider sends no inherited spider footstep sounds"
 area = "gameplay"
 severity = "major"
-status = "open"
+status = "fixed"
 repro = "client"
 regression = ["harness:mob-footsteps:cave-spider-footsteps"]
 failing_first = "reported"
 source = "Owner requested actual server-to-client packet checks before final real-client audio acceptance. On public Core 76321dcd2561, binary SHA-256 2f8d41f91853c6fc53f0b6a5611d3c95a671942228cc2d416adb8bfec557d7e8, a cave spider autonomously traversed 6.15 blocks while the real Play recipient received zero entity.spider.step packets. The stationary cave spider sent none; the same receiver got six spider.step packets from an ordinary spider. Evidence: receipts/D83MobMovementAudio/baseline-packets-763-completion-fenced/packets.json. Vanilla CaveSpider extends Spider without overriding playStepSound, whose cue is SPIDER_STEP at volume 0.15/pitch 1; no entity.cave_spider.step exists. Owner: Main, existing gameplay/sound chain; related row MOB-CREEPER-MISSING-BLOCK-FOOTSTEPS. Existing TODO: Repair cave-spider inherited spider footsteps with packet and real audio proof."
 repro_check = "Replay receipts/D83MobMovementAudio/packet_probe.py against the pinned real server and stock 26.3. Require entity.spider.step at the moving cave spider's real position, hostile source, volume 0.15/pitch 1 and intended Play recipient, and no footsteps while stationary. Preserve the ordinary-spider positive control. No universal block fallback, playsound, substituted events or mocked packets. Preserve the original real-client/private-PCM acceptance after the packet check and a genuine production inverse/restore."
 proving_assertions = { "harness:mob-footsteps:cave-spider-footsteps" = "moving_mob_sends_audible_inherited_step" }
+fix_commit = "patch:e2ca185d93cb8f17f321c116acef52bb47e6a7aa3105ae77a8c8e3db96a97cd1"
+promotion = "docs/bugs/promotions/MOB-CAVE-SPIDER-MISSING-INHERITED-FOOTSTEPS.json"

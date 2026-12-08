@@ -1,0 +1,67 @@
+{
+  "id": "MOB-CAVE-SPIDER-MISSING-INHERITED-FOOTSTEPS",
+  "verdict": "promoted",
+  "fix_commit": "patch:e2ca185d93cb8f17f321c116acef52bb47e6a7aa3105ae77a8c8e3db96a97cd1",
+  "fix_commit_full": "patch:e2ca185d93cb8f17f321c116acef52bb47e6a7aa3105ae77a8c8e3db96a97cd1",
+  "promoted_at": "2026-12-08T15:27:22+00:00",
+  "tree_head": "e6d22fb49f3858cd0135406a758c4b40741d01ea",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "69c7c6cdc4a8cb373fcb43f47c52f6e30a977609a98a0b6724696d414c9bda8b",
+  "control_tree_head": "e6d22fb49f3858cd0135406a758c4b40741d01ea",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "e2ca185d93cb8f17f321c116acef52bb47e6a7aa3105ae77a8c8e3db96a97cd1",
+  "reversed_files": [
+    "crates/mc-core/src/boundary.rs",
+    "crates/mc-core/src/tick/entity_phase/sounds.rs",
+    "crates/mc-data/data/block_step_sounds_26_3.json",
+    "crates/mc-data/src/block_sounds_26_3.rs",
+    "crates/mc-data/src/lib.rs",
+    "crates/mc-edge/src/plan/entity_events.rs",
+    "tools/extract-block-sounds.sh",
+    "tools/extract-block-sounds/BlockSoundExtractor.java"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "harness:mob-footsteps:cave-spider-footsteps": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/screen_audio_graph.sh /usr/bin/python3 -m tools.harness run scenario cave-spider-footsteps --client java exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83AudioPromote/.analysis/validation/20261208T152110-ledger-promote-otu9qn73/regressions-client-4.log",
+      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83AudioPromote/.analysis/validation/20261208T152110-ledger-promote-otu9qn73/client-artifacts/20261208T152705-cave-spider-footsteps-xjojc0_e/result.json",
+      "assertion": {
+        "name": "moving_mob_sends_audible_inherited_step"
+      }
+    }
+  },
+  "restored": {},
+  "client_receipt": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83AudioLanding/.analysis/validation/20261208T150334-cave-spider-footsteps-aotyykbc/result.json",
+    "tree_head": "e6d22fb49f3858cd0135406a758c4b40741d01ea",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "9e2221a9f439f55e255e63e7a4e2cb07bc71e32910421dbd04c308b74d6857da",
+    "covers": [
+      "harness:mob-footsteps:cave-spider-footsteps"
+    ],
+    "profile": "mob-footsteps"
+  },
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19932,
+      "after": 19932,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83AudioPromote/.analysis/validation/20261208T152110-ledger-promote-otu9qn73"
+}
