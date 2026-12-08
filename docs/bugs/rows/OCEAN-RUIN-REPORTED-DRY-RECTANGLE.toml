@@ -9,9 +9,13 @@ regression = ["cargo:mc-worldgen:overworld_structures::tests::ocean_ruin_templat
 failing_first = "reported"
 source = "Owner Horizon 26.3 screenshots at 21.07.37 and 21.08.25 show straight vertical water faces around exposed ruins; no debug coordinates are visible. Ownership of the discrepancy is not yet established. Proof owner: D83 world/client parity lane."
 repro_check = "Pin dimension and coordinates. On a detached copy, compare saved block and fluid states inside, across and outside the edges, the chunk data sent to matched stock/Horizon observers, and their renders. Use an untouched adjacent water column and a genuine local fixture with the same ocean ruin template as controls. Do not infer a missing chunk, terrain placement or a rendering issue from the screenshots alone."
-# A stopped owner checkpoint contains a matching 16-block air/water edge at x=64..79,
-# y=55, z=-154, but the screenshots carry no coordinates and cannot be bound to it.
-# Detached control-owner2 confirms those states on both client wire streams.
+# Sealed stopped dedicated checkpoint 331801: Overworld spawn (192,95,-320),
+# candidate chunk (4,-10), 12.8 chunks from spawn. At y=55,z=-154, x=64..79
+# is saved air and x=63/80 is water. Direct selected-root columns show air
+# above the gravel, stone bricks and spruce planks while adjacent water reaches
+# y=62. Both detached client streams agree. See receipts/D83FieldMovement/selected-ruin-columns.txt.
+# This fits the owner's distance estimate, but the original screenshots have
+# no coordinates and the bay, village-left and rocky-islands-right match is unproven.
 # Fresh generated worlds and true-inverse/fixed controls are sealed in
 # receipts/D83OceanRuinParity/fresh-receipt.sha256: both clients observed water
 # instead of air at the edge with the generation fix, retaining the ruin blocks.
