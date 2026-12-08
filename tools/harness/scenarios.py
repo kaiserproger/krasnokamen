@@ -1023,6 +1023,16 @@ SCENARIOS: dict[str, Scenario] = {
         proves="held apples and dried kelp continue across item completion; release/repress and full hunger agree with server custody",
         limits="one vanilla Java version and food only; no shield animation or blocking claim",
     ),
+    "java-bow-death": _entry(
+        id="java-bow-death",
+        summary="Dying during a bow draw clears the draw before the same bow returns",
+        owner="core:player", evidence="graphical", profile="entities",
+        scenario_id="java-bow-death", requires=("sibling:solaris-loader", "xvfb"),
+        sources=("tools/harness/backends/java_bow_death.py", "tools/harness/backends/java_sprint_swim.py"),
+        fixture="one Java 26.3 survivor and one Horizon observer, physical right mouse and keepInventory",
+        proves="the peer receives no active draw after death and respawn; the same bow and ammo can shoot only after a new press",
+        limits="covers the keepInventory form; an original saved-game grave recovery is separate evidence",
+    ),
     "java-stair-descent": _entry(
         id="java-stair-descent",
         summary="Real Java stair sprint preserves health while a six-block fall still hurts",

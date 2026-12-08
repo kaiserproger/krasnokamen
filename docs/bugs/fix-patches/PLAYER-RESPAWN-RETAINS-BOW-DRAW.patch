@@ -1,0 +1,48 @@
+diff --git a/crates/mc-core/src/projectiles/weapons.rs b/crates/mc-core/src/projectiles/weapons.rs
+index ebe422794..001e5a97d 100644
+--- a/crates/mc-core/src/projectiles/weapons.rs
++++ b/crates/mc-core/src/projectiles/weapons.rs
+@@ -223,7 +223,7 @@ fn consume(stack: &mut ItemStack) {
+ }
+ 
+ fn use_flags(state: &mut TickState, actor: EntityId, mask: i8, flags: i8) {
+-    let Some(slot) = state.entities.slot_of(actor) else {
++    let Some(slot) = state.entities.slot_of_any(actor) else {
+         return;
+     };
+     let extra = &mut Arc::make_mut(&mut state.entities.row_mut(slot).appearance).extra;
+diff --git a/crates/mc-core/src/tick/players.rs b/crates/mc-core/src/tick/players.rs
+index 2bc593691..1bb26ca4c 100644
+--- a/crates/mc-core/src/tick/players.rs
++++ b/crates/mc-core/src/tick/players.rs
+@@ -811,7 +811,30 @@ fn sync_player_active_hand(state: &mut TickState, slot: EntitySlot, entity: Enti
+         .and_then(|player| player.active_use_hand())
+     {
+         set_player_active_hand(state, slot, Some(hand));
++        return;
++    }
++    // Projectile charge owns the same metadata byte and clears it on release.
++    if state.projectiles.using.contains_key(&entity) {
++        return;
+     }
++    let using = state.entities.row(slot).appearance.extra.iter().any(|(index, value)| {
++        *index == crate::battle::LIVING_FLAGS
++            && matches!(value, mc_data::entity_data_value::EntityDataValue::Byte(flags) if flags & 1 != 0)
++    });
++    if !using {
++        return;
++    }
++    // Physical-profile shields have their own custody and activation owner.
++    let hand = (state.entities.body(slot).alive
++        && state.registry.item_facts.has_physical_profiles())
++    .then(|| crate::physical_defense::item_use(state, slot))
++    .flatten()
++    .and_then(|use_control| match use_control.equipment_slot {
++        Some(0) => Some(Hand::Main),
++        Some(1) => Some(Hand::Off),
++        _ => None,
++    });
++    set_player_active_hand(state, slot, hand);
+ }
+ 
+ /// Per-tick player maintenance: eating progress, vitals (regen, starvation,

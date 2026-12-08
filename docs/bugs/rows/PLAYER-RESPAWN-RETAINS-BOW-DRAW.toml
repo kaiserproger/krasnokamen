@@ -1,18 +1,25 @@
 [[bug]]
 id = "PLAYER-RESPAWN-RETAINS-BOW-DRAW"
-title = "The owner reports that a bow remains drawn after dying while aiming and respawning"
+title = "A recovered bow can still look drawn to peers after death and respawn"
 area = "gameplay"
 severity = "major"
 status = "open"
 repro = "client"
-regression = []
+regression = [
+  "cargo:mc-core:tick_tests::player_use_metadata_tests::dying_with_a_drawn_bow_clears_charge_and_published_hand",
+  "harness:entities:java-bow-death",
+]
+proving_assertions = { "harness:entities:java-bow-death" = "recovered_bow_is_not_drawn_on_peer" }
+fix_commit = "patch:1a9c35b8563eaa3344b80545d13c0bbf972f6a86e0433a5773ac8ca41efec2b0"
 failing_first = "reported"
-source = "Owner field report on 26.3 Horizon/Java on 32715cb08d01. It is not yet clear which client or camera sees the retained draw. Proof owner: D83 mixed-client item-use lane."
+source = "Owner field report on Java/Horizon 26.3 on server binary 32715cb08d01. A matched saved-game replay reproduced the drawn pose in the Horizon peer camera, while the Java first-person bow was idle. The original report does not identify the client build or camera."
 # Original owner TODO 6: bow use после смерти/respawn.
 # Existing task: Repair retained bow draw after death. Owner: Main.
 repro_check = [
   "In a private matched 26.3 scene start a real bow draw with one bow and known arrows, die mid-use, verify the input key is released and respawn without shooting again. Compare both local and peer renders, and record active hand/use metadata and actual retained inventory before death and after respawn without reissuing items. Use a stock-Java-server control with the same inventory rule. Do not infer a fix from the unrelated upright peer-model result.",
   "The original retained mixed Java/Horizon probe was rerun on published Core 7ee01746f8da, its own server pin 26ffc3d6 and published Loader input source 6e96ff4b9189. One Java actor and one Horizon actor each died during an observed draw and respawned with the same bow and four arrows, 20 HP, cleared peer use flags and no drawn bow in either local or peer frame. The Horizon actor's local using state was null after respawn. Evidence: receipts/D83ReadyProofIntegration/bow-current-7ee-complete.V4wkS64a/candidate/bow-observed.json and its four *respawned*.png frames. This is one observation per actor and did not reproduce the owner's original symptom; no fix or reliability claim, and the row stays open.",
   "The two earlier current-run setup failures are retained separately: bow-current-7ee.I4y61GTp lacked the required private audio graph wrapper; bow-current-7ee-isolated.pnA1Avl5 lost the existing Gradle library cache when the graph isolated HOME. The completed run used the existing graph wrapper and explicit GRADLE_USER_HOME; neither setup failure is a gameplay negative control.",
-  "On b4c05b197ca6 with server pin a9caa3ce, one additional private physical-use run per Java and Horizon actor likewise retained one bow and four arrows through death with keepInventory, 20 HP after respawn, no reissued items, peer use flags 1 then 0 and no drawn bow in the captured local or peer frames. Horizon local use was null after respawn; Java's held-input RPC reported the expected death interruption. Stock 26.3 with the same inventory rule also retained the items and showed undrawn respawn frames. Receipts: receipts/D83HeldUseAcceptance/bow-b4.TQ19H88T/run/bow-observed.json and screenshots, and receipts/D83ReadyProofIntegration/bow-respawn.7q8bI3BK/stock/. The original owner symptom remains unreproduced; these observations do not prove it fixed."
+  "On b4c05b197ca6 with server pin a9caa3ce, one additional private physical-use run per Java and Horizon actor likewise retained one bow and four arrows through death with keepInventory, 20 HP after respawn, no reissued items, peer use flags 1 then 0 and no drawn bow in the captured local or peer frames. Horizon local use was null after respawn; Java's held-input RPC reported the expected death interruption. Stock 26.3 with the same inventory rule also retained the items and showed undrawn respawn frames; it retired and re-added the peer with default living metadata, rather than sending an explicit zero to the old entity. Receipts: receipts/D83HeldUseAcceptance/bow-b4.TQ19H88T/run/bow-observed.json and screenshots, and receipts/D83ReadyProofIntegration/bow-respawn.7q8bI3BK/stock/.",
+  "The physical hold across the death UI did not open a grave in two retained attempts (receipts/D83PriorityBowGraveHold). The reachable repro releases on the death screen, then opens the actual grave using a new physical press. No synthetic use or item reissue. On the reported clean 6488b9bba138 server, Java and Horizon frames before the next shot show the same recovered damage-307 bow and 63 arrows, but the Horizon peer sees a drawn bow and receives living use flag 1. Even a later attempted fresh draw sent no UseItem and spent no arrow. The published c3076bbab802 server on the same copied save and inputs sends flag 0 and shows an undrawn bow in both views; an intentional new draw sends one UseItem and spends exactly one arrow and one durability. See receipts/D83HeldActions/reported-6488.nuPEwRB9/grave and receipts/D83HeldActions/published-restore.HEUNuDAl for inputs, frames and wire.",
+  "Reverting only the two bow metadata clears at c3076bbab802 reproduced flag 1, the drawn peer frame, and zero UseItem on the attempted fresh draw, with the same grave contents and unchanged respawn incarnation. Receipt: receipts/D83HeldActions/bow-control-restore.mVzLCULq/inverse-grave. The inverse and restored catalog gate test the same symptom separately with keepInventory.",
 ]

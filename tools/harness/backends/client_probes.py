@@ -81,6 +81,12 @@ def run(ctx: ProfileContext, kind: str) -> dict[str, Any]:
         from . import java_dry_respawn
 
         return java_dry_respawn.run(ctx)
+    if ctx.scenario_id == "java-bow-death":
+        if kind != "entities":
+            raise ValueError("java-bow-death requires the entities profile")
+        from . import java_bow_death
+
+        return java_bow_death.run(ctx)
     v2_scenario = ctx.scenario_id in native_v2.NATIVE_SCENARIO_IDS
     auth_scenario = ctx.scenario_id == native_auth_budget.SCENARIO
     p5_scenario = ctx.scenario_id in java_p5.SCENARIO_IDS
