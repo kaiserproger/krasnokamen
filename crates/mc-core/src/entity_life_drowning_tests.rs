@@ -270,9 +270,10 @@ fn first_converting_tick_runs_through_the_native_tick() {
         remaining: None,
         immersed: true,
     }));
-    let _ = crate::tick::run_tick(&mut state, &[]);
+    let (output, _, _) = crate::tick::run_tick(&mut state, &[]);
     assert_eq!(data(&state, id).unwrap().remaining, Some(300));
     assert!(conversion_flag(&state, id));
+    assert!(output.changes.entities_appearance_changed.contains(&id));
 }
 
 #[test]
@@ -480,6 +481,11 @@ fn drowning_clock_replays_active_pause_and_no_ai_without_timer_images() {
         transition: bool,
     ) {
         let (output, _, _) = crate::tick::run_tick(state, &[]);
+        assert!(
+            !output.changes.entities_appearance_changed.contains(&id),
+            "clock bookkeeping published as an appearance change at tick {}",
+            output.tick
+        );
         let entries = crate::core::journal_entries_for_tick(state, &output).unwrap();
         if !transition {
             assert!(
@@ -514,14 +520,21 @@ fn drowning_clock_replays_active_pause_and_no_ai_without_timer_images() {
         .gamerules
         .insert("advance_time".into(), "false".into());
     state.gamerules.insert("spawn_mobs".into(), "false".into());
-    submerged(&mut state);
-    let id = zombie(&mut state);
+    let (command, _) = crate::command_console::ConsoleCommand::new(
+        "summon minecraft:zombie 4.5 201 4.5 {NoGravity:1b,PersistenceRequired:1b}".into(),
+    );
+    let (output, _, _) = crate::tick::run_tick(
+        &mut state,
+        &[crate::boundary::PlayerInput::ConsoleCommand(command)],
+    );
+    let &[id] = output.changes.entities_spawned.as_slice() else {
+        panic!("summon did not publish one zombie");
+    };
+    let entries = crate::core::journal_entries_for_tick(&mut state, &output).unwrap();
+    let mut batches = vec![(output.tick, output.tick, entries)];
     let slot = state.entities.slot_of(id).unwrap();
-    let row = state.entities.row_mut(slot);
-    row.persistent = true;
-    row.controls.no_gravity = true;
-    row.speed = 0.0;
-    let mut batches = Vec::new();
+    state.entities.row_mut(slot).speed = 0.0;
+    submerged(&mut state);
     step(&mut state, &mut batches, id, true);
     for _ in 0..12 {
         step(&mut state, &mut batches, id, false);

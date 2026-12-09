@@ -204,15 +204,12 @@ pub(crate) fn tick(state: &mut TickState, changes: &mut ChangeSet) {
         }
         if next != old || row.entity_life.drowning.is_none() {
             let appearance_changed = next.remaining.is_some() != old.remaining.is_some();
-            let clock_changed = next.immersed != old.immersed
-                || appearance_changed
-                || row.entity_life.drowning.is_none();
+            // The row touch journals the clock. Only the conversion flag is
+            // part of the published appearance.
             let row = state.entities.row_mut(slot);
             crate::entities::set_boxed(&mut row.entity_life.drowning, next);
             if appearance_changed {
                 sync_appearance(row);
-            }
-            if clock_changed {
                 state.appearance_changed.push(id);
             }
         }
