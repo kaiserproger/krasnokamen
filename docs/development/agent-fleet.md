@@ -158,6 +158,13 @@ to fixes they can finish and verify, not to keep seats occupied. Do not route
 around a provider safety refusal or change accounts or quotas to dispatch
 work. (Owner decisions, 2026-12-04 and 2026-12-09.)
 
+Give Ember a new task ID and fresh session for a different checkout or write
+set. Revive it only for the same assignment and checkout when the session is
+usable. After a confirmed output loop, keep the worktree but start a fresh
+session with the next step, completed checks and receipt paths, not the loop
+transcript. Name absolute edit roots and shell cwd in the brief and check
+diff ownership at intake; session isolation is not a file permission boundary.
+
 - **Main** (`modelRoles.default`): `openai-codex/gpt-6.2-sol:xhigh`.
 - **Advisor** (`modelRoles.advisor`): `openai-codex/gpt-6.1-terra:xhigh`.
 - **Kimi** executes architecture work, including persistence, protocol and item
