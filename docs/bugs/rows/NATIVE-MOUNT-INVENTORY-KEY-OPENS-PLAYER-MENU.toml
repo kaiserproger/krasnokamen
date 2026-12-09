@@ -1,0 +1,15 @@
+[[bug]]
+id = "NATIVE-MOUNT-INVENTORY-KEY-OPENS-PLAYER-MENU"
+title = "Native inventory key opens personal inventory while riding a camel"
+area = "client"
+severity = "major"
+status = "open"
+repro = "client"
+regression = []
+failing_first = "reported"
+source = "Independent Camel breaker, frozen Native 17c570547fe4 and Core 8391649ca3d4: physical E while still mounted on the fresh adult camel did not open its menu in two attempts. The confirmation observed the personal Crafting screen, container 0, with the same camel still carrying the rider. See receipts/D83NativeMountKeyIntake/NATIVE-CAMEL-KEY-FIRST-RED.sha256. Owner: Main."
+repro_check = [
+  "On a private Survival world, right-click to mount a newly summoned adult camel with no authored Tame flag, then press the physical inventory key. Require a new server horse menu for that camel, unchanged rider, empty saddle slot, and the original saddle in the player inventory. Verify the personal inventory still works on foot and when riding a vehicle without a stock inventory screen.",
+  "The Native 17c key dispatch chooses the local inventory when no screen is open (src/session/actions.rs:179–191); the local open returns no packets (src/inventory/actions.rs:575–577). The existing OpenMountInventory interaction can send the server command (src/player/interaction.rs:362–366), but the key does not call it. The two first-red runs did not record the wire or post-action server custody.",
+  "Core 8391649ca3d4 accepts the mounted inventory request from Java 26.3 on the same server pin. The Core refusal and its landed fix are tracked in MOB-CAMEL-MOUNTED-INVENTORY-MISSING; the missing Native request is a separate caller failure.",
+]
