@@ -959,7 +959,7 @@ def check_potion_impact(probe: ProbeSteps, artifact: Path) -> None:
 
 
 def check_battle_pack_push(probe: ProbeSteps, artifact: Path) -> None:
-    """Require the offered pack's full status sequence and both visible equipment surfaces."""
+    """Require the offered pack's full status sequence and its drawn gold detailing."""
     shots = _qa._load_shots(probe, artifact,
                             ("battle-pack-empty", "battle-pack-weapon", "battle-pack-armour"))
     wire = probe.report["battle_pack_wire"]
@@ -973,16 +973,31 @@ def check_battle_pack_push(probe: ProbeSteps, artifact: Path) -> None:
                 and [s.get("action") for s in statuses] == [3, 4, 0]
                 and all(s.get("id") == identity for s in statuses)
                 and ordered and probe.report["battle_pack_http_requests"] == ["/battle-pack.zip"])
-    box = (790, 180, 950, 350)
-    empty = shots["battle-pack-empty"][1].crop(box)
-    weapon = shots["battle-pack-weapon"][1].crop(box)
-    blade = sum(1 for a, b in zip(empty.getdata(), weapon.getdata())
+    empty, weapon, equipped = (shots[f"battle-pack-{name}"][1]
+                               for name in ("empty", "weapon", "armour"))
+    blade_box = (790, 180, 950, 350)
+    blade = sum(1 for a, b in zip(empty.crop(blade_box).getdata(), weapon.crop(blade_box).getdata())
                 if max(abs(x - y) for x, y in zip(a, b)) > 25
                 and max(b) - min(b) < 25 and 50 < sum(b) / 3 < 220)
     extraction = shots["battle-pack-armour"][0].get("entity_extraction") or {}
     armour = (extraction.get("entity_indices_by_material") or {}).get("ArmorCutoutNoCull", 0)
-    probe.report["battle_pack_visible"] = {"blade_pixels": blade, "armour_indices": armour}
-    probe.check("battle_pack_applied_and_visible", accepted and blade > 1000 and armour >= 720)
+
+    # Vanilla iron has neither the yellow tip of this crossguard nor the gold
+    # stripes on the two holy pauldrons. Grey blade pixels and armour indices
+    # alone cannot tell stock equipment from the battle pack.
+    gold = lambda r, g, b: r >= 145 and g >= 110 and 0 <= r - g <= 45 and g - b >= 30
+    guard_box = (1120, 565, 1240, 650)
+    shoulder_boxes = ((525, 337, 615, 430), (665, 337, 755, 430))
+    guard_gold = [_count(image, guard_box, gold) for image in (empty, weapon)]
+    shoulder_gold = [[_count(image, box, gold) for box in shoulder_boxes]
+                     for image in (weapon, equipped)]
+    probe.report["battle_pack_visible"] = {
+        "blade_pixels": blade, "armour_indices": armour,
+        "guard_gold_pixels": guard_gold, "shoulder_gold_pixels": shoulder_gold,
+    }
+    custom = (guard_gold[0] < 25 and guard_gold[1] > 300
+              and max(shoulder_gold[0]) < 25 and min(shoulder_gold[1]) > 500)
+    probe.check("battle_pack_applied_and_visible", accepted and blade > 1000 and armour >= 720 and custom)
 
 
 def check_structure_box(probe: ProbeSteps, artifact: Path) -> None:

@@ -874,6 +874,55 @@ class SceneShotTests(unittest.TestCase):
                 scene_shot.check_java_render_distance(options, 32)
 
 
+class BattlePackVisualTests(unittest.TestCase):
+    def test_correct_pack_status_cannot_hide_missing_equipment_detail(self):
+        from PIL import Image, ImageDraw
+        from tools.harness.backends.probe_steps import ProbeSteps
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            shots = root / "screenshots"
+            shots.mkdir()
+            empty = Image.new("RGB", scene_shot.WINDOW, (32, 32, 32))
+            empty.save(shots / "battle-pack-empty.png")
+            for name in ("empty", "weapon", "armour"):
+                metadata = {"gpu_completion": True}
+                if name == "armour":
+                    metadata["entity_extraction"] = {
+                        "entity_indices_by_material": {"ArmorCutoutNoCull": 720}
+                    }
+                (shots / f"battle-pack-{name}.json").write_text(json.dumps(metadata))
+
+            for missing in (None, "guard", "left shoulder", "right shoulder"):
+                with self.subTest(missing=missing):
+                    weapon = empty.copy()
+                    draw = ImageDraw.Draw(weapon)
+                    # A visible steel blade and drawn armour are present in every arm.
+                    draw.rectangle((820, 240, 880, 280), fill=(140, 140, 140))
+                    if missing != "guard":
+                        draw.rectangle((1140, 590, 1180, 620), fill=(204, 170, 52))
+                    weapon.save(shots / "battle-pack-weapon.png")
+                    if missing != "left shoulder":
+                        draw.rectangle((550, 365, 580, 395), fill=(204, 170, 52))
+                    if missing != "right shoulder":
+                        draw.rectangle((690, 365, 720, 395), fill=(204, 170, 52))
+                    weapon.save(shots / "battle-pack-armour.png")
+
+                    probe = ProbeSteps(None, root, 1, "native-battle-pack-push")
+                    probe.report["battle_pack_http_requests"] = ["/battle-pack.zip"]
+                    probe.report["battle_pack_wire"] = {
+                        "offer_id": "test-pack", "offer_required": False,
+                        "offer_sequence": 8, "play_sequence": 12,
+                        "statuses": [{"action": action, "sequence": seq, "id": "test-pack"}
+                                     for seq, action in enumerate((3, 4, 0), 9)],
+                    }
+                    if missing is None:
+                        scene_shot.check_battle_pack_push(probe, root)
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, "battle_pack_applied_and_visible"):
+                            scene_shot.check_battle_pack_push(probe, root)
+
+
 class PlayerHeadTests(unittest.TestCase):
     class Probe:
         def __init__(self):

@@ -1462,9 +1462,9 @@ SCENARIOS: dict[str, Scenario] = {
         owner="core:harness", evidence="graphical", profile="scene-shot",
         scenario_id="native-battle-pack-push", requires=("xvfb",),
         sources=("tools/harness/battle_pack_push_scene.json", "tools/harness/backends/battle_pack_fixture.py",
-                 "tools/harness/backends/native_promotion_custody.py"),
+                 "tools/harness/backends/native_promotion_custody.py", "tools/harness/backends/scene_shot_checks.py"),
         fixture="a private server offers the checked-in battle pack over loopback HTTP without a local pack folder",
-        proves="the client applies the offered pack and shows its weapon and armour",
+        proves="the client applies the offered pack and draws the longsword's gold guard and holy armour's gold shoulders",
         limits="one configuration-phase offer",
     ),
     "native-potion-impact": _entry(
