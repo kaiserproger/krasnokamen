@@ -157,9 +157,33 @@ class RowSignalTest(unittest.TestCase):
         red = [sprint(0, storage={"minecraft:oak_log": 32}, projects=[house()]),
                sprint(DAY // 2, storage={"minecraft:oak_log": 32}, projects=[house()]),
                sprint(DAY, storage={"minecraft:oak_log": 32}, projects=[house()])]
-        green = [*red[:2], sprint(DAY, storage={"minecraft:oak_log": 32, "minecraft:birch_log": 61},
-                                  projects=[house(done=2)])]
+        line = ("INFO settlement_audit: settlement_mixed_log_haul_deposited settlement=1 "
+                "worker=63c408b1-cd3f-7e58-72ae-41317235751d logs=67 tick=24000")
+        event = signals.mixed_log_haul_audit(line)
+        self.assertEqual(event, {"settlement": 1, "worker": "63c408b1-cd3f-7e58-72ae-41317235751d",
+                                 "logs": 67, "tick": DAY})
+        self.assertIsNone(signals.mixed_log_haul_audit(line.replace("logs=67", "logs=22")))
+        green = [*red[:2], {**sprint(DAY, storage={"minecraft:oak_log": 38, "minecraft:birch_log": 61},
+                                     projects=[house(done=2)]), "mixed_log_hauls": [event]}]
         self.assert_red_green("mixed_wood_load_reaches_storage", red, green)
+
+    def test_mixed_wood_stock_without_a_mixed_delivery_is_not_proof(self):
+        name = "mixed_wood_load_reaches_storage"
+        oak = {"minecraft:oak_log": 32}
+        mixed = {"minecraft:oak_log": 38, "minecraft:birch_log": 61}
+        for label, rows in {
+            "two independent jobs": [sprint(0, storage=oak, projects=[house()]),
+                                     sprint(DAY, storage=mixed, projects=[house(done=2)])],
+            "pre-existing stock": [sprint(0, storage=mixed, projects=[house()])],
+            "unobserved bank": [sprint(0, storage=oak, projects=[house()]),
+                               {**sprint(DAY, projects=[house()]), "storage": None}],
+        }.items():
+            with self.subTest(label=label):
+                verdict = signals.evaluate({"sprints": rows})[name]
+                with self.assertRaises(regressions.VerdictNotMet) as missing:
+                    regressions._profile_verdict({"details": {"verdicts": {name: verdict}}},
+                                                 "civilization-seed-qa", name)
+                self.assertIsNone(missing.exception.value)
 
     def test_natural_forest_site_is_felled_and_housing_grows(self):
         """CIVILIZATION-NATURAL-FOREST-SITE-PREPARATION: a House order waits; 185 lots, none free."""

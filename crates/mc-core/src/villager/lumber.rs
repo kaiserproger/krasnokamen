@@ -501,6 +501,64 @@ fn replant(state: &mut TickState, changes: &mut ChangeSet, v: &mut VillagerState
     v.lumber_progress.plant_cursor = 0;
 }
 
+/// Identify a load that required the mixed-load rule, before a storage deposit.
+fn mixed_log_haul(state: &TickState, v: &VillagerState) -> Option<([bool; 8], i32)> {
+    if mining::needs_deposit(v) {
+        return None;
+    }
+    let mut first = None;
+    let mut mixed = false;
+    let mut logs = 0;
+    let slots = std::array::from_fn(|index| {
+        let Some(stack) = v.inventory[index].as_ref().filter(|stack| {
+            state
+                .registry
+                .items
+                .name_of(stack.item_id)
+                .is_some_and(|id| id.namespace() == "minecraft" && is_log(id.path()))
+        }) else {
+            return false;
+        };
+        mixed |= *first.get_or_insert(stack.item_id) != stack.item_id;
+        logs += stack.count;
+        true
+    });
+    (mixed && logs >= 64).then_some((slots, logs))
+}
+
+fn deposit(
+    state: &mut TickState,
+    slot: EntitySlot,
+    v: &mut VillagerState,
+    working: bool,
+) -> Option<BlockPos> {
+    let haul = if working && tracing::enabled!(target: "settlement_audit", tracing::Level::INFO) {
+        mixed_log_haul(state, v)
+    } else {
+        None
+    };
+    let target = mining::deposit(state, slot, v);
+    // The native storage commit is the only path that removes these slots.
+    // Merely routing to the chest or depositing part of the haul is not proof.
+    if let Some((slots, logs)) = haul
+        && let Some(settlement) = v.settlement
+        && slots
+            .into_iter()
+            .zip(&v.inventory)
+            .all(|(log, stack)| !log || stack.is_none())
+    {
+        tracing::info!(
+            target: "settlement_audit",
+            settlement = settlement.0,
+            worker = %state.entities.row(slot).uuid,
+            logs,
+            tick = state.tick,
+            "settlement_mixed_log_haul_deposited"
+        );
+    }
+    target
+}
+
 pub(super) fn work(
     state: &mut TickState,
     slot: EntitySlot,
@@ -548,7 +606,7 @@ pub(super) fn work(
         v.lumber_progress.returning = true;
     }
     if v.lumber_progress.returning {
-        let target = mining::deposit(state, slot, v);
+        let target = deposit(state, slot, v, working);
         v.lumber_progress.stalled_since = 0;
         v.lumber_progress.returning = mining::depositable(state, slot, v);
         return target;

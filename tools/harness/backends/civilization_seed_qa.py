@@ -1558,9 +1558,9 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
     detail["baseline_server_tick"] = baseline_server_tick(server, server_log, min(30.0, probe.remaining()))
     with server_log.open(encoding="utf-8", errors="replace") as log:
         claims, _ = birth_audit(log)
-        street_log_offset = log.seek(0, 2)
+        settlement_log_offset = log.seek(0, 2)
     claimed_towns = {settlement for settlement, _ in claims}
-    street_settlement = next(iter(claimed_towns)) if len(claimed_towns) == 1 else None
+    observed_settlement = next(iter(claimed_towns)) if len(claimed_towns) == 1 else None
     detail["birth_verdict"] = {"status": "unverified", "reason": BIRTHS_LIMITATION}
     detail["baseline_furnaces"] = workstation_blocks(probe, chest)
     baseline_furnaces = {tuple(int(block[axis]) for axis in ("x", "y", "z"))
@@ -1705,9 +1705,9 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
         # which the ledger never reads as red.
         revision = re.search(r"revision=(\d+)", " ".join(info_now))
         buildings = village._listed_buildings(status["buildings_now"])
-        street_completions = []
+        street_completions, mixed_log_hauls = [], []
         with server_log.open(encoding="utf-8", errors="replace") as log:
-            log.seek(street_log_offset)
+            log.seek(settlement_log_offset)
             while True:
                 line_start = log.tell()
                 line = log.readline()
@@ -1715,9 +1715,12 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
                     log.seek(line_start)
                     break
                 event = civ_row_signals.street_completion_audit(line)
-                if event is not None and event["settlement"] == street_settlement:
+                if event is not None and event["settlement"] == observed_settlement:
                     street_completions.append(event)
-            street_log_offset = log.tell()
+                event = civ_row_signals.mixed_log_haul_audit(line)
+                if event is not None and event["settlement"] == observed_settlement:
+                    mixed_log_hauls.append(event)
+            settlement_log_offset = log.tell()
         detail.setdefault("row_signals", []).append({
             "index": advanced, "ticks": row["client_game_time"],
             "revision": int(revision[1]) if revision else None,
@@ -1732,6 +1735,7 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
             "entities": entities.get("entities") or [],
             "census_server_tick": census_server_tick,
             "street_completions": street_completions,
+            "mixed_log_hauls": mixed_log_hauls,
             "population": current_population,
         })
         for signal, value in civ_row_signals.evaluate({"sprints": detail["row_signals"]}).items():

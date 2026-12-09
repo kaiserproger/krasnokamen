@@ -294,29 +294,34 @@ def no_worker_stranded_past_the_simulated_boundary(rows: list[dict[str, Any]]) -
     return None
 
 
-def mixed_wood_load_reaches_storage(rows: list[dict[str, Any]]) -> bool | None:
-    """CIVILIZATION-MIXED-LOG-HAUL-STARVATION: a carried load of more than one species is
-    delivered. Red: for a full day storage holds only the founding oak while a funded
-    house/storage project waits (61 birch and 6 oak stayed carried, returning=false)."""
-    if not rows:
-        return None
+_MIXED_LOG_HAUL = re.compile(
+    r"\bsettlement_audit:\s+settlement_mixed_log_haul_deposited settlement=(\d+) "
+    r"worker=([0-9a-f-]{36}) logs=(\d+) tick=(\d+)\b"
+)
 
+
+def mixed_log_haul_audit(line: str) -> dict[str, Any] | None:
+    """A single worker's completed transfer from carry to registered storage."""
+    match = _MIXED_LOG_HAUL.search(line)
+    if not match or int(match[3]) < 64:
+        return None
+    return {"settlement": int(match[1]), "worker": match[2], "logs": int(match[3]),
+            "tick": int(match[4])}
+
+
+def mixed_wood_load_reaches_storage(rows: list[dict[str, Any]]) -> bool | None:
+    """Storage totals cannot distinguish a mixed haul from separate deliveries."""
     def species(row: dict[str, Any]) -> set[str]:
-        found = set()
-        for item in _storage(row):
-            match = WOOD_SPECIES.search(item)
-            if match:
-                found.add(match.group(1))
-        return found
+        return {match[1] for item, count in _storage(row).items()
+                if count > 0 and (match := WOOD_SPECIES.search(item))}
 
     for run in _days(rows):
         waiting = any(_blueprint(project) in HOUSE_BLUEPRINTS and not _complete(project)
                       for row in run for project in _projects(row))
-        if waiting and all(len(species(row)) <= 1 for row in run):
+        if waiting and all(isinstance(row.get("storage"), dict) and len(species(row)) <= 1
+                           and not row.get("mixed_log_hauls") for row in run):
             return False
-    if any(len(species(row)) >= 2 for row in rows):
-        return True
-    return None
+    return True if any(row.get("mixed_log_hauls") for row in rows) else None
 
 
 def natural_forest_site_is_felled_and_housing_grows(rows: list[dict[str, Any]]) -> bool | None:
