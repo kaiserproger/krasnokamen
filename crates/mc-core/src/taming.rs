@@ -362,6 +362,12 @@ pub(crate) fn restore(row: &mut ColdRow, name: &str, bone_pet: bool) {
         appearance
             .extra
             .push((18, EntityDataValue::Byte(if life.tamed { 2 } else { 0 })));
+        if matches!(name, "minecraft:donkey" | "minecraft:mule") {
+            appearance.extra.retain(|(i, _)| *i != 19);
+            appearance
+                .extra
+                .push((19, EntityDataValue::Boolean(life.mount.chested)));
+        }
     }
 }
 fn wolf_health(row: &mut ColdRow) {

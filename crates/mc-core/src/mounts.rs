@@ -614,7 +614,13 @@ pub(crate) fn apply(state: &mut TickState, actor: EntityId, plan: &Plan) {
     appearance.saddle = row.loot.saddle.as_deref().cloned();
     appearance.body_armor = row.loot.body_armor.as_deref().cloned();
     appearance.health = row.health;
-    state.appearance_changed.push(plan.target);
+    if plan.action == Action::Chest
+        && matches!(name(state, slot), "minecraft:donkey" | "minecraft:mule")
+    {
+        crate::taming::sync(state, slot);
+    } else {
+        state.appearance_changed.push(plan.target);
+    }
     if menus::kind(state, slot).is_some() {
         menus::sync(state, plan.target);
     }

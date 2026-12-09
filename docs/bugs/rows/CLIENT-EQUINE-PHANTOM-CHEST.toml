@@ -1,0 +1,11 @@
+[[bug]]
+id = "CLIENT-EQUINE-PHANTOM-CHEST"
+title = "A donkey or mule can show side chests it does not carry"
+area = "client"
+repro = "client"
+severity = "minor"
+status = "open"
+source = "Public Core 3438a4f9a7c8 and Native 17c570547fe4 draw the same 84-quad mule body for explicit ChestedHorse false and true at the same angle. Neither client received the chest flag, although the true mule actually dropped a chest on death. The model contains two authored chest cubes and the old Native never gates them on DATA_ID_CHEST. See receipts/D83EquineEquippedPlayer/COUNTERPARTS.md. Separate from the bridle/head seam. Owner: Main."
+regression = ["cargo:mc-core:mounts::tests::mount_inventory_equipment_cargo_and_ridden_open_share_native_custody", "cargo:mc-core:command_summon::tests::chested_horse_summon_carries_vanilla_items_cargo"]
+failing_first = "reported"
+repro_check = "Receipts D83EmberEquineChestCore/EQUINE-CHEST-REAL.sha256 bind a private real-window 26.3 run. A plain mule receives Boolean index 19 false and draws 72 quads; Survival chest attachment consumes one chest, the same mule receives true and draws 84 quads. A separately summoned chested mule receives true and draws the same 84-quad body. The Core derives the flag from the existing durable mount state; the Native candidate consumes it for the two chest bones. The Native change is unpublished, the local scene is not a registered promotion ref, and this row remains open."

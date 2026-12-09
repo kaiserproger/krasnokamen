@@ -1922,6 +1922,13 @@ fn chested_horse_summon_carries_vanilla_items_cargo() {
     // A saved record round-trips the same cargo: summon and import/replay share
     // `EntityStateImage::from_record`, which is what applies the mount parser.
     let row = state.entities.row(slot);
+    assert!(
+        row.appearance.extra.contains(&(
+            19,
+            mc_data::entity_data_value::EntityDataValue::Boolean(true)
+        )),
+        "a summoned donkey with real cargo advertises its chest"
+    );
     let (_, chunks, _) = crate::core::checkpoint_data_for(&state, state.tick);
     let record = chunks
         .values()

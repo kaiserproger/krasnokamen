@@ -318,8 +318,23 @@ fn mount_inventory_equipment_cargo_and_ridden_open_share_native_custody() {
     let mount = spawn(&mut state, "donkey", pos);
     let target_slot = slot(&state, mount);
     state.entities.row_mut(target_slot).entity_life.tamed = true;
+    assert!(
+        !state.entities.row(target_slot).appearance.extra.contains(&(
+            19,
+            mc_data::entity_data_value::EntityDataValue::Boolean(true)
+        )),
+        "unchested donkey does not publish index 19 true"
+    );
     equip(&mut state, actor, mount, "chest");
     assert!(state.entities.row(target_slot).entity_life.mount.chested);
+    assert!(state.players[&actor].inventory.slots[0].is_empty());
+    assert!(
+        state.entities.row(target_slot).appearance.extra.contains(&(
+            19,
+            mc_data::entity_data_value::EntityDataValue::Boolean(true)
+        )),
+        "chest use that debits cargo publishes index 19 true"
+    );
     assert_eq!(
         state
             .entities
