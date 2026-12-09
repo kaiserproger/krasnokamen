@@ -192,9 +192,33 @@ class RowSignalTest(unittest.TestCase):
         red = [sprint(0, dialog=waiting, storage={"minecraft:oak_log": 32}),
                sprint(DAY // 2, dialog=waiting, storage={"minecraft:oak_log": 32}),
                sprint(DAY, dialog=waiting, storage={"minecraft:oak_log": 32})]
-        green = [*red[:2], sprint(DAY, dialog=waiting, storage={"minecraft:oak_log": 48},
-                                  projects=[house(done=4, phase="Building")])]
-        self.assert_red_green("natural_forest_site_is_felled_and_housing_grows", red, green)
+        self.assertIs(signals.natural_forest_site_is_felled_and_housing_grows(red), False)
+
+    def test_housing_and_logs_without_same_lot_felling_are_not_proof(self):
+        name = "natural_forest_site_is_felled_and_housing_grows"
+        waiting = ["Active projects: 0/8", "Pending orders: 1/8",
+                   "Head: House L1", "Pending #1: House L1 · not enough"]
+        bank = {"minecraft:oak_log": 32}
+        rich = {"minecraft:oak_log": 48}
+        queued = sprint(0, dialog=waiting, storage=bank)
+        admitted = sprint(DAY // 2, storage=bank, projects=[house()])
+        worked = sprint(DAY, storage=bank, projects=[house(done=4, phase="Building")])
+        for label, rows in {
+            "existing house and unrelated logs": [sprint(0, storage=bank, projects=[house()]),
+                                                  {**worked, "storage": rich}],
+            "unrelated storage project": [queued, sprint(DAY // 2, storage=rich, projects=[
+                {**house(done=4), "blueprint": "storage"}])],
+            "logs arrive after construction": [queued, admitted, worked,
+                                               {**worked, "ticks": DAY + 3000, "storage": rich}],
+            "logs arrive in time but source is unobserved": [
+                queued, {**admitted, "storage": rich}, {**worked, "storage": rich}],
+        }.items():
+            with self.subTest(label=label):
+                verdict = signals.evaluate({"sprints": rows})[name]
+                with self.assertRaises(regressions.VerdictNotMet) as missing:
+                    regressions._profile_verdict({"details": {"verdicts": {name: verdict}}},
+                                                 "civilization-seed-qa", name)
+                self.assertIsNone(missing.exception.value)
 
     def test_street_completion_releases_the_builder(self):
         """A committed road must release its own builder and later work must advance."""

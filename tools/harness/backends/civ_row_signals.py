@@ -325,11 +325,7 @@ def mixed_wood_load_reaches_storage(rows: list[dict[str, Any]]) -> bool | None:
 
 
 def natural_forest_site_is_felled_and_housing_grows(rows: list[dict[str, Any]]) -> bool | None:
-    """CIVILIZATION-NATURAL-FOREST-SITE-PREPARATION: a natural forest lot is felled into
-    storage and a house then rises. Red: a queued House order waits a full day with no
-    house project and no log delivered past the founding deposit (185 lots, none free)."""
-    if not rows:
-        return None
+    """A waiting House can stall; bank totals do not identify timber from its lot."""
     for run in _days(rows):
         pending_house = all("pending" in _waiting(row) and "house" in _waiting(row)
                             for row in run)
@@ -339,11 +335,6 @@ def natural_forest_site_is_felled_and_housing_grows(rows: list[dict[str, Any]]) 
         flat = all(_logs(_storage(row)) <= baseline for row in run)
         if pending_house and no_house and flat:
             return False
-    for row in rows:
-        if (_logs(_storage(row)) > _logs(_storage(rows[0]))
-                and any(_blueprint(project) in HOUSE_BLUEPRINTS and _done(project) > 0
-                        for project in _projects(row))):
-            return True
     return None
 
 
