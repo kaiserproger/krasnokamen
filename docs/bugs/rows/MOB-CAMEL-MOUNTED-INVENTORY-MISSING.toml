@@ -1,0 +1,10 @@
+[[bug]]
+id = "MOB-CAMEL-MOUNTED-INVENTORY-MISSING"
+title = "A mounted camel rider cannot open the camel's inventory"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+failing_first = "reported"
+source = "Two private Java 26.3 players on Core d672189b96 both observed the Survival rider on the same adult camel, but its rider's physical inventory key did not open a screen. The same key opened the zombie horse inventory earlier in the same run. Stock Camel has an always-true isTamed() and its own openCustomInventoryScreen. See receipts/D83MountMenusFinal/OCCUPIED-MOUNT-MIXED.sha256. Owner: Main."
+repro_check = "On an isolated world, mount an adult camel with a real Survival client and press the default inventory key. Assert the horse inventory opens for the same camel and the player remains its rider. Compare with stock 26.3. The mounted access failure is observed; the test stopped before exercising observer access on the camel."
