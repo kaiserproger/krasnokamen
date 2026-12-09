@@ -1,0 +1,77 @@
+{
+  "id": "HARNESS-STOREHOUSE-FALSE-SOIL-RETURN",
+  "verdict": "promoted",
+  "fix_commit": "patch:b060678d51a8924e732c5ff41dcc26f82f1571ab3a4cb23512bdedcd4d5f5408",
+  "fix_commit_full": "patch:b060678d51a8924e732c5ff41dcc26f82f1571ab3a4cb23512bdedcd4d5f5408",
+  "promoted_at": "2026-12-09T11:32:07+00:00",
+  "tree_head": "e7a72c119f046157ec77f86c9c34cfc68b7eecd4",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "871e64792153821970b1202f07b615170429247da4ae465c4c19490b3fcf281d",
+  "control_tree_head": "e7a72c119f046157ec77f86c9c34cfc68b7eecd4",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "b060678d51a8924e732c5ff41dcc26f82f1571ab3a4cb23512bdedcd4d5f5408",
+  "reversed_files": [
+    "tools/harness/gathering_audit.py"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "python:tools.harness.test_gathering_audit:GatheringAuditTests.test_audit_growth_combined_direct_with_physical_preimage": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_gathering_audit:GatheringAuditTests.test_chest_state_change_without_noncontainer_preimage_is_unproven": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_gathering_audit.py",
+        "line": 661,
+        "error": "AssertionError"
+      }
+    },
+    "python:tools.harness.test_gathering_audit:GatheringAuditTests.test_soil_cut_on_player_fails_warehouse_despite_balanced_totals": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_gathering_audit.py",
+        "line": 499,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.harness.test_gathering_audit:GatheringAuditTests.test_audit_growth_combined_direct_with_physical_preimage": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_gathering_audit:GatheringAuditTests.test_chest_state_change_without_noncontainer_preimage_is_unproven": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_gathering_audit:GatheringAuditTests.test_soil_cut_on_player_fails_warehouse_despite_balanced_totals": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19984,
+      "after": 19984,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83StorehouseWitnessOracle/.analysis/validation/20261209T112851-ledger-promote-4b1ab_g5"
+}
