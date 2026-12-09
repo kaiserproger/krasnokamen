@@ -31,7 +31,12 @@ fn run(state: &mut TickState, id: EntityId, useful: bool) -> bool {
 }
 
 fn home_search(state: &mut TickState, id: EntityId) {
-    for _ in 0..20 {
+    let scan_ticks = state
+        .world
+        .chunks()
+        .count()
+        .div_ceil(allocator::POI_REFRESH_CHUNKS_PER_TICK);
+    for _ in 0..scan_ticks + 20 {
         state.tick_budget.reset(state.tick);
         allocator::tick(state, &mut ChangeSet::default());
         state.tick += 1;
@@ -44,14 +49,20 @@ fn home_search(state: &mut TickState, id: EntityId) {
 }
 
 fn blocked() -> (TickState, EntityId, uuid::Uuid) {
-    let mut state = fixture();
+    blocked_with_wall(fixture(), -16..32)
+}
+
+fn blocked_with_wall(
+    mut state: TickState,
+    wall: std::ops::Range<i32>,
+) -> (TickState, EntityId, uuid::Uuid) {
     let town = town(&mut state, "blocked", 8, 32);
     let id = resident(&mut state, town, 8.5);
     let slot = state.entities.slot_of(id).unwrap();
     state.entities.set_pos(slot, [90.5, 64.0, 8.5]);
     let uuid = state.entities.row(slot).uuid;
-    for y in 64..84 {
-        for z in -16..32 {
+    for z in wall {
+        for y in 64..84 {
             state.world.set_block(50, y, z, state.registry.states.stone);
         }
     }
@@ -416,17 +427,13 @@ fn row_images(entries: &[crate::journal::JournalEntry], id: EntityId) -> usize {
 
 #[test]
 fn hold_retries_do_not_emit_native_entity_row_postimages() {
-    let (mut state, id, uuid) = blocked();
-    // Full ticks load the entire ticket, unlike the narrow direct-brain
-    // fixture. Keep the obstacle across the whole return search window so a
-    // later retry cannot legitimately find a newly loaded way around it.
+    let mut state = fixture();
+    // Load the full ticket and finish its wall before establishing the
+    // no-bed result. Loading chunks afterwards correctly cancels old Hold
+    // memory, but this test measures retries in an unchanged world.
     state.world.ensure_blocking(&state.desired_chunks());
-    for z in -128..144 {
-        for y in 64..84 {
-            state.world.set_block(50, y, z, state.registry.states.stone);
-        }
-    }
-    state.world.fold_overlay();
+    state.refresh_active_chunks(state.tick);
+    let (mut state, id, uuid) = blocked_with_wall(state, -128..144);
     for _ in 0..3 {
         state.tick_budget.reset(state.tick);
         run(&mut state, id, false);
