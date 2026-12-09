@@ -1,0 +1,66 @@
+{
+  "id": "HARNESS-CIV-FOREST-SITE-STOCK-FALSE-GREEN",
+  "verdict": "promoted",
+  "fix_commit": "bb9e7c46a075ce034e3db35a535c87293a5cc082",
+  "fix_commit_full": "bb9e7c46a075ce034e3db35a535c87293a5cc082",
+  "promoted_at": "2026-12-09T11:11:08+00:00",
+  "tree_head": "0eba2d5480a65a44ff07f6bf1e497bab5f2480b5",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "3f4cff5c69d158b1b6b188b7da8e0ac0b3b2c7a83971235f3b68e37503f70628",
+  "control_tree_head": "0eba2d5480a65a44ff07f6bf1e497bab5f2480b5",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": null,
+  "reversed_files": [
+    "tools/harness/backends/civ_row_signals.py"
+  ],
+  "kept_test_files": [
+    "tools/harness/test_civ_row_signals.py"
+  ],
+  "negative_control": {
+    "python:tools.harness.test_civ_row_signals:RowSignalTest.test_housing_and_logs_without_same_lot_felling_are_not_proof": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_civ_row_signals.py",
+        "line": 218,
+        "error": "AssertionError"
+      }
+    },
+    "python:tools.harness.test_civ_row_signals:RowSignalTest.test_natural_forest_site_is_felled_and_housing_grows": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "restored": {
+    "python:tools.harness.test_civ_row_signals:RowSignalTest.test_housing_and_logs_without_same_lot_felling_are_not_proof": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_civ_row_signals:RowSignalTest.test_natural_forest_site_is_felled_and_housing_grows": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19984,
+      "after": 19984,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83DoorwayL2Repair/.analysis/validation/20261209T110850-ledger-promote-mllsmbew"
+}

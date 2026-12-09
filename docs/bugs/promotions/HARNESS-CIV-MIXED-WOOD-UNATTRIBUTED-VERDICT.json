@@ -1,0 +1,61 @@
+{
+  "id": "HARNESS-CIV-MIXED-WOOD-UNATTRIBUTED-VERDICT",
+  "verdict": "promoted",
+  "fix_commit": "ec2d43dba1584b608a04170a8bb67df306ac819c",
+  "fix_commit_full": "ec2d43dba1584b608a04170a8bb67df306ac819c",
+  "promoted_at": "2026-12-09T11:08:48+00:00",
+  "tree_head": "0eba2d5480a65a44ff07f6bf1e497bab5f2480b5",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "f29fb4af7565729c2fa1454a7719f7d36dc11c40745923f5dfd406a8940aabaa",
+  "control_tree_head": "0eba2d5480a65a44ff07f6bf1e497bab5f2480b5",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": null,
+  "reversed_files": [
+    "crates/mc-core/src/villager/lumber.rs",
+    "tools/harness/backends/civ_row_signals.py",
+    "tools/harness/backends/civilization_seed_qa.py"
+  ],
+  "kept_test_files": [
+    "crates/mc-core/src/villager/lumber_tests.rs",
+    "tools/harness/test_civ_row_signals.py"
+  ],
+  "negative_control": {
+    "python:tools.harness.test_civ_row_signals:RowSignalTest.test_mixed_wood_stock_without_a_mixed_delivery_is_not_proof": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_civ_row_signals.py",
+        "line": 186,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.harness.test_civ_row_signals:RowSignalTest.test_mixed_wood_stock_without_a_mixed_delivery_is_not_proof": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19984,
+      "after": 19984,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83DoorwayL2Repair/.analysis/validation/20261209T110433-ledger-promote-fttsz0pr"
+}
