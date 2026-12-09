@@ -124,6 +124,12 @@ A native settlement regression covers an available resident claiming the first
 farm slot ahead of a competing lumber camp once Storage is certified, harvesting
 a mature crop, and putting food into Storage.
 
+On seed 24 the windowed native client sees a clear generated doorway and an
+adult sleeping in that house after entering. Reversing the foliage and
+home-search fixes blocks the doorway check and the sleep check. Scoped tests
+also prevent a resident from choosing a farther bed before the nearer one is
+indexed. See the [doorway row](bugs/rows/VILLAGER-HOUSE-EXIT-FOLIAGE.toml).
+
 On fresh seed 24, the windowed native client saw a newly built House and the
 settlement grow from five to seven. A clean checkpoint retained the second
 newborn's home at the new House's bed; with the farm and courtship fixes
