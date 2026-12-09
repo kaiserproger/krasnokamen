@@ -17,6 +17,20 @@ pub(crate) const MAX_PASSENGERS: usize = 4;
 /// `Camel.DASH`: AbstractHorse flags are 18, the camel's own accessors follow (local javap).
 const CAMEL_DASH_INDEX: u8 = 19;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ChestKind {
+    Equine,
+    Llama,
+}
+
+pub(crate) fn chest_kind(name: &str) -> Option<ChestKind> {
+    match name {
+        "minecraft:donkey" | "minecraft:mule" => Some(ChestKind::Equine),
+        "minecraft:llama" | "minecraft:trader_llama" => Some(ChestKind::Llama),
+        _ => None,
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 // An old image's scalar `rider` must fail the load, not default to no rider.
 #[serde(default, deny_unknown_fields)]
@@ -242,15 +256,7 @@ fn action(
         if secondary {
             return Some(Action::Inventory);
         }
-        if item == "minecraft:chest"
-            && matches!(
-                kind,
-                "minecraft:donkey"
-                    | "minecraft:mule"
-                    | "minecraft:llama"
-                    | "minecraft:trader_llama"
-            )
-            && !row.entity_life.mount.chested
+        if item == "minecraft:chest" && chest_kind(kind).is_some() && !row.entity_life.mount.chested
         {
             return Some(Action::Chest);
         }
@@ -614,9 +620,7 @@ pub(crate) fn apply(state: &mut TickState, actor: EntityId, plan: &Plan) {
     appearance.saddle = row.loot.saddle.as_deref().cloned();
     appearance.body_armor = row.loot.body_armor.as_deref().cloned();
     appearance.health = row.health;
-    if plan.action == Action::Chest
-        && matches!(name(state, slot), "minecraft:donkey" | "minecraft:mule")
-    {
+    if plan.action == Action::Chest && chest_kind(name(state, slot)) == Some(ChestKind::Equine) {
         crate::taming::sync(state, slot);
     } else {
         state.appearance_changed.push(plan.target);

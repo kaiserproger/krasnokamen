@@ -160,12 +160,9 @@ pub(crate) fn cargo_from_record(
     items: &mc_data::items::ItemRegistry,
     record: &mc_data::entity_nbt::VanillaEntity,
 ) -> Result<(), CoreError> {
-    if !matches!(
-        record.id.as_str(),
-        "minecraft:donkey" | "minecraft:mule" | "minecraft:llama" | "minecraft:trader_llama"
-    ) {
+    let Some(kind) = super::chest_kind(record.id.as_str()) else {
         return Ok(());
-    }
+    };
     let fields = &record.extra_fields;
     mount.chested = field(fields, "ChestedHorse")?
         .map(|tag| integer(tag, "ChestedHorse"))
@@ -178,7 +175,7 @@ pub(crate) fn cargo_from_record(
         .unwrap_or(1)
         .clamp(1, 5) as u8;
     if mount.chested {
-        let columns = if record.id.ends_with("llama") {
+        let columns = if kind == super::ChestKind::Llama {
             mount.strength
         } else {
             5
@@ -192,10 +189,10 @@ pub(crate) fn cargo_from_record(
 
 /// Mount-owned keys must not survive as stale opaque inventory after withdrawal.
 pub(crate) fn owns_cargo_field(name: &str, key: &str) -> bool {
-    matches!(
-        name,
-        "minecraft:donkey" | "minecraft:mule" | "minecraft:llama" | "minecraft:trader_llama"
-    ) && (matches!(key, "ChestedHorse" | "Items") || (name.ends_with("llama") && key == "Strength"))
+    super::chest_kind(name).is_some_and(|kind| {
+        matches!(key, "ChestedHorse" | "Items")
+            || (kind == super::ChestKind::Llama && key == "Strength")
+    })
 }
 
 pub(crate) fn cargo_to_fields(
@@ -203,11 +200,11 @@ pub(crate) fn cargo_to_fields(
     items: &mc_data::items::ItemRegistry,
     name: &str,
 ) -> Vec<(String, Tag)> {
-    if !owns_cargo_field(name, "Items") {
+    let Some(kind) = super::chest_kind(name) else {
         return Vec::new();
-    }
+    };
     let mut fields = vec![("ChestedHorse".into(), Tag::Byte(i8::from(mount.chested)))];
-    if name.ends_with("llama") {
+    if kind == super::ChestKind::Llama {
         fields.push((
             "Strength".into(),
             Tag::Int(i32::from(mount.strength.clamp(1, 5))),
