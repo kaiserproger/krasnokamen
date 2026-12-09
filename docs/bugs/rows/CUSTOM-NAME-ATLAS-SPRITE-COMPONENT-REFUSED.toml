@@ -3,7 +3,7 @@ id = "CUSTOM-NAME-ATLAS-SPRITE-COMPONENT-REFUSED"
 title = "Vanilla atlas sprite components are not admitted as custom names"
 area = "gameplay"
 severity = "minor"
-status = "open"
+status = "fixed"
 source = """StyledNames follow-up review. Vanilla 26.3's ObjectInfos codec uses fuzzy dispatch when the
 `object` discriminator is omitted; its atlas variant requires a `sprite` identifier. The item command
 path at `crates/mc-core/src/command_items.rs:54` invokes the component validator via
@@ -13,7 +13,15 @@ explicit atlas forms: neither `sprite` nor `object` counts as content. The same 
 literal CustomName on summon (`crates/mc-core/src/command_summon.rs:651-665`) and ignored compound
 names on import (`crates/mc-core/src/core/capture.rs:118`). See receipts/StyledNames/LEDGER.md."""
 repro = "source"
-regression = []
+regression = [
+    "cargo:mc-core:command_items::tests::give_atlas_custom_name_keeps_the_sprite_after_inventory_load",
+    "cargo:mc-core:command_summon::tests::summon_keeps_atlas_sprite_custom_name_component",
+    "cargo:mc-core:core::capture::tests::an_imported_bare_atlas_custom_name_is_not_dropped",
+]
+proving_assertions = { "cargo:mc-core:command_items::tests::give_atlas_custom_name_keeps_the_sprite_after_inventory_load" = "crates/mc-core/src/command_items_tests.rs:202", "cargo:mc-core:command_summon::tests::summon_keeps_atlas_sprite_custom_name_component" = "crates/mc-core/src/command_summon_tests.rs:27", "cargo:mc-core:core::capture::tests::an_imported_bare_atlas_custom_name_is_not_dropped" = "crates/mc-core/src/core/capture_tests.rs:75" }
+failing_first = "reported"
+fix_commit = "0928f6f924f9443159bc52ed63a042c47577a766"
 repro_check = """Give a name tag with `minecraft:custom_name={sprite:'block/emerald_block'}`, then try the
 same patch with `object:'atlas'` added. Both forms lack any content field recognized by the old item
 validator. The implicit form is also refused on `/summon cow ~ ~ ~ {CustomName:{sprite:'block/emerald_block'}}`."""
+promotion = "docs/bugs/promotions/CUSTOM-NAME-ATLAS-SPRITE-COMPONENT-REFUSED.json"

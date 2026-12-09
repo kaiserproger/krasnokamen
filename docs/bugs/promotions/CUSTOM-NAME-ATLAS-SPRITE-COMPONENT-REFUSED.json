@@ -1,0 +1,104 @@
+{
+  "id": "CUSTOM-NAME-ATLAS-SPRITE-COMPONENT-REFUSED",
+  "verdict": "promoted",
+  "fix_commit": "0928f6f924f9443159bc52ed63a042c47577a766",
+  "fix_commit_full": "0928f6f924f9443159bc52ed63a042c47577a766",
+  "promoted_at": "2026-12-09T09:02:54+00:00",
+  "tree_head": "0928f6f924f9443159bc52ed63a042c47577a766",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "7d4c7f4ed09648b7cbf08497e8b794c85aefe95ca2be9ed68023d348958624de",
+  "control_tree_head": "0928f6f924f9443159bc52ed63a042c47577a766",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": null,
+  "reversed_files": [
+    "crates/mc-data/src/identifier.rs",
+    "crates/mc-data/src/item_component_values.rs",
+    "crates/mc-data/src/text_component.rs"
+  ],
+  "kept_test_files": [
+    "crates/mc-core/src/command_items_tests.rs",
+    "crates/mc-core/src/command_summon_tests.rs",
+    "crates/mc-core/src/core/capture_tests.rs"
+  ],
+  "negative_control": {
+    "cargo:mc-core:core::capture::tests::an_imported_bare_atlas_custom_name_is_not_dropped": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/core/capture_tests.rs",
+        "line": 75,
+        "error": "panic",
+        "class": "assertion",
+        "column": 5
+      }
+    },
+    "cargo:mc-core:command_summon::tests::summon_keeps_atlas_sprite_custom_name_component": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/command_summon_tests.rs",
+        "line": 27,
+        "error": "panic",
+        "class": "assertion",
+        "column": 5
+      }
+    },
+    "cargo:mc-core:command_items::tests::give_atlas_custom_name_keeps_the_sprite_after_inventory_load": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/command_items_tests.rs",
+        "line": 202,
+        "error": "panic",
+        "class": "assertion",
+        "column": 9
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:core::capture::tests::an_imported_bare_atlas_custom_name_is_not_dropped": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:command_summon::tests::summon_keeps_atlas_sprite_custom_name_component": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:command_items::tests::give_atlas_custom_name_keeps_the_sprite_after_inventory_load": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": [
+      "mc-core",
+      "mc-data"
+    ],
+    "tests": {
+      "baseline": 12374,
+      "after": 12380,
+      "lost": [],
+      "newly_ignored": [],
+      "added": [
+        "ci/mc-core::command_items::tests::give_atlas_custom_name_keeps_the_sprite_after_inventory_load",
+        "ci/mc-core::command_summon::tests::summon_keeps_atlas_sprite_custom_name_component",
+        "ci/mc-core::core::capture::tests::an_imported_bare_atlas_custom_name_is_not_dropped",
+        "mc-core::command_items::tests::give_atlas_custom_name_keeps_the_sprite_after_inventory_load",
+        "mc-core::command_summon::tests::summon_keeps_atlas_sprite_custom_name_component",
+        "mc-core::core::capture::tests::an_imported_bare_atlas_custom_name_is_not_dropped"
+      ]
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83AtlasCanonicalPort/.analysis/validation/20261209T085755-ledger-promote-fgj80g0d"
+}
