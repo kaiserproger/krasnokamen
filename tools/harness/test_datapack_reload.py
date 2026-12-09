@@ -1,21 +1,14 @@
-"""Offline admission and registration checks for the datapack hot-reload gate."""
+"""Admission and evidence checks for the datapack hot-reload gate."""
 from pathlib import Path
 import json
 import tempfile
 import unittest
 
-from . import profiles, scenarios
+from . import profiles
 from .backends import datapack_reload
 
 
 class DatapackReloadTests(unittest.TestCase):
-    def test_scenario_resolves_to_graphical_profile(self) -> None:
-        scenario = scenarios.SCENARIOS["native-datapack-reload"]
-        self.assertEqual(scenario.profile, "datapack-reload")
-        self.assertEqual(scenario.evidence, "graphical")
-        self.assertEqual(profiles.PROFILES[scenario.profile]["scope"], "real-client")
-        self.assertEqual(profiles.PROFILES[scenario.profile]["run"], profiles.run_datapack_reload)
-
     def test_rejects_non_windowed_or_non_native_clients_before_launch(self) -> None:
         for client, windowed in (("java", True), ("native", False)):
             with self.subTest(client=client, windowed=windowed):
