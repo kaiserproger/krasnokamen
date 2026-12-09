@@ -2068,12 +2068,11 @@ def _one_off_build_env(tree):
             os.environ['CARGO_INCREMENTAL'] = previous
 
 
-def _dirty_parts(root):
-    """(binary diff of tracked changes, untracked file names) of the tree; docs/bugs and the ignored
-    .analysis are not part of the candidate."""
-    _, diff = _git(root, 'diff', 'HEAD', '--binary', *control_diff.DIFF_OPTIONS,
-                   '--', '.', ':!docs/bugs', ':!.analysis')
-    _, others = _git(root, 'ls-files', '--others', '--exclude-standard', '--', '.', ':!docs/bugs', ':!.analysis')
+def _dirty_parts(root, *, include_ledger=False):
+    """Binary diff of tracked changes and untracked file names; never include .analysis."""
+    paths = ('--', '.', ':!.analysis') + (() if include_ledger else (':!docs/bugs',))
+    _, diff = _git(root, 'diff', 'HEAD', '--binary', *control_diff.DIFF_OPTIONS, *paths)
+    _, others = _git(root, 'ls-files', '--others', '--exclude-standard', *paths)
     return diff, sorted(others.splitlines())
 
 
@@ -2105,10 +2104,10 @@ def _dirty_test_paths(tree, *, cached=False):
     return dirty
 
 
-def tree_fingerprint(root):
-    """Exact identity of the candidate: HEAD plus a hash of the uncommitted diff and untracked files."""
+def tree_fingerprint(root, *, include_ledger=False):
+    """Exact HEAD and working-state hash; promotions exclude their own ledger outputs."""
     _, head = _git(root, 'rev-parse', 'HEAD')
-    diff, others = _dirty_parts(root)
+    diff, others = _dirty_parts(root, include_ledger=include_ledger)
     digest = hashlib.sha256(diff.encode(errors='surrogateescape'))
     for name in others:
         digest.update(name.encode(errors='surrogateescape'))

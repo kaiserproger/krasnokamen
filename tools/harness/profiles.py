@@ -460,14 +460,19 @@ def run_test(ctx: ProfileContext, *, full: bool = False) -> dict[str, Any]:
     return details
 
 
-def run_regressions(ctx: ProfileContext, *, cargo_junit: Path | None = None) -> dict[str, Any]:
+def run_regressions(ctx: ProfileContext) -> dict[str, Any]:
     from . import regressions
 
-    return regressions.run(ctx, cargo_junit=cargo_junit)
+    return regressions.run(ctx)
 
 
 def run_correctness(ctx: ProfileContext) -> dict[str, Any]:
     """The L2 gates, sharing the full nextest execution with Cargo regressions."""
+    from . import ledger, regressions
+
+    # Include ledger rows and proofs, which promotion's candidate identity excludes.
+    tree = ledger.tree_fingerprint(REPO_ROOT, include_ledger=True)
+    plan = regressions.prepare(ctx)
     details: dict[str, Any] = {}
     _merge_details(details, run_fmt(ctx))
     _merge_details(details, run_clippy(ctx))
@@ -478,7 +483,9 @@ def run_correctness(ctx: ProfileContext) -> dict[str, Any]:
     except Exception as error:
         test_error = error
     try:
-        _merge_details(details, run_regressions(ctx, cargo_junit=ctx.artifact_dir / "test-junit.xml"))
+        if ledger.tree_fingerprint(REPO_ROOT, include_ledger=True) != tree:
+            raise RuntimeError("correctness: source or ledger changed after preflight; rerun on a stable tree")
+        _merge_details(details, regressions.execute(ctx, plan, cargo_junit=ctx.artifact_dir / "test-junit.xml"))
     except Exception as error:
         if test_error is not None:
             raise RuntimeError(f"{test_error}; {error}") from error

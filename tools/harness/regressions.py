@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from dataclasses import dataclass
 import hashlib
 import json
 import os
@@ -956,12 +957,25 @@ def is_graphical_ref(ref):
     return len(parts) == 3 and parts[0] == 'harness' and _graphical_check(parts[1], parts[2])
 
 
-def run(ctx, *, cargo_junit: Path | None = None):
+@dataclass(frozen=True)
+class RegressionPlan:
+    open_count: int
+    fixed_count: int
+    cargo: dict[str, dict[str, set[str]]]
+    clients: dict[str, set[str]]
+    python_refs: dict[tuple[str, str], set[str]]
+    client_tests: dict[tuple[str, str], set[str]]
+    client_gates: dict[str, set[str]]
+    client_builds: dict[str, set[str]]
+    loader_tests: dict[tuple[str, str], set[str]]
+    loader_gradle: dict[tuple[str, str], set[str]]
+
+
+def prepare(ctx) -> RegressionPlan:
+    """Validate the ledger and collect the checks without executing them."""
     from . import ledger as ledger_tool
-    from . import profiles
 
     bugs = ledger_tool.load_rows(REPO_ROOT)
-    ids = set()
     cargo = defaultdict(lambda: defaultdict(set))
     clients = defaultdict(set)
     python_refs = defaultdict(set)
@@ -973,7 +987,6 @@ def run(ctx, *, cargo_junit: Path | None = None):
     errors = []
     for bug in bugs:
         ident = bug['id']
-        ids.add(ident)
         errors.extend(_promotion_errors(ident, bug))
         if REQUIRED - bug.keys() or bug.keys() - REQUIRED - OPTIONAL:
             errors.append(f'{ident}: missing or unknown fields')
@@ -1114,24 +1127,37 @@ def run(ctx, *, cargo_junit: Path | None = None):
     print(f'[regressions] open={len(bugs)-fixed} fixed={fixed}', flush=True)
     if errors:
         raise ValueError('; '.join(errors))
-    # Refuse before any unit/Cargo gates: a missing pin cannot be repaired by this run.
-    binary = _release_server(ctx, profiles) if ctx.include_regression_client and clients else None
+    return RegressionPlan(
+        open_count=len(bugs) - fixed, fixed_count=fixed, cargo=cargo, clients=clients,
+        python_refs=python_refs, client_tests=client_tests, client_gates=client_gates,
+        client_builds=client_builds, loader_tests=loader_tests, loader_gradle=loader_gradle,
+    )
+
+
+def execute(ctx, plan: RegressionPlan, *, cargo_junit: Path | None = None):
+    from . import ledger as ledger_tool
+    from . import profiles
+
+    cargo, clients = plan.cargo, plan.clients
+    client_enabled = ctx.include_regression_client
+    # Refuse before executing any ledger refs: a missing pin cannot be repaired here.
+    binary = _release_server(ctx, profiles) if client_enabled and clients else None
     failures = []
-    for refs, execute in ((python_refs, ledger_tool._run_python),
-                          (client_tests if ctx.include_regression_client else {}, ledger_tool._run_client),
-                          (client_builds if ctx.include_regression_client else {}, ledger_tool._run_client_builds),
-                          (loader_tests if ctx.include_regression_client else {}, ledger_tool._run_loader),
-                          (loader_gradle if ctx.include_regression_client else {}, ledger_tool._run_loader_gradle)):
+    for refs, run_checks in ((plan.python_refs, ledger_tool._run_python),
+                             (plan.client_tests if client_enabled else {}, ledger_tool._run_client),
+                             (plan.client_builds if client_enabled else {}, ledger_tool._run_client_builds),
+                             (plan.loader_tests if client_enabled else {}, ledger_tool._run_loader),
+                             (plan.loader_gradle if client_enabled else {}, ledger_tool._run_loader_gradle)):
         if refs:
-            results = execute(ctx, set(refs), REPO_ROOT)
+            results = run_checks(ctx, set(refs), REPO_ROOT)
             for test, ids in refs.items():
                 entry = results.get(test, (ledger_tool.UNRUNNABLE, 'no result'))
                 state, detail = entry[0], entry[1]
                 if state != ledger_tool.GREEN:
                     failures.append(f"{', '.join(sorted(ids))}: {test}: {state}: {detail}")
-    if ctx.include_regression_client and client_gates:
-        results = ledger_tool._run_client_gates(ctx, set(client_gates), REPO_ROOT)
-        for gate, ids in sorted(client_gates.items()):
+    if client_enabled and plan.client_gates:
+        results = ledger_tool._run_client_gates(ctx, set(plan.client_gates), REPO_ROOT)
+        for gate, ids in sorted(plan.client_gates.items()):
             entry = results.get(gate, (ledger_tool.UNRUNNABLE, 'no result'))
             if entry[0] != ledger_tool.GREEN:
                 failures.append(f"{', '.join(sorted(ids))}: client-gate:{gate}: {entry[0]}: {entry[1]}")
@@ -1157,7 +1183,7 @@ def run(ctx, *, cargo_junit: Path | None = None):
             log = ctx.artifact_dir / 'regressions-run.log'
             failed = _failed_ids(log.read_text(), cargo) if log.exists() else set()
             failures.append(f"{', '.join(sorted(failed or all_ids))}: {error}")
-    if ctx.include_regression_client and clients:
+    if client_enabled and clients:
         env = _client_env(binary)
         grouped = defaultdict(list)
         for ref, bug_ids in sorted(clients.items()):
@@ -1180,7 +1206,17 @@ def run(ctx, *, cargo_junit: Path | None = None):
                         failures.append(f"{', '.join(sorted(bug_ids))}: {error}")
     if failures:
         raise RuntimeError('; '.join(failures))
-    details = {'open': len(bugs)-fixed, 'fixed': fixed, 'cargo_checks': sum(map(len, cargo.values())), 'client_checks': len(clients), 'client_executed': ctx.include_regression_client}
+    details = {
+        'open': plan.open_count,
+        'fixed': plan.fixed_count,
+        'cargo_checks': sum(map(len, cargo.values())),
+        'client_checks': len(clients),
+        'client_executed': client_enabled,
+    }
     if cargo_junit is not None:
         details.update(cargo_junit=str(cargo_junit), cargo_checks_reused=details['cargo_checks'])
     return details
+
+
+def run(ctx, *, cargo_junit: Path | None = None):
+    return execute(ctx, prepare(ctx), cargo_junit=cargo_junit)

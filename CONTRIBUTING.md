@@ -89,7 +89,7 @@ every profile and what it needs.
 |---|---|---|
 | L0 | `python3 -m tools.harness run test -p <crate> --lib <filter>` for the touched scope, plus diff/syntax checks of what you changed | while editing |
 | L1 | L0 + `python3 -m tools.harness run fmt` + `python3 -m tools.harness run code-health` | finishing a change |
-| L2 | `python3 -m tools.harness run correctness`: fmt, code-health, strict workspace Clippy, every nextest workspace/all-target test, then the registered bug regressions | before a code PR |
+| L2 | `python3 -m tools.harness run correctness`: ledger preflight, fmt, strict workspace Clippy, code-health, every nextest workspace/all-target test, then the registered bug regressions | before a code PR |
 
 - L2 needs cargo-nextest, about 12 GiB of RAM and a
   [Krasnokamen Loader](https://github.com/kaiserproger/krasnokamen-loader)

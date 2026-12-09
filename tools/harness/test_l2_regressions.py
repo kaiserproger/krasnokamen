@@ -13,8 +13,10 @@ class L2CargoResultsTests(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name)
-        self.ctx = profiles.ProfileContext(self.root)
-        self.report = self.root / 'test-junit.xml'
+        artifacts = self.root / '.analysis'
+        artifacts.mkdir()
+        self.ctx = profiles.ProfileContext(artifacts)
+        self.report = artifacts / 'test-junit.xml'
         ledger.write_rows(self.root, '''[[bug]]
 id = "RESULT-A"
 title = "observed failure A"
@@ -111,6 +113,70 @@ regression = ["cargo:mc-edge:checks::other"]
         execute.assert_called_once_with(
             self.ctx, {('tools.harness.test_example', 'Example.test_case')}, self.root)
 
+    def stub_rust_stages(self):
+        ledger._git(self.root, 'init', '--quiet', '--template=')
+        ledger._git(self.root, 'add', 'docs/bugs/rows')
+        ledger._git(self.root, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+                    '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'fixture')
+        self.enterContext(patch.object(profiles, 'REPO_ROOT', self.root))
+        return [self.enterContext(patch.object(profiles, stage, return_value={}))
+                for stage in ('run_fmt', 'run_clippy', 'run_code_health', 'run_test')]
+
+    def test_invalid_ledger_refuses_before_rust_stages(self):
+        stages = self.stub_rust_stages()
+        row = ledger.row_path(self.root, 'RESULT-A')
+        row.write_text(row.read_text().replace('regression = ["cargo:mc-core:checks::observed"]\n', ''))
+        with self.assertRaisesRegex(ValueError, 'RESULT-A: regression must be a list'):
+            profiles.run_correctness(self.ctx)
+        for stage in stages:
+            stage.assert_not_called()
+
+    def test_correctness_executes_the_validated_plan_and_keeps_failed_row(self):
+        *_, run_test = self.stub_rust_stages()
+
+        def failed_run(context, *, full):
+            self.assertTrue(full)
+            self.write_report('failure')
+            raise RuntimeError('nextest failed')
+
+        run_test.side_effect = failed_run
+        with patch.object(ledger, 'load_rows', wraps=ledger.load_rows) as load_rows:
+            with self.assertRaisesRegex(RuntimeError, 'nextest failed.*RESULT-A.*failed'):
+                profiles.run_correctness(self.ctx)
+        load_rows.assert_called_once_with(self.root)
+
+    def test_correctness_keeps_native_scenes_out_of_default_scope(self):
+        *_, run_test = self.stub_rust_stages()
+        row = ledger.row_path(self.root, 'RESULT-A')
+        row.write_text(row.read_text().replace(
+            '"cargo:mc-core:checks::observed"]',
+            '"cargo:mc-core:checks::observed", "harness:scene-shot:native-zombie-horse-saddle"]'))
+
+        def passed_run(context, *, full):
+            self.write_report()
+            return {}
+
+        run_test.side_effect = passed_run
+        with patch.object(regressions, '_release_server',
+                          side_effect=AssertionError('default scope must not require a pin')):
+            details = profiles.run_correctness(self.ctx)
+        self.assertEqual(details['client_checks'], 1)
+        self.assertFalse(details['client_executed'])
+        self.assertEqual(details['cargo_checks_reused'], 2)
+
+    def test_ledger_edit_during_rust_stages_invalidates_the_plan(self):
+        *_, run_test = self.stub_rust_stages()
+
+        def edited_run(context, *, full):
+            self.write_report()
+            row = ledger.row_path(self.root, 'RESULT-A')
+            row.write_text(row.read_text().replace('checks::observed', 'checks::not_executed'))
+            return {}
+
+        run_test.side_effect = edited_run
+        with self.assertRaisesRegex(RuntimeError, 'ledger changed after preflight'):
+            profiles.run_correctness(self.ctx)
+
 
 class L2ReportCaptureTests(unittest.TestCase):
     def test_full_run_discards_stale_reports_and_captures_failed_run(self):
@@ -145,27 +211,3 @@ class L2ReportCaptureTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, 'non-ignored'):
                         profiles.run_test(profiles.ProfileContext(Path(directory), extra_args=args), full=True)
                     command.assert_not_called()
-
-    def test_correctness_consumes_full_run_and_preserves_failure_row(self):
-        with tempfile.TemporaryDirectory() as directory:
-            ctx = profiles.ProfileContext(Path(directory))
-            calls = []
-
-            def full_run(context, *, full):
-                self.assertTrue(full)
-                calls.append('test')
-                raise RuntimeError('nextest failed')
-
-            def consume(context, *, cargo_junit):
-                self.assertEqual(cargo_junit, ctx.artifact_dir / 'test-junit.xml')
-                calls.append('regressions')
-                raise RuntimeError('RESULT-A: failed')
-
-            with patch.object(profiles, 'run_fmt', return_value={}), patch.object(
-                    profiles, 'run_clippy', return_value={}), patch.object(
-                    profiles, 'run_code_health', return_value={}), patch.object(
-                    profiles, 'run_test', side_effect=full_run), patch.object(
-                    profiles, 'run_regressions', side_effect=consume):
-                with self.assertRaisesRegex(RuntimeError, 'nextest failed.*RESULT-A'):
-                    profiles.run_correctness(ctx)
-            self.assertEqual(calls, ['test', 'regressions'])

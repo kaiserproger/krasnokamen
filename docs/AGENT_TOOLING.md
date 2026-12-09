@@ -168,8 +168,10 @@ suite cannot claim them.
 
 What a green receipt does **not** mean; never claim more.
 
-- `correctness` is the L2 close gate (fmt, strict workspace Clippy,
-  `code-health`, the full nextest suite, then registered `regressions`).
+- `correctness` is the L2 close gate. It validates the ledger and collects
+  its check refs before running fmt, strict workspace Clippy, `code-health`
+  and the full nextest suite. The registered regressions use that plan;
+  changes to the source or ledger between planning and execution refuse the run.
   `code-health` is a structural tripwire, not gameplay evidence.
 - `core-client` is the server/own-chat continuity subset (Java default, native
   subset); its receipt excludes Wasm, economy and Loader-required rejection.
