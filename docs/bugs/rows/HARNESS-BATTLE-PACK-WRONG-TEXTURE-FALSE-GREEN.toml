@@ -1,0 +1,13 @@
+[[bug]]
+id = "HARNESS-BATTLE-PACK-WRONG-TEXTURE-FALSE-GREEN"
+title = "The server pack gate accepts the wrong weapon and armour textures"
+area = "harness"
+repro = "script"
+severity = "major"
+status = "fixed"
+source = "Open-row Savant QA and independent native Xvfb captures on Core 3438a4f9a7c8 and Native 17c570547fe4. With only the RGB of the sword sheet and holy chest texture changed, the client applied the loopback pack and drew the same geometry. The published check accepted the retained capture (7812 changed grey pixels, 720 armour indices), although all three distinguishing gold regions had zero pixels. The checked-in pack shows 944 guard pixels and 1487 on each shoulder. Evidence: receipts/D83BattlePackPlayerCore/visible-pair/PACK-REAL-PLAYER-THREE-WAY.sha256. This proves a visual-oracle defect, not a vanilla fallback or a broken resource-pack transfer. Owner: Main."
+regression = ["python:tools.harness.test_scene_shot:BattlePackVisualTests.test_correct_pack_status_cannot_hide_missing_equipment_detail"]
+failing_first = "reported"
+fix_commit = "dee0f4f4d7395e8e8c62174a5ac4a72ac2484842"
+repro_check = "Keep matching wire success, a visible steel blade, and submitted armour in every run. A checked-in pack capture passes; a missing gold guard, left shoulder, or right shoulder must fail the same assertion. The two-texture real-client control retained all other asset bytes, texture alpha, and ready geometry. The historical Declined response is a separate, consumer-visible regression for CLIENT-SERVER-RESOURCE-PACK-PUSH-DECLINED."
+promotion = "docs/bugs/promotions/HARNESS-BATTLE-PACK-WRONG-TEXTURE-FALSE-GREEN.json"

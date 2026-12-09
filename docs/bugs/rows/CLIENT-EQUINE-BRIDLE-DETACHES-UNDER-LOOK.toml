@@ -1,0 +1,11 @@
+[[bug]]
+id = "CLIENT-EQUINE-BRIDLE-DETACHES-UNDER-LOOK"
+title = "A saddled donkey's head and neck separate when it looks down"
+area = "client"
+repro = "client"
+severity = "minor"
+status = "open"
+source = "Public Native 17c570547fe4, same protocol-777 Core 3438a4f9a7c8, private Xvfb. D83EquineEquippedPlayer same-camera A/B at the server-received +33.75-degree head pitch shows the wall through the neck on the published client, and continuous hide on the four-role candidate; 52 of 64 versus zero wall-like pixels in the recorded seam sample. Both rendered the same saddle overlay and the horse control is joined on both. See receipts/D83EquineEquippedPlayer/REPORT.md and artifacts.sha256. This is not the older missing-stirrup geometry (DONKEY-SADDLE-INVENTED-FOUR-CUBES). Owner: Main."
+regression = []
+failing_first = "reported"
+repro_check = "Observe an actually saddled adult donkey at the same received pitch and camera; use a level donkey and pitched horse to distinguish broken bridle/neck alignment from changes to the saddle asset. The client candidate aligns the base head role with the saddle overlay's head_parts joint without changing the saddle geometry. Demonstrate the same received/equipped player path for mule and both undead equines before claiming the whole candidate, and register the harness ref before promotion."

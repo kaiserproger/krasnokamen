@@ -1,0 +1,59 @@
+{
+  "id": "HARNESS-BATTLE-PACK-WRONG-TEXTURE-FALSE-GREEN",
+  "verdict": "promoted",
+  "fix_commit": "dee0f4f4d7395e8e8c62174a5ac4a72ac2484842",
+  "fix_commit_full": "dee0f4f4d7395e8e8c62174a5ac4a72ac2484842",
+  "promoted_at": "2026-12-09T13:12:17+00:00",
+  "tree_head": "dee0f4f4d7395e8e8c62174a5ac4a72ac2484842",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "f8554b429458b23ec45b0f0f7aa8156a99f7bfdc4dd37ecae18494a7e01cdd01",
+  "control_tree_head": "dee0f4f4d7395e8e8c62174a5ac4a72ac2484842",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": null,
+  "reversed_files": [
+    "tools/harness/backends/scene_shot_checks.py",
+    "tools/harness/scenarios.py"
+  ],
+  "kept_test_files": [
+    "tools/harness/test_scene_shot.py"
+  ],
+  "negative_control": {
+    "python:tools.harness.test_scene_shot:BattlePackVisualTests.test_correct_pack_status_cannot_hide_missing_equipment_detail": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_scene_shot.py",
+        "line": 922,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.harness.test_scene_shot:BattlePackVisualTests.test_correct_pack_status_cannot_hide_missing_equipment_detail": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": "workspace",
+    "tests": {
+      "baseline": 19984,
+      "after": 19984,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83BattlePackPlayerCore/.analysis/validation/20261209T130943-ledger-promote-mq7lyl89"
+}

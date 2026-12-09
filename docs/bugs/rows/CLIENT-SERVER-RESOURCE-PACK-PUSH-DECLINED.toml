@@ -11,4 +11,8 @@ proving_refs = ["harness:scene-shot:native-battle-pack-push"]
 proving_assertions = { "harness:scene-shot:native-battle-pack-push" = "battle_pack_applied_and_visible" }
 failing_first = "reported"
 fix_commit = "client:54b79f73d2c48928ddc60fb82b60c33d7581d11b"
-repro_check = "round 2 (XClientSession): control receipts/XClientSession/control-w8.log (red with client:54b79f73 reversed). candidate: area=client, real-client check required - the gate is a live native client joining a server that pushes the pack with no local pack folder and showing the battle armour and weapons"
+repro_check = [
+  "The historical configuration and Play dispatch both called decline_resource_pack. On public Native 17c570547fe4 and Core 3438a4f9a7c8, the private named scenario recorded the same offer UUID at Accepted, Downloaded and SuccessfullyLoaded before Play, one loopback GET and no local pack. The real frames show the longsword guard and both holy armour shoulders.",
+  "The private diagnostic control on the same Native source restores the two historical dispatch edges and the real decliner body from 54b79f73^, retaining later pack-pop and render code. The same named scene enters Play but reports Declined, no GET, no armour, and fails its own battle_pack_applied_and_visible assertion. The pair is preserved in receipts/D83BattlePackPlayerCore/visible-pair/PACK-REAL-PLAYER-THREE-WAY.sha256; it is not an exact release commit pair for the bulk client fix, so this row remains open.",
+  "The scene witnesses a configuration-phase offer; the two Rust refs cover both protocol phases and a bad hash. The distinct wrong-texture oracle defect is HARNESS-BATTLE-PACK-WRONG-TEXTURE-FALSE-GREEN.",
+]
