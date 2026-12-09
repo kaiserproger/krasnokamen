@@ -256,13 +256,15 @@ reopened row needs a bare `status = "open"` and no live `promotion` key; retain
 the old JSON separately as historical evidence. Check both before `ledger
 promote`, not after a full control run.
 
-**Ledger listing accepted a row that failed the L2 schema gate.** The saddle
-row (2026-12-09) put a receipt path in `failing_first`. `ledger list` counted
-the open row, but `regressions.run` rejected it after all 9798 Rust tests had
-passed. `failing_first` is `reported` or `not recorded`; put receipt paths in
-`source` or `repro_check`. For a ledger-only correction, run the regression
-stage with the retained `test-junit.xml` from the identical Rust inputs. Record
-the two tree identities and the metadata diff; do not relabel the failed L2.
+**Ledger listing accepted a row that failed the L2 schema gate.** Two
+2026-12-09 additions passed `ledger list` but failed `regressions.run` after
+the Rust stages: the saddle row put a receipt path in `failing_first`, and
+the native horse title row omitted `regression`. Every row has a regression
+list (`regression = []` before a check is registered); `failing_first` is
+`reported` or `not recorded`. Put receipt paths in `source` or `repro_check`.
+Check new row fields before L2. For a metadata-only correction, rerun the
+regression stage with the retained `test-junit.xml` from identical Rust inputs.
+Record both tree identities and the metadata diff; do not relabel the failed L2.
 
 **A "already on main" claim was read from a dirty worktree.** (2026-11-28)
 A stopped lane reported that F4's builder-shun hunks already sat on `af9094c23`,

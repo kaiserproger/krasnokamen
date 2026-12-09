@@ -6,5 +6,6 @@ severity = "minor"
 status = "open"
 repro = "client"
 failing_first = "reported"
+regression = []
 source = "Native 17c570547fe4 on Core 9792aba42c49, named native-skeleton-horse-tame-interaction (j2kepm48): the real horse inventory opens, but tamed-skeleton-horse-menu.png shows the literal `container.hors…` at the left of the title before the unsigned-chat notice occludes it. The visible saddle stays in the player's hotbar. See receipts/D83SkeletonHorseProduct/registered-control.NxuStUDg/20261209T185305-native-skeleton-horse-tame-interaction-j2kepm48/screenshots/tamed-skeleton-horse-menu.png. Owner: Main; client repair held."
 repro_check = "Open a tamed skeleton horse's inventory as a Survival player in a private Native client with stock locale assets and wait for any chat notice to clear. Verify the menu title is rendered in the selected language and that the translated title comes from the same open horse inventory, not the ordinary player inventory. Check stock Java with the matched species and locale; no claim yet about other mounts."
