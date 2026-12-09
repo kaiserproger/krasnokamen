@@ -13,9 +13,11 @@ the default nextest profile and the configured CI profile.
   candidate), so hunks outside a patch's hashed identity cannot offset anything and no
   historical tree stands in for the promoted one;
 - tests are compared by identity: `cargo nextest list` of every package the fix touches,
-  on both trees, or of the whole workspace when the fix touches a `Cargo.toml` or any
-  path outside `crates/` (`.config/nextest.toml`, `Cargo.lock`, `.cargo/`, data a build
-  reads). A test the baseline compiles and runs that the promoted tree no longer lists,
+  on both trees, or of the whole workspace when the fix touches a `Cargo.toml` or
+  an input outside `crates/` (`.config/nextest.toml`, `Cargo.lock`, `.cargo/`,
+  data a build reads). Text-only changes to harness Python run at test time, not
+  Rust discovery: they still have to reverse and preserve the corpus lock.
+  A test the baseline compiles and runs that the promoted tree no longer lists,
   or lists as ignored or filtered out, refuses the promotion, so a dropped `mod`
   declaration, a deleted test replaced by another one, a new `#[ignore]` or a nextest
   filter are all caught; a moved test changes identity and is refused too (land the move
@@ -99,9 +101,17 @@ def _listing(tree: Path, packages: set[str] | None, lister: Lister) -> dict[str,
 
 
 def workspace_wide(diff: str) -> bool:
-    """A `Cargo.toml` or a path outside `crates/` can change which tests any package compiles or runs."""
+    """Does this diff change an input that can affect Rust test discovery workspace-wide?"""
+    paths = changed_paths(diff)
+    headers = sorted(line for line in diff.splitlines() if line.startswith("diff --git "))
+    if headers:
+        # Rename-, binary- and mode-only changes may not have ---/+++ paths.
+        if headers != [f"diff --git a/{path} b/{path}" for path in paths]:
+            return True
+        if all(path.startswith("tools/harness/") and path.endswith(".py") for path in paths):
+            return False
     return any(not path.startswith("crates/") or path.rsplit("/", 1)[-1] == "Cargo.toml"
-               for path in changed_paths(diff))
+               for path in paths)
 
 
 def _measure_pair(tree: Path, diff: str, lister: Lister) -> tuple[dict, dict] | None:

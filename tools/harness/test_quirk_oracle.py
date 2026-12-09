@@ -529,6 +529,30 @@ class PromotionGuardTests(unittest.TestCase):
         with self.assertRaisesRegex(guard.GuardRefused, "fix no longer reverses on the candidate; use patch: mode"):
             guard.promotion_guard(self.root, diff, self.fake, patch=False)
 
+    def test_runtime_harness_fix_reverses_without_rust_test_discovery(self):
+        path = "tools/harness/check.py"
+        self.write({path: "def outcome():\n    return 'wrong'\n"})
+        self.commit("broken runtime harness")
+        diff = self.fix({path: "def outcome():\n    return 'fixed'\n"})
+
+        def unavailable(tree, packages):
+            raise guard.GuardRefused("Rust test discovery is unavailable")
+
+        guard.promotion_guard(self.root, diff, unavailable, patch=False)
+        self.assertEqual((self.root / path).read_text(), "def outcome():\n    return 'wrong'\n")
+
+    def test_renaming_a_nextest_configuration_cannot_hide_a_test(self):
+        inactive = ".config/unused.toml"
+        config = ".config/nextest.toml"
+        self.write({inactive: '[profile.default]\ndefault-filter = "not test(=a_tests::one)"\n'})
+        self.commit("inactive filtering config")
+        (self.root / inactive).rename(self.root / config)
+        fix = self.commit("rename to the live nextest config")
+        diff = git(self.root, "diff", "--binary", "-M", f"{fix}^1", fix) + "\n"
+
+        with self.assertRaisesRegex(guard.GuardRefused, r"(drops|ignores) 1 test.*demo::a_tests::one"):
+            guard.promotion_guard(self.root, diff, self.real, patch=False)
+
     def test_a_nextest_filter_outside_crates_lists_the_whole_workspace(self):
         """A fix in `demo` that also filters out package `other`'s test through .config/nextest.toml
         (nextest 0.9.143 leaves a default-filtered test out of `list` altogether)."""
@@ -537,7 +561,8 @@ class PromotionGuardTests(unittest.TestCase):
                     "crates/other/src/lib.rs": "#[cfg(test)]\nmod tests {\n    #[test]\n    fn kept() {}\n}\n"})
         self.commit("second package")
         diff = self.fix({".config/nextest.toml": '[profile.default]\ndefault-filter = "not package(other)"\n',
-                         "crates/demo/src/a_tests.rs": A_TESTS + "\n#[test]\nfn five() {}\n"})
+                         "crates/demo/src/a_tests.rs": A_TESTS + "\n#[test]\nfn five() {}\n",
+                         "tools/harness/check.py": "def outcome():\n    return 'fixed'\n"})
         listed = []
 
         def lister(tree: Path, packages: list[str] | None) -> dict[str, bool]:
