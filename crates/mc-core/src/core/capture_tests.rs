@@ -60,3 +60,23 @@ fn an_imported_keybind_custom_name_is_not_dropped() {
         Some(keybind)
     );
 }
+
+#[test]
+fn an_imported_bare_atlas_custom_name_is_not_dropped() {
+    let sprite = mc_nbt::Tag::Compound(vec![(
+        "sprite".into(),
+        mc_nbt::Tag::String("block/emerald_block".into()),
+    )]);
+    let record = mc_data::entity_nbt::VanillaEntity {
+        id: "minecraft:cow".into(),
+        extra_fields: vec![("CustomName".into(), sprite.clone())],
+        ..Default::default()
+    };
+    assert_eq!(
+        appearance_from_vanilla_entity(&record)
+            .custom_name
+            .as_ref()
+            .map(mc_data::Name::to_nbt),
+        Some(sprite)
+    );
+}

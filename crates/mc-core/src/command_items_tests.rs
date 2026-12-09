@@ -189,6 +189,35 @@ fn give_custom_name_accepts_snbt_text_and_spaces_with_other_components() {
         Some(&item.components[0].1)
     );
 }
+
+#[test]
+fn give_atlas_custom_name_keeps_the_sprite_after_inventory_load() {
+    let items = &registry().items;
+    for custom_name in [
+        "{sprite:'block/emerald_block'}",
+        "{object:'atlas',sprite:'minecraft:block/emerald_block'}",
+    ] {
+        let item = argument(&format!("give @s name_tag[custom_name={custom_name}]"));
+        let result = item.stack(items);
+        assert!(result.is_ok(), "give refused {custom_name}: {result:?}");
+        let stack = result.unwrap();
+        let saved = mc_data::item_nbt::stack_to_fields(items, &stack).unwrap();
+        let loaded = mc_data::item_nbt::stack_from_fields(items, &saved)
+            .unwrap()
+            .unwrap();
+        let saved_again = mc_data::item_nbt::stack_to_fields(items, &loaded).unwrap();
+        let Some(Tag::Compound(components)) = mc_data::item_nbt::field(&saved_again, "components")
+        else {
+            panic!("missing components after saving {custom_name}")
+        };
+        assert_eq!(
+            mc_data::item_nbt::field(components, "minecraft:custom_name"),
+            Some(&item.components[0].1),
+            "{custom_name}"
+        );
+    }
+}
+
 #[test]
 fn give_enchantments_uses_native_map_and_registry_validation() {
     let stack = argument(
@@ -234,6 +263,10 @@ fn malformed_supported_components_fail_before_inventory_mutation() {
         r#"potion[potion_contents={potion:"minecraft:no_such_potion"}]"#,
         "stone[custom_name=7]",
         "stone[custom_name={unexpected:1}]",
+        "name_tag[custom_name={object:'atlas'}]",
+        "name_tag[custom_name={sprite:7}]",
+        "name_tag[custom_name={sprite:'block/Bad'}]",
+        "name_tag[custom_name={object:'unknown',sprite:'block/emerald_block'}]",
         "stone[damage='wrong']",
         "stone[profile=7]",
         "stone[container=1]",

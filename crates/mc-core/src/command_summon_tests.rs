@@ -971,6 +971,40 @@ fn summon_keeps_keybind_custom_name_component() {
 }
 
 #[test]
+fn summon_keeps_atlas_sprite_custom_name_component() {
+    for (nbt, expected) in [
+        (
+            "{CustomName:{sprite:'block/emerald_block'}}",
+            mc_nbt::Tag::Compound(vec![(
+                "sprite".into(),
+                mc_nbt::Tag::String("block/emerald_block".into()),
+            )]),
+        ),
+        (
+            "{CustomName:{object:'atlas',sprite:'block/emerald_block'}}",
+            mc_nbt::Tag::Compound(vec![
+                ("object".into(), mc_nbt::Tag::String("atlas".into())),
+                (
+                    "sprite".into(),
+                    mc_nbt::Tag::String("block/emerald_block".into()),
+                ),
+            ]),
+        ),
+    ] {
+        let (state, id) = summon("cow", nbt);
+        let row = state.entities.row(state.entities.slot_of(id).unwrap());
+        assert_eq!(
+            row.appearance
+                .custom_name
+                .as_ref()
+                .map(mc_data::Name::to_nbt),
+            Some(expected),
+            "{nbt}"
+        );
+    }
+}
+
+#[test]
 fn villager_age_uses_existing_villager_authority_and_checkpoint() {
     let (state, id) = summon("villager", "{Age:-321}");
     let row = state.entities.row(state.entities.slot_of(id).unwrap());

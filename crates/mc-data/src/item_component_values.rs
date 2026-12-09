@@ -105,10 +105,15 @@ fn text(value: &Tag) -> Result<(), &'static str> {
         Tag::Compound(fields) => {
             let content = ["text", "translate", "selector", "keybind", "score", "nbt"]
                 .iter()
-                .find_map(|name| field(fields, name))
-                .ok_or("missing text component content")?;
-            if !matches!(content, Tag::String(_) | Tag::Compound(_)) {
-                return Err("invalid text component content");
+                .find_map(|name| field(fields, name));
+            match content {
+                Some(Tag::String(_) | Tag::Compound(_)) => {}
+                Some(_) => return Err("invalid text component content"),
+                None if crate::text_component::atlas_sprite(fields) => {}
+                None if field(fields, "object").is_some() || field(fields, "sprite").is_some() => {
+                    return Err("invalid atlas sprite component");
+                }
+                None => return Err("missing text component content"),
             }
             for name in [
                 "bold",

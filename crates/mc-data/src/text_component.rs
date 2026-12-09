@@ -355,10 +355,23 @@ fn translation_slot<'a>(token: &'a str, next: &mut usize) -> Option<(usize, &'a 
     Some((index, suffix))
 }
 
+/// Vanilla 26.3 `ObjectInfos` atlas content: fuzzy dispatch admits the bare
+/// `sprite` identifier, and the explicit form names the `atlas` object. Any
+/// other `object` value, or a missing/non-identifier `sprite`, is not atlas.
+pub(crate) fn atlas_sprite(fields: &[(String, Tag)]) -> bool {
+    match field(fields, "object") {
+        None => {}
+        Some(Tag::String(object)) if object == "atlas" => {}
+        Some(_) => return false,
+    }
+    matches!(field(fields, "sprite"), Some(Tag::String(sprite)) if crate::Identifier::is_valid(sprite))
+}
+
 fn has_unresolved_content(fields: &[(String, Tag)]) -> bool {
     ["selector", "nbt", "object"]
         .iter()
         .any(|key| matches!(field(fields, key), Some(Tag::String(_))))
+        || atlas_sprite(fields)
         || matches!(field(fields, "score"), Some(Tag::Compound(score))
             if matches!(field(score, "name"), Some(Tag::String(_)))
                 && matches!(field(score, "objective"), Some(Tag::String(_))))
