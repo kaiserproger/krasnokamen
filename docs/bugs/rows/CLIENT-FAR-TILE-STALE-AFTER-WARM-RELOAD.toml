@@ -1,0 +1,11 @@
+[[bug]]
+id = "CLIENT-FAR-TILE-STALE-AFTER-WARM-RELOAD"
+title = "Warm far terrain can draw a previous world's tile after reusing its coordinates"
+area = "client"
+severity = "major"
+status = "open"
+source = "Native client 17c570547fe4 retains a GPU slot by tile key. Two cache loads of the same key start at revision 1, so a new tile can reuse the old slot without an upload when no empty scene is drawn between worlds. A deterministic client test loaded two warm tiles of heights 64 and 92 and found the old 64-block surface still drawable. See receipts/D83NativeFarReadiness/incarnation-before.log. The full-pool preimage also retained a replaced tile when an earlier key exhausted allocation; see receipts/D83NativeFarReadiness/full-pool-before.log. This is not a claim about the retained AMD valley image. Owner: D83NativeSurface; integration: Main."
+repro = "cargo"
+regression = []
+failing_first = "reported"
+repro_check = "Load different warm cache contents with the same key and tile revision across worlds without an intervening empty scene. The old GPU slot must stop drawing until the new content is uploaded. Include a full one-slot pool and an unallocated closer key ahead of the replacement. Both original assertions went red; five scoped CPU tests passed on the private corrected client (receipts/D83NativeFarReadiness/full-pool-after.log). No real-client warm-reload comparison or publication yet."

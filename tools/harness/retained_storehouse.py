@@ -142,13 +142,23 @@ def observe_cursor(steps, console, log_path, dashboard, anchor, target):
 
 
 def construction_acceptance(balance, construction):
-    """Scope the retained-stall proof without changing the ALL-item report."""
+    """Scope the retained-stall proof without changing the ALL-item report.
+
+    A present warehouse proof that fails (including unproven soil surplus)
+    rejects the combined gate even when construction items balance.
+    """
     kinds = construction['touched_item_kinds']
     residual = {kind: balance['per_item'].get(kind, {}).get('unexplained', 0)
                 for kind in kinds if balance['per_item'].get(kind, {}).get('unexplained', 0)}
     ground = construction['construction_kinds_on_ground']
-    return {'status': 'FAIL' if residual or ground else 'PASS', 'scope': 'retained_stall_construction_only',
+    proofs = balance.get('warehouse_proofs') or []
+    soil_reasons = [proof.get('soil_reason') for proof in proofs
+                    if proof.get('status') != 'PASS' and proof.get('soil_reason')]
+    warehouse_failed = any(proof.get('status') != 'PASS' for proof in proofs)
+    return {'status': 'FAIL' if residual or ground or warehouse_failed else 'PASS',
+            'scope': 'retained_stall_construction_only',
             'item_kinds': kinds, 'unexplained_delta': residual, 'construction_kinds_on_ground': ground,
+            'warehouse_proofs': proofs, 'soil_unproven_reasons': soil_reasons,
             'all_item_status': balance['status'], 'all_item_unexplained_delta': balance['unexplained_delta']}
 
 

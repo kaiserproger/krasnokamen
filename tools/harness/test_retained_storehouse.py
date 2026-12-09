@@ -125,6 +125,16 @@ class RetainedAcceptanceTests(unittest.TestCase):
         construction = {'touched_item_kinds': ['minecraft:dirt'],
                         'construction_kinds_on_ground': {'minecraft:dirt': {'published_journal_witness': 12}}}
         self.assertEqual(construction_acceptance(balance, construction)['status'], 'FAIL')
+    def test_warehouse_soil_unproven_rejects_combined_gate(self):
+        balance = {'status': 'PASS', 'per_item': {}, 'unexplained_delta': {},
+                   'warehouse_proofs': [{'status': 'FAIL',
+                                         'soil_reason': 'soil_surplus_unproven_no_authorized_bank_witness'}]}
+        construction = {'touched_item_kinds': ['minecraft:dirt'],
+                        'construction_kinds_on_ground': {}}
+        result = construction_acceptance(balance, construction)
+        self.assertEqual(result['status'], 'FAIL')
+        self.assertEqual(result.get('soil_unproven_reasons'),
+                         ['soil_surplus_unproven_no_authorized_bank_witness'])
 
 
 if __name__ == '__main__':

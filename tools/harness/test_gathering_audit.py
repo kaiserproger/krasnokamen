@@ -10,13 +10,15 @@ import zlib
 
 from tools.harness import gathering_audit as audit
 from tools.harness.growth_accounting import reconcile
+from tools.harness.retained_storehouse import construction_acceptance
 
 
 NAMES = {1: 'minecraft:cobblestone', 2: 'minecraft:acacia_log',
          3: 'minecraft:wheat', 4: 'minecraft:wheat_seeds', 5: 'minecraft:egg'}
 STATES = {0: ('minecraft:air', {}), 1: ('minecraft:stone', {}),
           2: ('minecraft:acacia_log', {}), 3: ('minecraft:wheat', {'age': '7'}),
-          4: ('minecraft:wheat', {'age': '0'})}
+          4: ('minecraft:wheat', {'age': '0'}), 5: ('minecraft:chest', {}),
+          6: ('minecraft:chest', {'facing': 'north'})}
 
 
 def actor(identity, profession, position, inventory=()):
@@ -339,14 +341,581 @@ class GatheringAuditTests(unittest.TestCase):
             'snapshot': {'origin': [109, 64, 106], 'state': 'committed', 'consumed': []},
             'cut_credits': {'1': 1}}}
         after = {'banks': [{'position': [110, 67, 111], 'slots': [stack(2, 4)]}]}
-        proof = audit.warehouse_proof(building, projects, records, after, {'carries': {}}, {1: 'minecraft:dirt'})
-        self.assertEqual(proof['status'], 'PASS')
+        proof = audit.warehouse_proof(building, projects, records, after,
+                                       {'carries': {}}, {1: 'minecraft:dirt'})
+        # A plank-only receiving bank plus an empty carry witness no dirt return.
+        self.assertEqual(proof['status'], 'FAIL')
+        self.assertEqual(proof.get('soil_reason'),
+                         'soil_surplus_unproven_no_authorized_bank_witness')
         self.assertEqual(proof['structure_key'], 'structure/storage-1')
+        consumed_records = copy.deepcopy(records)
+        consumed_records['structure/storage-1']['snapshot']['consumed'] = [
+            {'resource': 'minecraft:dirt', 'quantity': 1}]
+        consumed = audit.warehouse_proof(building, projects, consumed_records, after,
+                                         {'carries': {}}, {1: 'minecraft:dirt'})
+        self.assertEqual(consumed['status'], 'PASS')
+        self.assertEqual(consumed.get('soil_reason'), 'soil_fully_consumed')
         carried = audit.warehouse_proof(building, projects, records, after,
-                                       {'carries': {'builder': {'minecraft:dirt': 1}}}, {1: 'minecraft:dirt'})
+                                        {'carries': {'builder': {'minecraft:dirt': 1}}}, {1: 'minecraft:dirt'})
         self.assertEqual(carried['status'], 'FAIL')
         missing = audit.warehouse_proof(building, {}, records, after, {'carries': {}}, {1: 'minecraft:dirt'})
         self.assertEqual(missing['status'], 'FAIL')
+    SOIL_NAMES = {1: 'minecraft:dirt', 2: 'minecraft:oak_planks'}
+    SOIL_BUILDING = {'min': [109, 66, 106], 'max': [113, 71, 114]}
+    PLANKS_AFTER = [{'position': [110, 67, 111], 'slots': [stack(2, 4)]}]
+
+    def soil_fixture(self, root, *, authorized=True, debt=True, known_bank=True,
+                     initial_debt=0, shared_point=False):
+        builder = actor(7, 'Builder', [2.5, 2, 2.5])
+        builder8 = actor(8, 'Builder', [3.5, 2, 3.5])
+        project = {'structure': 'storage-1', 'blueprint': 'storage',
+                   'origin': self.SOIL_BUILDING['min'], 'builder': ['actor-7', None]}
+        project2 = {'structure': 'storage-2', 'blueprint': 'storage',
+                    'origin': [120, 66, 120], 'builder': ['actor-8', None]}
+        record = {'id': 1, 'projects': [project, project2]}
+        if authorized:
+            record['buildings'] = {'100': {'kind': 'Storage',
+                                           'work_points': [[2, 2, 2], [3, 3, 3]]}}
+            record['bootstrap_storage'] = [9, 9, 9]
+        if debt:
+            record['carry_pending'] = {'actor-7': [[1, initial_debt]]} if initial_debt else {}
+        banks = ([{'position': [2, 2, 2], 'slots': []}] if known_bank else [])
+        banks += [{'position': [3, 3, 3], 'slots': []},
+                  {'position': [110, 67, 111], 'slots': [stack(2, 4)]}]
+        globals_ = {'settlement/1': {'dimension': audit.DIMENSION, 'value': record},
+                    'checkpoint': {'climate': {
+                        'game_clock': {'running': {'held_ticks': 0}}}}}
+        if shared_point:
+            globals_['settlement/2'] = {'dimension': audit.DIMENSION, 'value': {
+                'id': 2, 'projects': [],
+                'buildings': {'200': {'kind': 'Storage', 'work_points': [[2, 2, 2]]}},
+                'bootstrap_storage': None, 'carry_pending': {}}}
+        before = {'checkpoint_tick': 0, 'banks': banks, 'globals': globals_,
+                  'dimensions': {audit.DIMENSION: {
+                      'entities': {'7': builder, '8': builder8},
+                      'players': {
+                          'player-1': {'inventory': [stack(1, 1)], 'carried': None, 'grid': []},
+                          'player-2': {'inventory': [], 'carried': None, 'grid': []}}}}}
+        return before, builder, project, record
+
+    def soil_records(self, cut=1, consumed=0):
+        return {'structure/storage-1': {
+            'snapshot': {'origin': [109, 64, 106], 'state': 'committed',
+                         'consumed': ([{'resource': 'minecraft:dirt', 'quantity': consumed}]
+                                      if consumed else [])},
+            'cut_credits': {str(1): cut} if cut else {}}}
+
+    def soil_cut_entry(self, cut=1, structure='storage-1'):
+        return {'Plugins': {'value': {'domains': {'@native-structures': {
+            'structure/' + structure: {'Present': {'cut_credits': {'1': cut}}},
+            'ledger': {'Present': {'schema': 2, 'revision': 1}}}}, 'revision': 1}}}
+
+    def soil_balance(self, observer, before_total, after_total, cut=1, consumed=0):
+        construction = {'before': {'total': before_total}, 'after': {'total': after_total},
+                        'journaled': {'cut': {'minecraft:dirt': cut} if cut else {},
+                                      'crafting': {},
+                                      'consumed': {'minecraft:dirt': consumed} if consumed else {}},
+                        'structure_records': {}, 'construction_kinds_on_ground': {}}
+        balances = {'gathered': observer.get('gathered', {}),
+                    'other_consumed': observer.get('other_consumed', {}),
+                    'other_produced': observer.get('other_produced', {})}
+        return audit.full_balance(construction, balances)
+
+    def soil_proof(self, root, frames, *, after_banks, carries=None, authorized=True,
+                   debt=True, cut=1, consumed=0, known_bank=True, initial_debt=0,
+                   building=None, records=None, projects=None, preimages=None,
+                   shared_point=False):
+        before, builder, project, record = self.soil_fixture(
+            root, authorized=authorized, debt=debt, known_bank=known_bank,
+            initial_debt=initial_debt, shared_point=shared_point)
+        for tick, entries in frames:
+            write_batch(root, tick, entries)
+        observer = audit.observe(before, root, len(frames), self.SOIL_NAMES, STATES,
+                                 preimages or {}, 4, {})
+        if projects is None:
+            projects = {'storage-1': {'settlement': 1, 'wal': 'test', **project}}
+        after = {'banks': after_banks,
+                 'soil_bank_receipts': observer.get('soil_bank_receipts', []),
+                 'settlement_banks': observer.get('settlement_banks', {}),
+                 'settlement_debt_available': observer.get('settlement_debt_available', {}),
+                 'known_banks': observer.get('known_banks', [])}
+        proof = audit.warehouse_proof(building or self.SOIL_BUILDING, projects,
+                                      records if records is not None else self.soil_records(cut, consumed),
+                                      after, {'carries': carries or {}}, self.SOIL_NAMES)
+        return proof, observer
+
+    def soil_carry_chain_frames(self, builder, record, *, debt_field=True, paydown=True):
+        def variant(first, second, pending):
+            value = copy.deepcopy(record)
+            projects = copy.deepcopy(record['projects'])
+            projects[0]['builder'] = first
+            projects[1]['builder'] = second
+            value['projects'] = projects
+            if debt_field:
+                value['carry_pending'] = pending
+            elif 'carry_pending' in value:
+                del value['carry_pending']
+            return value
+        gained = copy.deepcopy(builder)
+        gained['tick'] = 1
+        gained['villager']['inventory'] = [stack(1, 1)]
+        held = copy.deepcopy(builder)
+        held['tick'] = 2
+        held['villager']['inventory'] = [stack(1, 1)]
+        returned = copy.deepcopy(builder)
+        returned['tick'] = 4
+        settlement = lambda value, tick: {'Settlement': {
+            'image': {'id': 1, 'value': value}, 'high_water': 1, 'tick': tick}}
+        owed = {'actor-7': [[1, 1]]}
+        return [(1, [{'BlockEntity': {'pos': [2, 2, 2], 'slots': [stack(1, 1)], 'tick': 1}},
+                     self.soil_cut_entry(cut=2),
+                     {'Entity': gained},
+                     settlement(variant(['actor-7', None], ['actor-8', None], {}), 1)]),
+                (2, [{'Entity': held},
+                     settlement(variant(None, ['actor-8', None], owed), 2)]),
+                (3, [settlement(variant(['actor-8', None], None, owed), 3)]),
+                (4, [{'BlockEntity': {'pos': [2, 2, 2], 'slots': [stack(1, 2)], 'tick': 4}},
+                     {'Entity': returned},
+                     settlement(variant(['actor-8', None], None,
+                                        {} if paydown else owed), 4)])]
+
+    def test_soil_cut_on_player_fails_warehouse_despite_balanced_totals(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            before, builder, *_ = self.soil_fixture(root)
+            unchanged = copy.deepcopy(builder)
+            unchanged['tick'] = 1
+            frames = [(1, [self.soil_cut_entry(),
+                           {'Player': {'uuid': 'player-2', 'inventory': [stack(1, 1)],
+                                       'carried': None, 'grid': []}},
+                           {'Entity': unchanged}])]
+            proof, observer = self.soil_proof(root, frames, after_banks=self.PLANKS_AFTER)
+            balance = self.soil_balance(observer, {'minecraft:dirt': 1, 'minecraft:oak_planks': 4},
+                                        {'minecraft:dirt': 2, 'minecraft:oak_planks': 4})
+            self.assertEqual(balance['status'], 'PASS')
+            combined = construction_acceptance(
+                {**balance, 'warehouse_proofs': [proof]},
+                {'touched_item_kinds': ['minecraft:dirt'], 'construction_kinds_on_ground': {}})
+            self.assertEqual(combined['status'], 'FAIL')
+            self.assertEqual(combined.get('soil_unproven_reasons'),
+                             ['soil_surplus_unproven_no_authorized_bank_witness'])
+
+    def test_soil_in_unrelated_bank_fails_warehouse(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            before, builder, *_ = self.soil_fixture(root)
+            unchanged = copy.deepcopy(builder)
+            unchanged['tick'] = 1
+            frames = [(1, [{'BlockEntity': {'pos': [20, 20, 20], 'slots': [stack(1, 1)],
+                                            'tick': 1}},
+                           {'Entity': unchanged}])]
+            proof, observer = self.soil_proof(root, frames, after_banks=self.PLANKS_AFTER)
+            self.assertEqual(self.soil_balance(
+                observer, {'minecraft:oak_planks': 4},
+                {'minecraft:dirt': 1, 'minecraft:oak_planks': 4})['status'], 'PASS')
+            self.assertEqual(proof['status'], 'FAIL')
+            self.assertEqual(proof.get('soil_reason'),
+                             'soil_surplus_unproven_no_authorized_bank_witness')
+
+    def test_soil_in_receiving_bank_without_witness_is_unproven(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            after_banks = [{'position': [110, 67, 111],
+                            'slots': [stack(1, 1), stack(2, 4)]}]
+            proof, observer = self.soil_proof(root, [], after_banks=after_banks)
+            self.assertEqual(proof['status'], 'FAIL')
+            self.assertEqual(proof.get('soil_reason'),
+                             'soil_surplus_unproven_no_authorized_bank_witness')
+
+    def test_ambiguous_authorized_bank_gain_with_player_dirt_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            before, builder, *_ = self.soil_fixture(root)
+            unchanged = copy.deepcopy(builder)
+            unchanged['tick'] = 1
+            frames = [(1, [{'BlockEntity': {'pos': [2, 2, 2], 'slots': [stack(1, 1)],
+                                            'tick': 1}},
+                           self.soil_cut_entry(),
+                           {'Player': {'uuid': 'player-1', 'inventory': [],
+                                        'carried': None, 'grid': []}},
+                           {'Entity': unchanged}])]
+            proof, observer = self.soil_proof(root, frames, after_banks=self.PLANKS_AFTER)
+            self.assertEqual(proof['status'], 'FAIL')
+            self.assertEqual(proof.get('soil_reason'),
+                             'soil_surplus_unproven_ambiguous_concurrent_change')
+
+    def test_direct_cut_to_authorized_bank_is_witnessed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            before, builder, *_ = self.soil_fixture(root)
+            unchanged = copy.deepcopy(builder)
+            unchanged['tick'] = 1
+            frames = [(1, [{'BlockEntity': {'pos': [2, 2, 2], 'slots': [stack(1, 1)],
+                                            'tick': 1}},
+                           self.soil_cut_entry(),
+                           {'Entity': unchanged}])]
+            proof, observer = self.soil_proof(root, frames, after_banks=self.PLANKS_AFTER)
+            self.assertEqual(self.soil_balance(
+                observer, {'minecraft:oak_planks': 4},
+                {'minecraft:dirt': 1, 'minecraft:oak_planks': 4})['status'], 'PASS')
+            self.assertEqual(proof['status'], 'PASS')
+            self.assertEqual(proof.get('soil_reason'), 'soil_surplus_witnessed_at_authorized_bank')
+            self.assertEqual(proof.get('soil_witnessed_dirt'), 1)
+            receipts = proof.get('soil_receipts') or [{}]
+            self.assertEqual(receipts[0].get('structure'), 'storage-1')
+            self.assertEqual(receipts[0].get('cut_dirt'), 1)
+
+    def test_player_deposit_without_same_frame_cut_credit_is_unproven(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            before, builder, *_ = self.soil_fixture(root)
+            unchanged = copy.deepcopy(builder)
+            unchanged['tick'] = 1
+            frames = [(1, [{'BlockEntity': {'pos': [2, 2, 2], 'slots': [stack(1, 1)],
+                                            'tick': 1}},
+                           {'Player': {'uuid': 'player-1', 'inventory': [],
+                                        'carried': None, 'grid': []}},
+                           {'Entity': unchanged}]),
+                      (2, [self.soil_cut_entry(),
+                           {'Player': {'uuid': 'player-2', 'inventory': [stack(1, 1)],
+                                        'carried': None, 'grid': []}}])]
+            proof, observer = self.soil_proof(root, frames, after_banks=self.PLANKS_AFTER)
+            self.assertEqual(self.soil_balance(
+                observer, {'minecraft:dirt': 1, 'minecraft:oak_planks': 4},
+                {'minecraft:dirt': 2, 'minecraft:oak_planks': 4})['status'], 'PASS')
+            self.assertEqual(proof['status'], 'FAIL')
+            self.assertEqual(proof.get('soil_reason'),
+                             'soil_surplus_unproven_no_same_frame_cut_credit')
+            self.assertIn('same_frame_structure_cut_credit',
+                          proof.get('soil_unavailable_fields', []))
+
+    def test_carry_overflow_release_rebound_return_is_witnessed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            before, builder, project, record = self.soil_fixture(root)
+            proof, observer = self.soil_proof(
+                root, self.soil_carry_chain_frames(builder, record),
+                after_banks=self.PLANKS_AFTER, cut=2)
+            self.assertEqual(self.soil_balance(
+                observer, {'minecraft:oak_planks': 4},
+                {'minecraft:dirt': 2, 'minecraft:oak_planks': 4}, cut=2)['status'], 'PASS')
+            self.assertEqual(proof['status'], 'PASS')
+            self.assertEqual(proof.get('soil_reason'), 'soil_surplus_witnessed_at_authorized_bank')
+            self.assertEqual(proof.get('soil_witnessed_dirt'), 2)
+
+    def test_carry_return_without_recorded_debt_field_is_unproven(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            before, builder, project, record = self.soil_fixture(root, debt=False)
+            proof, observer = self.soil_proof(
+                root, self.soil_carry_chain_frames(builder, record, debt_field=False),
+                after_banks=self.PLANKS_AFTER, debt=False, cut=2)
+            self.assertEqual(proof['status'], 'FAIL')
+            self.assertEqual(proof.get('soil_witnessed_dirt'), 1)
+            self.assertIn('carry_pending', proof.get('soil_unavailable_fields', []))
+
+    def test_unknown_bank_preimage_is_unproven(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            before, builder, *_ = self.soil_fixture(root, known_bank=False)
+            unchanged = copy.deepcopy(builder)
+            unchanged['tick'] = 1
+            frames = [(1, [{'BlockEntity': {'pos': [2, 2, 2], 'slots': [stack(1, 1)],
+                                            'tick': 1}},
+                           self.soil_cut_entry(),
+                           {'Entity': unchanged}])]
+            proof, observer = self.soil_proof(root, frames, after_banks=self.PLANKS_AFTER,
+                                              known_bank=False)
+            self.assertEqual(proof['status'], 'FAIL')
+            self.assertEqual(proof.get('soil_reason'),
+                             'soil_surplus_unproven_bank_preimage_unknown')
+            self.assertIn('bank_preimage', proof.get('soil_unavailable_fields', []))
+
+    def test_witnessed_creation_then_direct_is_proven(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            unchanged = actor(7, 'Builder', [2.5, 2, 2.5])
+            unchanged['tick'] = 2
+            frames = [(1, [{'Block': {'pos': [2, 2, 2], 'state': 5}}]),
+                      (2, [{'BlockEntity': {'pos': [2, 2, 2], 'slots': [stack(1, 1)],
+                                            'tick': 2}},
+                           self.soil_cut_entry(),
+                           {'Entity': unchanged}])]
+            proof, observer = self.soil_proof(root, frames, after_banks=self.PLANKS_AFTER,
+                                              known_bank=False, preimages={(2, 2, 2): 0})
+            self.assertEqual(proof['status'], 'PASS')
+            self.assertEqual(proof.get('soil_reason'), 'soil_surplus_witnessed_at_authorized_bank')
+
+    def test_chest_state_change_without_noncontainer_preimage_is_unproven(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            unchanged = actor(7, 'Builder', [2.5, 2, 2.5])
+            unchanged['tick'] = 2
+            frames = [(1, [{'Block': {'pos': [2, 2, 2], 'state': 6}}]),
+                      (2, [{'BlockEntity': {'pos': [2, 2, 2], 'slots': [stack(1, 1)],
+                                            'tick': 2}},
+                           self.soil_cut_entry(),
+                           {'Entity': unchanged}])]
+            proof, observer = self.soil_proof(root, frames, after_banks=self.PLANKS_AFTER,
+                                              known_bank=False, preimages={(2, 2, 2): 5})
+            self.assertEqual(proof['status'], 'FAIL')
+            self.assertEqual(proof.get('soil_reason'),
+                             'soil_surplus_unproven_bank_preimage_unknown')
+            self.assertIn('bank_preimage', proof.get('soil_unavailable_fields', []))
+
+    def test_checkpoint_debt_without_overflow_provenance_is_unproven(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            before, builder, project, record = self.soil_fixture(root, initial_debt=1)
+            gained = copy.deepcopy(builder)
+            gained['tick'] = 1
+            gained['villager']['inventory'] = [stack(1, 1)]
+            returned = copy.deepcopy(builder)
+            returned['tick'] = 2
+            settled = copy.deepcopy(record)
+            settled['carry_pending'] = {}
+            settlement = {'Settlement': {'image': {'id': 1, 'value': settled},
+                                          'high_water': 1, 'tick': 2}}
+            frames = [(1, [{'Entity': gained}]),
+                      (2, [{'BlockEntity': {'pos': [2, 2, 2], 'slots': [stack(1, 1)],
+                                            'tick': 2}},
+                           {'Entity': returned}, settlement])]
+            proof, observer = self.soil_proof(root, frames, after_banks=self.PLANKS_AFTER,
+                                              initial_debt=1)
+            self.assertEqual(self.soil_balance(
+                observer, {'minecraft:oak_planks': 4},
+                {'minecraft:dirt': 1, 'minecraft:oak_planks': 4})['status'], 'PASS')
+            self.assertEqual(proof['status'], 'FAIL')
+            self.assertEqual(proof.get('soil_reason'),
+                             'soil_surplus_unproven_no_same_frame_cut_credit')
+
+    def test_return_without_debt_paydown_is_unproven(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            before, builder, project, record = self.soil_fixture(root)
+            proof, observer = self.soil_proof(
+                root, self.soil_carry_chain_frames(builder, record, paydown=False),
+                after_banks=self.PLANKS_AFTER, cut=2)
+            self.assertEqual(proof['status'], 'FAIL')
+            self.assertEqual(proof.get('soil_witnessed_dirt'), 1)
+
+    def test_overflow_lost_before_release_cannot_be_reborrowed_as_provenance(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            before, builder, project, record = self.soil_fixture(root)
+            def variant(first, second, pending):
+                value = copy.deepcopy(record)
+                projects = copy.deepcopy(record['projects'])
+                projects[0]['builder'] = first
+                projects[1]['builder'] = second
+                value['projects'] = projects
+                value['carry_pending'] = pending
+                return value
+            settlement = lambda value, tick: {'Settlement': {
+                'image': {'id': 1, 'value': value}, 'high_water': 1, 'tick': tick}}
+            gained = copy.deepcopy(builder)
+            gained['tick'] = 1
+            gained['villager']['inventory'] = [stack(1, 1)]
+            emptied = copy.deepcopy(builder)
+            emptied['tick'] = 2
+            borrowed = copy.deepcopy(builder)
+            borrowed['tick'] = 3
+            borrowed['villager']['inventory'] = [stack(1, 1)]
+            held = copy.deepcopy(builder)
+            held['tick'] = 4
+            held['villager']['inventory'] = [stack(1, 1)]
+            returned = copy.deepcopy(builder)
+            returned['tick'] = 5
+            owed = {'actor-7': [[1, 1]]}
+            frames = [
+                (1, [{'BlockEntity': {'pos': [2, 2, 2], 'slots': [stack(1, 1)], 'tick': 1}},
+                     self.soil_cut_entry(cut=2), {'Entity': gained}]),
+                (2, [{'Entity': emptied},
+                     {'Player': {'uuid': 'player-2', 'inventory': [stack(1, 1)],
+                                 'carried': None, 'grid': []}}]),
+                (3, [{'BlockEntity': {'pos': [2, 2, 2], 'slots': [], 'tick': 3}},
+                     {'Entity': borrowed}]),
+                (4, [{'Entity': held},
+                     settlement(variant(None, ['actor-8', None], owed), 4)]),
+                (5, [{'BlockEntity': {'pos': [2, 2, 2], 'slots': [stack(1, 1)], 'tick': 5}},
+                     {'Entity': returned},
+                     settlement(variant(['actor-8', None], None, {}), 5)])]
+            proof, observer = self.soil_proof(
+                root, frames, after_banks=self.PLANKS_AFTER, cut=2)
+            balance = self.soil_balance(
+                observer, {'minecraft:oak_planks': 4},
+                {'minecraft:dirt': 2, 'minecraft:oak_planks': 4}, cut=2)
+            self.assertEqual(balance['status'], 'PASS')
+            self.assertEqual(proof['status'], 'FAIL')
+            self.assertEqual(proof.get('soil_witnessed_dirt'), 1)
+            from tools.harness.retained_storehouse import construction_acceptance
+            combined = construction_acceptance(
+                dict(balance, warehouse_proofs=[proof]),
+                {'touched_item_kinds': ['minecraft:dirt'],
+                 'construction_kinds_on_ground': {}})
+            self.assertEqual(combined['status'], 'FAIL')
+
+    def test_return_with_player_dirt_movement_same_frame_is_unproven(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            before, builder, project, record = self.soil_fixture(root)
+            frames = self.soil_carry_chain_frames(builder, record)
+            frames[3][1].append({'Player': {'uuid': 'player-1', 'inventory': [],
+                                             'carried': None, 'grid': []}})
+            proof, observer = self.soil_proof(
+                root, frames, after_banks=self.PLANKS_AFTER, cut=2)
+            self.assertEqual(proof['status'], 'FAIL')
+            self.assertEqual(proof.get('soil_witnessed_dirt'), 1)
+
+    def test_return_to_shared_point_is_unproven(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            before, builder, project, record = self.soil_fixture(root)
+            proof, observer = self.soil_proof(
+                root, self.soil_carry_chain_frames(builder, record),
+                after_banks=self.PLANKS_AFTER, cut=2, shared_point=True)
+            self.assertEqual(proof['status'], 'FAIL')
+            self.assertEqual(proof.get('soil_witnessed_dirt'), 0)
+
+    def test_return_with_extra_authorized_gain_same_frame_is_unproven(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            before, builder, project, record = self.soil_fixture(root)
+            frames = self.soil_carry_chain_frames(builder, record)
+            frames[3][1].append({'BlockEntity': {'pos': [3, 3, 3],
+                                                  'slots': [stack(1, 1)], 'tick': 4}})
+            proof, observer = self.soil_proof(
+                root, frames, after_banks=self.PLANKS_AFTER, cut=2)
+            self.assertEqual(proof['status'], 'FAIL')
+            self.assertEqual(proof.get('soil_witnessed_dirt'), 1)
+
+    def test_indistinguishable_two_structure_cuts_same_frame_unproven(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            first = actor(7, 'Builder', [2.5, 2, 2.5])
+            first['tick'] = 1
+            second = actor(8, 'Builder', [3.5, 2, 3.5])
+            second['tick'] = 1
+            frames = [(1, [{'BlockEntity': {'pos': [2, 2, 2], 'slots': [stack(1, 1)],
+                                            'tick': 1}},
+                           {'BlockEntity': {'pos': [3, 3, 3], 'slots': [stack(1, 1)],
+                                            'tick': 1}},
+                           self.soil_cut_entry(),
+                           self.soil_cut_entry(structure='storage-2'),
+                           {'Entity': first}, {'Entity': second}])]
+            proof, observer = self.soil_proof(root, frames, after_banks=self.PLANKS_AFTER)
+            self.assertEqual(proof['status'], 'FAIL')
+            self.assertEqual(proof.get('soil_reason'),
+                             'soil_surplus_unproven_no_same_frame_cut_credit')
+            self.assertIn('same_frame_structure_cut_credit',
+                          proof.get('soil_unavailable_fields', []))
+
+    def test_return_and_independent_direct_cut_same_frame(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            before, builder, project, record = self.soil_fixture(root)
+            frames = self.soil_carry_chain_frames(builder, record)
+            for entries in (frames[2][1], frames[3][1]):
+                for entry in entries:
+                    if 'Settlement' in entry:
+                        projects = entry['Settlement']['image']['value']['projects']
+                        projects[0]['builder'] = None
+                        projects[1]['builder'] = ['actor-8', None]
+            frame4 = frames[3][1]
+            frame4.append({'BlockEntity': {'pos': [3, 3, 3], 'slots': [stack(1, 1)],
+                                           'tick': 4}})
+            frame4.append(self.soil_cut_entry(structure='storage-2'))
+            other = actor(8, 'Builder', [3.5, 2, 3.5])
+            other['tick'] = 4
+            frame4.append({'Entity': other})
+            proof_a, observer = self.soil_proof(
+                root, frames, after_banks=self.PLANKS_AFTER, cut=2)
+            self.assertEqual(proof_a['status'], 'PASS')
+            self.assertEqual(proof_a.get('soil_witnessed_dirt'), 2)
+            building_b = {'min': [120, 66, 120], 'max': [124, 71, 128]}
+            records_b = {'structure/storage-2': {
+                'snapshot': {'origin': [120, 64, 120], 'state': 'committed', 'consumed': []},
+                'cut_credits': {'1': 1}}}
+            projects_b = {'storage-2': {
+                'settlement': 1, 'wal': 'test', 'structure': 'storage-2',
+                'blueprint': 'storage', 'origin': [120, 66, 120],
+                'builder': ['actor-8', None]}}
+            proof_b, _ = self.soil_proof(
+                root, frames,
+                after_banks=[{'position': [121, 67, 121], 'slots': [stack(2, 4)]}],
+                building=building_b, records=records_b, projects=projects_b)
+            self.assertEqual(proof_b['status'], 'PASS')
+            self.assertEqual(proof_b.get('soil_witnessed_dirt'), 1)
+
+    def test_audit_growth_combined_direct_with_physical_preimage(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            archive = root / 'journal-witness'
+            archive.mkdir()
+            registry = Path(audit.__file__).resolve().parents[2] / 'data/vanilla/reports/blocks.json'
+            chest_id = json.loads(registry.read_text())['minecraft:chest']['states'][0]['id']
+            before, builder, project, record = self.soil_fixture(root, known_bank=False)
+            before['structure_postimages'] = {}
+            for entity in before['dimensions'][audit.DIMENSION]['entities'].values():
+                entity['item'] = None
+            unchanged = copy.deepcopy(builder)
+            unchanged['tick'] = 2
+            write_batch(archive, 1, [{'Block': {'pos': [2, 2, 2], 'state': chest_id}}])
+            write_batch(archive, 2, [{'BlockEntity': {'pos': [2, 2, 2],
+                                                      'slots': [stack(1, 1)], 'tick': 2}},
+                                     self.soil_cut_entry(), {'Entity': unchanged}])
+            after = copy.deepcopy(before)
+            after['checkpoint_tick'] = 2
+            after['dimensions'][audit.DIMENSION]['tick'] = 2
+            after['banks'] = [{'position': [110, 67, 111], 'slots': [stack(2, 4)]},
+                              {'position': [2, 2, 2], 'slots': [stack(1, 1)]}]
+            after['structure_postimages'] = {'structure/storage-1': {
+                'snapshot': {'origin': [109, 64, 106], 'state': 'committed', 'consumed': [],
+                             'stages': [], 'watermark': 2},
+                'cut_credits': {'1': 1}, 'crafting_delta': {}}}
+            config = root / 'server.toml'
+            config.write_text('[test_acceleration]\ngathering_yield = 4.0\n')
+            building = dict(self.SOIL_BUILDING, kind='storage')
+            (root / 'run.json').write_text(json.dumps({'status': 'failed', 'snapshots': [
+                {'settlements': [{'id': 1, 'buildings': []}]},
+                {'settlements': [{'id': 1, 'buildings': [building]}]}]}))
+            def probe(binary, config_, source, positions, receipt):
+                self.assertEqual(positions, {(2, 2, 2)})
+                return {'source_unchanged': True, 'checkpoint_tick': 0,
+                        'blocks': [{'x': 2, 'y': 2, 'z': 2, 'state': 0}]}
+            result = audit.audit_growth(before, after, self.SOIL_NAMES, root, root / 'binary',
+                                        config, root / 'source', probe, reconcile)
+            self.assertEqual(result['warehouse_proofs'][0]['status'], 'PASS')
+            self.assertEqual(result['warehouse_proofs'][0].get('soil_witnessed_dirt'), 1)
+            combined = construction_acceptance(
+                result, reconcile(before, after, self.SOIL_NAMES,
+                                  required_items={'minecraft:dirt'}))
+            self.assertEqual(combined['status'], 'PASS')
+
+    def test_fully_consumed_soil_needs_no_bank_witness(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            proof, observer = self.soil_proof(root, [], after_banks=self.PLANKS_AFTER,
+                                              consumed=1)
+            self.assertEqual(self.soil_balance(observer, {}, {}, consumed=1)['status'], 'PASS')
+            self.assertEqual(proof['status'], 'PASS')
+            self.assertEqual(proof.get('soil_reason'), 'soil_fully_consumed')
+
+    def test_missing_authorized_banks_field_is_explicitly_unproven(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            before, builder, *_ = self.soil_fixture(root, authorized=False)
+            unchanged = copy.deepcopy(builder)
+            unchanged['tick'] = 1
+            frames = [(1, [{'BlockEntity': {'pos': [2, 2, 2], 'slots': [stack(1, 1)],
+                                            'tick': 1}},
+                           {'Entity': unchanged}])]
+            proof, observer = self.soil_proof(root, frames, after_banks=self.PLANKS_AFTER,
+                                              authorized=False)
+            self.assertEqual(proof['status'], 'FAIL')
+            self.assertEqual(proof.get('soil_reason'),
+                             'soil_surplus_unproven_no_authorized_bank_witness')
+            self.assertIn('authorized_banks', proof.get('soil_unavailable_fields', []))
 
     def finalizer_fixture(self, root, entries):
         archive = root / 'journal-witness'
