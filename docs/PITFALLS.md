@@ -8,6 +8,14 @@ in [RULES.md](RULES.md).
 
 ## Controls and tests
 
+**A canonical red/green pair and a scoped player pass were taken for breaker acceptance.**
+Camel and skeleton-horse ledger rows were closed before an independent breaker
+adjudicated the applicable attack matrix. Exact red/restore and limited client
+evidence stay valid; neither substitutes for the verdict. Keep landed code and
+reopen the rows until the required scope is exercised. Check: before publishing
+`fixed`, read the breaker's verdict and `unexercised_required` list under
+[the QA contract](QA_AGENT_PROTOCOL.md#result-contract).
+
 **A later snapshot hid the wrong first respawn packet.** A dry-respawn report
 initially called the mismatch unreproduced because its first living MCP sample
 started 91.8 ms after reset. The retained wire sent sprint flag 8 immediately

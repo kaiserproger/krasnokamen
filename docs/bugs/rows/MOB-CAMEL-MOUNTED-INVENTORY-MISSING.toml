@@ -3,7 +3,7 @@ id = "MOB-CAMEL-MOUNTED-INVENTORY-MISSING"
 title = "A mounted camel rider cannot open the camel's inventory"
 area = "gameplay"
 severity = "major"
-status = "fixed"
+status = "open"
 repro = "client"
 failing_first = "reported"
 source = "Two private Java 26.3 players on Core d672189b96 both observed the Survival rider on the same adult camel, but its rider's physical inventory key did not open a screen. The same key opened the zombie horse inventory earlier in the same run. Stock Camel has an always-true isTamed() and its own openCustomInventoryScreen. See receipts/D83MountMenusFinal/OCCUPIED-MOUNT-MIXED.sha256. Owner: Main."
@@ -20,5 +20,5 @@ repro_check = [
   "The exact production reversal also ejects the verified rider on the inventory key: OpenMountInventory routes to secondary use, which reaches Dismount when a fresh camel is not inventory-tamed. The registered client gate requires the horse menu AND the same rider still mounted; both were false on the retained control observation.",
   "On clean Core 8391649ca3d4, the registered Java 26.3 scene passed with the same rider mounted and the horse menu open. Reversing the actual Camel fix on that tree failed camel_mounted_player_menu and the focused Rust menu assertion; the restored Rust ref passed. See the promotion receipt and receipts/D83EquineBatch/equine-port.DUCb8Oen/CAMEL-POST-PORT-CANONICAL.sha256.",
   "A distinct two-player Java 26.3 run on the same Core pin passed 51 rider and 9 observer assertions: both saw the same occupied adult throughout rider E and observer sneak-use, and saddle custody stayed unchanged. This run did not move items. See receipts/D83CamelPostPortObserver/POSTPORT-CAMEL-OBSERVER.sha256.",
+  "Independent breaker acceptance remains open: the two-player check was one fresh run; interruption or relog of a mounted actor and applicable concurrent-role variance have not been adjudicated. Keep the landed fix and historical red/restore receipt; the scoped passes do not stand in for a QA matrix verdict.",
 ]
-promotion = "docs/bugs/promotions/MOB-CAMEL-MOUNTED-INVENTORY-MISSING.json"

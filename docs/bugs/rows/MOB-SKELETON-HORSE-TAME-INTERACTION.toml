@@ -3,7 +3,7 @@ id = "MOB-SKELETON-HORSE-TAME-INTERACTION"
 title = "Skeleton horses ignore authored tameness, consume a saddle on sneak-use, and admit riders while untamed"
 area = "gameplay"
 severity = "major"
-status = "fixed"
+status = "open"
 repro = "client"
 failing_first = "reported"
 source = "Native 17c570547fe4 against Core 799e0b919728 lost the summoned horse's Tame:1b and tracked flag, spent the one held saddle without opening the inventory on sneak-use, and admitted a rider on an untamed horse. See receipts/D83EmberCoreSkeletonHorseRed/PROOF.sha256. Owner: Main."
@@ -19,5 +19,5 @@ repro_check = [
   "Stock Java 26.3 confirmed the tamed sneak-use and untamed empty-hand paths in four arms, including the ordinary horse control and an unrelated Owner with Tame:0b. Normal saddling and natural trap spawning were not exercised in that stock run. See receipts/D83EmberStockSkeletonHorse/STOCK-SKELETON.sha256.",
   "The named Native Survival scene on Core 8391649ca3d4 passed all 36 assertions. The original four-file fix reversed on that exact source failed tamed_sneak_use_opens_horse_inventory after input on the same horse. Both focused Rust refs failed on the reversal and passed on restore. See the promotion receipt and receipts/D83EquineBatch/equine-port.DUCb8Oen/SKELETON-POST-PORT-CANONICAL.sha256.",
   "Independent Java 26.3 on the same Core pin opened the tamed horse menu without moving the held saddle, then equipped it with ordinary use without mounting (34 assertions). That invocation stopped before the wild input at stale target selection. A fresh, wild-only invocation confirmed the different horse with unrelated Owner and Tame:0b did not admit or open for an empty-handed rider (19 assertions). See receipts/D83SkeletonPostPortJava/SHA256SUMS.txt. No natural trap or armor-transfer coverage is claimed.",
+  "Independent breaker acceptance remains open for the same horse's tame and saddle state after an interruption or reopen and the occupied rider versus non-rider menu boundary. Keep the landed fix and historical red/restore receipt; the two scoped Java arms do not stand in for a QA matrix verdict.",
 ]
-promotion = "docs/bugs/promotions/MOB-SKELETON-HORSE-TAME-INTERACTION.json"
