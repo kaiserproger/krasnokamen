@@ -235,6 +235,10 @@ files, `docs/bugs` and `.analysis` aside) at start and end and marks every row
 rerun for results the code had already produced. Write receipts only after the
 probe or promote returns; `docs/bugs/` edits are safe because they are excluded.
 Check: `tree_stable: true` in the probe's `probe.json` before quoting its rows.
+That exclusion does not apply to `pin-release`: a row-only edit during the
+doorway build (2026-12-09) changed the pin's working-state hash and the tool
+discarded the compiled artifact. Finish tracked edits, including `docs/bugs/`,
+before pinning. Check: the pin's `manifest.json` names the intended clean HEAD.
 
 **A reopened row carried metadata the promoter could not update.** The storage
 closeout (2026-12-01) completed every red/green check, then refused to flip
