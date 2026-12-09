@@ -595,6 +595,90 @@ fn tamed_zombie_horse_saddles_but_wild_saddle_hand_neither_equips_nor_mounts() {
 }
 
 #[test]
+fn skeleton_horse_tame_data_controls_menu_saddle_and_mount() {
+    let (mut state, actor, pos) = fixture();
+    let connection = ConnectionId(1);
+    let summon = |state: &mut TickState, nbt| {
+        let (output, _, _) = run_tick(
+            state,
+            &[PlayerInput::Command {
+                connection,
+                permission_level: 4,
+                command: format!(
+                    "summon skeleton_horse {} {} {} {nbt}",
+                    pos[0], pos[1], pos[2]
+                ),
+            }],
+        );
+        output.changes.entities_spawned[0]
+    };
+    let secondary = |target| PlayerInput::InteractEntitySecondary {
+        connection,
+        target,
+        hand: Hand::Main,
+        location: [0.0; 3],
+    };
+
+    let tamed = summon(&mut state, "{Tame:1b,NoAI:1b}");
+    let tamed_slot = slot(&state, tamed);
+    assert!(
+        state
+            .entities
+            .row(tamed_slot)
+            .appearance
+            .extra
+            .contains(&(18, mc_data::entity_data_value::EntityDataValue::Byte(2))),
+        "the summoned skeleton horse must advertise its authored tame flag"
+    );
+    hold(&mut state, actor, "saddle", 1);
+    let saddle = state.players[&actor].inventory.slots[0].clone();
+    run_tick(&mut state, &[secondary(tamed)]);
+    assert_eq!(menus::target(&state, actor), Some(tamed));
+    assert_eq!(state.players[&actor].inventory.slots[0], saddle);
+    assert!(state.entities.row(tamed_slot).loot.saddle.is_none());
+    assert_eq!(vehicle(&state, actor), None);
+    let window = state.players[&actor].open.as_ref().unwrap().window;
+    run_tick(
+        &mut state,
+        &[PlayerInput::ContainerClose { connection, window }],
+    );
+    run_tick(&mut state, &[use_entity(tamed)]);
+    assert_eq!(
+        state.entities.row(tamed_slot).loot.saddle.as_deref(),
+        Some(&saddle)
+    );
+    assert!(state.players[&actor].inventory.slots[0].is_empty());
+    assert_eq!(vehicle(&state, actor), None);
+    run_tick(&mut state, &[use_entity(tamed)]);
+    assert_eq!(vehicle(&state, actor), Some(tamed_slot));
+    dismount(&mut state, actor);
+
+    for (nbt, owner) in [
+        ("{NoAI:1b}", None),
+        ("{NoAI:1b,Owner:[I;0,0,0,1]}", Some(Uuid::from_u128(1))),
+        (
+            "{NoAI:1b,Tame:0b,Owner:[I;0,0,0,1]}",
+            Some(Uuid::from_u128(1)),
+        ),
+    ] {
+        let wild = summon(&mut state, nbt);
+        let wild_slot = slot(&state, wild);
+        let life = &state.entities.row(wild_slot).entity_life;
+        assert_eq!(life.taming.owner, owner);
+        assert!(!life.tamed, "Owner cannot tame a skeleton horse");
+        run_tick(&mut state, &[use_entity(wild)]);
+        assert_eq!(vehicle(&state, actor), None, "{nbt}");
+        hold(&mut state, actor, "saddle", 1);
+        run_tick(&mut state, &[secondary(wild), use_entity(wild)]);
+        assert_eq!(menus::target(&state, actor), None, "{nbt}");
+        assert_eq!(vehicle(&state, actor), None, "{nbt}");
+        assert_eq!(state.players[&actor].inventory.slots[0], saddle, "{nbt}");
+        assert!(state.entities.row(wild_slot).loot.saddle.is_none());
+        hold(&mut state, actor, "saddle", 0);
+    }
+}
+
+#[test]
 fn zombie_horse_mount_inventory_transfers_and_returns_body_armor() {
     let (mut state, actor, pos) = fixture();
     let horse = spawn(&mut state, "zombie_horse", pos);
@@ -647,7 +731,11 @@ fn zombie_horse_mount_inventory_transfers_and_returns_body_armor() {
 
 #[test]
 fn occupied_mount_inventory_distinguishes_zombie_horse_and_camel() {
-    for (name, observer_can_open) in [("zombie_horse", false), ("camel", true)] {
+    for (name, observer_can_open) in [
+        ("zombie_horse", false),
+        ("skeleton_horse", false),
+        ("camel", true),
+    ] {
         let (mut state, rider, pos) = fixture();
         let mount = spawn(&mut state, name, pos);
         let mount_slot = slot(&state, mount);

@@ -16,6 +16,7 @@ pub(crate) mod persistence;
 pub(crate) const MAX_PASSENGERS: usize = 4;
 /// `Camel.DASH`: AbstractHorse flags are 18, the camel's own accessors follow (local javap).
 const CAMEL_DASH_INDEX: u8 = 19;
+pub(crate) const SKELETON_HORSE_ID: &str = "minecraft:skeleton_horse";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ChestKind {
@@ -255,6 +256,10 @@ fn action(
         .unwrap_or_default();
     if let Some(action) = crate::leash::action(row, uuid, capabilities.leashable, item, held) {
         return Some(Action::Leash(action));
+    }
+    // Stock SkeletonHorse.mobInteract passes until tamed, before AbstractHorse handles use.
+    if kind == SKELETON_HORSE_ID && !row.entity_life.tamed {
+        return None;
     }
     let adult = crate::entity_life::adult(row);
     let owner = row.entity_life.taming.owner == Some(uuid);

@@ -60,6 +60,7 @@ pub fn horse(name: &str) -> bool {
             | "minecraft:llama"
             | "minecraft:trader_llama"
             | "minecraft:zombie_horse"
+            | crate::mounts::SKELETON_HORSE_ID
     )
 }
 

@@ -16,7 +16,8 @@ pub(crate) fn kind(state: &TickState, slot: EntitySlot) -> Option<MenuKind> {
         | "minecraft:donkey"
         | "minecraft:mule"
         | "minecraft:camel"
-        | "minecraft:zombie_horse" => {
+        | "minecraft:zombie_horse"
+        | super::SKELETON_HORSE_ID => {
             if super::capabilities(state, slot).equine_body_armor {
                 MountArmor::Horse
             } else {
@@ -124,7 +125,10 @@ pub(super) fn open(state: &mut TickState, actor: EntityId, target: EntityId) {
     let actor_slot = state.entities.slot_of(actor).unwrap();
     let riders = &state.entities.row(slot).entity_life.mount.riders;
     if !riders.is_empty()
-        && super::name(state, slot) == "minecraft:zombie_horse"
+        && matches!(
+            super::name(state, slot),
+            "minecraft:zombie_horse" | super::SKELETON_HORSE_ID
+        )
         && !riders.contains(&state.entities.row(actor_slot).uuid)
     {
         return;

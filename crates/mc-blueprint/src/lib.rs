@@ -1734,11 +1734,12 @@ fn vanilla_capabilities(blueprint: &mut MobBlueprint) {
             "minecraft:horse"
             | "minecraft:donkey"
             | "minecraft:mule"
-            | "minecraft:zombie_horse" => RidingProfile::TamedSaddle,
+            | "minecraft:zombie_horse"
+            | "minecraft:skeleton_horse" => RidingProfile::TamedSaddle,
             "minecraft:llama" | "minecraft:trader_llama" => RidingProfile::Unsteered,
             "minecraft:pig" => RidingProfile::CarrotStick,
             "minecraft:strider" => RidingProfile::FungusStick,
-            "minecraft:camel" | "minecraft:skeleton_horse" => RidingProfile::Saddle,
+            "minecraft:camel" => RidingProfile::Saddle,
             "minecraft:happy_ghast" => RidingProfile::Harness,
             _ => RidingProfile::None,
         },
