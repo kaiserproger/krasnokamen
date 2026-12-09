@@ -1,0 +1,81 @@
+{
+  "seed": 100,
+  "client_env": {
+    "KRASNOKAMEN_CLIENT_CROWD": "0"
+  },
+  "client_settings": {
+    "render_distance": 8,
+    "graphics_preset": "low",
+    "fov": 70
+  },
+  "steps": [
+    {
+      "cmd": "gamemode creative"
+    },
+    {
+      "cmd": "effect give @s minecraft:slow_falling 600 0 true"
+    },
+    {
+      "cmd": "gamerule spawn_mobs false"
+    },
+    {
+      "cmd": "gamerule mob_drops false"
+    },
+    {
+      "cmd": "gamerule advance_time false"
+    },
+    {
+      "cmd": "time set 6000"
+    },
+    {
+      "cmd": "weather clear"
+    },
+    {
+      "tp": [
+        1004.5,
+        160,
+        999.5,
+        76,
+        1
+      ]
+    },
+    {
+      "cmd": "fill 993 159 994 1010 159 1008 minecraft:stone"
+    },
+    {
+      "cmd": "fill 993 160 994 1010 166 1008 minecraft:air"
+    },
+    {
+      "cmd": "fill 996 160 995 996 164 1005 minecraft:white_concrete"
+    },
+    {
+      "tp": [
+        1004.5,
+        160,
+        999.5,
+        76,
+        1
+      ]
+    },
+    {
+      "wait_terrain": {
+        "name": "stage-terrain",
+        "args": {
+          "sections": [
+            [
+              62,
+              9,
+              62
+            ],
+            [
+              62,
+              10,
+              62
+            ]
+          ],
+          "timeout_seconds": 25
+        }
+      }
+    }
+  ]
+}

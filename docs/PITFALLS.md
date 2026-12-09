@@ -248,6 +248,14 @@ reopened row needs a bare `status = "open"` and no live `promotion` key; retain
 the old JSON separately as historical evidence. Check both before `ledger
 promote`, not after a full control run.
 
+**Ledger listing accepted a row that failed the L2 schema gate.** The saddle
+row (2026-12-09) put a receipt path in `failing_first`. `ledger list` counted
+the open row, but `regressions.run` rejected it after all 9798 Rust tests had
+passed. `failing_first` is `reported` or `not recorded`; put receipt paths in
+`source` or `repro_check`. For a ledger-only correction, run the regression
+stage with the retained `test-junit.xml` from the identical Rust inputs. Record
+the two tree identities and the metadata diff; do not relabel the failed L2.
+
 **A "already on main" claim was read from a dirty worktree.** (2026-11-28)
 A stopped lane reported that F4's builder-shun hunks already sat on `af9094c23`,
 citing line numbers; it had read the owner lane's worktree with uncommitted
@@ -642,6 +650,12 @@ into route planning and load the canonical image only where the transaction
 runs. Check: `builder_walks_to_solid_storage_then_selects_exact_site_target`
 takes the villager out of the row, calls `work`, and still expects the storage
 cell.
+
+**A superclass check was assumed to hold for every subclass.** The zombie
+horse inventory fix first applied the occupied-mount check to all mounts.
+Stock 26.3 `Camel.openCustomInventoryScreen` overrides `AbstractHorse` and does
+not check passengers. Check the concrete method and cover the stock exception
+before moving a species-specific rule into a shared path.
 
 ## Model changes and evidence
 

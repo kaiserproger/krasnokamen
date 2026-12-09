@@ -1366,6 +1366,15 @@ SCENARIOS: dict[str, Scenario] = {
         proves="each framed rig's own `EntityCutout` slice (CM-4, cloud-free) is the vanilla layer: the dump's cube count (horse 12, donkey 14, mule 14, skeleton_horse 12, zombie_horse 12) and every per-axis span in blocks equal the authored extents (`<species>_rig_cube_count`, `<species>_rig_spans_are_vanilla`, tolerance 0.06 = the client's own idle pose, up to 0.041 block between runs of one binary, plus rounding) - the horse keeps 12 cubes on both trees, so only the spans separate the invented 10.1 x 33.747 x 41.026 px rig from the vanilla 11.11 x 37.122 x 45.129 px one",
         limits="one species per shot; the crowd renderer is switched off for the fixture, so the assertion reads the CPU pass the crowd composite is built from rather than the instanced draw, and the saddle/horse-armour overlay rigs are not equipped here (unit-covered)",
     ),
+    "native-zombie-horse-saddle": _entry(
+        id="native-zombie-horse-saddle", summary="A Survival saddle transfers only to a tamed zombie horse",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-zombie-horse-saddle", requires=("xvfb",),
+        sources=("tools/harness/zombie_horse_saddle_scene.json", "tools/harness/backends/zombie_horse_saddle.py"),
+        fixture="private Native Survival actor and two separately summoned adults on the same side-view pad",
+        proves="ordinary main-hand use transfers the one saddle to the same tamed horse without mounting; the owned but untamed adult keeps the saddle in the player's hand and admits no rider",
+        limits="one Linux Native client; crowd draws off to read the rendered saddle layer; not natural taming or all mounts",
+    ),
     "native-rig-parity": _entry(
         id="native-rig-parity", summary="A re-authored rig submits the vanilla layer's own parts",
         owner="core:harness", evidence="graphical", profile="scene-shot",

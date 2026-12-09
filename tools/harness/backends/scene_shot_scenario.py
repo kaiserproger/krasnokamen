@@ -104,6 +104,7 @@ NAMED_FIXTURES = {
     "native-decorated-pot": "decorated_pot_scene.json",
     "native-decorated-pot-neck": "decorated_pot_scene.json",
     "native-pig-saddle": "pig_saddle_scene.json",
+    "native-zombie-horse-saddle": "zombie_horse_saddle_scene.json",
     "native-pig-silhouette": "pig_silhouette_scene.json",
     "native-shulker-box-uv": "shulker_box_uv_scene.json",
     "native-double-chest-lid": "double_chest_lid_scene.json",
@@ -372,6 +373,8 @@ def run(
         from .gameplay_toasts import run as script
     if ctx.scenario_id == "native-allay-sample-pickup":
         from .allay_pickup_scene import execute as script
+    if ctx.scenario_id == "native-zombie-horse-saddle":
+        from .zombie_horse_saddle import execute as script
     if ctx.scenario_id in ("native-v2-dimension-switch-knockback",
                            "native-nether-return-survival-delay", "native-nether-return-creative-delay"):
         from . import dimension_switch_knockback
