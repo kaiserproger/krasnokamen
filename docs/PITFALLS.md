@@ -119,6 +119,13 @@ in the row — and write that map as an **inline** table
 "promoted" verdict. Check after every promote: `status` in the row file, not
 the verdict line alone.
 
+On a graphical control, a timed-out wait can write an assertion `false` yet
+remain `unrunnable` (2026-12-09, mounted camel inventory). After a bounded
+wait for the effect of real player input, observe the current state, check
+that the player still meets the prerequisites, then assert the missing
+effect explicitly. Check: the control records the named assertion failure,
+not a timeout, launch failure or earlier loss of the expected player state.
+
 **A first birth was cited as proof of a second-birth fix.** The 2026-11-29
 civilization run's 5 → 6 residents was the same first birth the pre-fix tree
 produced, so it exercised nothing the courtship fix changed. An observation

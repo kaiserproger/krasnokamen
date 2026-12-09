@@ -32,9 +32,13 @@ def execute(probe, artifact, steps, client):
     physical("windowfocus", window["window_id"], "mousemove", width // 2, height // 2, "click", 3)
     probe.wait(same_rider, "camel_same_mount_has_rider", timeout_seconds=10)
     physical("key", "e")
-    opened = probe.wait(lambda s: s["container"]["container_id"] != 0,
-                        "camel_mounted_player_menu", timeout_seconds=10)
+    try:
+        opened = probe.wait(lambda s: s["container"]["container_id"] != 0,
+                            "camel_mounted_player_menu", timeout_seconds=10, record=False)
+    except TimeoutError:
+        opened = probe.observe()
+    probe.check("camel_same_rider_after_inventory_key", same_rider(opened))
+    probe.check("camel_mounted_player_menu", opened["container"]["container_id"] != 0)
     probe.check("camel_mounted_player_menu_is_horse",
                 opened["container"]["menu_class"].endswith("HorseInventoryMenu"))
-    probe.check("camel_same_rider_after_open", same_rider(opened))
     return [capture_java(probe, artifact, "camel-mounted-player-menu")]
