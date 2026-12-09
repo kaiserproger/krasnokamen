@@ -701,6 +701,25 @@ fn lumberjack_delivers_a_stack_sized_mixed_wood_load_during_work() {
     };
     storage(&mut state, &v, [target.x, target.y, target.z]);
     state.tick = 21;
+    let output = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    #[derive(Clone)]
+    struct Capture(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+    impl std::io::Write for Capture {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            std::io::Write::write(&mut *self.0.lock().unwrap(), bytes)
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let writer = Capture(output.clone());
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .without_time()
+        .with_writer(move || writer.clone())
+        .finish();
+    let _trace = tracing::subscriber::set_default(subscriber);
     let mut changes = ChangeSet::default();
     assert_eq!(
         lumber::work(&mut state, slot, &mut v, &mut changes),
@@ -708,6 +727,10 @@ fn lumberjack_delivers_a_stack_sized_mixed_wood_load_during_work() {
         "mixed wood must not wait for one species to fill a stack"
     );
     assert!(v.lumber_progress.returning);
+    assert!(
+        output.lock().unwrap().is_empty(),
+        "a route is not a delivery"
+    );
     follow(&mut state, slot, target);
     lumber::work(&mut state, slot, &mut v, &mut changes);
     assert!(!v.lumber_progress.returning);
@@ -727,6 +750,17 @@ fn lumberjack_delivers_a_stack_sized_mixed_wood_load_during_work() {
             "the physical delivery conserves each wood species"
         );
     }
+    let audit = output.lock().unwrap();
+    let text = std::str::from_utf8(&audit).unwrap();
+    let witness = format!(
+        "settlement_mixed_log_haul_deposited settlement={} worker={} logs=67 tick=21",
+        v.settlement.unwrap().0,
+        state.entities.row(slot).uuid
+    );
+    assert!(
+        text.contains(&witness),
+        "missing committed mixed haul: {text}"
+    );
 }
 
 #[test]

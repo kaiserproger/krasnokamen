@@ -1,0 +1,13 @@
+[[bug]]
+id = "HARNESS-CIV-MIXED-WOOD-UNATTRIBUTED-VERDICT"
+title = "Civilization credits two wood species in storage as one worker's mixed haul"
+area = "harness"
+severity = "major"
+status = "fixed"
+repro = "script"
+failing_first = "reported"
+source = "On 108d853eb25c the ledger verdict accepts a 32 oak to 38 oak + 61 birch aggregate without a carrier, and accepts stock already present at the first sample. It also reports a day-long shortage when the terminal bank read is missing. The same three incorrect verdicts were observed on the actual Git pre-image (receipts/D83MixedWoodCausalOracle/old-observer.log)."
+regression = ["python:tools.harness.test_civ_row_signals:RowSignalTest.test_mixed_wood_stock_without_a_mixed_delivery_is_not_proof"]
+fix_commit = "ec2d43dba1584b608a04170a8bb67df306ac819c"
+repro_check = "Unattributed inventory totals and a missing read stay unverified. The positive witness is a complete native bank deposit of both species by the same working lumberjack; the native test observes the 61+6 transfer and its UUID-tagged audit. No full original seed-24 claim: CIVILIZATION-MIXED-LOG-HAUL-STARVATION stays open."
+promotion = "docs/bugs/promotions/HARNESS-CIV-MIXED-WOOD-UNATTRIBUTED-VERDICT.json"

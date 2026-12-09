@@ -1,0 +1,17 @@
+[[bug]]
+id = "HARNESS-CIV-FOREST-SITE-STOCK-FALSE-GREEN"
+title = "Civilization credits unrelated logs and work progress as felling a natural house lot"
+area = "harness"
+severity = "major"
+status = "fixed"
+repro = "script"
+failing_first = "reported"
+source = "The actual ec2d43dba1 observer accepts unrelated stock with an existing house, progress on a Storage project, stock arriving after House progress, and timely stock with no observed provenance (receipts/D83DoorwayL2Repair/old-forest.log). None identifies a cut inside or on the access to that lot."
+regression = [
+  "python:tools.harness.test_civ_row_signals:RowSignalTest.test_housing_and_logs_without_same_lot_felling_are_not_proof",
+  "python:tools.harness.test_civ_row_signals:RowSignalTest.test_natural_forest_site_is_felled_and_housing_grows",
+]
+proving_refs = ["python:tools.harness.test_civ_row_signals:RowSignalTest.test_housing_and_logs_without_same_lot_felling_are_not_proof"]
+fix_commit = "bb9e7c46a075ce034e3db35a535c87293a5cc082"
+repro_check = "All four unsupported positives stay unavailable; the full-day pending House with unchanged log inventory still returns false. CIVILIZATION-NATURAL-FOREST-SITE-PREPARATION remains open until the run observes natural tree removal and timber custody from the same lot or access as the funded House."
+promotion = "docs/bugs/promotions/HARNESS-CIV-FOREST-SITE-STOCK-FALSE-GREEN.json"
