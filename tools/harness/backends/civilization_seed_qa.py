@@ -162,9 +162,14 @@ def stall_signature(status: dict[str, Any]) -> tuple[Any, ...]:
     if projects:
         # Every parsed project up to the dialog's MAX_PROJECTS slots counts, not
         # only the slot holder: a completion may be any of them (review D123Civ6
-        # note a).
-        ui = [node for node in ui if node.get("id") == "dialog/body/0"]
-        return tuple(projects[:8]), ui, village._listed_buildings(status["buildings_now"])
+        # note a). The parsed rows are complete on their own: on the native
+        # dialog (retained run 20261204T103507, tick 1998) `dialog/body/0` is
+        # the aggregate header ("Active projects / Pending orders / Head") and
+        # the roads are `dialog/body/1`-`2`, already parsed into `projects`.
+        # Signing any dialog text while a project is active lets header or
+        # waiting-order churn restart the stall timer without active work, so
+        # the signature is the parsed progress and the buildings only.
+        return tuple(projects[:8]), [], village._listed_buildings(status["buildings_now"])
     return None, ui, village._listed_buildings(status["buildings_now"])
 
 

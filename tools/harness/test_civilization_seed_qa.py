@@ -428,6 +428,30 @@ class CivilizationEvidenceTests(unittest.TestCase):
         path.touch()
         return path
 
+    @staticmethod
+    def _retained_road_status(header: str, second_done: int = 0) -> dict:
+        # Retained native dialog (20261204T103507-civilization-seed-qa-3w29mn4x,
+        # tick 1998): exact node order/ids and road labels; only the aggregate
+        # header and the second road's parsed progress vary between calls.
+        projects = [
+            {"blueprint": "road", "level": 1, "phase": "Prepared", "done": 0, "total": 16,
+             "origin": [130, 76, -229], "builder": "Ирина"},
+            {"blueprint": "road", "level": 1, "phase": "Prepared", "done": second_done, "total": 6,
+             "origin": [130, 76, -218], "builder": "Елена"},
+        ]
+        return {"buildings_now": [], "projects": projects, "project_ui": [
+            {"id": "screen/background", "role": "presentation", "label": ""},
+            {"id": "dialog/title", "role": "text", "label": "Status"},
+            {"id": "dialog/action/2", "role": "button", "label": "Close"},
+            {"id": "dialog/body/0", "role": "text", "label": header},
+            {"id": "dialog/body/1", "role": "text",
+             "label": "Road L1 · Prepared\n0/16\n130 76 -229\nBuilder: Ирина"},
+            {"id": "dialog/body/2", "role": "text",
+             "label": f"Road L1 · Prepared\n{second_done}/6\n130 76 -218\nBuilder: Елена"},
+            {"id": "dialog/action/0", "role": "button", "label": "Storage"},
+            {"id": "dialog/action/1", "role": "button", "label": "Back"},
+        ]}
+
     def observe(self, sprint, error="completion event awaited", workstations=(),
                 read_container=None, wait=None, planner=None, *, server_log=None,
                 census=None, building_scan=None, console=None, member_counts=None, game_time=None,
@@ -683,10 +707,62 @@ class CivilizationEvidenceTests(unittest.TestCase):
         self.assertEqual(attempted_before_scan, witness)
         self.assertEqual(detail["baby_observation"]["entity"], born)
 
+    def test_changing_dialog_header_does_not_hide_stalled_active_projects(self):
+        # Retained native dialog at tick 1998: `dialog/body/0` is the aggregate
+        # header and the two Prepared roads are `dialog/body/1`-`2`, already
+        # parsed into `projects`. The header churns on every read below while
+        # both roads stay at 0 progress, so the one-day stall must still fire
+        # (seed-24 ufgbv77d showed the same symptom; its raw input is not
+        # retained, so this extracted dialog is the faithful replacement).
+        calls = [0]
+
+        def planner(probe, detail, chest, read_container, capture, **_kwargs):
+            capture()
+            calls[0] += 1
+            header = (f"Active projects: 2/8\nPending orders: {calls[0] % 3}/8\n"
+                      f"Head: {('Road L1', 'none', 'Farm L1')[calls[0] % 3]}")
+            return self._retained_road_status(header)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "server.log"
+            log.write_text("")
+            detail = self.observe(lambda *_: "", "one full game day", planner=planner, server_log=log)
+        self.assertEqual(detail["stop"]["since_sprint_tick"], 0)
+        self.assertEqual(detail["stop"]["at_sprint_tick"], qa.STALL_TICKS)
+        self.assertIs(detail["verdicts"].get("new_house"), False)
+        self.assertIs(detail["verdicts"].get("iron_smelted"), False)
+
+    def test_second_active_project_progress_resets_the_stall_timer(self):
+        # Genuine parsed progress on the second project (not just the slot
+        # holder) is what resets the day: it advances 0/6 -> 6/6 on the first
+        # six reads, then stops, so the stall is measured from that last
+        # change even though the aggregate header keeps changing.
+        calls = [0]
+
+        def planner(probe, detail, chest, read_container, capture, **_kwargs):
+            capture()
+            done = min(calls[0], 6)
+            calls[0] += 1
+            header = (f"Active projects: 2/8\nPending orders: {calls[0] % 3}/8\n"
+                      f"Head: {('Road L1', 'none', 'Farm L1')[calls[0] % 3]}")
+            return self._retained_road_status(header, second_done=done)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "server.log"
+            log.write_text("")
+            detail = self.observe(lambda *_: "", "one full game day", planner=planner, server_log=log)
+        # Reads land every 300 ticks before sprint 3000, so the last change is
+        # the done=6 read at tick 1800; the first read at least a day later is
+        # the 3000-tick-spaced read at 27000.
+        self.assertEqual(detail["stop"]["since_sprint_tick"], 1800)
+        self.assertEqual(detail["stop"]["at_sprint_tick"], 27000)
+
     def test_waiting_project_materials_do_not_hide_a_stalled_active_project(self):
         # Seed-24 run ufgbv77d: Road 0/33 held the only project slot from sprint
         # 45000 to the 96000 limit while the waiting Farm's dirt rose 3 -> 16; the
         # whole dialog text changed, so the one-day stall oracle never fired.
+        # Registered by docs/bugs/rows/CIV-STALL-ORACLE-WAITING-MATERIALS.toml;
+        # kept alongside the faithful retained-dialog header test above.
         road = {"blueprint": "road", "level": 1, "done": 0, "total": 33, "origin": [158, 71, -257]}
         dirt = iter(range(1000))
 
