@@ -3,10 +3,11 @@ id = "MOB-ZOMBIE-HORSE-SADDLE-REFUSED"
 title = "Survival use refuses a saddle on a summoned tamed zombie horse"
 area = "gameplay"
 severity = "major"
-status = "open"
+status = "fixed"
 repro = "client"
 failing_first = "reported"
 source = "D83 equine player check: the Native client sent an ordinary Survival interaction to the zombie horse summoned with Tame:1b, but Core f871afdfd0ab omitted the tame flag and the player's saddle remained in hand. Stock Java 26.3 consumes the saddle and equips that same horse without mounting. Owner: Main."
+fix_commit = "patch:8ab37afa5fac3de5a2c6a8120e97253dc72316352b6b483ad124ff0e610e7dc5"
 regression = [
   "cargo:mc-core:mounts::tests::tamed_zombie_horse_saddles_but_wild_saddle_hand_neither_equips_nor_mounts",
   "harness:scene-shot:native-zombie-horse-saddle",
@@ -15,6 +16,7 @@ proving_assertions = { "harness:scene-shot:native-zombie-horse-saddle" = "tamed_
 repro_check = [
   "Summon a tamed and a wild adult separately on a private server. Use a single saddle in Survival without sneaking. On the tamed horse the player loses one saddle and the same animal receives it with no passenger; on the wild horse neither custody, passengers nor tame flag change. An Owner reference with an absent or false Tame flag must not tame the horse. This scene uses an owner reference distinct from the interacting player; it does not test owner-only permissions.",
   "Stock Java 26.3 and Core ab6ff717297b with Native 17c570547fe4 have matching custody outcomes. The Native run additionally observed a saddle layer on only the tamed horse. See receipts/D83EmberZombieHorseSaddle/ZOMBIE-HORSE-SURVIVAL-CORE.sha256, including the earlier failed kveiodlm result on a different source base.",
-  "On the registered scene, the actual parent versions of mounts.rs and mc-blueprint/src/lib.rs preserve the received tame flag and dispatch the use, but leave the saddle in the player's hand. The restored code transfers it and draws a saddle only on the tamed adult. The preimage stops at the tamed transfer failure, before wild use. See receipts/D83ZombieSaddleCanonical/REGISTERED-SADDLE-PAIR.sha256. Breaker coverage of restart and other actors is incomplete.",
-  "A private full fix-only reversal also puts back old tame ingestion and Owner handling and fails the registered Native saddle-transfer assertion after actual Survival use. Its restore passes. See receipts/D83ZombieSaddlePromote/frozen-control.UyMCc9iP/SADDLE-CANONICAL.sha256. The public row stays open pending independent restart and other-actor coverage.",
+  "The post-port five-file fix-only control at Core 8391649ca3d4 failed the Rust tame-state assertion and the registered Native tamed_saddle_transferred assertion. The restore passed Rust and all 28 Native assertions, including ordinary Survival transfer and the visible saddle on only the tamed adult. The control stops at the tamed transfer failure, before the wild arm. See the promotion receipt and receipts/D83EquineBatch/exact-player.GhvvQpIg/EXACT-EQUINE-PLAYER.sha256.",
+  "Independent Java 26.3 acceptance on Core 5f4fceb34775 verified the original actor's marked saddle, graceful reopen of the same world, the same mount UUID with the marker and zero saddles in the original inventory, and the non-owner's occupied refusal, unoccupied menu, withdrawal and exact marked return. Both actors ended with zero saddles, and each passing interaction dispatched once. See receipts/D83SaddleRestartActor/RESTART-SECOND-ACTOR.sha256. Earlier attempts sometimes mounted the second actor instead of reopening the menu; the secondary-action wire flag was not observed. This acceptance does not settle that dispatch variance, abrupt crashes, natural taming or other mounts.",
 ]
+promotion = "docs/bugs/promotions/MOB-ZOMBIE-HORSE-SADDLE-REFUSED.json"

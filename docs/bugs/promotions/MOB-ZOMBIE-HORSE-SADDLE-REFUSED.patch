@@ -1,0 +1,119 @@
+diff --git a/crates/mc-blueprint/src/lib.rs b/crates/mc-blueprint/src/lib.rs
+index 520b14dfb19a8f778f95106549d05515de7a988f..d74338238f20e235d702d92b884a7ea8da57a2a7 100644
+--- a/crates/mc-blueprint/src/lib.rs
++++ b/crates/mc-blueprint/src/lib.rs
+@@ -339,7 +339,6 @@ pub enum RidingProfile {
+     Saddle,
+     TamedSaddle,
+     Unsteered,
+-    Unsaddlable,
+     CarrotStick,
+     FungusStick,
+     Harness,
+@@ -1735,12 +1734,12 @@ fn vanilla_capabilities(blueprint: &mut MobBlueprint) {
+             "minecraft:horse"
+             | "minecraft:donkey"
+             | "minecraft:mule"
++            | "minecraft:zombie_horse"
+             | "minecraft:skeleton_horse" => RidingProfile::TamedSaddle,
+             "minecraft:llama" | "minecraft:trader_llama" => RidingProfile::Unsteered,
+             "minecraft:pig" => RidingProfile::CarrotStick,
+             "minecraft:strider" => RidingProfile::FungusStick,
+             "minecraft:camel" => RidingProfile::Saddle,
+-            "minecraft:zombie_horse" => RidingProfile::Unsaddlable,
+             "minecraft:happy_ghast" => RidingProfile::Harness,
+             _ => RidingProfile::None,
+         },
+diff --git a/crates/mc-core/src/entity_life.rs b/crates/mc-core/src/entity_life.rs
+index bdc568929889a43a150a84677c981b4f72a016ad..c69b6816a72b30273952844463a4b5922ff345cd 100644
+--- a/crates/mc-core/src/entity_life.rs
++++ b/crates/mc-core/src/entity_life.rs
+@@ -1219,7 +1219,6 @@ pub fn from_record(
+             ("Type", Tag::String(kind)) => life.brown_mooshroom = kind == "brown",
+             ("powered", Tag::Byte(value)) => life.charged_lightning = *value != 0,
+             ("Tame", Tag::Byte(tamed)) => life.tamed = *tamed != 0,
+-            ("Owner", Tag::IntArray(owner)) if owner.len() == 4 => life.tamed = true,
+             ("Sitting", Tag::Byte(sitting)) => life.sitting = *sitting != 0,
+             ("stew_effects", tag) => {
+                 if let Ok(effects) = mc_data::item_stack::decode_stew_effects(tag) {
+diff --git a/crates/mc-core/src/mounts/persistence.rs b/crates/mc-core/src/mounts/persistence.rs
+index e28ba25200190d74ad3426961c0b8650c8fd3008..0bc0db130bf690d245b8adff2b5ba2ee9fc2ae94 100644
+--- a/crates/mc-core/src/mounts/persistence.rs
++++ b/crates/mc-core/src/mounts/persistence.rs
+@@ -44,17 +44,19 @@ fn integer(tag: &Tag, key: &str) -> Result<i32, CoreError> {
+ }
+ pub(crate) fn from_fields(
+     life: &mut EntityLifeState,
+-    _name: &str,
++    name: &str,
+     fields: &[(String, Tag)],
+ ) -> Result<(), CoreError> {
+     let mut result = life.clone();
++    // AbstractHorse loads Owner and Tame independently; pets derive tame from Owner.
++    let owner_implies_tame = !crate::taming::horse(name);
+     for key in ["Owner", "LoveCause"] {
+         if let Some(tag) = field(fields, key)? {
+             let value = uuid(tag, key)?;
+             match key {
+                 "Owner" => {
+                     result.taming.owner = Some(value);
+-                    result.tamed = true;
++                    result.tamed |= owner_implies_tame;
+                 }
+                 _ => result.taming.love_cause = Some(value),
+             }
+@@ -91,7 +93,8 @@ pub(crate) fn from_fields(
+             let value = integer(tag, key)?;
+             match key {
+                 "Tame" => {
+-                    result.tamed = value != 0 || result.taming.owner.is_some();
++                    result.tamed =
++                        value != 0 || (owner_implies_tame && result.taming.owner.is_some());
+                 }
+                 "Sitting" => result.sitting = value != 0,
+                 "Trusting" => result.taming.trusting = value != 0,
+diff --git a/crates/mc-core/src/mounts.rs b/crates/mc-core/src/mounts.rs
+index aee10311d2a5ecd28d459180ada4d6a850078681..2ec40a2bba15722bb60b5fa8169f64e59a1ab5ba 100644
+--- a/crates/mc-core/src/mounts.rs
++++ b/crates/mc-core/src/mounts.rs
+@@ -275,7 +275,9 @@ fn action(
+     if adult {
+         if item == "minecraft:saddle"
+             && row.loot.saddle.is_none()
+-            && ((capabilities.riding == RidingProfile::TamedSaddle && row.entity_life.tamed)
++            && ((capabilities.riding == RidingProfile::TamedSaddle
++                && row.entity_life.tamed
++                && !secondary)
+                 || matches!(
+                     capabilities.riding,
+                     RidingProfile::Saddle | RidingProfile::CarrotStick | RidingProfile::FungusStick
+@@ -353,6 +355,7 @@ fn action(
+     {
+         return Some(Action::Taming(action));
+     }
++    // Stock 26.3: a saddle in hand on a wild zombie horse neither equips nor mounts.
+     if adult
+         && !secondary
+         && !food
+@@ -365,6 +368,9 @@ fn action(
+             RidingProfile::CarrotStick | RidingProfile::FungusStick
+         ) || row.loot.saddle.is_some())
+         && (kind != "minecraft:happy_ghast" || row.loot.body_armor.is_some())
++        && !(kind == "minecraft:zombie_horse"
++            && item == "minecraft:saddle"
++            && !row.entity_life.tamed)
+     {
+         return Some(Action::Ride);
+     }
+diff --git a/crates/mc-core/src/taming.rs b/crates/mc-core/src/taming.rs
+index 88d9c0fc18441bcec806f2abf498c271d815c943..66bf881c4db491f38b2cc3122ef493421b152986 100644
+--- a/crates/mc-core/src/taming.rs
++++ b/crates/mc-core/src/taming.rs
+@@ -59,6 +59,7 @@ pub fn horse(name: &str) -> bool {
+             | "minecraft:mule"
+             | "minecraft:llama"
+             | "minecraft:trader_llama"
++            | "minecraft:zombie_horse"
+             | crate::mounts::SKELETON_HORSE_ID
+     )
+ }
