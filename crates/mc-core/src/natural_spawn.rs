@@ -1080,11 +1080,16 @@ fn admitted(
     for bx in min_x..=max_x {
         for bz in min_z..=max_z {
             for by in y..=max_y {
-                if !state
-                    .world
-                    .block_at(bx, by, bz)
-                    .is_some_and(|block| state.registry.materials.classify(block) == required)
-                {
+                if !state.world.block_at(bx, by, bz).is_some_and(|block| {
+                    state.registry.materials.classify(block) == required
+                        && (water
+                            || block == state.registry.states.air
+                            || state
+                                .registry
+                                .blocks
+                                .by_id(mc_world::BlockStateId(block))
+                                .is_some_and(|block| !block.has_fluid()))
+                }) {
                     return false;
                 }
             }

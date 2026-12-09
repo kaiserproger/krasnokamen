@@ -67,6 +67,45 @@ fn accepts(state: &TickState, name: &str, pos: [f64; 3], seed: u64) -> bool {
 }
 
 #[test]
+fn hostile_spawn_rejects_submerged_plants_but_keeps_dry_and_swimmer_habitats() {
+    let mut state = flat("minecraft:plains", 65);
+    let pos = [0.5, 65.0, 0.5];
+    let land_mobs = ["minecraft:zombie", "minecraft:skeleton"];
+    for mob in land_mobs {
+        assert!(
+            (0..128).any(|seed| accepts(&state, mob, pos, seed)),
+            "{mob} dry"
+        );
+    }
+    let block = |name: &str| {
+        state
+            .registry
+            .blocks
+            .block(&mc_data::Identifier::parse(name).unwrap())
+            .unwrap()
+            .default
+            .0
+    };
+    let kelp_plant = block("minecraft:kelp_plant");
+    let kelp = block("minecraft:kelp");
+    let water = block("minecraft:water");
+    for (habitat, lower, upper) in [("kelp", kelp_plant, kelp), ("water", water, water)] {
+        state.world.set_block(0, 65, 0, lower);
+        state.world.set_block(0, 66, 0, upper);
+        for mob in land_mobs {
+            assert!(
+                (0..128).all(|seed| !accepts(&state, mob, pos, seed)),
+                "{mob} {habitat}"
+            );
+        }
+    }
+    assert!(
+        (0..128).any(|seed| accepts(&state, "minecraft:cod", pos, seed)),
+        "cod water"
+    );
+}
+
+#[test]
 fn hostile_gap_spawn_support_rejects_glass_and_bottom_slabs() {
     let mut state = flat("minecraft:plains", 65);
     for (name, slab_type, allowed) in [

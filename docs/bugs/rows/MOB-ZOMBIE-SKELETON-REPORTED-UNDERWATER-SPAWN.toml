@@ -5,7 +5,10 @@ area = "gameplay"
 severity = "major"
 status = "open"
 repro = "client"
-regression = []
+regression = ["cargo:mc-core:natural_spawn::parity_tests::hostile_spawn_rejects_submerged_plants_but_keeps_dry_and_swimmer_habitats"]
 failing_first = "reported"
 source = "Owner TODO 14, December 7 live report: «ещё бы зомби и скелеты не спавнились под водой». Spawn vs later fall, drift or entry has not been established. This is not submerged-zombie conversion or normal drowned spawning. Owner: Main."
-repro_check = "Use a stopped copy of the reported seed/config, the same existing water volume and a matched stock 26.3 control. Trace actual natural spawn admission and fluid at the first authoritative entity position, then subsequent movement, for ordinary zombies and skeletons separately. Do not substitute summon commands for natural spawn, or count drowned as zombies."
+repro_check = [
+  "Use a stopped copy of the reported seed/config, the same existing water volume and a matched stock 26.3 control. Trace actual natural spawn admission and fluid at the first authoritative entity position, then subsequent movement, for ordinary zombies and skeletons separately. Do not substitute summon commands for natural spawn, or count drowned as zombies.",
+  "Two retained historical instrumented pairs traced natural admission to matching first-tracked UUIDs: skeleton at seed 81 kelp cell (37,-59,-4) and ordinary zombie at seed 82 kelp cell (46,-59,11). In each corrected arm the same position was rejected and dry spawning still occurred; stock 26.3 also had dry positives. See receipts/D83UnderwaterSpawnIntake/TRACED-CONTROL.sha256 and receipts/D83ZombieAdmission/SEED82-ZOMBIE.sha256. Neither pair used the current candidate or the owner's original water volume; the field report remains open.",
+]
