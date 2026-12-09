@@ -149,9 +149,14 @@ for new assignments.
 
 ### Current model roster
 
-Owner decision, 2026-12-04: use this routing for new assignments. Keep active
-agents and the current goal running; do not restart or reassign them to change
-models.
+Keep active agents and the current goal running; do not restart or reassign
+them to change models. For new, independent, bounded fixes, prefer a fast
+available executor that has served an actual tool turn, including
+`opencode-go/muse-ember-1.1-free:high`. Reserve Sol and other slower seats for
+complex work, integration and required independent review. Route free seats
+to fixes they can finish and verify, not to keep seats occupied. Do not route
+around a provider safety refusal or change accounts or quotas to dispatch
+work. (Owner decisions, 2026-12-04 and 2026-12-09.)
 
 - **Main** (`modelRoles.default`): `openai-codex/gpt-6.2-sol:xhigh`.
 - **Advisor** (`modelRoles.advisor`): `openai-codex/gpt-6.1-terra:xhigh`.
