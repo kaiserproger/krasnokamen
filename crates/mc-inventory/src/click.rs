@@ -38,6 +38,8 @@ pub struct ClickOutcome {
     /// Furnace menus: input slot `(before, after)` when it changed (feed
     /// `FurnaceState::input_replaced`).
     pub furnace_input_change: Option<(ItemStack, ItemStack)>,
+    /// Old input units removed, even if an exchange leaves the same image.
+    pub furnace_input_removed: u32,
     /// One anvil/grindstone output was extracted; player owns input/XP debit.
     pub station_output_taken: bool,
     /// Actual ResultSlot takes, with pre-debit ingredients for recipe criteria.
@@ -75,6 +77,7 @@ impl Menu {
         let mut crafted_recipes = Vec::new();
         let mut crafted = Vec::new();
         let result_allowed = self.station.result_allowed;
+        let mut furnace_input_swapped = 0;
         // A merchant result is only a projection. Its owner must debit both
         // payments and increment offer uses before publishing the output.
         let merchant_result =
@@ -98,6 +101,7 @@ impl Menu {
                 crafted_recipes: &mut crafted_recipes,
                 crafted: &mut crafted,
                 station: &mut self.station,
+                furnace_input_swapped: &mut furnace_input_swapped,
             };
             if result_allowed
                 || slot != 2
@@ -119,6 +123,9 @@ impl Menu {
             inventory,
             container,
         );
+        if furnace_input_swapped > 0 {
+            outcome.furnace_input_removed = furnace_input_swapped;
+        }
         outcome.station_output_taken = station_output_taken;
         outcome.crafted_output = crafted_output;
         outcome.manual_drops = manual_drops;
@@ -164,6 +171,9 @@ impl Menu {
             && slot_change(furnace::OUTPUT)
                 .is_some_and(|(old, new)| new.is_empty() || new.count < old.count);
         let furnace_input_change = furnace.then(|| slot_change(furnace::INPUT)).flatten();
+        let furnace_input_removed = furnace_input_change
+            .as_ref()
+            .map_or(0, |(old, new)| furnace::input_removed(old, new));
         let brewed_potions = if self.kind == MenuKind::BrewingStand {
             (0..3)
                 .filter_map(|slot| {
@@ -194,6 +204,7 @@ impl Menu {
             container_changed,
             furnace_output_taken,
             furnace_input_change,
+            furnace_input_removed,
             station_output_taken: false,
             crafted_recipes: Vec::new(),
             brewed_potions,
@@ -220,6 +231,7 @@ struct Click<'a, 'r> {
     crafted: &'a mut Vec<(u32, i32, MenuKind)>,
     station: &'a mut super::stations::StationState,
     crafted_recipes: &'a mut Vec<(String, Vec<ItemStack>)>,
+    furnace_input_swapped: &'a mut u32,
 }
 
 impl Click<'_, '_> {
@@ -1036,6 +1048,12 @@ impl Click<'_, '_> {
                 self.set(index, placed);
             }
         } else if self.may_place(index, &held) {
+            if self
+                .furnace_slot(index)
+                .is_some_and(|(_, slot)| slot == furnace::INPUT)
+            {
+                *self.furnace_input_swapped = slot_stack.count as u32;
+            }
             let limit = self.max_size(index, &held);
             if held.count > limit {
                 let placed = take_from_stack(&mut self.inventory.slots[inventory_slot], limit);

@@ -7,6 +7,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::ops::Deref;
 
 use crate::boundary::ChunkPos;
+use crate::registry::Product;
+use crate::settlements::SettlementId;
 use crate::tick::BlockEntityState;
 use mc_domain::EntityId;
 
@@ -25,11 +27,22 @@ impl DirtyPositions {
     }
 }
 
+/// Proof of raw material inserted by the town, valid only for this live slot.
+/// It is intentionally not restored from a chunk or a WAL image.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct FurnaceBatch {
+    pub(crate) settlement: SettlementId,
+    pub(crate) product: Product,
+    pub(crate) raw: u32,
+    pub(crate) count: u32,
+}
+
 /// Native container custody, including replay and chunk hydration. There is
 /// deliberately no DerefMut/IndexMut or mutable iterator bypass.
 #[derive(Debug, Default)]
 pub struct BlockEntities {
     records: BTreeMap<Cell, BlockEntityState>,
+    furnace_batches: BTreeMap<Cell, FurnaceBatch>,
     dirty: DirtyPositions,
     /// Journal consumer of the same custody marks (drained by the WAL writer).
     journal: Vec<Cell>,
@@ -52,12 +65,14 @@ impl BlockEntities {
 
     pub fn insert(&mut self, cell: Cell, record: BlockEntityState) -> Option<BlockEntityState> {
         self.touch(cell);
+        self.forget_furnace_batch(&cell);
         self.records.insert(cell, record)
     }
 
     pub fn remove(&mut self, cell: &Cell) -> Option<BlockEntityState> {
         let record = self.records.remove(cell)?;
         self.touch(*cell);
+        self.forget_furnace_batch(cell);
         Some(record)
     }
 
@@ -83,12 +98,52 @@ impl BlockEntities {
             if keep(cell, record) {
                 true
             } else {
+                self.furnace_batches.remove(cell);
                 self.dirty.mark_dirty(*cell);
                 self.external.push(*cell);
                 self.journal.push(*cell);
                 false
             }
         });
+    }
+
+    pub(crate) fn furnace_batch(&self, cell: &Cell) -> Option<FurnaceBatch> {
+        self.furnace_batches.get(cell).copied()
+    }
+
+    pub(crate) fn record_furnace_batch(&mut self, cell: Cell, batch: FurnaceBatch) {
+        self.furnace_batches
+            .entry(cell)
+            .and_modify(|record| {
+                if record.settlement == batch.settlement
+                    && record.product == batch.product
+                    && record.raw == batch.raw
+                {
+                    record.count += batch.count;
+                } else {
+                    *record = batch;
+                }
+            })
+            .or_insert(batch);
+    }
+
+    pub(crate) fn forget_furnace_batch(&mut self, cell: &Cell) {
+        self.furnace_batches.remove(cell);
+    }
+
+    /// Charge proven material first: an unowned addition must never inherit
+    /// rights from input already removed, even when both stacks are identical.
+    pub(crate) fn debit_furnace_input(&mut self, cell: &Cell, removed: u32) {
+        if removed > 0
+            && let std::collections::btree_map::Entry::Occupied(mut entry) =
+                self.furnace_batches.entry(*cell)
+        {
+            if removed >= entry.get().count {
+                entry.remove();
+            } else {
+                entry.get_mut().count -= removed;
+            }
+        }
     }
 
     /// Non-slot comparator metadata (crafter disabled slots) shares this fence.

@@ -15,6 +15,20 @@ use super::ItemRules;
 pub const INPUT: usize = 0;
 pub const FUEL: usize = 1;
 pub const OUTPUT: usize = 2;
+
+/// Input removed by a slot edit that does not exchange compatible stacks.
+/// Actual swaps and recipe-book reloads must report their full debit instead.
+#[must_use]
+pub fn input_removed(before: &ItemStack, after: &ItemStack) -> u32 {
+    if before.is_empty() {
+        0
+    } else if can_stack(before, after) {
+        (before.count - after.count).max(0) as u32
+    } else {
+        before.count as u32
+    }
+}
+
 /// Furnace container limit (`AbstractFurnaceBlockEntity` uses the default 99,
 /// clamped by each item's own stack size).
 const FURNACE_MAX_STACK: i32 = 99;

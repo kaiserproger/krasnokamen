@@ -1,4 +1,5 @@
 use crate::boundary::{BlockPos, ChangeSet};
+use crate::player::PlayerEffects;
 use crate::tick::{
     TickState, apply_player_effects, container_cells, container_slots,
     inventory_transition_refused, merchant, stations, store_container_slots,
@@ -404,21 +405,18 @@ pub(in crate::tick) fn container_click(
         crate::block_log::note_container(state, entity, &open_cells, &container);
     }
     store_container_slots(state, &open_cells, &container);
-    if let Some(pos) = state.open_containers.menu_at(&entity)
+    note_furnace_input(state, entity, &effects);
+    if effects.furnace_output_taken
+        && let Some(pos) = state.open_containers.menu_at(&entity)
         && let Some(progress) = state
             .block_entities
             .get_mut(pos)
             .and_then(|record| record.furnace.as_mut())
     {
-        if let Some((before, after)) = &effects.furnace_input_change {
-            progress.input_replaced(before, after);
-        }
-        if effects.furnace_output_taken {
-            let award = progress.take_experience(&rules, state.tick);
-            if let Some(slot) = state.entities.slot_of(entity) {
-                let pos = state.entities.pos(slot);
-                crate::experience_orbs::award(state, pos, award, &mut changes.entities_spawned);
-            }
+        let award = progress.take_experience(&rules, state.tick);
+        if let Some(slot) = state.entities.slot_of(entity) {
+            let pos = state.entities.pos(slot);
+            crate::experience_orbs::award(state, pos, award, &mut changes.entities_spawned);
         }
     }
     // The actor keeps its own click diff (slot/cursor deltas);
@@ -430,6 +428,26 @@ pub(in crate::tick) fn container_click(
     // never silently take an already-taken item). The actor is
     // excluded: it already got its diff above.
     sync_container_viewers(state, entity, &open_cells, &container);
+}
+
+fn note_furnace_input(state: &mut TickState, entity: EntityId, effects: &PlayerEffects) {
+    if effects.furnace_input_removed == 0 && effects.furnace_input_change.is_none() {
+        return;
+    }
+    let Some(pos) = state.open_containers.menu_at(&entity) else {
+        return;
+    };
+    state
+        .block_entities
+        .debit_furnace_input(pos, effects.furnace_input_removed);
+    if let Some((before, after)) = &effects.furnace_input_change
+        && let Some(progress) = state
+            .block_entities
+            .get_mut(pos)
+            .and_then(|record| record.furnace.as_mut())
+    {
+        progress.input_replaced(before, after);
+    }
 }
 
 fn sync_container_viewers(
@@ -692,16 +710,8 @@ pub(in crate::tick) fn place_recipe(
     if effects.container_changed {
         crate::block_log::note_container(state, entity, &open_cells, &container);
         store_container_slots(state, &open_cells, &container);
-        if let Some(pos) = state.open_containers.menu_at(&entity)
-            && let Some(progress) = state
-                .block_entities
-                .get_mut(pos)
-                .and_then(|record| record.furnace.as_mut())
-            && let Some((before, after)) = &effects.furnace_input_change
-        {
-            progress.input_replaced(before, after);
-        }
     }
+    note_furnace_input(state, entity, &effects);
     apply_player_effects(state, *connection, entity, effects, changes);
     sync_container_viewers(state, entity, &open_cells, &container);
 }

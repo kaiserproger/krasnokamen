@@ -1396,6 +1396,12 @@ fn revert_container(
     if let Some(record) = state.block_entities.get_mut(&cell) {
         record.slots = slots_now;
     }
+    if slots
+        .iter()
+        .any(|(slot, _, _)| usize::from(*slot) == mc_inventory::furnace::INPUT)
+    {
+        state.block_entities.forget_furnace_batch(&cell);
+    }
     touched.push(pos);
     true
 }
@@ -1418,11 +1424,13 @@ pub(crate) fn after_blocks(state: &mut TickState) {
         return;
     }
     for (pos, image) in std::mem::take(&mut state.block_log.restores) {
+        let cell = (pos.x, pos.y, pos.z);
         if let Some(slots) = image.slots
-            && let Some(record) = state.block_entities.get_mut(&(pos.x, pos.y, pos.z))
+            && let Some(record) = state.block_entities.get_mut(&cell)
             && record.slots.len() == slots.len()
         {
             record.slots = slots;
+            state.block_entities.forget_furnace_batch(&cell);
             container_changed(state, pos);
         }
         if let Some(nbt) = image.nbt

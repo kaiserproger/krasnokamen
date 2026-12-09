@@ -169,6 +169,7 @@ pub struct PlayerEffects {
     pub furnace_output_taken: bool,
     /// Furnace menus: input slot `(before, after)` when it changed.
     pub furnace_input_change: Option<(ItemStack, ItemStack)>,
+    pub(crate) furnace_input_removed: u32,
     pub(crate) station_output_taken: bool,
     pub experience_orbs: i32,
     pub anvil_used: bool,
@@ -1632,6 +1633,7 @@ fn click_effects(
         container_changed: outcome.container_changed,
         furnace_output_taken: outcome.furnace_output_taken,
         furnace_input_change: outcome.furnace_input_change,
+        furnace_input_removed: outcome.furnace_input_removed,
         station_output_taken: outcome.station_output_taken,
         crafted_recipes: outcome.crafted_recipes,
         brewed_potions: outcome.brewed_potions,

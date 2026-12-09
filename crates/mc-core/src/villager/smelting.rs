@@ -3,6 +3,7 @@
 use super::{VillagerState, mining};
 use crate::boundary::BlockPos;
 use crate::entities::EntitySlot;
+use crate::redstone::custody::FurnaceBatch;
 use crate::settlements::{SettlementId, construction, inventory};
 use crate::tick::TickState;
 use mc_data::ItemStack;
@@ -14,7 +15,6 @@ use serde::{Deserialize, Serialize};
 #[path = "smelting_cache.rs"]
 mod cache;
 pub(crate) use crate::registry::{Product, SmeltingRecipe};
-use cache::Batch;
 pub(crate) use cache::Cache;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -759,25 +759,15 @@ fn insert(
         task.phase = Phase::Deliver;
         if inserted_raw > 0 {
             let settlement = v.settlement.expect("bound worker");
-            let record = state.smelting_cache.batches.entry(at).or_insert(Batch {
-                settlement,
-                product: task.product,
-                raw,
-                count: 0,
-            });
-            if record.settlement == settlement
-                && record.product == task.product
-                && record.raw == raw
-            {
-                record.count = record.count.saturating_add(inserted_raw);
-            } else {
-                *record = Batch {
+            state.block_entities.record_furnace_batch(
+                (at[0], at[1], at[2]),
+                FurnaceBatch {
                     settlement,
                     product: task.product,
                     raw,
                     count: inserted_raw,
-                };
-            }
+                },
+            );
         }
         v.smelting = Some(task);
     }
@@ -1145,50 +1135,32 @@ fn return_supplies(
 
 /// Return a settlement-placed raw remainder that can no longer be cooked: the
 /// bill that needed it is gone or already over-committed, or the furnace has
-/// neither fuel nor a fundable surplus to finish it. The in-memory insertion
-/// receipt bounds the count; it does not detect swaps of matching raw IDs.
+/// neither fuel nor a fundable surplus to finish it. Only a live custody
+/// receipt, updated by the input slot's writers, authorizes withdrawal.
 fn recover_batches(
     state: &mut TickState,
     slot: EntitySlot,
     v: &mut VillagerState,
     id: SettlementId,
 ) -> Option<Option<BlockPos>> {
-    let furnaces: Vec<[i32; 3]> = owned_furnaces(state, id)
-        .filter(|at| state.smelting_cache.batches.contains_key(at))
+    let furnaces: Vec<([i32; 3], FurnaceBatch)> = owned_furnaces(state, id)
+        .filter_map(|at @ [x, y, z]| {
+            state
+                .block_entities
+                .furnace_batch(&(x, y, z))
+                .map(|batch| (at, batch))
+        })
         .collect();
-    for at in furnaces {
-        let batch = *state.smelting_cache.batches.get(&at)?;
+    for (at @ [x, y, z], batch) in furnaces {
+        let cell = (x, y, z);
         if batch.settlement != id {
             continue;
         }
-        let (present, lit, fueled) = {
-            let entity = &state.block_entities[&(at[0], at[1], at[2])];
-            let input = &entity.slots[INPUT];
-            (
-                if input.item_id == batch.raw {
-                    input.count.max(0) as u32
-                } else {
-                    0
-                },
-                entity.furnace.as_ref().is_some_and(|f| f.is_lit()),
-                !entity.slots[FUEL].is_empty(),
-            )
-        };
-        if present == 0 {
-            state.smelting_cache.batches.remove(&at);
-            continue;
-        }
-        // Cooking consumes the material this town placed first; never claim
-        // more than the furnace still holds of it.
-        let owned = batch.count.min(present);
-        state
-            .smelting_cache
-            .batches
-            .get_mut(&at)
-            .expect("tracked batch")
-            .count = owned;
+        let entity = &state.block_entities[&cell];
+        let lit = entity.furnace.as_ref().is_some_and(|f| f.is_lit());
+        let fueled = !entity.slots[FUEL].is_empty();
         let Some(recipe) = batch.product.recipe(&state.registry, Some(batch.raw)) else {
-            state.smelting_cache.batches.remove(&at);
+            state.block_entities.forget_furnace_batch(&cell);
             continue;
         };
         let (demand, committed) = cache::budget(state, v, batch.product, recipe);
@@ -1202,18 +1174,8 @@ fn recover_batches(
         }
         let before = inventory::load(state, &endpoint(state, at)).ok()?;
         let prior = count(v, batch.raw);
-        let target = take(state, slot, v, before, INPUT, owned);
-        let moved = count(v, batch.raw).saturating_sub(prior);
-        if moved > 0 {
-            let record = state
-                .smelting_cache
-                .batches
-                .get_mut(&at)
-                .expect("tracked batch");
-            record.count = record.count.saturating_sub(moved);
-            if record.count == 0 {
-                state.smelting_cache.batches.remove(&at);
-            }
+        let target = take(state, slot, v, before, INPUT, batch.count);
+        if count(v, batch.raw) > prior {
             v.smelting = Some(Task::new(at, Phase::Deliver, batch.product));
         }
         return Some(target);

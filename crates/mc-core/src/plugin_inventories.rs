@@ -2,6 +2,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use mc_data::{Identifier, ItemStack};
+use mc_inventory::furnace;
 use mc_script::{ScriptInventoryEndpoint as Endpoint, ScriptOperationFailure as Failure, *};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -66,6 +67,9 @@ pub(crate) struct InventoryImage {
     endpoint: Endpoint,
     pub(crate) slots: BTreeMap<u8, ItemStack>,
     pub(crate) fence: ScriptInventoryFence,
+    // Gross input debit for an ordered transfer plan; native single slot
+    // edits can derive it from the old and new stacks instead.
+    furnace_input_removed: Option<u32>,
 }
 
 fn metadata(state: &TickState) -> Result<Metadata, Failure> {
@@ -555,6 +559,7 @@ pub(crate) fn load(
     Ok(InventoryImage {
         endpoint: endpoint.clone(),
         slots,
+        furnace_input_removed: None,
         fence: ScriptInventoryFence::try_new(revision, snapshot_hash)
             .map_err(|_| Failure::InvalidRequest)?,
     })
@@ -1033,14 +1038,24 @@ fn apply(
                 let cells = container_cells(target, position).expect("preflight container");
                 let mut index = 0_u8;
                 for cell in cells {
+                    let key = (cell.x, cell.y, cell.z);
+                    let removed = target.block_entities.furnace_batch(&key).map_or(0, |_| {
+                        image.furnace_input_removed.unwrap_or_else(|| {
+                            furnace::input_removed(
+                                &target.block_entities[&key].slots[furnace::INPUT],
+                                &image.slots[&index],
+                            )
+                        })
+                    });
                     let storage = target
                         .block_entities
-                        .get_mut(&(cell.x, cell.y, cell.z))
+                        .get_mut(&key)
                         .expect("preflight storage");
                     for stack in &mut storage.slots {
                         *stack = image.slots[&index].clone();
                         index += 1;
                     }
+                    target.block_entities.debit_furnace_input(&key, removed);
                     let position = mc_world::BlockPos {
                         x: cell.x,
                         y: cell.y,
@@ -1461,6 +1476,14 @@ fn execute_operation(
                 source_stack.count -= moved.count;
                 if source_stack.is_empty() {
                     *source_stack = ItemStack::EMPTY;
+                }
+                if transfer.source_slot == furnace::INPUT as u8
+                    && matches!(&transfer.source, Endpoint::Container { .. })
+                    && (&transfer.source, transfer.source_slot)
+                        != (&transfer.destination, transfer.destination_slot)
+                {
+                    let removed = source.furnace_input_removed.get_or_insert(0);
+                    *removed = removed.saturating_add(transfer.count);
                 }
                 let destination = images
                     .get_mut(&transfer.destination)

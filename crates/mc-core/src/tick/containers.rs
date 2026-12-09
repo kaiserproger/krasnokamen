@@ -624,6 +624,9 @@ pub(crate) fn tick_furnaces(
         let Some(record) = record else {
             continue;
         };
+        let input_count =
+            |record: &BlockEntityState| record.slots.first().map_or(0, |stack| stack.count.max(0));
+        let input_before = input_count(record);
         let (before, outcome, after) = if let Some((slots, progress, before, outcome, after)) =
             candidate
         {
@@ -642,6 +645,7 @@ pub(crate) fn tick_furnaces(
             };
             (before, outcome, progress.properties())
         };
+        let removed = (input_before - input_count(record)).max(0) as u32;
         if !outcome.changed && before == after {
             continue;
         }
@@ -677,6 +681,7 @@ pub(crate) fn tick_furnaces(
                 &mut state.redstone_containers,
                 position,
             );
+            state.block_entities.debit_furnace_input(&pos, removed);
         }
         if let Some(lit) = outcome.lit {
             set_lit_prop(state, pos, lit, block_writes, catch_up.is_some());

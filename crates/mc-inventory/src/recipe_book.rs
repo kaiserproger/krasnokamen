@@ -30,9 +30,13 @@ impl Menu {
         let before = self.contents(inventory, container);
         let carried_before = self.carried.clone();
         let mut container_changed = false;
+        let mut furnace_input_removed = 0;
         if let Some(plan) = self.plan(rules, inventory, recipe, make_all, container) {
             *inventory = plan.inventory;
             if matches!(self.kind, super::MenuKind::Furnace(_)) {
+                // The plan cleared the complete input into the player inventory
+                // before filling it again. A matching post-image is not custody.
+                furnace_input_removed = container[0].count.max(0) as u32;
                 container_changed = container[0] != plan.grid[0];
                 container[0] = plan.grid.into_iter().next().expect("furnace input");
             } else {
@@ -40,14 +44,16 @@ impl Menu {
                 self.result = super::crafting::grid_result(rules, &self.grid);
             }
         }
-        self.outcome(
+        let mut outcome = self.outcome(
             &before,
             &carried_before,
             Vec::new(),
             container_changed,
             inventory,
             container,
-        )
+        );
+        outcome.furnace_input_removed = furnace_input_removed;
+        outcome
     }
 
     fn plan(

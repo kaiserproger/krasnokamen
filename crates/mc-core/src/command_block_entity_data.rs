@@ -106,6 +106,9 @@ pub(crate) fn update(
             let slots_changed = current.slots != storage.slots;
             let furnace_changed = current.furnace != storage.furnace;
             if slots_changed || furnace_changed {
+                if current.slots.first() != storage.slots.first() {
+                    state.block_entities.forget_furnace_batch(&cell);
+                }
                 let current = state
                     .block_entities
                     .get_mut(&cell)
