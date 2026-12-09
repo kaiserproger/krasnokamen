@@ -586,9 +586,14 @@ fn refresh_signals(state: &mut TickState, writes: &[(BlockPos, u32)], wake: &mut
             }
         }
     }
+    // Resolve each cell once against the post-write world. The prefix stays
+    // sorted while we append only partners missing from the original set.
+    dirty.sort_unstable();
+    dirty.dedup();
+    let input_len = dirty.len();
     // Contents or viewers of either half affect both halves' comparator/lid
     // output, but unrelated nearby single containers remain asleep.
-    for index in 0..dirty.len() {
+    for index in 0..input_len {
         let (x, y, z) = dirty[index];
         let pos = BlockPos { x, y, z };
         if let Some((_, partner)) =
@@ -596,11 +601,16 @@ fn refresh_signals(state: &mut TickState, writes: &[(BlockPos, u32)], wake: &mut
                 state.world.block_at(cell.x, cell.y, cell.z)
             })
         {
-            dirty.push((partner.x, partner.y, partner.z));
+            let cell = (partner.x, partner.y, partner.z);
+            if dirty[..input_len].binary_search(&cell).is_err() {
+                dirty.push(cell);
+            }
         }
     }
-    dirty.sort_unstable();
-    dirty.dedup();
+    if dirty.len() != input_len {
+        dirty.sort_unstable();
+        dirty.dedup();
+    }
     #[cfg(test)]
     {
         state.redstone.signal_recomputes = 0;
