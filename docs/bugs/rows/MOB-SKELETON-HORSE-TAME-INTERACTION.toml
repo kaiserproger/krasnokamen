@@ -3,7 +3,7 @@ id = "MOB-SKELETON-HORSE-TAME-INTERACTION"
 title = "Skeleton horses ignore authored tameness, consume a saddle on sneak-use, and admit riders while untamed"
 area = "gameplay"
 severity = "major"
-status = "open"
+status = "fixed"
 repro = "client"
 failing_first = "reported"
 source = "Native 17c570547fe4 against Core 799e0b919728 lost the summoned horse's Tame:1b and tracked flag, spent the one held saddle without opening the inventory on sneak-use, and admitted a rider on an untamed horse. See receipts/D83EmberCoreSkeletonHorseRed/PROOF.sha256. Owner: Main."
@@ -17,5 +17,7 @@ proving_assertions = { "harness:scene-shot:native-skeleton-horse-tame-interactio
 repro_check = [
   "In Survival with one saddle on a private server, sneak-use the same adult skeleton horse summoned with Tame:1b. Its inventory opens, neither slot 0 nor the cursor acquires the saddle, and the horse stays unmounted. After closing, ordinary use equips exactly that saddle without mounting. With a truly untamed horse, empty-hand use never attaches the player; this remains true with unrelated Owner data and no Tame flag.",
   "Stock Java 26.3 confirmed the tamed sneak-use and untamed empty-hand paths in four arms, including the ordinary horse control and an unrelated Owner with Tame:0b. Normal saddling and natural trap spawning were not exercised in that stock run. See receipts/D83EmberStockSkeletonHorse/STOCK-SKELETON.sha256.",
-  "The named Survival scene on isolated Core 9792aba42c49 passed all 36 assertions. The exact four-file production reversal failed the named menu assertion after verified physical use on the same horse; both Rust refs also failed on that reversal and passed upon restore. See receipts/D83SkeletonHorseProduct/registered-control.NxuStUDg/SKELETON-CANONICAL.sha256. This is the summoned-horse case; independent post-port acceptance remains separate.",
+  "The named Native Survival scene on Core 8391649ca3d4 passed all 36 assertions. The original four-file fix reversed on that exact source failed tamed_sneak_use_opens_horse_inventory after input on the same horse. Both focused Rust refs failed on the reversal and passed on restore. See the promotion receipt and receipts/D83EquineBatch/equine-port.DUCb8Oen/SKELETON-POST-PORT-CANONICAL.sha256.",
+  "Independent Java 26.3 on the same Core pin opened the tamed horse menu without moving the held saddle, then equipped it with ordinary use without mounting (34 assertions). That invocation stopped before the wild input at stale target selection. A fresh, wild-only invocation confirmed the different horse with unrelated Owner and Tame:0b did not admit or open for an empty-handed rider (19 assertions). See receipts/D83SkeletonPostPortJava/SHA256SUMS.txt. No natural trap or armor-transfer coverage is claimed.",
 ]
+promotion = "docs/bugs/promotions/MOB-SKELETON-HORSE-TAME-INTERACTION.json"

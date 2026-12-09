@@ -1,0 +1,102 @@
+{
+  "id": "MOB-SKELETON-HORSE-TAME-INTERACTION",
+  "verdict": "promoted",
+  "fix_commit": "8d887ffda1e2d59919202aa1ffc9e0c9696eb56e",
+  "fix_commit_full": "8d887ffda1e2d59919202aa1ffc9e0c9696eb56e",
+  "promoted_at": "2026-12-09T20:35:12+00:00",
+  "tree_head": "8391649ca3d40e7b0aee30e7a33f7c38939f39ba",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "126378e362dcceb960e4a2b8c258009c806afc7e90b13130128fc39c5f015968",
+  "control_tree_head": "8391649ca3d40e7b0aee30e7a33f7c38939f39ba",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": null,
+  "reversed_files": [
+    "crates/mc-blueprint/src/lib.rs",
+    "crates/mc-core/src/mounts.rs",
+    "crates/mc-core/src/mounts/menus.rs",
+    "crates/mc-core/src/taming.rs"
+  ],
+  "kept_test_files": [
+    "crates/mc-core/src/mounts_tests.rs"
+  ],
+  "negative_control": {
+    "cargo:mc-core:mounts::tests::skeleton_horse_tame_data_controls_menu_saddle_and_mount": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/mounts_tests.rs",
+        "line": 624,
+        "error": "panic",
+        "class": "assertion",
+        "column": 5
+      }
+    },
+    "cargo:mc-core:mounts::tests::occupied_mount_inventory_distinguishes_zombie_horse_and_camel": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/mounts_tests.rs",
+        "line": 783,
+        "error": "panic",
+        "class": "assertion",
+        "column": 9
+      }
+    },
+    "harness:scene-shot:native-skeleton-horse-tame-interaction": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-skeleton-horse-tame-interaction --client native --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SkeletonPostPortPromote/.analysis/validation/20261209T203016-ledger-promote-2_y41ixz/regressions-client-6.log",
+      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SkeletonPostPortPromote/.analysis/validation/20261209T203016-ledger-promote-2_y41ixz/client-artifacts/20261209T203427-native-skeleton-horse-tame-interaction-8k6u7mrm/result.json",
+      "assertion": {
+        "name": "tamed_sneak_use_opens_horse_inventory"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:mounts::tests::skeleton_horse_tame_data_controls_menu_saddle_and_mount": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:mounts::tests::occupied_mount_inventory_distinguishes_zombie_horse_and_camel": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83EquineBatch/exact-player.GhvvQpIg/20261209T192141-native-skeleton-horse-tame-interaction-hqh5zbyx/result.json",
+    "tree_head": "8391649ca3d40e7b0aee30e7a33f7c38939f39ba",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "9524b2c3cf2e9bd2ccf36c159956dee4a2af10e08c8e7a38934fb7fd47a9e272",
+    "covers": [
+      "harness:scene-shot:native-skeleton-horse-tame-interaction"
+    ],
+    "profile": "scene-shot"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-blueprint",
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11324,
+      "after": 11326,
+      "lost": [],
+      "newly_ignored": [],
+      "added": [
+        "ci/mc-core::mounts::tests::skeleton_horse_tame_data_controls_menu_saddle_and_mount",
+        "mc-core::mounts::tests::skeleton_horse_tame_data_controls_menu_saddle_and_mount"
+      ]
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SkeletonPostPortPromote/.analysis/validation/20261209T203016-ledger-promote-2_y41ixz"
+}
