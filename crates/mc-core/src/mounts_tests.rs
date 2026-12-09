@@ -467,6 +467,114 @@ fn saddle_equip_revalidation_strip_and_death_do_not_duplicate() {
     );
 }
 #[test]
+fn tamed_zombie_horse_saddles_but_wild_saddle_hand_neither_equips_nor_mounts() {
+    let (mut state, actor, pos) = fixture();
+    let (output, _, _) = run_tick(
+        &mut state,
+        &[PlayerInput::Command {
+            connection: ConnectionId(1),
+            permission_level: 4,
+            command: format!(
+                "summon zombie_horse {} {} {} {{Tame:1b,NoAI:1b}}",
+                pos[0], pos[1], pos[2]
+            ),
+        }],
+    );
+    let tamed = output.changes.entities_spawned[0];
+    let tamed_slot = slot(&state, tamed);
+    assert!(
+        state
+            .entities
+            .row(tamed_slot)
+            .appearance
+            .extra
+            .contains(&(18, mc_data::entity_data_value::EntityDataValue::Byte(2))),
+        "summon silently omitted the tamed-horse flag"
+    );
+    hold(&mut state, actor, "saddle", 1);
+    run_tick(&mut state, &[use_entity(tamed)]);
+    assert!(state.players[&actor].inventory.slots[0].is_empty());
+    assert_eq!(
+        state
+            .entities
+            .row(tamed_slot)
+            .loot
+            .saddle
+            .as_ref()
+            .unwrap()
+            .count,
+        1
+    );
+    assert_eq!(vehicle(&state, actor), None);
+    for tame in ["", ",Tame:0b"] {
+        let (output, _, _) = run_tick(
+            &mut state,
+            &[PlayerInput::Command {
+                connection: ConnectionId(1),
+                permission_level: 4,
+                command: format!(
+                    "summon zombie_horse {} {} {} {{Owner:[I;0,0,0,1],NoAI:1b{tame}}}",
+                    pos[0], pos[1], pos[2]
+                ),
+            }],
+        );
+        let wild = output.changes.entities_spawned[0];
+        let wild_slot = slot(&state, wild);
+        let life = &state.entities.row(wild_slot).entity_life;
+        assert_eq!(life.taming.owner, Some(Uuid::from_u128(1)));
+        assert!(!life.tamed, "Owner must not tame a horse ({tame:?})");
+        hold(&mut state, actor, "saddle", 1);
+        run_tick(&mut state, &[use_entity(wild)]);
+        assert_eq!(state.players[&actor].inventory.slots[0].count, 1);
+        let row = state.entities.row(wild_slot);
+        assert!(row.loot.saddle.is_none());
+        assert!(row.entity_life.mount.riders.is_empty());
+        assert_eq!(vehicle(&state, actor), None);
+        hold(&mut state, actor, "wheat", 0);
+        run_tick(&mut state, &[use_entity(wild)]);
+        assert_eq!(vehicle(&state, actor), Some(wild_slot));
+        dismount(&mut state, actor);
+    }
+    let sneaked = spawn(&mut state, "zombie_horse", pos);
+    let sneaked_slot = slot(&state, sneaked);
+    state.entities.row_mut(sneaked_slot).entity_life.tamed = true;
+    hold(&mut state, actor, "saddle", 1);
+    run_tick(
+        &mut state,
+        &[PlayerInput::InteractEntitySecondary {
+            connection: ConnectionId(1),
+            target: sneaked,
+            hand: Hand::Main,
+            location: [0.0; 3],
+        }],
+    );
+    assert_eq!(state.players[&actor].inventory.slots[0].count, 1);
+    assert!(state.entities.row(sneaked_slot).loot.saddle.is_none());
+    assert_eq!(vehicle(&state, actor), None);
+    let saddled = spawn(&mut state, "zombie_horse", pos);
+    let saddled_slot = slot(&state, saddled);
+    state.entities.row_mut(saddled_slot).entity_life.tamed = true;
+    let saddle_id = state
+        .registry
+        .items
+        .id_of(&Identifier::parse("minecraft:saddle").unwrap())
+        .unwrap();
+    let mut preset = ItemStack::new(saddle_id, 1);
+    preset.damage = Some(7);
+    state.entities.row_mut(saddled_slot).loot.saddle = Some(Box::new(preset));
+    hold(&mut state, actor, "saddle", 1);
+    run_tick(&mut state, &[use_entity(saddled)]);
+    assert_eq!(state.players[&actor].inventory.slots[0].count, 1);
+    let kept = state
+        .entities
+        .row(saddled_slot)
+        .loot
+        .saddle
+        .as_ref()
+        .unwrap();
+    assert_eq!((kept.count, kept.damage), (1, Some(7)));
+}
+#[test]
 fn camel_dash_requires_rider_saddle_ground_and_cooldown() {
     let (mut state, actor, pos) = fixture();
     let camel = spawn(&mut state, "camel", pos);
@@ -834,7 +942,7 @@ fn happy_ghast_four_passengers_keep_distinct_custody() {
     let life = state.entities.row(ghast_slot).entity_life.clone();
     let fields = persistence::to_fields(&life);
     let mut restored = crate::entity_life::EntityLifeState::default();
-    persistence::from_fields(&mut restored, &fields).unwrap();
+    persistence::from_fields(&mut restored, "minecraft:happy_ghast", &fields).unwrap();
     assert_eq!(restored.mount.riders, life.mount.riders);
     dismount(&mut state, actors[1]);
     assert_eq!(

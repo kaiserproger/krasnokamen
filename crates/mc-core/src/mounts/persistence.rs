@@ -44,16 +44,19 @@ fn integer(tag: &Tag, key: &str) -> Result<i32, CoreError> {
 }
 pub(crate) fn from_fields(
     life: &mut EntityLifeState,
+    name: &str,
     fields: &[(String, Tag)],
 ) -> Result<(), CoreError> {
     let mut result = life.clone();
+    // AbstractHorse loads Owner and Tame independently; pets derive tame from Owner.
+    let owner_implies_tame = !crate::taming::horse(name);
     for key in ["Owner", "LoveCause"] {
         if let Some(tag) = field(fields, key)? {
             let value = uuid(tag, key)?;
             match key {
                 "Owner" => {
                     result.taming.owner = Some(value);
-                    result.tamed = true;
+                    result.tamed |= owner_implies_tame;
                 }
                 _ => result.taming.love_cause = Some(value),
             }
@@ -90,7 +93,8 @@ pub(crate) fn from_fields(
             let value = integer(tag, key)?;
             match key {
                 "Tame" => {
-                    result.tamed = value != 0 || result.taming.owner.is_some();
+                    result.tamed =
+                        value != 0 || (owner_implies_tame && result.taming.owner.is_some());
                 }
                 "Sitting" => result.sitting = value != 0,
                 "Trusting" => result.taming.trusting = value != 0,

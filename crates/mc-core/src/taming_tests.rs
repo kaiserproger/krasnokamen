@@ -66,8 +66,12 @@ fn malformed_present_animal_fields_fail_closed_transactionally() {
         ("leash", Tag::Compound(vec![])),
         ("krasnokamen:Riders", Tag::String("broken".into())),
     ] {
-        let error =
-            crate::mounts::persistence::from_fields(&mut life, &[(key.into(), tag)]).unwrap_err();
+        let error = crate::mounts::persistence::from_fields(
+            &mut life,
+            "minecraft:wolf",
+            &[(key.into(), tag)],
+        )
+        .unwrap_err();
         assert!(error.to_string().contains("invalid animal NBT:"));
         assert_eq!(life, original);
     }

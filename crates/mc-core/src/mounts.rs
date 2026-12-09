@@ -264,7 +264,9 @@ fn action(
     if adult {
         if item == "minecraft:saddle"
             && row.loot.saddle.is_none()
-            && ((capabilities.riding == RidingProfile::TamedSaddle && row.entity_life.tamed)
+            && ((capabilities.riding == RidingProfile::TamedSaddle
+                && row.entity_life.tamed
+                && !secondary)
                 || matches!(
                     capabilities.riding,
                     RidingProfile::Saddle | RidingProfile::CarrotStick | RidingProfile::FungusStick
@@ -342,6 +344,7 @@ fn action(
     {
         return Some(Action::Taming(action));
     }
+    // Stock 26.3: a saddle in hand on a wild zombie horse neither equips nor mounts.
     if adult
         && !secondary
         && !food
@@ -354,6 +357,9 @@ fn action(
             RidingProfile::CarrotStick | RidingProfile::FungusStick
         ) || row.loot.saddle.is_some())
         && (kind != "minecraft:happy_ghast" || row.loot.body_armor.is_some())
+        && !(kind == "minecraft:zombie_horse"
+            && item == "minecraft:saddle"
+            && !row.entity_life.tamed)
     {
         return Some(Action::Ride);
     }

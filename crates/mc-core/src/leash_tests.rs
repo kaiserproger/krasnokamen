@@ -67,7 +67,7 @@ fn fence_knot_anchors_roundtrip_and_break_releases_lead() {
     let fields = crate::entity_life::to_fields(&state.entities.row(c).entity_life, 0);
     assert!(fields.contains(&("leash".into(), mc_nbt::Tag::IntArray(vec![p.x, p.y, p.z]))));
     let mut life = crate::entity_life::EntityLifeState::default();
-    crate::mounts::persistence::from_fields(&mut life, &fields).unwrap();
+    crate::mounts::persistence::from_fields(&mut life, "minecraft:cow", &fields).unwrap();
     assert_eq!(life.leash, state.entities.row(c).entity_life.leash);
     assert!(state.entities.row(c).appearance.leash_holder.is_some());
     let knot = state.entities.row(c).appearance.leash_holder.unwrap();

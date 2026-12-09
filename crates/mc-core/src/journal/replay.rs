@@ -459,7 +459,11 @@ impl EntityStateImage {
         {
             image.entity_life.drowning = crate::entity_life::drowning::from_record(record)?;
         }
-        crate::mounts::persistence::from_fields(&mut image.entity_life, &record.extra_fields)?;
+        crate::mounts::persistence::from_fields(
+            &mut image.entity_life,
+            &record.id,
+            &record.extra_fields,
+        )?;
         // Live image loading and replay share this capacity bound. Replay
         // separately checks rider identity uniqueness and passenger eligibility.
         let capacity = registry

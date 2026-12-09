@@ -59,6 +59,7 @@ pub fn horse(name: &str) -> bool {
             | "minecraft:mule"
             | "minecraft:llama"
             | "minecraft:trader_llama"
+            | "minecraft:zombie_horse"
     )
 }
 

@@ -1219,7 +1219,6 @@ pub fn from_record(
             ("Type", Tag::String(kind)) => life.brown_mooshroom = kind == "brown",
             ("powered", Tag::Byte(value)) => life.charged_lightning = *value != 0,
             ("Tame", Tag::Byte(tamed)) => life.tamed = *tamed != 0,
-            ("Owner", Tag::IntArray(owner)) if owner.len() == 4 => life.tamed = true,
             ("Sitting", Tag::Byte(sitting)) => life.sitting = *sitting != 0,
             ("stew_effects", tag) => {
                 if let Ok(effects) = mc_data::item_stack::decode_stew_effects(tag) {

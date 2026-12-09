@@ -887,6 +887,7 @@ fn obsolete_scalar_rider_fails_closed_in_nbt_and_wal() {
     let mut life = crate::entity_life::EntityLifeState::default();
     let error = crate::mounts::persistence::from_fields(
         &mut life,
+        "minecraft:happy_ghast",
         &[("krasnokamen:Rider".into(), Tag::IntArray(vec![0, 0, 0, 1]))],
     )
     .unwrap_err();
@@ -909,6 +910,7 @@ fn obsolete_scalar_rider_fails_closed_in_nbt_and_wal() {
     ] {
         let error = crate::mounts::persistence::from_fields(
             &mut life,
+            "minecraft:camel",
             &[("krasnokamen:Riders".into(), riders(ids))],
         )
         .unwrap_err();

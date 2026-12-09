@@ -339,7 +339,6 @@ pub enum RidingProfile {
     Saddle,
     TamedSaddle,
     Unsteered,
-    Unsaddlable,
     CarrotStick,
     FungusStick,
     Harness,
@@ -1732,12 +1731,14 @@ fn vanilla_capabilities(blueprint: &mut MobBlueprint) {
             _ => TamingProfile::None,
         },
         riding: match name {
-            "minecraft:horse" | "minecraft:donkey" | "minecraft:mule" => RidingProfile::TamedSaddle,
+            "minecraft:horse"
+            | "minecraft:donkey"
+            | "minecraft:mule"
+            | "minecraft:zombie_horse" => RidingProfile::TamedSaddle,
             "minecraft:llama" | "minecraft:trader_llama" => RidingProfile::Unsteered,
             "minecraft:pig" => RidingProfile::CarrotStick,
             "minecraft:strider" => RidingProfile::FungusStick,
             "minecraft:camel" | "minecraft:skeleton_horse" => RidingProfile::Saddle,
-            "minecraft:zombie_horse" => RidingProfile::Unsaddlable,
             "minecraft:happy_ghast" => RidingProfile::Harness,
             _ => RidingProfile::None,
         },
