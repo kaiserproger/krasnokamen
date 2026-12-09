@@ -1,0 +1,11 @@
+[[bug]]
+id = "HARNESS-STOREHOUSE-FALSE-SOIL-RETURN"
+title = "Retained storehouse gate accepts excavated soil in an unrelated player inventory as returned to storage"
+area = "harness"
+repro = "script"
+severity = "major"
+status = "open"
+source = "Owner TODO 15, exact published 9c10a7b4753f. tools/harness/gathering_audit.py::warehouse_proof checks cut minus consumed and absence of dirt on the project builder; its receiving bank may contain only planks. tools/harness/retained_storehouse.py combines that proof with global construction conservation, which counts player custody. receipts/D83EvidenceGuard/warehouse-custody-preimage.WO7JV2Wx.log SHA-256 72cb81043825a50f3b21319d74fb18e9e2cd98431aa6807d396dfd72321905ba records both real consumer predicates passing when the sole surplus dirt is held by an unrelated player. This is a reproduced evidence error, not observed product loss. Owner: Main."
+failing_first = "reported"
+regression = []
+repro_check = "Start from the existing preparation-origin-offset storage fixture and exercise the combined warehouse and construction gates. Give the structure one journaled dirt cut, zero dirt consumed, no builder carry, and a receiving bank with only planks. If the single dirt is held by another player, current code returns PASS with soil_surplus_returned=true; with the dirt missing entirely, global construction conservation correctly fails. Require evidence of return to authorized settlement storage without crediting unrelated custody, while preserving the legitimate zero-surplus and direct-bank or builder-return paths. A conserved global total or an empty builder carry is not the required destination witness."
