@@ -165,6 +165,97 @@ fn allocator_assigns_home_job_and_meeting_point_as_sole_authority() {
 }
 
 #[test]
+fn home_acquisition_waits_for_nearby_chunk_poi_scan() {
+    let mut state = test_state();
+    let slot = villager(&mut state, [5.5, 201.0, 8.5]);
+    let mut changes = ChangeSet::default();
+    state.tick_budget.reset(state.tick);
+    tick(&mut state, &mut changes);
+    let due = state.villager_pois.search_at[&state.entities.body(slot).id];
+    assert!(
+        state
+            .entities
+            .row(slot)
+            .villager
+            .as_ref()
+            .unwrap()
+            .home
+            .is_none()
+    );
+    state.tick = due;
+    let chunks = rustc_hash::FxHashMap::from_iter(
+        (-2..=2).flat_map(|x| (-2..=2).map(move |z| (ChunkPos { x, z }, 0))),
+    );
+    state.world.ensure_blocking(&chunks);
+    let stone = state.registry.states.stone;
+    let air = state.registry.states.air;
+    for chunk in chunks.keys() {
+        for x in 0..16 {
+            for z in 0..16 {
+                let x = chunk.x * 16 + x;
+                let z = chunk.z * 16 + z;
+                state.world.set_block(x, 200, z, stone);
+                for y in 201..204 {
+                    state.world.set_block(x, y, z, air);
+                }
+            }
+        }
+        bed(&mut state, chunk.x * 16 + 8, chunk.z * 16 + 8);
+    }
+    state.world.fold_overlay();
+    state
+        .tickets
+        .insert("home-scan".into(), (ChunkPos { x: 0, z: 0 }, 3));
+    state.refresh_active_chunks(state.tick);
+
+    let mut cache = std::mem::take(&mut state.villager_pois);
+    state.world.swap_poi_revisions(&mut cache.revised_chunks);
+    cache.refresh(&state);
+    let target_chunk = *cache
+        .pending_chunks
+        .iter()
+        .skip(POI_REFRESH_CHUNKS_PER_TICK)
+        .find(|pending| {
+            cache.chunks.iter().any(|(pos, entry)| {
+                !entry.queued && pos.x.abs_diff(pending.x) <= 2 && pos.z.abs_diff(pending.z) <= 2
+            })
+        })
+        .expect("an unscanned bed has an indexed alternative within search range");
+    let target = BlockPos {
+        x: target_chunk.x * 16 + 8,
+        y: 201,
+        z: target_chunk.z * 16 + 8,
+    };
+    state.villager_pois = cache;
+    state.entities.set_pos(
+        slot,
+        [f64::from(target.x) - 2.5, 201.0, f64::from(target.z) + 0.5],
+    );
+    state.tick_budget.reset(state.tick);
+    tick(&mut state, &mut changes);
+    assert!(state.villager_pois.chunks[&target_chunk].queued);
+    assert_eq!(
+        state.entities.row(slot).villager.as_ref().unwrap().home,
+        None,
+        "an incomplete nearby POI scan must not commit a different bed"
+    );
+    assert!(
+        state.villager_pois.search_at[&state.entities.body(slot).id] >= state.tick + 200,
+        "waiting for a chunk scan must not poll the shared allocator every tick"
+    );
+    for _ in 0..6 {
+        state.tick += 1;
+        state.tick_budget.reset(state.tick);
+        tick(&mut state, &mut changes);
+    }
+    assert_eq!(
+        state.entities.row(slot).villager.as_ref().unwrap().home,
+        Some(target),
+        "the resident claims the actual nearby bed after its chunk is scanned"
+    );
+}
+
+#[test]
 fn allocator_never_loads_chunks_for_unloaded_claims() {
     let mut state = test_state();
     let slot = villager(&mut state, [8.5, 201.0, 8.5]);

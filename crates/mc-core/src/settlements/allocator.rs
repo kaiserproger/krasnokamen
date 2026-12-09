@@ -91,6 +91,7 @@ pub(crate) struct PoiCache {
     pub(crate) search_due: BTreeSet<(u64, EntityId)>,
     pub(crate) search_needs: FxHashMap<EntityId, (u64, usize, SearchProgress)>,
     pub(crate) home_search: FxHashMap<EntityId, HomeSearch>,
+    pub(crate) home_scan_waiters: FxHashSet<EntityId>,
     /// Far spare beds whose route failed, per resident: `free_bed` tries them
     /// again only after every other far candidate has failed.
     pub(crate) far_bed_tried: FxHashMap<EntityId, Vec<BlockPos>>,
@@ -263,10 +264,87 @@ impl PoiCache {
                 unloaded |= self.chunks.remove(&pos).is_some();
             }
         }
-        self.revised_chunks = revised;
         if unloaded {
             self.pending_chunks
                 .retain(|pos| self.chunks.contains_key(pos));
+        }
+        for &pos in &revised {
+            self.home_poi_changed(state, pos);
+        }
+        self.revised_chunks = revised;
+    }
+
+    pub(crate) fn home_scan_pending(&self, pos: [f64; 3]) -> bool {
+        if self.pending_chunks.is_empty() {
+            return false;
+        }
+        let cx = (pos[0].floor() as i32).div_euclid(16);
+        let cz = (pos[2].floor() as i32).div_euclid(16);
+        (cx - 3..=cx + 3).any(|x| {
+            (cz - 3..=cz + 3).any(|z| {
+                self.chunks
+                    .get(&ChunkPos { x, z })
+                    .is_some_and(|entry| entry.queued)
+            })
+        })
+    }
+
+    pub(crate) fn wait_for_home_scan(&mut self, id: EntityId) {
+        self.home_search.remove(&id);
+        self.home_scan_waiters.insert(id);
+    }
+
+    fn update_home_scan_waiter(&mut self, state: &TickState, id: EntityId) {
+        let Some(slot) = state.entities.slot_of(id) else {
+            self.home_scan_waiters.remove(&id);
+            return;
+        };
+        if !active(state, slot)
+            || state
+                .entities
+                .row(slot)
+                .villager
+                .as_ref()
+                .unwrap()
+                .home
+                .is_some()
+        {
+            self.home_scan_waiters.remove(&id);
+            return;
+        }
+        if self.home_scan_pending(state.entities.pos(slot)) {
+            if self
+                .home_search
+                .get(&id)
+                .is_some_and(|search| search.no_candidates)
+            {
+                self.wait_for_home_scan(id);
+            }
+        } else if self.home_scan_waiters.remove(&id) {
+            self.search_at
+                .entry(id)
+                .and_modify(|due| *due = (*due).min(state.tick))
+                .or_insert(state.tick);
+            self.dirty_claim(id);
+        }
+    }
+
+    pub(crate) fn home_poi_changed(&mut self, state: &TickState, chunk: ChunkPos) {
+        if self.home_scan_waiters.is_empty() && self.home_search.is_empty() {
+            return;
+        }
+        for x in chunk.x - 3..=chunk.x + 3 {
+            for z in chunk.z - 3..=chunk.z + 3 {
+                if let Some(ids) = state.entities.villager_chunks().get(&ChunkPos { x, z }) {
+                    for &id in ids {
+                        if self.home_scan_waiters.contains(&id)
+                            || self.home_search.contains_key(&id)
+                        {
+                            self.update_home_scan_waiter(state, id);
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -1632,6 +1710,13 @@ fn acquire_pois(state: &mut TickState, cache: &mut PoiCache) {
         let before = [v.home, v.job_site, v.meeting_point];
         let old = before;
         cache.search_deferred = false;
+        let home_scan_pending =
+            v.home.is_none() && cache.home_scan_pending(state.entities.pos(slot));
+        if home_scan_pending {
+            cache.wait_for_home_scan(id);
+        } else {
+            cache.home_scan_waiters.remove(&id);
+        }
         let progress = &mut cache.search_needs.get_mut(&id).unwrap().2;
         let first = progress.kind;
         progress.kind = (first + 1) % 3;
@@ -1639,6 +1724,7 @@ fn acquire_pois(state: &mut TickState, cache: &mut PoiCache) {
         // before an otherwise reachable job or meeting point gets a turn.
         for offset in 0..3 {
             match (first + offset) % 3 {
+                0 if home_scan_pending => {}
                 0 if v.home.is_none() => {
                     v.home = acquire(state, cache, slot, &mut v, PoiKind::Home);
                     if !cache.search_deferred {
@@ -1949,12 +2035,17 @@ fn validate_changed_claims(state: &mut TickState, cache: &mut PoiCache) -> usize
     while let Some(id) = cache.validation_queue.pop_front() {
         cache.dirty_claims.remove(&id);
         let Some(slot) = state.entities.slot_of(id) else {
+            cache.home_scan_waiters.remove(&id);
             cache.forget_search(id);
             continue;
         };
         if !active(state, slot) {
+            cache.home_scan_waiters.remove(&id);
             cache.forget_search(id);
             continue;
+        }
+        if cache.home_scan_waiters.contains(&id) {
+            cache.update_home_scan_waiter(state, id);
         }
         let (old, new, before, after) = {
             let ctx = PoiCtx {

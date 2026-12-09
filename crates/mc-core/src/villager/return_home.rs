@@ -211,7 +211,21 @@ pub(crate) fn step(
     let (anchor, radius) = (record.anchor, record.radius);
     let owner = state.entities.body(slot).id;
     let pos = state.entities.pos(slot);
+    if cache.home_scan_pending(pos) {
+        cache.wait_for_home_scan(owner);
+        if crate::settlements::migration::return_memory(state)
+            .remove(&uuid)
+            .is_some()
+        {
+            clear(v);
+        }
+        return false;
+    }
     let previous = crate::settlements::migration::return_memory(state).remove(&uuid);
+    if previous.is_some() && !cache.home_search.contains_key(&owner) {
+        clear(v);
+        return false;
+    }
     let mut fresh = previous.is_none();
     let Some(mut memory) = previous.or_else(|| {
         cache

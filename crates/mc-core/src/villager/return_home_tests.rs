@@ -62,6 +62,38 @@ fn blocked() -> (TickState, EntityId, uuid::Uuid) {
 }
 
 #[test]
+fn pending_local_poi_scan_invalidates_old_empty_home_return() {
+    for complete_scan in [false, true] {
+        let (mut state, id, uuid) = blocked();
+        assert!(state.villager_pois.home_search[&id].no_candidates);
+        assert!(crate::settlements::migration::return_memory(&mut state).contains_key(&uuid));
+        let slot = state.entities.slot_of(id).unwrap();
+        let pos = state.entities.pos(slot);
+        let chunk = crate::boundary::ChunkPos {
+            x: (pos[0].floor() as i32).div_euclid(16),
+            z: (pos[2].floor() as i32).div_euclid(16),
+        };
+        state
+            .world
+            .set_block(chunk.x * 16, 65, chunk.z * 16, state.registry.states.stone);
+        state.world.fold_overlay();
+        let mut cache = std::mem::take(&mut state.villager_pois);
+        state.world.swap_poi_revisions(&mut cache.revised_chunks);
+        cache.refresh_poi_revisions(&state);
+        assert!(cache.chunks[&chunk].queued);
+        if complete_scan {
+            cache.refresh(&state);
+            assert!(!cache.chunks[&chunk].queued);
+        }
+        state.villager_pois = cache;
+
+        assert!(!run(&mut state, id, false), "complete_scan={complete_scan}");
+        assert!(!state.villager_pois.home_search.contains_key(&id));
+        assert!(!crate::settlements::migration::return_memory(&mut state).contains_key(&uuid));
+    }
+}
+
+#[test]
 fn capped_truncation_spends_three_retries_then_one_search_per_hold_cadence() {
     let (mut state, id, uuid) = blocked();
     let mut distribution = Vec::new();

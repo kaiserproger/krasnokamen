@@ -521,6 +521,7 @@ impl PoiCache {
                         self.resident_threats.remove(&previous.id);
                         self.search_at.remove(&previous.id);
                         self.home_search.remove(&previous.id);
+                        self.home_scan_waiters.remove(&previous.id);
                         self.far_bed_tried.remove(&previous.id);
                     }
                 }
@@ -801,9 +802,11 @@ impl PoiCache {
             };
             let Some(chunk) = state.world.chunk(pos) else {
                 self.chunks.remove(&pos);
+                self.home_poi_changed(state, pos);
                 continue;
             };
             let Some(mut entry) = self.chunks.remove(&pos) else {
+                self.home_poi_changed(state, pos);
                 continue;
             };
             for (index, section) in chunk.sections.iter().enumerate() {
@@ -838,6 +841,7 @@ impl PoiCache {
             entry.revision = state.world.chunk_revision(chunk.pos.x, chunk.pos.z);
             entry.queued = false;
             self.chunks.insert(chunk.pos, entry);
+            self.home_poi_changed(state, pos);
         }
     }
 
