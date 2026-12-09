@@ -1,0 +1,48 @@
+{
+  "seed": 100,
+  "java_plain": true,
+  "steps": [
+    {
+      "cmd": "gamemode creative"
+    },
+    {
+      "tp": [
+        1002.5,
+        160,
+        1000.5,
+        90,
+        10
+      ]
+    },
+    {
+      "cmd": "effect give @s minecraft:slow_falling 600 0 true"
+    },
+    {
+      "cmd": "fill 996 159 994 1006 159 1008 minecraft:stone"
+    },
+    {
+      "cmd": "fill 996 160 994 1006 166 1008 minecraft:air"
+    },
+    {
+      "cmd": "gamerule spawn_mobs false"
+    },
+    {
+      "cmd": "time set 6000"
+    },
+    {
+      "cmd": "gamemode survival"
+    },
+    {
+      "cmd": "summon minecraft:camel 1005.5 160 1000.5 {NoAI:1b,PersistenceRequired:1b,Rotation:[90f,0f]}"
+    },
+    {
+      "tp": [
+        1005.5,
+        160,
+        998.25,
+        0,
+        8
+      ]
+    }
+  ]
+}

@@ -1375,6 +1375,15 @@ SCENARIOS: dict[str, Scenario] = {
         proves="ordinary main-hand use transfers the one saddle to the same tamed horse without mounting; the owned but untamed adult keeps the saddle in the player's hand and admits no rider",
         limits="one Linux Native client; crowd draws off to read the rendered saddle layer; not natural taming or all mounts",
     ),
+    "java-camel-mounted-inventory": _entry(
+        id="java-camel-mounted-inventory", summary="A rider opens the inventory of a fresh adult camel",
+        owner="core:gameplay", evidence="graphical", profile="scene-shot",
+        scenario_id="java-camel-mounted-inventory", requires=("xvfb",),
+        sources=("tools/harness/camel_mounted_inventory_scene.json", "tools/harness/backends/camel_mounted_inventory.py"),
+        fixture="private Java Survival client, a fresh adult camel with no authored Tame flag",
+        proves="the physical inventory key opens the horse menu while the same player stays mounted on the same camel",
+        limits="rider access only; occupied-camel observer access is a separate two-client check",
+    ),
     "native-rig-parity": _entry(
         id="native-rig-parity", summary="A re-authored rig submits the vanilla layer's own parts",
         owner="core:harness", evidence="graphical", profile="scene-shot",

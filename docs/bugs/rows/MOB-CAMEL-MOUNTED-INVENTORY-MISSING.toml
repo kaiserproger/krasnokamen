@@ -7,4 +7,14 @@ status = "open"
 repro = "client"
 failing_first = "reported"
 source = "Two private Java 26.3 players on Core d672189b96 both observed the Survival rider on the same adult camel, but its rider's physical inventory key did not open a screen. The same key opened the zombie horse inventory earlier in the same run. Stock Camel has an always-true isTamed() and its own openCustomInventoryScreen. See receipts/D83MountMenusFinal/OCCUPIED-MOUNT-MIXED.sha256. Owner: Main."
-repro_check = "On an isolated world, mount an adult camel with a real Survival client and press the default inventory key. Assert the horse inventory opens for the same camel and the player remains its rider. Compare with stock 26.3. The mounted access failure is observed; the test stopped before exercising observer access on the camel."
+fix_commit = "c15aff8fb86fcd7deb1616bd0e7a4b1119fadfa7"
+regression = [
+  "cargo:mc-core:mounts::tests::occupied_mount_inventory_distinguishes_zombie_horse_and_camel",
+  "harness:scene-shot:java-camel-mounted-inventory",
+]
+proving_assertions = { "harness:scene-shot:java-camel-mounted-inventory" = "camel_mounted_player_menu" }
+repro_check = [
+  "On an isolated world, mount a fresh adult camel without an authored Tame flag with a real Survival client and press the default inventory key. Assert the horse inventory opens for the same camel and the player remains its rider.",
+  "Stock Java 26.3 opened the same occupied camel's inventory for its rider by the inventory key and for an observer by sneak-use, without changing either player's saddle custody. Stock wrote Tame:1b even though it was not authored. See receipts/D83EmberStockCamelMenu/STOCK-CAMEL-ACCEPTANCE.sha256.",
+  "On Core c15aff8fb86f, two Java 26.3 clients observed the same rider; the rider used the inventory key and the observer used sneak-use to open the occupied camel's menu while the rider remained mounted. See receipts/D83EmberCamelMenuFix/java263-camel.z3a2EFqu/CORE-CAMEL-JAVA-263.sha256.",
+]
