@@ -219,9 +219,7 @@ def first_farm_gets_seeds_from_cleared_ground(rows: list[dict[str, Any]]) -> boo
 
 
 def wool_reaches_a_wool_bill_without_a_shepherd(rows: list[dict[str, Any]]) -> bool | None:
-    """CIVILIZATION-EMPLOYED-SHEARING: a wool bill is filled by an otherwise eligible
-    working adult. Red: the Construction body reports a wool shortage at 0 for a full day
-    while storage holds no wool and no resident is a shepherd."""
+    """Detect a day-long wool shortage. Stock alone cannot identify who sheared it."""
     if not rows:
         return None
 
@@ -238,8 +236,6 @@ def wool_reaches_a_wool_bill_without_a_shepherd(rows: list[dict[str, Any]]) -> b
             for row in run)
         if stalled:
             return False
-    if any(_count(_storage(row), re.compile(r"(?:^|:)(?:\w+_)?wool$")) > 0 for row in rows):
-        return True
     return None
 
 

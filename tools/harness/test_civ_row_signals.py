@@ -88,15 +88,34 @@ class RowSignalTest(unittest.TestCase):
                                    {"tick": DAY, "authored_farm": planted["authored_farm"]}]),
                           "the focused diagnostic is not a canonical observation")
 
-    def test_wool_reaches_a_wool_bill_without_a_shepherd(self):
-        """CIVILIZATION-EMPLOYED-SHEARING: a wool bill at 0 with employed adults and no shepherd."""
+    def test_wool_shortage_stays_red_from_the_recorded_day(self):
         waiting = ["House L1 · Waiting for materials", "White Wool 0/4 — awaiting production"]
-        red = [sprint(0, dialog=waiting, entities=villagers((1, 0, 0), (2, 0, 1))),
-               sprint(DAY // 2, dialog=waiting, entities=villagers((1, 0, 0), (2, 0, 1))),
-               sprint(DAY, dialog=waiting, entities=villagers((1, 0, 0), (2, 0, 1)))]
-        green = [*red[:2], sprint(DAY, dialog=waiting, storage={"minecraft:white_wool": 4},
-                                  entities=villagers((1, 0, 0), (2, 0, 1)))]
-        self.assert_red_green("wool_reaches_a_wool_bill_without_a_shepherd", red, green)
+        rows = [sprint(tick, dialog=waiting, entities=villagers((1, 0, 0), (2, 0, 1)))
+                for tick in (0, DAY // 2, DAY)]
+        self.assertIs(signals.wool_reaches_a_wool_bill_without_a_shepherd(rows), False)
+
+    def test_wool_stock_without_worker_custody_does_not_prove_shearing(self):
+        name = "wool_reaches_a_wool_bill_without_a_shepherd"
+        waiting = ["House L1 · Waiting for materials", "White Wool 0/4 — awaiting production"]
+        stock = {"minecraft:white_wool": 4}
+        miner = {**villagers((1, 0, 0))[0], "profession": "minecraft:mason"}
+        for label, rows in {
+            "preexisting stock and no bill": [sprint(0, storage=stock)],
+            "bill with only unemployed residents": [
+                sprint(0, dialog=waiting, entities=villagers((1, 0, 0))),
+                sprint(DAY, dialog=waiting, storage=stock, entities=villagers((1, 0, 0))),
+            ],
+            "later stock with an unrelated employed resident": [
+                sprint(0, dialog=waiting, entities=[miner]),
+                sprint(DAY, dialog=waiting, storage=stock, entities=[miner]),
+            ],
+        }.items():
+            with self.subTest(label=label):
+                verdict = signals.evaluate({"sprints": rows})[name]
+                with self.assertRaises(regressions.VerdictNotMet) as missing:
+                    regressions._profile_verdict({"details": {"verdicts": {name: verdict}}},
+                                                 "civilization-seed-qa", name)
+                self.assertIsNone(missing.exception.value)
 
     def test_funded_project_advances_within_a_day(self):
         """CIVILIZATION-FUNDED-PLANNER-IDLE: revision 15, cursor 0 through the funded interval."""
