@@ -1,0 +1,12 @@
+diff --git a/tools/harness/gathering_audit.py b/tools/harness/gathering_audit.py
+--- a/tools/harness/gathering_audit.py
++++ b/tools/harness/gathering_audit.py
+@@ -737,7 +737,7 @@
+         returned, reason = False, 'soil_surplus_unproven_no_authorized_bank_witness'
+     checks = {'committed': record['snapshot']['state'] == 'committed',
+               'receiving_stock': bool(receiving), 'real_soil_cut': cut > 0,
+-              'soil_surplus_returned': cut <= consumed or not carry.get('minecraft:dirt', 0)}
++              'soil_surplus_returned': returned}
+     return {'status': 'PASS' if all(checks.values()) else 'FAIL', 'checks': checks,
+             'project': project, 'structure_key': key, 'structure_origin': record['snapshot']['origin'],
+             'building': building, 'soil_cut': cut, 'soil_consumed': consumed,

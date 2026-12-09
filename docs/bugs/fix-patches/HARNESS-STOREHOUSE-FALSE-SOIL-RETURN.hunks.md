@@ -1,0 +1,6 @@
+# HARNESS-STOREHOUSE-FALSE-SOIL-RETURN
+
+- Included, `tools/harness/gathering_audit.py`, `warehouse_proof`: the acceptance field `soil_surplus_returned` restores the verbatim predicate from `4d1715ca38bd^` (`d3da6f26bf66`), which accepts an empty builder carry without evidence of a receiving bank. The hash covers this production line only.
+- Kept (b), observer and proof shape from `4d1715ca38bd`: the registered refs feed the current `observed` argument and the positive guard reads `soil_witnessed_dirt`. Retaining frames, immutable preimage probing and accounting output permits the same fixtures to run; none can change the reversed acceptance predicate.
+- Kept (c), `retained_storehouse.construction_acceptance`: a warehouse that reports `PASS` passes the warehouse portion of the combined gate and contributes no failure reason. It propagates the old false verdict without needing to remove the consumer's current checks.
+- Proving assertions: the unrelated player's surplus at `tools/harness/test_gathering_audit.py:499` and the unknown chest preimage at line 661. Positive guard: lines 888–893 still see a physical direct deposit and a passing combined result. Historical R5/R6b world runs are outside this observer-only proof.
