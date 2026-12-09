@@ -1,0 +1,17 @@
+[[bug]]
+id = "HARNESS-CIV-WOOL-STOCK-FALSE-GREEN"
+title = "Civilization counts aggregate wool as proof that an employed resident sheared a sheep to supply a bill"
+area = "harness"
+severity = "major"
+status = "fixed"
+repro = "script"
+failing_first = "reported"
+source = "On b6ca4317f8c5 the registered wool verdict reports true for any wool stock, even without a bill, with only unemployed residents, or with an unrelated employed resident and later stock. The same three false passes were observed through the actual reducer and ledger verdict reader using the Git pre-image (receipts/D83WoolCausalOracle/observations-real-old.log)."
+regression = [
+  "python:tools.harness.test_civ_row_signals:RowSignalTest.test_wool_stock_without_worker_custody_does_not_prove_shearing",
+  "python:tools.harness.test_civ_row_signals:RowSignalTest.test_wool_shortage_stays_red_from_the_recorded_day",
+]
+proving_refs = ["python:tools.harness.test_civ_row_signals:RowSignalTest.test_wool_stock_without_worker_custody_does_not_prove_shearing"]
+fix_commit = "9770a471ee786a9a52415d683ff5d989d246d16e"
+repro_check = "The three false passes must stay unavailable after the fix; the recorded full-day zero-wool shortage still returns false. The original CIVILIZATION-EMPLOYED-SHEARING remains open until a player observation binds an identified employed resident's shearing and delivery to the wool bill."
+promotion = "docs/bugs/promotions/HARNESS-CIV-WOOL-STOCK-FALSE-GREEN.json"
