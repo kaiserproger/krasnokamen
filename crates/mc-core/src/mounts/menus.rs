@@ -55,7 +55,7 @@ fn available(state: &TickState, actor: EntityId, target: EntityId) -> bool {
     };
     let row = state.entities.row(slot);
     state.entities.body(slot).alive
-        && row.entity_life.tamed
+        && super::inventory_tamed(state, slot)
         && crate::entity_life::adult(row)
         && kind(state, slot).is_some()
         && state

@@ -290,7 +290,9 @@ fn mount_inventory_opens_for_each_tamed_mount() {
     for name in ["horse", "donkey", "mule", "llama", "camel", "zombie_horse"] {
         let mount = spawn(&mut state, name, pos);
         let target_slot = slot(&state, mount);
-        state.entities.row_mut(target_slot).entity_life.tamed = true;
+        if name != "camel" {
+            state.entities.row_mut(target_slot).entity_life.tamed = true;
+        }
         run_tick(
             &mut state,
             &[PlayerInput::InteractEntitySecondary {
@@ -301,6 +303,12 @@ fn mount_inventory_opens_for_each_tamed_mount() {
             }],
         );
         assert!(state.players[&actor].open.is_some(), "{name} inventory");
+        if name == "camel" {
+            assert!(
+                !state.entities.row(target_slot).entity_life.tamed,
+                "fresh camel inventory opens without a persisted Tame flag"
+            );
+        }
         let window = state.players[&actor].open.as_ref().unwrap().window;
         run_tick(
             &mut state,
@@ -643,7 +651,9 @@ fn occupied_mount_inventory_distinguishes_zombie_horse_and_camel() {
         let (mut state, rider, pos) = fixture();
         let mount = spawn(&mut state, name, pos);
         let mount_slot = slot(&state, mount);
-        state.entities.row_mut(mount_slot).entity_life.tamed = true;
+        if name != "camel" {
+            state.entities.row_mut(mount_slot).entity_life.tamed = true;
+        }
         run_tick(&mut state, &[use_entity(mount)]);
         assert_eq!(vehicle(&state, rider), Some(mount_slot), "{name}");
 

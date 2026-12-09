@@ -81,6 +81,12 @@ pub(crate) fn name(state: &TickState, slot: EntitySlot) -> &'static str {
         .and_then(mc_data::entity_types::entity_type_contract_26_1_2_by_protocol_id)
         .map_or("", |contract| contract.name)
 }
+/// Stock `Camel.isTamed()` returns true unconditionally and its
+/// `openCustomInventoryScreen` has no tame or rider fence (local javap), so a
+/// fresh camel is inventory-tamed without carrying a persisted Tame flag.
+pub(crate) fn inventory_tamed(state: &TickState, slot: EntitySlot) -> bool {
+    state.entities.row(slot).entity_life.tamed || name(state, slot) == "minecraft:camel"
+}
 fn capabilities(state: &TickState, slot: EntitySlot) -> mc_blueprint::Capabilities {
     type_id(state.entities.body(slot))
         .and_then(|key| state.registry.blueprint(key))
@@ -252,7 +258,7 @@ fn action(
     }
     let adult = crate::entity_life::adult(row);
     let owner = row.entity_life.taming.owner == Some(uuid);
-    if adult && row.entity_life.tamed && menus::kind(state, target).is_some() {
+    if adult && inventory_tamed(state, target) && menus::kind(state, target).is_some() {
         if secondary {
             return Some(Action::Inventory);
         }
