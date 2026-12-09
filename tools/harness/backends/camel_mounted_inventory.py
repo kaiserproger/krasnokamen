@@ -37,8 +37,11 @@ def execute(probe, artifact, steps, client):
                             "camel_mounted_player_menu", timeout_seconds=10, record=False)
     except TimeoutError:
         opened = probe.observe()
-    probe.check("camel_same_rider_after_inventory_key", same_rider(opened))
-    probe.check("camel_mounted_player_menu", opened["container"]["container_id"] != 0)
-    probe.check("camel_mounted_player_menu_is_horse",
-                opened["container"]["menu_class"].endswith("HorseInventoryMenu"))
+    mounted = same_rider(opened)
+    menu = opened["container"]
+    probe.report["inventory_key_outcome"] = {"still_mounted": mounted, "menu": menu}
+    # The pre-image turns this particular key request into a secondary use
+    # that dismounts the verified rider. Both conditions describe one outcome.
+    probe.check("camel_mounted_player_menu", mounted and menu["container_id"] != 0
+                and menu["menu_class"].endswith("HorseInventoryMenu"))
     return [capture_java(probe, artifact, "camel-mounted-player-menu")]

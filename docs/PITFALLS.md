@@ -120,11 +120,12 @@ in the row — and write that map as an **inline** table
 the verdict line alone.
 
 On a graphical control, a timed-out wait can write an assertion `false` yet
-remain `unrunnable` (2026-12-09, mounted camel inventory). After a bounded
-wait for the effect of real player input, observe the current state, check
-that the player still meets the prerequisites, then assert the missing
-effect explicitly. Check: the control records the named assertion failure,
-not a timeout, launch failure or earlier loss of the expected player state.
+remain `unrunnable` (2026-12-09, mounted camel inventory). Verify the
+prerequisites before the player input. After a bounded wait, observe and
+assert the whole outcome: the old inventory-key path ejected the already
+verified rider and opened nothing, so staying mounted belongs to the outcome,
+not setup. Check: the control fails at the named behavior, not a timeout or
+launch error; the restored run satisfies every part of that behavior.
 
 **A first birth was cited as proof of a second-birth fix.** The 2026-11-29
 civilization run's 5 → 6 residents was the same first birth the pre-fix tree
