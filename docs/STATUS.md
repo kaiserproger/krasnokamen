@@ -97,6 +97,10 @@ observer had kept reporting the older unsaddled image. See the
 Settlement charcoal for House torches is tested through native furnace cooking,
 collection into village storage, and funding the unchanged House bill. The
 same furnace can still supply active stone construction.
+Native menu tests also cover a player replacing the settlement's input with an
+identical stack and appending ore after one unit cooks. When demand ends,
+recovery returns only the unspent settlement input and leaves the player's ore.
+See the [furnace custody row](bugs/rows/SETTLEMENT-FURNACE-STALE-RECEIPT-WITHDRAWS-REPLACEMENT.toml).
 
 Active construction bills now derive their smelted-stone demand and reserve the
 bill's fuel (`SPAININTEG-F3-CONSTRUCTION-SUPPLY`, promoted 2026-11-29 with the
@@ -133,6 +137,10 @@ keybind metadata with packets captured from a local vanilla 26.3 server.
 Exact `name=` selectors and command display names include styled components'
 siblings and substitute arguments in translatable names using server English.
 See the [styled names receipt](../receipts/StyledNames/LEDGER.md).
+Implicit and explicit atlas sprite names are tested through item give and
+inventory save/load, and retained on summon and import. These checks do not
+cover sprite rendering. See the [atlas names row](bugs/rows/CUSTOM-NAME-ATLAS-SPRITE-COMPONENT-REFUSED.toml).
+
 Villagers leaving a one-cell plaza basin under a low leaf crown are tested in
 process with an available worksite; the shallower exit-clearance probe is a
 deliberate vanilla deviation. Trial-4 Builder escape and construction progress

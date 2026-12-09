@@ -4,8 +4,14 @@ title = "A tender can withdraw a player's replacement furnace input: recover_bat
 area = "gameplay"
 repro = "source"
 severity = "major"
-status = "open"
+status = "fixed"
 source = "Named limitation recorded by CharcoalSupply in receipts/CharcoalSupply/FINDING.md after the Opus custody review of the charcoal production change: `crates/mc-core/src/villager/smelting.rs:1145-1205` (`recover_batches`) uses a volatile insertion receipt and clamps by raw item id, and does not prove that the stack currently in the furnace input is the one the village inserted. Proper invalidation belongs at the input mutation boundary, not in the recovery clamp."
-regression = []
+regression = [
+    "cargo:mc-core:villager::smelting_tests::review::furnace_recovery_cannot_withdraw_byte_identical_player_replacement",
+    "cargo:mc-core:villager::smelting_tests::review::furnace_recovery_returns_only_the_uncooked_town_remainder_after_an_append",
+]
+proving_assertions = { "cargo:mc-core:villager::smelting_tests::review::furnace_recovery_cannot_withdraw_byte_identical_player_replacement" = "crates/mc-core/src/villager/smelting_review_tests.rs:294", "cargo:mc-core:villager::smelting_tests::review::furnace_recovery_returns_only_the_uncooked_town_remainder_after_an_append" = "crates/mc-core/src/villager/smelting_review_tests.rs:361" }
+fix_commit = "d93dc9c9176b55f17118e74bc861b257d3d75e4b"
 failing_first = "reported"
-repro_check = "D83FurnaceCustody controls on the exact 94ab1fda59ab pre-image ran real native menu replacement and an actual cook followed by an append. Recovery leaves 0 instead of 2 player units in the replacement and 1 instead of 2 after the append. An isolated input-custody candidate preserves both and passes six tests including checkpoint/WAL replay and existing profession checks. It is not integrated: the required independent custody review is outstanding (receipts/D83FurnaceCustody/MAIN-VERIFICATION.md)."
+repro_check = "Open the furnace through native menu handling. Replace the town's input with a byte-identical player stack, both as a single swap and as a withdrawal followed by a refill. In a separate case, cook one town unit and append two player units. End town demand; the old recovery takes the two replacement units, or takes one of the two appended player units. The fix must leave both player units in the input and return only uncooked town input."
+promotion = "docs/bugs/promotions/SETTLEMENT-FURNACE-STALE-RECEIPT-WITHDRAWS-REPLACEMENT.json"

@@ -1,0 +1,94 @@
+{
+  "id": "SETTLEMENT-FURNACE-STALE-RECEIPT-WITHDRAWS-REPLACEMENT",
+  "verdict": "promoted",
+  "fix_commit": "d93dc9c9176b55f17118e74bc861b257d3d75e4b",
+  "fix_commit_full": "d93dc9c9176b55f17118e74bc861b257d3d75e4b",
+  "promoted_at": "2026-12-09T09:18:00+00:00",
+  "tree_head": "d93dc9c9176b55f17118e74bc861b257d3d75e4b",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "2f8d8758c598270464d8e6ab2f2656bba4119377e0af7c9d025232e777a53c91",
+  "control_tree_head": "d93dc9c9176b55f17118e74bc861b257d3d75e4b",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": null,
+  "reversed_files": [
+    "crates/mc-core/src/block_log.rs",
+    "crates/mc-core/src/command_block_entity_data.rs",
+    "crates/mc-core/src/player.rs",
+    "crates/mc-core/src/plugin_inventories.rs",
+    "crates/mc-core/src/redstone/custody.rs",
+    "crates/mc-core/src/tick/containers.rs",
+    "crates/mc-core/src/tick/input/inventory.rs",
+    "crates/mc-core/src/villager/smelting.rs",
+    "crates/mc-core/src/villager/smelting_cache.rs",
+    "crates/mc-inventory/src/click.rs",
+    "crates/mc-inventory/src/furnace.rs",
+    "crates/mc-inventory/src/recipe_book.rs"
+  ],
+  "kept_test_files": [
+    "crates/mc-core/src/villager/smelting_review_tests.rs"
+  ],
+  "negative_control": {
+    "cargo:mc-core:villager::smelting_tests::review::furnace_recovery_cannot_withdraw_byte_identical_player_replacement": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/villager/smelting_review_tests.rs",
+        "line": 294,
+        "error": "panic",
+        "class": "assertion",
+        "column": 9
+      }
+    },
+    "cargo:mc-core:villager::smelting_tests::review::furnace_recovery_returns_only_the_uncooked_town_remainder_after_an_append": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/villager/smelting_review_tests.rs",
+        "line": 361,
+        "error": "panic",
+        "class": "assertion",
+        "column": 5
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:villager::smelting_tests::review::furnace_recovery_cannot_withdraw_byte_identical_player_replacement": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:villager::smelting_tests::review::furnace_recovery_returns_only_the_uncooked_town_remainder_after_an_append": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": [
+      "mc-core",
+      "mc-inventory"
+    ],
+    "tests": {
+      "baseline": 11510,
+      "after": 11514,
+      "lost": [],
+      "newly_ignored": [],
+      "added": [
+        "ci/mc-core::villager::smelting_tests::review::furnace_recovery_cannot_withdraw_byte_identical_player_replacement",
+        "ci/mc-core::villager::smelting_tests::review::furnace_recovery_returns_only_the_uncooked_town_remainder_after_an_append",
+        "mc-core::villager::smelting_tests::review::furnace_recovery_cannot_withdraw_byte_identical_player_replacement",
+        "mc-core::villager::smelting_tests::review::furnace_recovery_returns_only_the_uncooked_town_remainder_after_an_append"
+      ]
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83FurnaceCanonicalPort/.analysis/validation/20261209T091409-ledger-promote-pgiumj2m"
+}
