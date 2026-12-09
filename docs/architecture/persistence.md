@@ -153,6 +153,13 @@ refusal is sticky until restart, and a startup replay that must regenerate more
 than 1024 WAL-edited chunks without a stored baseline refuses on every start
 (the queue lives in memory).
 
+After the baseline becomes durable, each successful held append can admit one
+queued item into the slot it just freed, at the end of the hold. This lets
+tick and command processing resume while older held work is still being
+written. It does not increase either queue's bound or move work past a
+durability fence. A stopped writer, or sustained production beyond its
+throughput, still applies backpressure.
+
 Baseline fill inserts only absent, uncovered slots, never overwriting imported
 or checkpointed chunks. The first dependent native snapshot also installs its
 original baseline atomically. Native metadata/overlays/watermarks without a

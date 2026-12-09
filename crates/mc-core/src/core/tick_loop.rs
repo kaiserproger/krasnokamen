@@ -803,3 +803,7 @@ pub(super) fn halt_authority(state: &mut TickState, channels: &TickChannels, rea
         );
     }
 }
+
+#[cfg(test)]
+#[path = "tick_loop_tests.rs"]
+mod tests;

@@ -875,7 +875,9 @@ pub(super) fn journal_loop(
         // the hold that waits for it.
         let mut next_baseline_serial: u64 = 0;
         loop {
-            let work = match pending.pop_front() {
+            let held = pending.pop_front();
+            let draining = held.is_some();
+            let work = match held {
                 Some(work) => work,
                 None => match work_rx.recv() {
                     Ok(work) => work,
@@ -914,6 +916,8 @@ pub(super) fn journal_loop(
                             &mut grouped_acks,
                         );
                     }
+                    #[cfg(test)]
+                    tracing::trace!(target: "server_wal", tick_hi, held_items = pending.len());
                     if let Err(error) = writer.append(tick_lo, tick_hi, &entries) {
                         tracing::error!(tick_lo, tick_hi, error = %stop::Chain(&error), "journal append failed; world halting (fail closed)");
                         return;
@@ -943,6 +947,12 @@ pub(super) fn journal_loop(
                         observer(tick_hi, &entries);
                     }
                     budget.release(reserved);
+                    // Reuse the slot freed by this held append. Leaving the
+                    // received work at the tail keeps later durability fences
+                    // in order and gives the producer room while WAL advances.
+                    if draining && let Ok(queued) = work_rx.try_recv() {
+                        pending.push_back(queued);
+                    }
                 }
                 JournalWork::Checkpoint(job) => {
                     let gate = writer.gate(
@@ -1085,6 +1095,8 @@ pub(super) fn journal_loop(
                                             return;
                                         }
                                         pending.push_back(work);
+                                        #[cfg(test)]
+                                        tracing::trace!(target: "server_wal", held_before_durability = pending.len());
                                     }
                                     // The writer died without answering: halt with
                                     // the baseline withheld, as before.

@@ -410,15 +410,27 @@ fn send_append(
     let reserved = crate::journal_budget::entries_bytes(&entries)
         + (entries.capacity() - entries.len()) * std::mem::size_of::<JournalEntry>();
     budget.reserve(reserved).map_err(|_| ())?;
-    work_tx
-        .send(JournalWork::Append {
-            tick_lo: tick,
-            tick_hi: tick,
-            entries,
-            plugin_ack,
-            reserved,
-        })
-        .map_err(|_| ())
+    let work = JournalWork::Append {
+        tick_lo: tick,
+        tick_hi: tick,
+        entries,
+        plugin_ack,
+        reserved,
+    };
+    #[cfg(test)]
+    let work = if tracing::enabled!(target: "server_stall", tracing::Level::TRACE) {
+        match work_tx.try_send(work) {
+            Ok(()) => return Ok(()),
+            Err(std::sync::mpsc::TrySendError::Disconnected(_)) => return Err(()),
+            Err(std::sync::mpsc::TrySendError::Full(work)) => {
+                tracing::trace!(target: "server_stall", tick, operation = "append", queue_full = true);
+                work
+            }
+        }
+    } else {
+        work
+    };
+    work_tx.send(work).map_err(|_| ())
 }
 
 /// Debug/test spawn request: spawn `count` mobs of `type_id`, spread over a
