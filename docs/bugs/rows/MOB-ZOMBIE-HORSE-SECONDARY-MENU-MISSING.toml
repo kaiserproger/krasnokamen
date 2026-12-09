@@ -1,0 +1,23 @@
+[[bug]]
+id = "MOB-ZOMBIE-HORSE-SECONDARY-MENU-MISSING"
+title = "Sneak-use on a tamed adult zombie horse does not open its saddle inventory"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+failing_first = "reported"
+source = "The independent Native input probe j767fmko reached a tamed adult, observed crouch and use, retained the saddle, but received no mount menu. The stock 26.3 ZombieHorse delegates a tamed adult's secondary use to AbstractHorse, which opens its horse inventory. Owner: Main."
+regression = [
+  "cargo:mc-core:mounts::tests::mount_inventory_opens_for_each_tamed_mount",
+  "cargo:mc-core:mounts::tests::tamed_zombie_horse_saddles_but_wild_saddle_hand_neither_equips_nor_mounts",
+  "cargo:mc-core:mounts::tests::occupied_mount_inventory_distinguishes_zombie_horse_and_camel",
+  "cargo:mc-core:mounts::tests::zombie_horse_mount_inventory_transfers_and_returns_body_armor",
+]
+repro_check = [
+  "On a private Survival server, physically sneak and use a saddle on a tamed adult zombie horse without a saddle. Assert the horse inventory opens, slot 0 starts empty and the player's saddle and rider state are unchanged. Reopen the same horse after observing a preset saddle through mount and dismount; slot 0 must expose the retained saddle.",
+  "Native 17c570547fe4 passed 27 assertions in p251oyfk with the menu admission fix: 38 received slots, empty slot 0 and unchanged held saddle on secondary use, and the same preset saddle and marker after mounting, dismounting and reopening. See receipts/D83ZombieHorseMenu/SECONDARY-MENU-NATIVE-PAIR.sha256.",
+  "A stock Java 26.3 player opened the same 38-slot menu with physical sneak-use. Slot 0 and the cursor stayed empty, the held saddle did not move and the same horse acquired no rider. See receipts/D83EmberStockMountMenus/STOCK-SECONDARY-OPEN.sha256. Stock quick-move lacked a server custody check and is not counted as equip evidence.",
+  "Native wjna00_t on the menu-admission pin transferred one saddle by real clicks; the same horse's server NBT reported the saddle, then confirmed an empty horse and its original player inventory after taking it back and reopening. The earlier armor click lacked a server acknowledgement and does not prove refusal. See receipts/D83EmberNativeMountSlotCustody/llvmpipe-custody.zJTVLut3/NATIVE-MENU-CUSTODY.sha256.",
+  "Stock 26.3 allows a zombie horse's body armor: real menu clicks transferred one iron horse armor onto the same horse, then returned it once to the player, confirmed by server NBT. The MCP quick-move confirmation timed out in both directions and is not used as evidence. See receipts/D83StockEquineContracts.Wsgi6Ymr/stock-armor.OQuKkuRI/STOCK-ZOMBIE-BODY-ARMOR.sha256.",
+  "With a zombie horse occupied, a second player must not open its inventory, but the mounted player can. Stock AbstractHorse checks this on open; Camel overrides it and keeps observer access. Two-player graphical coverage and canonical promotion are not recorded.",
+]

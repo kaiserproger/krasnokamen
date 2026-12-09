@@ -287,7 +287,7 @@ fn equip(state: &mut TickState, actor: EntityId, target: EntityId, item: &str) {
 #[test]
 fn mount_inventory_opens_for_each_tamed_mount() {
     let (mut state, actor, pos) = fixture();
-    for name in ["horse", "donkey", "mule", "llama", "camel"] {
+    for name in ["horse", "donkey", "mule", "llama", "camel", "zombie_horse"] {
         let mount = spawn(&mut state, name, pos);
         let target_slot = slot(&state, mount);
         state.entities.row_mut(target_slot).entity_life.tamed = true;
@@ -551,6 +551,17 @@ fn tamed_zombie_horse_saddles_but_wild_saddle_hand_neither_equips_nor_mounts() {
     assert_eq!(state.players[&actor].inventory.slots[0].count, 1);
     assert!(state.entities.row(sneaked_slot).loot.saddle.is_none());
     assert_eq!(vehicle(&state, actor), None);
+    assert_eq!(menus::target(&state, actor), Some(sneaked));
+    let menu = state.players[&actor].open.as_ref().unwrap();
+    assert_eq!(menu.kind.container_size(), 2);
+    let window = menu.window;
+    run_tick(
+        &mut state,
+        &[PlayerInput::ContainerClose {
+            connection: ConnectionId(1),
+            window,
+        }],
+    );
     let saddled = spawn(&mut state, "zombie_horse", pos);
     let saddled_slot = slot(&state, saddled);
     state.entities.row_mut(saddled_slot).entity_life.tamed = true;
@@ -574,6 +585,107 @@ fn tamed_zombie_horse_saddles_but_wild_saddle_hand_neither_equips_nor_mounts() {
         .unwrap();
     assert_eq!((kept.count, kept.damage), (1, Some(7)));
 }
+
+#[test]
+fn zombie_horse_mount_inventory_transfers_and_returns_body_armor() {
+    let (mut state, actor, pos) = fixture();
+    let horse = spawn(&mut state, "zombie_horse", pos);
+    let horse_slot = slot(&state, horse);
+    state.entities.row_mut(horse_slot).entity_life.tamed = true;
+    hold(&mut state, actor, "iron_horse_armor", 1);
+    let armor = state.players[&actor].inventory.slots[0].clone();
+    let connection = ConnectionId(1);
+    run_tick(
+        &mut state,
+        &[PlayerInput::InteractEntitySecondary {
+            connection,
+            target: horse,
+            hand: Hand::Main,
+            location: [0.0; 3],
+        }],
+    );
+    assert_eq!(menus::target(&state, actor), Some(horse));
+    assert_eq!(state.players[&actor].inventory.slots[0], armor);
+    let click = |state: &mut TickState, slot| {
+        let menu = state.players[&actor].open.as_ref().unwrap();
+        let input = PlayerInput::ContainerClick {
+            connection,
+            window: menu.window,
+            state_id: menu.state_id,
+            slot,
+            button: 0,
+            mode: mc_inventory::ClickMode::QuickMove,
+        };
+        run_tick(state, &[input]);
+    };
+    click(&mut state, 29);
+    assert_eq!(
+        state.entities.row(horse_slot).loot.body_armor.as_deref(),
+        Some(&armor)
+    );
+    assert!(state.players[&actor].inventory.slots[0].is_empty());
+    assert!(state.entities.row(horse_slot).loot.saddle.is_none());
+    click(&mut state, 1);
+    assert!(state.entities.row(horse_slot).loot.body_armor.is_none());
+    assert!(
+        state.players[&actor]
+            .inventory
+            .slots
+            .iter()
+            .filter(|stack| !stack.is_empty())
+            .eq([&armor])
+    );
+}
+
+#[test]
+fn occupied_mount_inventory_distinguishes_zombie_horse_and_camel() {
+    for (name, observer_can_open) in [("zombie_horse", false), ("camel", true)] {
+        let (mut state, rider, pos) = fixture();
+        let mount = spawn(&mut state, name, pos);
+        let mount_slot = slot(&state, mount);
+        state.entities.row_mut(mount_slot).entity_life.tamed = true;
+        run_tick(&mut state, &[use_entity(mount)]);
+        assert_eq!(vehicle(&state, rider), Some(mount_slot), "{name}");
+
+        let other = ConnectionId(2);
+        run_tick(
+            &mut state,
+            &[PlayerInput::Join {
+                connection: other,
+                uuid: Uuid::from_u128(2),
+                name: "observer".into(),
+                permission_level: 0,
+            }],
+        );
+        let observer = state.connections.entity_of(other).unwrap();
+        let observer_slot = slot(&state, observer);
+        state
+            .entities
+            .set_pos(observer_slot, [pos[0] + 2.0, pos[1], pos[2]]);
+        run_tick(
+            &mut state,
+            &[PlayerInput::InteractEntitySecondary {
+                connection: other,
+                target: mount,
+                hand: Hand::Main,
+                location: [0.0; 3],
+            }],
+        );
+        assert_eq!(
+            menus::target(&state, observer),
+            observer_can_open.then_some(mount),
+            "{name}"
+        );
+        run_tick(
+            &mut state,
+            &[PlayerInput::OpenMountInventory {
+                connection: ConnectionId(1),
+            }],
+        );
+        assert_eq!(menus::target(&state, rider), Some(mount), "{name}");
+    }
+}
+
 #[test]
 fn camel_dash_requires_rider_saddle_ground_and_cooldown() {
     let (mut state, actor, pos) = fixture();

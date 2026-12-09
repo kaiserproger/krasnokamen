@@ -11,9 +11,18 @@ use std::sync::Arc;
 pub(crate) fn kind(state: &TickState, slot: EntitySlot) -> Option<MenuKind> {
     let name = super::name(state, slot);
     let armor = match name {
-        "minecraft:horse" => MountArmor::Horse,
         "minecraft:llama" | "minecraft:trader_llama" => MountArmor::Llama,
-        "minecraft:donkey" | "minecraft:mule" | "minecraft:camel" => MountArmor::None,
+        "minecraft:horse"
+        | "minecraft:donkey"
+        | "minecraft:mule"
+        | "minecraft:camel"
+        | "minecraft:zombie_horse" => {
+            if super::capabilities(state, slot).equine_body_armor {
+                MountArmor::Horse
+            } else {
+                MountArmor::None
+            }
+        }
         _ => return None,
     };
     let mount = &state.entities.row(slot).entity_life.mount;
@@ -112,6 +121,14 @@ pub(super) fn open(state: &mut TickState, actor: EntityId, target: EntityId) {
         return;
     }
     let slot = state.entities.slot_of(target).unwrap();
+    let actor_slot = state.entities.slot_of(actor).unwrap();
+    let riders = &state.entities.row(slot).entity_life.mount.riders;
+    if !riders.is_empty()
+        && super::name(state, slot) == "minecraft:zombie_horse"
+        && !riders.contains(&state.entities.row(actor_slot).uuid)
+    {
+        return;
+    }
     let kind = kind(state, slot).unwrap();
     let contents = slots(state, slot);
     let registry = Arc::clone(&state.registry);
@@ -127,7 +144,7 @@ pub(super) fn open(state: &mut TickState, actor: EntityId, target: EntityId) {
     for change in effects.changes {
         state.push_player(connection, change);
     }
-    let position = state.entities.pos(state.entities.slot_of(actor).unwrap());
+    let position = state.entities.pos(actor_slot);
     state
         .merge_life_drops
         .extend(effects.dropped.into_iter().map(|stack| (position, stack)));
