@@ -105,6 +105,7 @@ NAMED_FIXTURES = {
     "native-decorated-pot-neck": "decorated_pot_scene.json",
     "native-pig-saddle": "pig_saddle_scene.json",
     "native-zombie-horse-saddle": "zombie_horse_saddle_scene.json",
+    "native-zombie-horse-inventory": "zombie_horse_saddle_scene.json",
     "native-skeleton-horse-tame-interaction": "zombie_horse_saddle_scene.json",
     "java-camel-mounted-inventory": "camel_mounted_inventory_scene.json",
     "native-pig-silhouette": "pig_silhouette_scene.json",
@@ -502,6 +503,16 @@ def run(
             proxy = UnloadedEyeProxy(port, artifact)
             client_port = proxy.start()
             script = unloaded_eye_script
+        elif ctx.scenario_id == "native-zombie-horse-inventory":
+            from . import light_wire, zombie_horse_saddle
+
+            registry = json.loads((runtime.REPO_ROOT / "data/vanilla/reports/packets.json").read_text())
+            packet_id = registry["play"]["serverbound"]["minecraft:interact"]["protocol_id"]
+            proxy = light_wire.LightWireProxy(
+                port, artifact, client_packet_observer=partial(zombie_horse_saddle.inventory_interaction, packet_id),
+                decode_light=False)
+            client_port = int(proxy.address.rsplit(":", 1)[1])
+            script = partial(zombie_horse_saddle.execute_inventory, proxy=proxy)
         elif ctx.scenario_id == "native-potion-impact":
             from . import light_wire, potion_impact_wire
             packet_report = json.loads((runtime.REPO_ROOT / "data/vanilla/reports/packets.json").read_text())

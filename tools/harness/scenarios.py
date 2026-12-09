@@ -1375,6 +1375,15 @@ SCENARIOS: dict[str, Scenario] = {
         proves="ordinary main-hand use transfers the one saddle to the same tamed horse without mounting; the owned but untamed adult keeps the saddle in the player's hand and admits no rider",
         limits="one Linux Native client; crowd draws off to read the rendered saddle layer; not natural taming or all mounts",
     ),
+    "native-zombie-horse-inventory": _entry(
+        id="native-zombie-horse-inventory", summary="A tamed zombie horse opens its inventory on Survival sneak-use",
+        owner="core:gameplay", evidence="graphical", profile="scene-shot",
+        scenario_id="native-zombie-horse-inventory", requires=("xvfb",),
+        sources=("tools/harness/zombie_horse_saddle_scene.json", "tools/harness/backends/zombie_horse_saddle.py"),
+        fixture="one Native Survival player and a summoned adult zombie horse on the equine pad",
+        proves="one secondary main-hand interaction reaches the server for the same horse; the empty saddle slot opens without debit or mounting, then exposes the saddle equipped by ordinary use after mounting and dismounting",
+        limits="summoned adult and one player; does not cover another actor, armor or persistence",
+    ),
     "native-skeleton-horse-tame-interaction": _entry(
         id="native-skeleton-horse-tame-interaction",
         summary="A tamed skeleton horse opens its inventory on Survival sneak-use without taking the saddle",

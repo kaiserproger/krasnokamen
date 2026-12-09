@@ -1,0 +1,38 @@
+diff --git a/crates/mc-core/src/mounts/menus.rs b/crates/mc-core/src/mounts/menus.rs
+index b2f26319ada0b8e11b670ed242003ce9cee2cf78..971d70e8cc31cf0ffade7bbe6e3b9514591e478e 100644
+--- a/crates/mc-core/src/mounts/menus.rs
++++ b/crates/mc-core/src/mounts/menus.rs
+@@ -11,10 +11,18 @@ use std::sync::Arc;
+ pub(crate) fn kind(state: &TickState, slot: EntitySlot) -> Option<MenuKind> {
+     let name = super::name(state, slot);
+     let armor = match name {
+-        "minecraft:horse" => MountArmor::Horse,
+         "minecraft:llama" | "minecraft:trader_llama" => MountArmor::Llama,
+-        "minecraft:donkey" | "minecraft:mule" | "minecraft:camel" | super::SKELETON_HORSE_ID => {
+-            MountArmor::None
++        "minecraft:horse"
++        | "minecraft:donkey"
++        | "minecraft:mule"
++        | "minecraft:camel"
++        | "minecraft:zombie_horse"
++        | super::SKELETON_HORSE_ID => {
++            if super::capabilities(state, slot).equine_body_armor {
++                MountArmor::Horse
++            } else {
++                MountArmor::None
++            }
+         }
+         _ => return None,
+     };
+@@ -117,7 +125,10 @@ pub(super) fn open(state: &mut TickState, actor: EntityId, target: EntityId) {
+     let actor_slot = state.entities.slot_of(actor).unwrap();
+     let riders = &state.entities.row(slot).entity_life.mount.riders;
+     if !riders.is_empty()
+-        && super::name(state, slot) == super::SKELETON_HORSE_ID
++        && matches!(
++            super::name(state, slot),
++            "minecraft:zombie_horse" | super::SKELETON_HORSE_ID
++        )
+         && !riders.contains(&state.entities.row(actor_slot).uuid)
+     {
+         return;

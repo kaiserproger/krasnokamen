@@ -1,8 +1,10 @@
-"""Observe one Survival saddle transfer and the wild horse's refusal."""
+"""Observe Survival saddle transfer and secondary inventory access on zombie horses."""
 from __future__ import annotations
 
 from . import native_client
-from .probe_steps import item_count
+from .light_wire import Reader
+from .native_p1 import _aim
+from .probe_steps import container_slot, item_count
 from .scene_shot_execute import execute as scene_execute
 
 SADDLE = "minecraft:saddle"
@@ -93,4 +95,97 @@ def execute(probe, artifact, steps, client):
         probe.check(f"{label}_tame_flag_preserved", horses[0]["received_metadata"].get("18") == tame_flag)
         scene_execute(probe, artifact, [{"tp": CAMERA}], client)
         shots.append(_gear_frame(probe, artifact, f"{label}_after", [42] if tamed else []))
+    return shots
+
+
+def inventory_interaction(packet_id, wire, phase, incoming, payload):
+    if phase != "play" or incoming != packet_id:
+        return
+    reader = Reader(payload)
+    entity_id, hand = reader.varint(), reader.varint()
+    # ServerboundInteract ends with the secondary flag after its variable-length LP Vec3.
+    if len(payload) <= reader.offset + 1 or payload[-1] not in (0, 1):
+        raise ValueError("invalid ServerboundInteract payload in zombie horse scene")
+    wire.events.append({"entity_id": entity_id, "hand": hand, "secondary": bool(payload[-1])})
+
+
+def execute_inventory(probe, artifact, steps, client, *, proxy):
+    scene_execute(probe, artifact, steps, client)
+    scene_execute(probe, artifact, [
+        {"cmd": "gamemode creative"},
+        {"cmd": f"summon {HORSE} 1000.5 160 1000.5 "
+                "{NoAI:1b,Tame:1b,PersistenceRequired:1b,Rotation:[180f,33.75f]}"},
+        {"tp": INTERACTION},
+        {"cmd": "gamemode survival"},
+        {"cmd": f"item replace entity @s hotbar.0 with {SADDLE}"},
+        {"hotbar": {"slot": 0}},
+    ], client)
+    horse = _new_horse(probe, None, "inventory_horse")
+    entity_id, uuid = horse["entity_id"], horse["entity_uuid"]
+    probe.check("inventory_horse_tamed",
+                horse["received_metadata"].get("18") == {"kind": "byte", "value": 2})
+    initial = probe.wait(lambda s: s["player"]["game_mode"] == 0
+                         and item_count(s, SADDLE) == 1
+                         and (s.get("selected_item") or {}).get("item_id") == SADDLE,
+                         "inventory_one_saddle_in_hand", timeout_seconds=10)
+    actor_id = initial["player"]["entity_id"]
+
+    def same_horse():
+        horses = _horses(probe)
+        if len(horses) != 1 or horses[0]["entity_uuid"] != uuid:
+            raise RuntimeError("zombie horse inventory subject changed")
+        return horses[0]
+
+    def passengers():
+        return same_horse()["passenger_ids"]
+
+    def use(label, secondary):
+        _aim(probe, same_horse())
+        probe.wait(lambda s: (s.get("target") or {}).get("entity_uuid") == uuid,
+                   f"{label}_same_target", timeout_seconds=10)
+        start = proxy.query(lambda wire: len(wire.events))
+        keys = ["sneak", "use"] if secondary else ["use"]
+        probe.call("minecraft_press_inputs", {"keys": keys, "ticks": 1})
+        probe.wait(lambda _: proxy.query(lambda wire: len(wire.events) > start),
+                   f"{label}_use_on_wire", timeout_seconds=5)
+        sent = proxy.query(lambda wire: list(wire.events[start:]))
+        probe.report.setdefault("inventory_interactions", {})[label] = sent
+        # A missing or ordinary packet is an input failure, never a menu-control red.
+        probe.check(f"{label}_interaction", not proxy.errors
+                    and any(event["hand"] == 0 for event in sent)
+                    and all(event["entity_id"] == entity_id and event["secondary"] == secondary
+                            for event in sent))
+
+    def open_menu(label):
+        use(label, secondary=True)
+        try:
+            state = probe.wait(lambda s: s["container"]["container_id"] != 0,
+                               label, timeout_seconds=5, record=False)
+        except TimeoutError:
+            state = probe.observe()
+        menu = state["container"]
+        probe.check(label, menu["container_id"] != 0
+                    and menu["menu_class"].endswith("HorseInventoryMenu"))
+        return state
+
+    opened = open_menu("zombie_secondary_opens_inventory")
+    probe.check("zombie_secondary_keeps_custody", container_slot(opened, 0)["count"] == 0
+                and opened["container"]["carried"]["count"] == 0
+                and item_count(opened, SADDLE) == 1 and not passengers())
+    shots = [native_client.capture(probe.client, artifact, "zombie-empty-inventory")["retained_path"]]
+    probe.call("minecraft_close_screen")
+    probe.wait(lambda s: s["container"]["container_id"] == 0, "zombie_inventory_closed",
+               timeout_seconds=5)
+    use("zombie_saddle_equip", secondary=False)
+    probe.wait(lambda s: item_count(s, SADDLE) == 0, "zombie_saddle_equipped", timeout_seconds=5)
+    probe.check("zombie_equip_without_rider", not passengers())
+    use("zombie_empty_hand_mount", secondary=False)
+    probe.wait(lambda _: passengers() == [actor_id], "zombie_mounted", timeout_seconds=5)
+    probe.call("minecraft_press_inputs", {"keys": ["sneak"], "ticks": 1})
+    probe.wait(lambda _: not passengers(), "zombie_dismounted", timeout_seconds=5)
+    reopened = open_menu("zombie_saddled_inventory_reopens")
+    saddle = container_slot(reopened, 0)
+    probe.check("zombie_reopen_retains_saddle", saddle["item_id"] == SADDLE and saddle["count"] == 1
+                and item_count(reopened, SADDLE) == 0 and not passengers())
+    shots.append(native_client.capture(probe.client, artifact, "zombie-saddled-inventory")["retained_path"])
     return shots
