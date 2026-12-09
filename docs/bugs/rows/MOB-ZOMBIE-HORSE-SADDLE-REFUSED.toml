@@ -5,10 +5,10 @@ area = "gameplay"
 severity = "major"
 status = "open"
 repro = "client"
-failing_first = "receipts/D83EmberZombieHorseSaddle/native-survival.Ta8GsLsM/20261209T151111-scene-shot-kveiodlm/result.json"
+failing_first = "reported"
 source = "D83 equine player check: the Native client sent an ordinary Survival interaction to the zombie horse summoned with Tame:1b, but Core f871afdfd0ab omitted the tame flag and the player's saddle remained in hand. Stock Java 26.3 consumes the saddle and equips that same horse without mounting. Owner: Main."
 regression = ["cargo:mc-core:mounts::tests::tamed_zombie_horse_saddles_but_wild_saddle_hand_neither_equips_nor_mounts"]
 repro_check = [
   "Summon a tamed and a wild adult separately on a private server. Use a single saddle in Survival without sneaking. On the tamed horse the player loses one saddle and the same animal receives it with no passenger; on the wild horse neither custody nor passengers change. An Owner reference with an absent or false Tame flag must not tame the horse.",
-  "Stock Java 26.3 and Core ab6ff717297b with Native 17c570547fe4 have matching custody outcomes. The Native run additionally observed a saddle layer on only the tamed horse. See receipts/D83EmberZombieHorseSaddle/ZOMBIE-HORSE-SURVIVAL-CORE.sha256. The retained earlier red uses a different source base, not a fix-only control; independent breaker and canonical promotion are not recorded.",
+  "Stock Java 26.3 and Core ab6ff717297b with Native 17c570547fe4 have matching custody outcomes. The Native run additionally observed a saddle layer on only the tamed horse. See receipts/D83EmberZombieHorseSaddle/ZOMBIE-HORSE-SURVIVAL-CORE.sha256, including the earlier failed kveiodlm result on a different source base. Independent breaker acceptance and canonical promotion are not recorded.",
 ]
