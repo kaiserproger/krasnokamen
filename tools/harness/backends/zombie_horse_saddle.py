@@ -67,7 +67,6 @@ def execute(probe, artifact, steps, client):
         scene_execute(probe, artifact, fixture, client)
         subject = _new_horse(probe, previous, label)
         previous = subject["entity_uuid"]
-        probe.check(f"{label}_summon_flag", subject["received_metadata"].get("18") == tame_flag)
         if tamed:
             shots.append(_gear_frame(probe, artifact, "tamed_before", []))
         scene_execute(probe, artifact, [
@@ -85,6 +84,9 @@ def execute(probe, artifact, steps, client):
         after = item_count(probe.observe(), SADDLE)
         probe.check("tamed_saddle_transferred" if tamed else "wild_saddle_retained",
                     after == (0 if tamed else 1))
+        # Summon metadata is a product observation, not a prerequisite for
+        # sending the saddle use. Check the pre-use snapshot after custody.
+        probe.check(f"{label}_summon_flag", subject["received_metadata"].get("18") == tame_flag)
         horses = _horses(probe)
         probe.check(f"{label}_same_horse_without_rider", len(horses) == 1
                     and horses[0]["entity_uuid"] == previous and horses[0]["passenger_ids"] == [])

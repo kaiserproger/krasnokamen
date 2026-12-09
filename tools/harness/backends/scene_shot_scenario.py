@@ -105,6 +105,7 @@ NAMED_FIXTURES = {
     "native-decorated-pot-neck": "decorated_pot_scene.json",
     "native-pig-saddle": "pig_saddle_scene.json",
     "native-zombie-horse-saddle": "zombie_horse_saddle_scene.json",
+    "native-skeleton-horse-tame-interaction": "zombie_horse_saddle_scene.json",
     "java-camel-mounted-inventory": "camel_mounted_inventory_scene.json",
     "native-pig-silhouette": "pig_silhouette_scene.json",
     "native-shulker-box-uv": "shulker_box_uv_scene.json",
@@ -376,6 +377,8 @@ def run(
         from .allay_pickup_scene import execute as script
     if ctx.scenario_id == "native-zombie-horse-saddle":
         from .zombie_horse_saddle import execute as script
+    if ctx.scenario_id == "native-skeleton-horse-tame-interaction":
+        from .skeleton_horse_tame_interaction import execute as script
     if ctx.scenario_id == "java-camel-mounted-inventory":
         from .camel_mounted_inventory import execute as script
     if ctx.scenario_id in ("native-v2-dimension-switch-knockback",

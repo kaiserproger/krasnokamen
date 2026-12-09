@@ -1375,6 +1375,17 @@ SCENARIOS: dict[str, Scenario] = {
         proves="ordinary main-hand use transfers the one saddle to the same tamed horse without mounting; the owned but untamed adult keeps the saddle in the player's hand and admits no rider",
         limits="one Linux Native client; crowd draws off to read the rendered saddle layer; not natural taming or all mounts",
     ),
+    "native-skeleton-horse-tame-interaction": _entry(
+        id="native-skeleton-horse-tame-interaction",
+        summary="A tamed skeleton horse opens its inventory on Survival sneak-use without taking the saddle",
+        owner="core:harness", evidence="graphical", profile="scene-shot",
+        scenario_id="native-skeleton-horse-tame-interaction", requires=("xvfb",),
+        sources=("tools/harness/zombie_horse_saddle_scene.json",
+                 "tools/harness/backends/skeleton_horse_tame_interaction.py"),
+        fixture="private Native Survival actor on the original equine pad with separately summoned adults",
+        proves="same tamed adult opens the horse menu without taking the saddle or mounting; ordinary use then transfers it, and bare or owner-only wild adults decline empty-hand use",
+        limits="one Linux Native client; summoned adults only, no trap, network peer or armor test",
+    ),
     "java-camel-mounted-inventory": _entry(
         id="java-camel-mounted-inventory", summary="A rider opens the inventory of a fresh adult camel",
         owner="core:gameplay", evidence="graphical", profile="scene-shot",
