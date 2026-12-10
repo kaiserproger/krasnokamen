@@ -218,6 +218,13 @@ server; thirteen tests asserted a constant against its own literal
 uses and observes the outcome; delete one that passes with the code returning a
 default. Check: break the code under test once and watch the test fail.
 
+**A mock admitted an impossible fixture state.** An autocraft storage test
+passed a certified chest at offset `(6, 0, 6)` through a founding-chest lookup
+whose radius is 8. Its mocked lookup returned the same chest for both roles,
+but real admission excludes it: squared distance 72 is greater than 64. The
+control only proved behavior after bypassing admission. Check: drive or verify
+the real input boundary before treating an inverse failure as a reachable bug.
+
 **A matching recovered row was taken as proof that the WAL recovered it.** A
 live-writer hot copy was refused (2026-11-07), and rows that matched did not
 show whether the checkpoint, the selected root or the replay produced them. A

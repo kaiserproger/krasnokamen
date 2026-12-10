@@ -124,28 +124,6 @@ class AutocraftFixtureTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "storage_hay_consumed_once"):
             self._check_delivery_storage((8, 0), founding_hay=1)
 
-    def _check_aliased_storage(self, bread: int) -> None:
-        # Same physical chest resolved as both certified input and founding
-        # storage (recorded positions from the ordinary retained runs):
-        # it must be counted once, mirroring storage_points dedup, so 4 bread
-        # is a shortage and 8 bread is exact -- never 4+4 or 8+8.
-        origin = (192, 77, -448)
-        input_chest = (198, 77, -442)
-        slots = {input_chest: {0: {"item_id": "minecraft:bread", "count": bread}} if bread else {}}
-        with TemporaryDirectory() as directory, patch.object(
-                autocraft_qa, "_open_chest", side_effect=lambda _probe, pos: slots[pos]), patch.object(
-                autocraft_qa, "_founding_storage", return_value=input_chest):
-            probe = ProbeSteps(SimpleNamespace(call_tool=lambda *a, **k: {}), Path(directory), 1.0, "aliased-storage")
-            autocraft_qa._assert_output_storage(probe, {"origin": origin}, input_chest)
-
-    def test_aliased_storage_counts_same_chest_once(self) -> None:
-        with self.assertRaisesRegex(RuntimeError, "storage_holds_exact_output"):
-            self._check_aliased_storage(4)
-        try:
-            self._check_aliased_storage(8)
-        except RuntimeError as error:
-            self.fail(str(error))
-
 
 class AutocraftReadbackTests(unittest.TestCase):
     def test_job_readback_reports_gate_and_receipts(self) -> None:
