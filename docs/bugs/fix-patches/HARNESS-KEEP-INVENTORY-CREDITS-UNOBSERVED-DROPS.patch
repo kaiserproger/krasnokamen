@@ -1,0 +1,98 @@
+diff --git a/tools/harness/backends/native_matrix_custody.py b/tools/harness/backends/native_matrix_custody.py
+index 129ceb82f..17facca6d 100644
+--- a/tools/harness/backends/native_matrix_custody.py
++++ b/tools/harness/backends/native_matrix_custody.py
+@@ -11,6 +11,7 @@ import math
+ import uuid
+ from typing import Any
+ 
++from ..matrix_api import MissingCapability
+ from .probe_steps import item_count
+ 
+ SUBJECTS = frozenset({
+@@ -249,30 +250,19 @@ def _milk_cow(lane: Any, scenario: dict[str, Any]) -> None:
+                     'no_ground_dairy_copy_after_restart')
+ 
+ 
+-def _die_and_record_drops(lane: Any, steps: Any, drop_ids: list[str]) -> tuple[int, int, int]:
+-    name = _name(lane)
+-    lane.console(f"kill {name}")
+-    steps.call(
+-        "minecraft_wait_for_health_below",
+-        {"health": 0.001, "timeout_seconds": steps.remaining()},
++def _no_death_diamonds(lane: Any, origin: tuple[int, int, int], label: str) -> None:
++    # Client entity tracking is not an absence witness, especially from respawn.
++    x, y, z = (coordinate + .5 for coordinate in origin)
++    reply = lane.console(
++        f"execute positioned {x} {y} {z} unless entity "
++        '@e[type=minecraft:item,distance=..4,nbt={Item:{id:"minecraft:diamond"}}]'
+     )
+-    grave = steps.observe()
+-    dx, dy, dz = _origin(grave)
+-    for item_id in drop_ids:
+-        steps.call(
+-            "minecraft_wait_for_visible_item",
+-            {
+-                "item_id": item_id,
+-                "x": dx,
+-                "y": dy,
+-                "z": dz,
+-                "timeout_seconds": steps.remaining(),
+-            },
+-        )
+-    steps.check("death_drops_at_death_spot", True)
+-    return dx, dy, dz
+-
+-
++    lane.steps.report.setdefault("death_drop_queries", {})[label] = reply
++    verdicts = [line for line in reply.splitlines()
++                if line == "Test passed" or line.startswith("Test failed. Count: ")]
++    if len(verdicts) != 1:
++        raise MissingCapability("keepInventory: no definite death-drop census")
++    lane.steps.check(label, verdicts[0] == "Test passed")
+ 
+ 
+ def _keep_inventory_true(lane: Any, scenario: dict[str, Any]) -> None:
+@@ -285,7 +275,12 @@ def _keep_inventory_true(lane: Any, scenario: dict[str, Any]) -> None:
+     steps.wait(lambda s: item_count(s, "minecraft:diamond") == 2, "fixture_diamonds_received")
+     _grant_levels(lane, steps, 20)
+     pre = _multiset(steps.observe())
+-    dx, dy, dz = _die_and_record_drops(lane, steps, [])
++    lane.console(f"kill {name}")
++    steps.call("minecraft_wait_for_health_below",
++               {"health": 0.001, "timeout_seconds": steps.remaining()})
++    grave = _origin(steps.observe())
++    steps.report["death_position"] = grave
++    _no_death_diamonds(lane, grave, "no_diamond_drop_at_death")
+     lane.custody_boundary()
+     steps.observe(wait_for_play=True)
+     alive = _respawn_alive(steps)
+@@ -298,22 +293,12 @@ def _keep_inventory_true(lane: Any, scenario: dict[str, Any]) -> None:
+         (alive.get("player") or {}).get("experience_level") == 20,
+     )
+     steps.check("conservation_exact_across_restart", _multiset(alive) == pre)
+-    _ = _origin(alive)  # respawn point recorded in receipt; oracle fences the death spot
+-    steps.call(
+-        "minecraft_wait_for_no_visible_item",
+-        {
+-            "item_id": "minecraft:diamond",
+-            "x": dx,
+-            "y": dy,
+-            "z": dz,
+-            "timeout_seconds": steps.remaining(),
+-        },
+-    )
+-    steps.check("nothing_dropped", True)
+-
+-
+-
+-
++    # Fence chunk delivery before asking for absence across a server restart.
++    dx, dy, dz = grave
++    steps.call("minecraft_wait_for_loaded_block", {
++        "x": dx, "y": dy, "z": dz, "timeout_seconds": steps.remaining(),
++    })
++    _no_death_diamonds(lane, grave, "nothing_dropped")
+ 
+ 
+ _HANDLERS = {
