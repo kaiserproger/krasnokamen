@@ -1,0 +1,58 @@
+{
+  "id": "HARNESS-CIV-ADOPTION-FAILURE-OMITS-VERDICT",
+  "verdict": "promoted",
+  "fix_commit": "7de047ef04de0208fb145761dc1d46baefdd204d",
+  "fix_commit_full": "7de047ef04de0208fb145761dc1d46baefdd204d",
+  "promoted_at": "2026-12-10T17:38:08+00:00",
+  "tree_head": "7de047ef04de0208fb145761dc1d46baefdd204d",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "f12c097f3be2ccbbfeb946cd3f3028b0cdc50263be805941219ac303ae466123",
+  "control_tree_head": "7de047ef04de0208fb145761dc1d46baefdd204d",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": null,
+  "reversed_files": [
+    "tools/harness/backends/civilization_seed_qa.py"
+  ],
+  "kept_test_files": [
+    "tools/harness/test_civilization_seed_qa.py"
+  ],
+  "negative_control": {
+    "python:tools.harness.test_civilization_seed_qa:CivilizationEvidenceTests.test_adoption_verdict_reaches_the_ledger_before_founding_stops": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_civilization_seed_qa.py",
+        "line": 36,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.harness.test_civilization_seed_qa:CivilizationEvidenceTests.test_adoption_verdict_reaches_the_ledger_before_founding_stops": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": [],
+    "tests": {
+      "baseline": 0,
+      "after": 0,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83AdoptedHousingVerdict/.analysis/validation/20261210T173801-ledger-promote-yd9cawto"
+}
