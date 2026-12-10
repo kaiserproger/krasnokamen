@@ -187,8 +187,7 @@ def _match_kind(bp: str, line: str) -> bool:
     return bp.split("_")[0] in low
 
 
-def _building_bounds(probe: ProbeSteps, kind_label: str, level: int,
-                     exclude: list[list[int]] | None = None) -> tuple[int, int, int] | None:
+def _building_bounds(probe: ProbeSteps, kind_label: str, level: int) -> tuple[int, int, int] | None:
     """Parse `#<id> <kind> level <n> [min]-...` listing -> bounds min corner (origin).
     The listing packs several buildings per line; the bracket must be the one
     NEAR our kind token, not the first bracket on the line (often the shell)."""
@@ -205,10 +204,7 @@ def _building_bounds(probe: ProbeSteps, kind_label: str, level: int,
                 continue
             m = _re.search(r"\[(-?\d+),\s*(-?\d+),\s*(-?\d+)\]", seg)
             if m:
-                origin = (int(m.group(1)), int(m.group(2)), int(m.group(3)))
-                if exclude and list(origin) in exclude:
-                    continue
-                return origin
+                return (int(m.group(1)), int(m.group(2)), int(m.group(3)))
     return None
 
 

@@ -12,9 +12,6 @@ USERNAME = "BuildQA"
 SEED = 100
 
 
-VILLAGE_CENTER = (120, 70, 7)
-
-
 DIALOG_CLASS = "net.minecraft.client.gui.screens.dialog.MultiButtonDialogScreen"
 
 
@@ -102,28 +99,7 @@ KIND_PROFESSION = {"farm": "Farmer", "mason": "Builder",
                     "lumber_camp": "Lumberjack", "mine": "Miner"}
 
 
-# Parallel layout: one founded settlement per blueprint, centers 400 apart on
-# a grid (radius 64 each: 64+64=128 < 400, no overlap, no village dependency).
-# Each site gets: founded settlement (owner=BuildQA) -> hand shell -> 6
-# villagers -> order -> fund -> Builder builds. All sites run concurrently:
-# the planner ticks one settlement per 20 ticks, builders work in parallel.
-PARALLEL_ORIGIN = (0, 70, 0)
-
-
-PARALLEL_STEP = 400
-
-
-PARALLEL_RADIUS = 64
-
-
-PARALLEL_SITES = {
-    "house": (0, 0), "storage": (1, 0), "farm": (2, 0),
-    "mason": (0, 1), "lumber_camp": (1, 1), "mine": (2, 1),
-    "barracks": (0, 2), "wall": (1, 2), "watch_tower": (2, 2),
-    "gate": (0, 3), "armorer": (1, 3), "butcher": (2, 3), "cartographer": (0, 4),
-    "cleric": (1, 4), "fisherman": (2, 4), "fletcher": (0, 5), "leatherworker": (1, 5),
-    "librarian": (2, 5), "toolsmith": (0, 6), "weaponsmith": (1, 6),
-}
+FOUNDING_RADIUS = 64
 
 
 # Answers that end the question: another identical order cannot change them.

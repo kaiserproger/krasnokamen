@@ -13,13 +13,12 @@ from pathlib import Path
 from typing import Any
 
 from ..profiles import ProfileContext
-from . import native_client
 from .probe_steps import ProbeSteps
 from . import buildings_qa as _qa
 from .buildings_qa_consts import (
     DIALOG_CLASS, KIND_LABEL, PROJECT_LABEL, PROJECT_STATUS_SLOT, _ORDER_TERMINAL,
 )
-from .buildings_qa_probe import _building_bounds, _container_titled
+from .buildings_qa_probe import _container_titled
 
 
 def _queue_planner_fence(probe: ProbeSteps, sub: dict[str, Any], tag: str,
@@ -375,22 +374,3 @@ def _upgrade_via_dialog(probe: ProbeSteps, sub: dict[str, Any], tag: str,
     result = _qa._confirm_project(probe, f"{label} #{bid & 0xFFFFFFFF}")
     sub[f"L{level}_dialog_upgrade"] = result
     return result
-
-
-def _wait_certified_origin(probe: ProbeSteps, sub: dict[str, Any], tag: str, bp: str,
-                           level: int, budget: float, ctx: ProfileContext,
-                           artifact: Path) -> tuple[int, int, int] | None:
-    exclude = [sub["shell_bounds"][0]] if bp == "storage" and "shell_bounds" in sub else None
-    deadline = _time.monotonic() + budget
-    while _time.monotonic() < deadline:
-        probe.call("minecraft_wait_ticks", {"ticks": 200})
-        origin = _building_bounds(probe, bp, level, exclude=exclude)
-        if origin is not None:
-            if ctx.windowed:
-                try:
-                    native_client.capture(probe.client, artifact, f"{tag}-L{level}")
-                except Exception:
-                    pass
-            sub[f"L{level}_origin"] = list(origin)
-            return origin
-    return None

@@ -1,5 +1,4 @@
-"""Buildings-qa level verification: the block, entrance, light and hostile-census oracle
-for one completed level, and the server restart that resumes a run.
+"""Buildings-qa block, entrance, light and hostile-census oracle for one completed level.
 
 The client/report seams live on ``buildings_qa`` (the tests patch them there), so this
 module reaches them as ``_qa.<name>`` and never binds them.
@@ -7,12 +6,9 @@ module reaches them as ``_qa.<name>`` and never binds them.
 
 from __future__ import annotations
 
-import os
-import subprocess
 from pathlib import Path
 from typing import Any
 
-from .. import runtime
 from ..profiles import ProfileContext
 from .probe_steps import ProbeSteps
 from .village_autonomy_qa import _rotate_blueprint_xz
@@ -179,46 +175,3 @@ def _verify_level(probe: ProbeSteps, sub: dict[str, Any], ctx: ProfileContext,
         probe.check(f"{tag}_L{level}_fort", True)
         _verdict(sub, f"L{level}_function_fort", "PASS",
                  "certificate and entrance block checked after teleport; no traversal or door interaction tested")
-
-
-def _restart_resume(probe: ProbeSteps, sub: dict[str, Any], ctx: ProfileContext,
-                    artifact: Path, address: str, config: Path,
-                    server_log_path: Path, tag: str, settlement: str, bp: str):
-    """Restart the server on the same world; settlement data must survive.
-    Stops the old server via runtime.stop_process + wait (no fuser); stashes
-    the new Popen on probe.server_proc. The scenario caller assigns it to
-    run()'s server variable so the single finally owner stops it."""
-    import subprocess as _sp
-    old = getattr(probe, "server_proc", None)
-    if old is not None:
-        runtime.stop_process(old, interrupt=True)
-        try:
-            old.wait(timeout=10)
-        except Exception:
-            pass
-    env = os.environ.copy()
-    env["KRASNOKAMEN_HARNESS_LOG_STDOUT"] = "1"
-    log = server_log_path.open("ab")
-    ctx.logs.append(str(server_log_path) + " (restart appended)")
-    binary = Path(os.environ["KRASNOKAMEN_SERVER_BINARY"]).expanduser().resolve()
-    proc = runtime.start_server([str(binary), "--config", str(config), "--no-console"],
-                     cwd=runtime.REPO_ROOT, stdout=log, stderr=subprocess.STDOUT,
-                     start_new_session=True, env=env)
-    probe.server_proc = proc  # type: ignore[attr-defined]
-    _, _, port_s = address.partition(":")
-    try:
-        runtime.wait_port(int(port_s), 120, proc, log_path=server_log_path)
-    except Exception as exc:
-        _verdict(sub, "restart_resume", "FAIL", f"server did not come back: {exc}")
-        probe.check(f"{tag}_restart", False)
-        return
-    probe.call("minecraft_disconnect", {})
-    probe.call("minecraft_observe")
-    probe.call("minecraft_connect", {"server_addr": address})
-    probe.call("minecraft_wait_for_play", {"timeout_seconds": 60})
-    state = _qa._send(probe, "settlement building list")
-    lines = _qa._chat_lines(state, 25)
-    survived = any(bp.split("_")[0] in line.lower() for line in lines)
-    probe.check(f"{tag}_restart", survived)
-    _verdict(sub, "restart_resume", "PASS" if survived else "FAIL",
-             f"post-restart listing: {lines[:6]}")

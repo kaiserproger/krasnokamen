@@ -24,8 +24,8 @@ Owner modules, by domain (``__getattr__`` loads and forwards their names):
 - ``buildings_qa_project``: Projects/Buildings menus, certificates, order retries.
 - ``buildings_qa_build``: listings, hand shell, funding, anchors and captures.
 - ``buildings_qa_scenarios``: the profile entry point and the parts split.
-- ``buildings_qa_flows``: the sequential, parallel and per-blueprint flows.
-- ``buildings_qa_verify``: the per-level oracle and the restart-and-resume.
+- ``buildings_qa_flows``: sequential construction and upgrades.
+- ``buildings_qa_verify``: the per-level oracle.
 - ``buildings_qa_functions``: per-kind function checks of a certified level.
 
 The tests patch the client/report seams on *this* module

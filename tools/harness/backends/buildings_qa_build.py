@@ -18,33 +18,11 @@ from . import native_client
 from .probe_steps import ProbeSteps
 from . import buildings_qa as _qa
 from .buildings_qa_blueprint import _scan_box
-from .buildings_qa_consts import BROKEN_AUTHORED, PARALLEL_ORIGIN, PARALLEL_SITES, PARALLEL_STEP
+from .buildings_qa_consts import BROKEN_AUTHORED
 from .buildings_qa_probe import (
     _block_id, _building_bounds, _chest_totals, _deposit_all_at, _match_kind, _open_chest_at,
     _project_origin, _props, _state_base, _verdict, _villagers,
 )
-
-
-def _walk_to(probe: ProbeSteps, detail: dict[str, Any],
-             target: tuple[float, float, float], label: str) -> dict[str, Any]:
-    probe.call("minecraft_navigate_to_block",
-               {"x": int(target[0]), "y": int(target[1]), "z": int(target[2])})
-    deadline = _time.monotonic() + 480.0
-    state: dict[str, Any] = {}
-    while _time.monotonic() < deadline:
-        state = probe.observe()
-        player = state.get("player") or {}
-        try:
-            dist = math.dist((float(player["x"]), float(player["z"])), (target[0], target[2]))
-        except (KeyError, TypeError, ValueError):
-            probe.call("minecraft_wait_ticks", {"ticks": 20})
-            continue
-        if dist < 6.0:
-            break
-        probe.call("minecraft_wait_ticks", {"ticks": 20})
-    else:
-        detail["walk_timeout"] = True
-    return state
 
 
 def _wait_building_level(probe: ProbeSteps, detail: dict[str, Any], kind_label: str,
@@ -144,12 +122,6 @@ def _find_nearby_chest(probe: ProbeSteps, detail: dict[str, Any]) -> tuple[int, 
             except Exception:
                 continue
     return best
-
-
-def _site_center(bp: str) -> tuple[int, int, int]:
-    gx, gz = PARALLEL_SITES[bp]
-    return (PARALLEL_ORIGIN[0] + gx * PARALLEL_STEP, PARALLEL_ORIGIN[1],
-            PARALLEL_ORIGIN[2] + gz * PARALLEL_STEP)
 
 
 def _at_settlement_anchor(probe: ProbeSteps, sub: dict[str, Any]) -> None:
@@ -332,69 +304,9 @@ def _broken_replaced(probe: ProbeSteps, sub: dict[str, Any], tag: str,
              f"{list(corner)}: broken by a survival player mid-build, {final} at the certificate")
 
 
-def _hand_storage(probe: ProbeSteps, sub: dict[str, Any], tag: str,
-                  settlement: str) -> tuple[int, int, int] | None:
-    """Hand-built storage SHELL fixture: 5x5x5 certifiable box + 1 chest.
-
-    NOT the blueprint building: a player-placed certificate box (fixture),
-    certified via chat, that funds later Builder-built blueprint projects.
-    Precedent: army-qa storage hut. Placed on flat ground near the player.
-    """
-    state = probe.observe()
-    player = state.get("player") or {}
-    try:
-        px = int(math.floor(float(player["x"])))
-        py = int(math.floor(float(player["y"])))
-        pz = int(math.floor(float(player["z"])))
-    except (KeyError, TypeError, ValueError):
-        probe.check(f"{tag}_shell_site", False)
-        _verdict(sub, "shell_site", "FAIL", "no player pos")
-        return None
-    # Flat pad WELL clear of generated buildings (shell must not overlap any
-    # certificate): 60 blocks east of the player, outside the village core.
-    sx, sy, sz = px + 60, py, pz
-    ex, ey, ez = sx + 4, sy + 4, sz + 4
-    probe.fixture(f"fill {sx - 2} {sy - 2} {sz - 2} {ex + 2} {sy - 2} {ez + 2} minecraft:dirt")
-    probe.fixture(f"fill {sx - 2} {sy - 1} {sz - 2} {ex + 2} {sy - 1} {ez + 2} minecraft:grass_block")
-    probe.fixture(f"fill {sx} {sy} {sz} {ex} {sy} {ez} minecraft:oak_planks")
-    probe.fixture(f"fill {sx} {ey} {sz} {ex} {ey} {ez} minecraft:oak_planks")
-    for yy in (sy + 1, sy + 2, sy + 3):
-        probe.fixture(f"fill {sx} {yy} {sz} {ex} {yy} {sz} minecraft:cobblestone")
-        probe.fixture(f"fill {sx} {yy} {ez} {ex} {yy} {ez} minecraft:cobblestone")
-        probe.fixture(f"fill {sx} {yy} {sz} {sx} {yy} {ez} minecraft:cobblestone")
-        probe.fixture(f"fill {ex} {yy} {sz} {ex} {yy} {ez} minecraft:cobblestone")
-    probe.fixture(f"setblock {ex} {sy + 1} {sz + 2} minecraft:air")
-    probe.fixture(f"setblock {ex} {sy + 2} {sz + 2} minecraft:air")
-    probe.fixture(f"setblock {ex} {sy + 1} {sz + 2} minecraft:oak_door[facing=west,half=lower,hinge=left,open=false]")
-    probe.fixture(f"setblock {ex} {sy + 2} {sz + 2} minecraft:oak_door[facing=west,half=upper,hinge=left,open=false]")
-    # Step block outside the door: shell floor top (sy+1) is one above the
-    # outside grass; without a step villagers drop out but can never jump
-    # back in (head hits the doorway top). Product S1 geometry trap.
-    probe.fixture(f"setblock {ex + 1} {sy} {sz + 2} minecraft:cobblestone")
-    probe.fixture(f"fill {sx + 1} {sy + 1} {sz + 1} {ex - 1} {sy + 2} {ez - 1} minecraft:air")
-    chest = (sx + 1, sy + 1, sz + 1)
-    probe.call("minecraft_wait_ticks", {"ticks": 20})
-    raw = _qa._read(probe, chest)
-    got = _block_id(raw)
-    sub["shell_chest_raw"] = {"block_id": got, "pos": list(chest)}
-    if got != "minecraft:chest":
-        probe.check(f"{tag}_shell_chest", False)
-        _verdict(sub, "shell_chest", "FAIL", f"chest holds {got}")
-        return None
-    probe.call("minecraft_send_chat", {"message": f"settlement building certify storage {sx} {sy} {sz} {ex} {ey} {ez}", "command": True})
-    probe.call("minecraft_wait_ticks", {"ticks": 40})
-    listed = _qa._chat_lines(probe.observe(), 30)
-    sub["shell_cert_chat"] = listed
-    ok = any("Certified storage" in line or ("storage" in line.lower() and "level 1" in line) for line in listed)
-    probe.check(f"{tag}_shell_certified", ok)
-    _verdict(sub, "shell_storage_certified", "PASS" if ok else "FAIL", f"{listed[:6]}")
-    sub["shell_bounds"] = [[sx, sy, sz], [ex, ey, ez]]
-    return chest if ok else None
-
-
 def _hand_storage_at(probe: ProbeSteps, sub: dict[str, Any], tag: str,
                      settlement: str, center: tuple[int, int, int]) -> tuple[int, int, int] | None:
-    """Shell variant placed at an explicit site center (parallel flow)."""
+    """Place the certified storage shell relative to the settlement anchor."""
     cx, cy, cz = center
     sx, sy, sz = cx + 20, cy, cz + 20
     ex, ey, ez = sx + 4, sy + 4, sz + 4
@@ -446,53 +358,6 @@ def _hand_storage_at(probe: ProbeSteps, sub: dict[str, Any], tag: str,
     _verdict(sub, "shell_storage_certified", "PASS" if ok else "FAIL", f"{listed[:6]}")
     sub["shell_bounds"] = [[sx, sy, sz], [ex, ey, ez]]
     return chest if ok else None
-
-
-def _building_bounds_for(probe: ProbeSteps, settlement: str, bp: str, level: int,
-                         exclude: list[list[int]] | None = None) -> tuple[int, int, int] | None:
-    """Bounds for OUR kind+level: tp to OUR site first (listing is positional)."""
-    import re as _re
-    cx, cy, cz = _site_center(bp)
-    probe.fixture(f"tp @s {cx + 0.5} {cy + 1.0} {cz + 0.5}")
-    probe.call("minecraft_wait_ticks", {"ticks": 20})
-    probe.call("minecraft_send_chat", {"message": "settlement building list", "command": True})
-    probe.call("minecraft_wait_ticks", {"ticks": 20})
-    for line in _qa._chat_lines(probe.observe(), 30):
-        if not _match_kind(bp, line) or f"level {level}" not in line:
-            continue
-        for seg in _re.split(r"#\d+", line):
-            if not _match_kind(bp, seg) or f"level {level}" not in seg:
-                continue
-            m = _re.search(r"\[(-?\d+),\s*(-?\d+),\s*(-?\d+)\]", seg)
-            if m:
-                origin = (int(m.group(1)), int(m.group(2)), int(m.group(3)))
-                if exclude and list(origin) in exclude:
-                    continue
-                return origin
-    return None
-
-
-def _building_seq_in(probe: ProbeSteps, settlement: str, bp: str, level: int,
-                     exclude: list[list[int]] | None = None) -> int | None:
-    import re as _re
-    cx, cy, cz = _site_center(bp)
-    probe.fixture(f"tp @s {cx + 0.5} {cy + 1.0} {cz + 0.5}")
-    probe.call("minecraft_wait_ticks", {"ticks": 20})
-    probe.call("minecraft_send_chat", {"message": "settlement building list", "command": True})
-    probe.call("minecraft_wait_ticks", {"ticks": 20})
-    for line in _qa._chat_lines(probe.observe(), 30):
-        if not _match_kind(bp, line) or f"level {level}" not in line:
-            continue
-        for m in _re.finditer(r"#(\d+)([^#]*)", line):
-            seg = m.group(2)
-            if not _match_kind(bp, seg) or f"level {level}" not in seg:
-                continue
-            if exclude:
-                b = _re.search(r"\[(-?\d+),\s*(-?\d+),\s*(-?\d+)\]", seg)
-                if b and [int(b.group(1)), int(b.group(2)), int(b.group(3))] in exclude:
-                    continue
-            return int(m.group(1))
-    return None
 
 
 def _bound_count(probe: ProbeSteps, settlement: str) -> int:

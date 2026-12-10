@@ -47,17 +47,14 @@ class OrientationTest(unittest.TestCase):
                     self.assertEqual(len(kept), 1)
                     self.assertGreater(kept.pop(), 0)
 
-    def test_the_new_kinds_are_registered_everywhere_a_kind_is_listed(self):
+    def test_new_kinds_are_in_the_sweep_at_the_expected_levels(self):
         for bp in ("gate", "armorer", "butcher", "cartographer", "cleric", "fisherman",
                    "fletcher", "leatherworker", "librarian", "toolsmith", "weaponsmith"):
             with self.subTest(bp=bp):
                 self.assertIn(bp, buildings_qa.BLUEPRINTS)
-                self.assertIn(bp, buildings_qa.PARALLEL_SITES)
                 self.assertEqual(buildings_qa.LEVELS[bp], 3 if bp == "gate" else 2)
         self.assertEqual({bp: buildings_qa.LEVELS[bp] for bp in ("wall", "watch_tower", "barracks")},
                          {"wall": 3, "watch_tower": 3, "barracks": 3})
-        self.assertEqual(len(set(buildings_qa.PARALLEL_SITES.values())),
-                         len(buildings_qa.PARALLEL_SITES))
 
 
 class BaseMaterialsTest(unittest.TestCase):
@@ -567,7 +564,7 @@ class SequentialFlowTest(unittest.TestCase):
                     mock.patch.object(buildings_qa, "_capture_level",
                                       side_effect=lambda _p, _s, _a, _t, _b, level, _o:
                                       stages.append(("capture", level))) as capture:
-                buildings_qa._scenario_sequential(probe, detail, ctx, None, (bp,), "", None, None)
+                buildings_qa._scenario_sequential(probe, detail, ctx, None, (bp,))
             self.last_sub = detail["blueprints"][bp]
             if windowed:
                 self.assertEqual([call.args[5] for call in capture.call_args_list],

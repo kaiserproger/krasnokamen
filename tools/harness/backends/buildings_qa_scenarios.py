@@ -173,15 +173,12 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
             detail: dict[str, Any] = {"behaviour": {}, "evidence": {}, "repro": {}}
             probe.report["buildings_acceptance"] = detail
             detail["mode"] = "sequential-founded-resumed"
-            probe.server_proc = server  # type: ignore[attr-defined]
             if targets == (PERIMETER,):
                 # The settlement's own wall, gates and well (settlements/layout.rs), not a blueprint.
                 from . import perimeter_qa
                 perimeter_qa.scenario(probe, detail, ctx, artifact)
             else:
-                _scenario_sequential(probe, detail, ctx, artifact, targets,
-                                     address, config, server_log_path)
-            server = getattr(probe, "server_proc", server)
+                _scenario_sequential(probe, detail, ctx, artifact, targets)
             detail["matrix_19"] = _matrix_19(detail)
             if ctx.windowed:
                 native_client.capture(mcp, artifact, "buildings-qa-final")
