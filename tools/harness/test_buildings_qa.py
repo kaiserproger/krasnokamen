@@ -647,6 +647,35 @@ class SequentialFlowTest(unittest.TestCase):
                                            (0, 0, 0), "buildings_gate", "town", (0, 0, 0))
         next_cells.assert_not_called()
 
+    def test_gate_geometry_pass_does_not_prove_gate_function(self):
+        origin = (100, 70, 200)
+        cells = buildings_qa.oriented_cells("gate", 1, origin, 0)
+
+        class GateProbe(FakeProbe):
+            def fixture(self, command):
+                if command.startswith("tp @s "):
+                    self.x = float(command.split()[2])
+
+            def wait(self, predicate, label):
+                if not predicate({"player": {"x": self.x}}):
+                    raise AssertionError(label)
+
+            def call(self, name, arguments=None):
+                if name == "minecraft_read_block":
+                    pos = tuple(arguments[axis] for axis in ("x", "y", "z"))
+                    block = buildings_qa._state_base(cells.get(pos, "minecraft:air"))
+                    return {"block_id": block, "sky_light": 15}
+                return super().call(name, arguments)
+
+        probe, sub = GateProbe(), {}
+        with mock.patch.object(buildings_qa, "_fit_orientation", return_value=0):
+            buildings_qa._verify_level(probe, sub, HEADLESS, None, "gate", 1,
+                                       origin, "buildings_gate", "town", origin)
+        self.assertTrue(probe.report["assertions"]["buildings_gate_L1_entrance"])
+        self.assertEqual(buildings_qa._matrix_19({"blueprints": {"gate": sub}})["gate L1"], "PASS")
+        self.assertEqual(sub["behaviour"]["L1_function_fort"], "NOT-RUN")
+        self.assertNotIn("buildings_gate_L1_fort", probe.report["assertions"])
+
     def test_missing_blueprint_is_red_only_after_the_server_refuses_the_order(self):
         data = dict(buildings_qa._load_blueprints())
         del data["gate"]

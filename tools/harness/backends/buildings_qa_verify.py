@@ -172,6 +172,5 @@ def _verify_level(probe: ProbeSteps, sub: dict[str, Any], ctx: ProfileContext,
     elif kind == "barracks":
         _function_barracks(probe, sub, tag, level, origin, cells, settlement)
     elif kind in ("wall", "tower", "gate"):
-        probe.check(f"{tag}_L{level}_fort", True)
-        _verdict(sub, f"L{level}_function_fort", "PASS",
-                 "certificate and entrance block checked after teleport; no traversal or door interaction tested")
+        _verdict(sub, f"L{level}_function_fort", "NOT-RUN",
+                 "entrance inspected after teleport; traversal and door interaction not tested")
