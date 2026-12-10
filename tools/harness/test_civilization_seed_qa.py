@@ -8,6 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
+from . import ledger
 from .backends import civilization_seed_qa as qa
 from .backends import civ_remaining_fixtures as focused
 from .backends import civ_read_fixtures as fixture
@@ -15,6 +16,27 @@ from .backends import village_autonomy_qa as village
 
 
 class CivilizationEvidenceTests(unittest.TestCase):
+    def test_adoption_verdict_reaches_the_ledger_before_founding_stops(self):
+        storage = "#4294967299 storage level 1 [130, 76, -218]-[132, 79, -216]"
+        house = "#4294967297 house level 1 [125, 77, -234]-[131, 83, -228]"
+        for buildings, error, expected in (
+            (storage, "assertion failed: adopted_houses_at_claim", False),
+            (f"{storage}, {house}", "stock transfer unavailable", True),
+        ):
+            with self.subTest(expected=expected):
+                probe = qa.ProbeSteps(Mock(), None, 10.0, "civilization-seed-qa")
+                receipt = {"status": "failed", "details": {"verdicts": {}}}
+                detail = {"verdicts": receipt["details"]["verdicts"]}
+                with patch.object(village, "_send", return_value={
+                    "recent_chat": [f"Buildings: {buildings}."],
+                }), patch.object(qa.item_merge, "_console",
+                                 side_effect=RuntimeError("stock transfer unavailable")):
+                    with self.assertRaisesRegex(RuntimeError, error):
+                        qa.fund(probe, detail, Mock(), (132, 78, -217))
+                self.assertIs(receipt["details"]["verdicts"].get("adopted_houses_certified"), expected)
+                self.assertIs(ledger._failing_verdict(
+                    receipt, "civilization-seed-qa", "adopted_houses_certified"), not expected)
+
     def test_birth_events_exclude_children_born_in_other_settlements(self):
         def member(uuid, birth_tick=None):
             runtime = {"settlement": 1, "household": "1-1"}
