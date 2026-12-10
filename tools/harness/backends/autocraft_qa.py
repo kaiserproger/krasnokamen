@@ -377,13 +377,16 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
 def _assert_output_storage(probe: ProbeSteps, detail: dict[str, Any],
                            chest: tuple[int, int, int]) -> None:
     # Both physical containers are delivery targets (settlements/buildings.rs storage_points).
-    # The certified input chest is outside the founding-storage search radius.
     ox, y0, oz = detail["origin"]
     founding = _founding_storage(probe, (ox, y0, oz))
-    after = _chest_totals(_open_chest(probe, chest))
-    founding_after = _chest_totals(_open_chest(probe, founding))
-    detail["chest_after"] = after
     detail["founding_chest"] = founding
+    # storage_points dedups identical points: when the founding scan resolves
+    # to the same physical chest, count that one chest once, never twice.
+    aliases_input = founding == chest
+    detail["founding_chest_aliases_input"] = aliases_input
+    after = _chest_totals(_open_chest(probe, chest))
+    founding_after = {} if aliases_input else _chest_totals(_open_chest(probe, founding))
+    detail["chest_after"] = after
     detail["founding_chest_after"] = founding_after
     probe.check("storage_holds_exact_output",
                 after.get("minecraft:bread", 0) + founding_after.get("minecraft:bread", 0) == COUNT)
