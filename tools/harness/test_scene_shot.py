@@ -406,7 +406,13 @@ class SceneShotTests(unittest.TestCase):
                     timeout_seconds = 600
 
                 scenario = scene_shot.validate_scenario(Context())[0]
-                self.assertEqual(scenario["steps"], json.loads(path.read_text())["steps"])
+                fixture_data = json.loads(path.read_text())
+                expected = fixture_data["steps"]
+                if name == "java-fall-surface-damage":
+                    expected += fixture_data["bed_steps"] + fixture_data["fractional_steps"]
+                elif name == "java-fractional-fall-damage":
+                    expected += fixture_data["fractional_steps"] + fixture_data["bed_steps"]
+                self.assertEqual(scenario["steps"], expected)
 
     def test_named_java_chat_scene_preserves_fixture_and_rejects_overrides(self):
         class Context:

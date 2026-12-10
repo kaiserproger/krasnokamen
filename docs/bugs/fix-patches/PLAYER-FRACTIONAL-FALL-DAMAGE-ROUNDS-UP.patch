@@ -1,0 +1,149 @@
+diff --git a/crates/mc-core/src/mob_fall.rs b/crates/mc-core/src/mob_fall.rs
+index 386003560d2050203cbdb0c97cfc48aaff933036..f22e22ca6af2080e3eeaa124e946580e95b97b88 100644
+--- a/crates/mc-core/src/mob_fall.rs
++++ b/crates/mc-core/src/mob_fall.rs
+@@ -1,5 +1,5 @@
+ //! Vanilla `Entity.checkFallDamage` for mobs: a falling body accumulates its
+-//! drop, and the landing move owes `ceil(distance - 3)` fall damage.
++//! drop, and an ordinary landing deals one damage per whole block past the safe distance.
+ //!
+ //! Called from the serial movement writeback with the pre/post positions, so
+ //! walkers on level ground (no drop, no ground transition) never touch the
+@@ -116,7 +116,7 @@ pub(crate) fn after_move(
+         if stalagmite {
+             mc_survival::stalagmite_damage(distance)
+         } else {
+-            mc_survival::fall_damage(distance)
++            mc_survival::fall_damage(distance, 1.0)
+         },
+         stalagmite,
+     )
+diff --git a/crates/mc-core/src/player.rs b/crates/mc-core/src/player.rs
+index 0c11ab090a71eeef4f0c860539a845e02ef9f541..30e0a4985476e7765aa0a424d2b5b7e7e8e1ebc9 100644
+--- a/crates/mc-core/src/player.rs
++++ b/crates/mc-core/src/player.rs
+@@ -436,12 +436,11 @@ impl PlayerState {
+         )
+     }
+ 
+-    /// One accepted move's vertical travel (vanilla `checkFallDamage`):
+-    /// falling accumulates, landing returns the fall damage owed and
+-    /// resets; water, climbing, creative and spectator reset without
+-    /// damage.
++    /// Track accepted vertical travel. A rise starts a new fall; landing
++    /// returns the damage owed and resets. Water, climbing, creative and
++    /// spectator reset without damage.
+     pub fn fall(&mut self, dy: f64, on_ground: bool, cushioned: bool) -> f32 {
+-        self.fall_with_stalagmite(dy, on_ground, cushioned, false)
++        self.fall_with_stalagmite(dy, on_ground, cushioned, false, (1.0, 1.0))
+     }
+ 
+     pub(crate) fn fall_with_stalagmite(
+@@ -450,6 +449,7 @@ impl PlayerState {
+         on_ground: bool,
+         cushioned: bool,
+         stalagmite: bool,
++        (distance_factor, damage_factor): (f64, f32),
+     ) -> f32 {
+         if cushioned
+             || self.creative()
+@@ -481,7 +481,7 @@ impl PlayerState {
+                     (self.fall_distance * 100.0).round() as i32,
+                 );
+             }
+-            let distance = (self.fall_distance
++            let distance = (self.fall_distance * distance_factor
+                 - f64::from(
+                     self.active_effects
+                         .level(crate::effects::EffectId::JumpBoost),
+@@ -490,11 +490,14 @@ impl PlayerState {
+             let damage = if stalagmite {
+                 mc_survival::stalagmite_damage(distance)
+             } else {
+-                mc_survival::fall_damage(distance)
++                mc_survival::fall_damage(distance, damage_factor)
+             };
+             self.fall_distance = 0.0;
+             return damage;
+         }
++        if dy > 0.0 {
++            self.fall_distance = 0.0;
++        }
+         0.0
+     }
+ 
+diff --git a/crates/mc-core/src/tick/input/movement.rs b/crates/mc-core/src/tick/input/movement.rs
+index a7e1de70a5b93830389139eaa3f4d22552fc6478..1e77512180ce51557acf3fe53ad1701a61cf2f7a 100644
+--- a/crates/mc-core/src/tick/input/movement.rs
++++ b/crates/mc-core/src/tick/input/movement.rs
+@@ -396,26 +396,27 @@ pub(in crate::tick) fn move_input(
+     }
+     let grounded = state.entities.ground(slot);
+     let stalagmite = grounded && crate::mob_fall::stalagmite_at(state, new_pos);
+-    let landing_factor = if grounded {
++    let landing_factors = if grounded {
+         state
+             .world
+             .block_at(feet[0], (new_pos[1] - 0.01).floor() as i32, feet[2])
+             .and_then(|id| state.registry.blocks.by_id(mc_world::BlockStateId(id)))
+-            .map_or(1.0, |block| match block.block.id.path() {
+-                "hay_block" | "honey_block" => 0.2,
+-                "slime_block" if !sneaking => 0.0,
+-                name if name.ends_with("_bed") => 0.5,
+-                _ => 1.0,
++            .map_or((1.0, 1.0), |block| match block.block.id.path() {
++                "hay_block" | "honey_block" => (1.0, 0.2),
++                "slime_block" if !sneaking => (1.0, 0.0),
++                // A bed shortens the fall before the safe distance is subtracted.
++                name if name.ends_with("_bed") => (0.5, 1.0),
++                _ => (1.0, 1.0),
+             })
+     } else {
+-        1.0
++        (1.0, 1.0)
+     };
+     let damage = state.players.get_mut(&entity).map_or(0.0, |player| {
+         let dy = new_pos[1] - old[1];
+         if fall_flying && matches!(input, PlayerInput::Move { .. }) && dy > -0.5 {
+             player.fall_distance = 0.0;
+         }
+-        (player.fall_with_stalagmite(dy, grounded, cushioned, stalagmite) * landing_factor).ceil()
++        player.fall_with_stalagmite(dy, grounded, cushioned, stalagmite, landing_factors)
+     });
+     if damage > 0.0 {
+         let seq = state.next_seq(entity);
+diff --git a/crates/mc-survival/src/lib.rs b/crates/mc-survival/src/lib.rs
+index af2c7af7c004d54d3ebb3ee53d2c71c5a880713f..9b783bfc55415cd71b7ce84aadd072315aa5fdb2 100644
+--- a/crates/mc-survival/src/lib.rs
++++ b/crates/mc-survival/src/lib.rs
+@@ -563,23 +563,20 @@ impl Experience {
+     }
+ }
+ 
+-/// One damage point per block fallen beyond three.
++/// Whole damage points after applying the landing surface's multiplier.
+ #[must_use]
+-pub fn fall_damage(fall_distance: f64) -> f32 {
+-    if !fall_distance.is_finite() || fall_distance <= SAFE_FALL_DISTANCE {
++pub fn fall_damage(fall_distance: f64, landing_factor: f32) -> f32 {
++    if !fall_distance.is_finite() {
+         return 0.0;
+     }
+-    (fall_distance - SAFE_FALL_DISTANCE).ceil() as f32
++    ((fall_distance + 1.0e-6 - SAFE_FALL_DISTANCE) * f64::from(landing_factor))
++        .floor()
++        .max(0.0) as f32
+ }
+ 
+ /// PointedDripstoneBlock.fallOn adds 2.5 blocks and doubles fall power.
+ pub fn stalagmite_damage(fall_distance: f64) -> f32 {
+-    if !fall_distance.is_finite() {
+-        return 0.0;
+-    }
+-    ((fall_distance + 2.5 + 1.0e-6 - SAFE_FALL_DISTANCE) * 2.0)
+-        .floor()
+-        .max(0.0) as f32
++    fall_damage(fall_distance + 2.5, 2.0)
+ }
+ 
+ /// Equipment slot names of the four armor slots, in `reduce_damage` order.

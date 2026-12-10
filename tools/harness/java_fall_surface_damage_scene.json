@@ -132,7 +132,9 @@
     },
     {
       "wait_chat": "has the following entity data: 17.0f"
-    },
+    }
+  ],
+  "bed_steps": [
     {
       "cmd": "effect give @s minecraft:instant_health 1 4 true"
     },
@@ -241,7 +243,9 @@
     },
     {
       "wait_chat": "has the following entity data: 19.0f"
-    },
+    }
+  ],
+  "fractional_steps": [
     {
       "cmd": "fill 7 149 1 9 149 4 minecraft:air"
     },

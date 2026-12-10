@@ -60,6 +60,7 @@ NAMED_FIXTURES = {
     "java-matrix-console-fence": "java_matrix_console_fence_scene.json",
     "java-stair-descent": "java_stair_descent_scene.json",
     "java-fall-surface-damage": "java_fall_surface_damage_scene.json",
+    "java-fractional-fall-damage": "java_fall_surface_damage_scene.json",
     "native-263-entity-rigs": "entity_263_rigs_scene.json",
     "native-crowd-stream": "crowd_stream_scene.json",
     "native-shelf-clock": "shelf_clock_scene.json",
@@ -199,6 +200,13 @@ def validate_scenario(ctx: ProfileContext, scenario: dict[str, Any] | None = Non
         if ctx.client != client or scenario is not None or ctx.extra_args or os.environ.get("SCENE_SHOT_SCENARIO"):
             raise ValueError(f"{ctx.scenario_id} requires its registered {client} fixture without overrides")
         scenario = json.loads((runtime.REPO_ROOT / "tools/harness" / named_fixtures[ctx.scenario_id]).read_text())
+        if ctx.scenario_id in ("java-fall-surface-damage", "java-fractional-fall-damage"):
+            # The shared old damage formula breaks both landings. Score the row under test first.
+            cases = ("bed_steps", "fractional_steps")
+            if ctx.scenario_id == "java-fractional-fall-damage":
+                cases = cases[::-1]
+            for case in cases:
+                scenario["steps"].extend(scenario.pop(case))
     elif scenario is None:
         args = ctx.extra_args
         if args and args[0] == "--":

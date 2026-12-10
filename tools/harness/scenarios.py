@@ -1124,6 +1124,16 @@ SCENARIOS: dict[str, Scenario] = {
         proves="6 and 4.5 blocks onto stone cost 3 and 1 HP; 6 and 8 blocks onto a bed cost 0 and 1 HP",
         limits="one client version and one bed; the owner field route and airborne relaunch are separate",
     ),
+    "java-fractional-fall-damage": _entry(
+        id="java-fractional-fall-damage",
+        summary="A fractional dry stone drop costs one health point",
+        owner="core:player", evidence="graphical", profile="scene-shot",
+        scenario_id="java-fractional-fall-damage", requires=("xvfb",),
+        sources=("tools/harness/backends/scene_shot.py", "tools/harness/java_fall_surface_damage_scene.json"),
+        fixture="the full stone and bed landing fixture, with the slab before the bed",
+        proves="six dry blocks cost 3 HP and a 4.5-block dry drop costs 1 HP before the bed checks",
+        limits="this isolated stone runway does not represent the owner's repeated-jump route",
+    ),
     "native-unloaded-eye": _entry(
         id="native-unloaded-eye",
         summary="A far teleport with not-yet-loaded eye terrain keeps the native session alive",
