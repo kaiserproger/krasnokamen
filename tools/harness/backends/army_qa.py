@@ -295,40 +295,6 @@ def _bwait(probe: ProbeSteps, predicate: Any, label: str, timeout: float = 90.0)
     probe.check(label, True)
     return state
 
-def _scroll_list(probe: ProbeSteps, st: dict[str, Any], up: bool = False) -> bool:
-    """Wheel-scroll the dialog one notch (down by default); True if the body changed."""
-    before = _body(st)
-    try:
-        import ctypes as _c
-        import ctypes.util as _cu
-        owned = probe.client.p4_window
-        x = _c.CDLL(_cu.find_library("X11"))
-        xt = _c.CDLL(_cu.find_library("Xtst"))
-        x.XOpenDisplay.restype = _c.c_void_p
-        x.XOpenDisplay.argtypes = [_c.c_char_p]
-        x.XWarpPointer.argtypes = [_c.c_void_p, _c.c_ulong, _c.c_ulong, _c.c_int, _c.c_int,
-                                  _c.c_uint, _c.c_uint, _c.c_int, _c.c_int]
-        x.XSync.argtypes = [_c.c_void_p, _c.c_int]
-        x.XCloseDisplay.argtypes = [_c.c_void_p]
-        xt.XTestFakeButtonEvent.argtypes = [_c.c_void_p, _c.c_uint, _c.c_int, _c.c_ulong]
-        display = x.XOpenDisplay(owned["display"].encode())
-        if not display:
-            return False
-        try:
-            x.XWarpPointer(display, 0, owned["window_id"], 0, 0, 0, 0, 80, 100)
-            for _ in range(3):
-                if not xt.XTestFakeButtonEvent(display, 4 if up else 5, 1, 0):
-                    return False
-                xt.XTestFakeButtonEvent(display, 4 if up else 5, 0, 0)
-            x.XSync(display, 0)
-        finally:
-            x.XCloseDisplay(display)
-    except Exception:
-        return False
-    _tick(probe)
-    return _body(probe.observe()) != before
-
-
 def _wait_title(probe: ProbeSteps, prefix: str, label: str, entry: dict[str, Any] | None = None) -> dict[str, Any]:
     # entry: KNOWN pre-navigation signature when the caller just acted (no
     # extra observe — a fresh observe here would capture the post-click state
@@ -341,15 +307,6 @@ def _wait_title(probe: ProbeSteps, prefix: str, label: str, entry: dict[str, Any
         probe,
         lambda s: s["screen"].get("class") == DIALOG and (s["screen"].get("title") or "").startswith(prefix)
         and (((s.get("screen") or {}).get("title") or "", _body(s)) != entry_sig),
-        label)
-
-
-def _wait_dialog_change_from(probe: ProbeSteps, entry_sig: tuple[str, str], label: str) -> dict[str, Any]:
-    # Generation-change wait from a KNOWN pre-click signature (no extra
-    # observe: the click already happened one transport round-trip ago, so a
-    # fresh observe here would capture the post-click state and self-loop).
-    return probe.wait(
-        lambda s: (((s.get("screen") or {}).get("title") or "", _body(s)) != entry_sig),
         label)
 
 
@@ -371,15 +328,6 @@ def _wait_bounded(probe: ProbeSteps, predicate: Any, label: str, timeout: float 
             pass
         state = probe.observe()
     return state
-
-def _wait_dialog_change(probe: ProbeSteps, label: str) -> dict[str, Any]:
-    # Same-screen navigation (Back between Soldier page and roster): title
-    # and body can both repeat, so _wait_title's change-detection self-loops
-    # forever. Generation-change on any screen/body delta suffices.
-    entry = probe.observe()
-    entry_sig = ((entry.get("screen") or {}).get("title") or "", _body(entry))
-    return _wait_dialog_change_from(probe, entry_sig, label)
-
 
 def _open_dialog(probe: ProbeSteps) -> dict[str, Any]:
     st = probe.observe()
@@ -493,10 +441,6 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
         runtime.stop_process(xvfb)
         if server_log is not None:
             server_log.close()
-
-
-def _find_server_proc(detail: dict[str, Any]):
-    return None
 
 
 def _scenario(probe: ProbeSteps, detail: dict[str, Any], ctx: ProfileContext,

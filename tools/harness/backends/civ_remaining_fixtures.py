@@ -45,13 +45,6 @@ def _building_lines(probe: ProbeSteps) -> list[str]:
             if civ.village._listed_buildings([clause])]
 
 
-def _line_for(probe: ProbeSteps, building_id: int) -> str:
-    from . import civilization_seed_qa as civ
-
-    return next(line for line in _building_lines(probe)
-                if any(b.get("id") == building_id for b in civ.village._listed_buildings([line])))
-
-
 def _scan(probe: ProbeSteps, line: str, server: Any) -> tuple[dict[str, Any], dict[str, Any]]:
     from . import civilization_seed_qa as civ
 

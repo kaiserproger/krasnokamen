@@ -181,10 +181,6 @@ def _spawn_chunk(position: list[float]) -> tuple[int, int]:
     return int(position[0] // 16), int(position[2] // 16)
 
 
-def _tile_origin_chunks(tile_chunk: tuple[int, int]) -> tuple[int, int]:
-    return tile_chunk[0] * 16, tile_chunk[1] * 16
-
-
 def beyond_chunks(first: tuple[int, int], stride: int, spawn: tuple[int, int], view: int) -> int:
     """How many of a stride-wide tile's chunks lie beyond the view distance of the spawn chunk."""
     return sum(max(abs(first[0] + i - spawn[0]), abs(first[1] + j - spawn[1])) > view

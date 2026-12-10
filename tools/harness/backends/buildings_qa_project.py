@@ -240,21 +240,6 @@ def _project_active_quiet(probe: ProbeSteps, sub: dict[str, Any], tag: str, bp: 
     return status is not None and status[1] == level and PROJECT_LABEL.get(bp, bp).lower() in status[0].lower()
 
 
-def _project_active_echo(probe: ProbeSteps, sub: dict[str, Any], tag: str, bp: str, level: int,
-                         order_cmd: str) -> bool:
-    """Headless project oracle: the order chat echo. 'Ordered ... started.'
-    or 'Busy.' (a project is already admitted) means active; any refusal
-    text means not. Dialog bodies are presentation-gated (empty headless)."""
-    state = _qa._send(probe, order_cmd)
-    lines = _qa._chat_lines(state, 12)
-    echo = " | ".join(lines[:6])
-    sub[f"L{level}_project_body"] = echo[:400]
-    active = any("Ordered " in line and "started" in line for line in lines) or \
-        any(line.strip() == "Busy." for line in lines)
-    probe.check(f"{tag}_L{level}_project", active)
-    return active
-
-
 def _wait_certified_origin_here(probe: ProbeSteps, sub: dict[str, Any], tag: str, bp: str,
                                 level: int, ctx: ProfileContext,
                                 artifact: Path) -> tuple[int, int, int] | None:

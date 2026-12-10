@@ -551,8 +551,6 @@ class SequentialFlowTest(unittest.TestCase):
             _at_settlement_anchor=lambda *a, **k: None,
             _queue_planner_fence=lambda _p, _s, _t, _b, level: stages.append(("fence", level)),
             _adversarial_break=lambda *a, **k: False,
-            _break_placed_house_cell=lambda *a, **k: None,
-            _check_house_repair=lambda *a, **k: None,
             _wait_certified_origin_here=wait_cert,
             _break_corner=break_corner,
             _broken_replaced=broken_replaced,

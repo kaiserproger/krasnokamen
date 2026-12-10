@@ -1419,14 +1419,6 @@ def _owner_order_before_restart(
     probe.call("minecraft_close_screen", {})
 
 
-def _new_chat_lines(previous: list[str], current: list[str]) -> list[str]:
-    if not previous:
-        return current
-    overlap = next((n for n in range(min(len(current), len(previous)), 0, -1)
-                    if current[-n:] == previous[:n]), 0)
-    return current[:-overlap] if overlap else []
-
-
 def _head_waits(state: dict[str, Any]) -> bool:
     orders = state["orders"]
     return bool(orders and orders[0]["blueprint"] == "house"
