@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from .backends.probe_steps import ObservationDeadlineExpired, ProbeSteps
-from .mcp import McpClient
+from .mcp import McpClient, McpToolRefusal
 
 EXPIRED = 'minecraft_wait_for_state_change failed: {"code": "client state event did not arrive", "retryable": false, "stage": "automation"}'
 
@@ -101,23 +101,28 @@ class ProbeStepsWaitTests(unittest.TestCase):
 class ProbeStepsCallCheckedTests(unittest.TestCase):
     """TEST-NATIVE-F1: a refused automation key is an assertion, not an unlabelled abort."""
 
+    F1_REFUSAL = "unsupported ordinary key key.keyboard.f1"
+
     def steps(self, *, reply=None, error=None) -> ProbeSteps:
         client = McpClient("http://127.0.0.1:0", "")
         self.enterContext(patch.object(client, "_request", return_value=reply, side_effect=error))
         artifact = Path(self.enterContext(tempfile.TemporaryDirectory()))
         return ProbeSteps(client, artifact, 5.0, "native-v2-input-camera")
 
+    def checked_press(self, steps: ProbeSteps) -> None:
+        steps.call_checked("minecraft_press_inputs", {"keys": ["key.keyboard.f1"]}, "f1_automation_key_accepted",
+                           refusal_code=self.F1_REFUSAL)
+
     def test_accepted_call_records_the_assertion_true(self) -> None:
         steps = self.steps(reply={"structuredContent": {"ok": True}})
-        steps.call_checked("minecraft_press_inputs", {"keys": ["key.keyboard.f1"]}, "f1_automation_key_accepted")
+        self.checked_press(steps)
         self.assertTrue(steps.report["assertions"]["f1_automation_key_accepted"])
 
     def test_refused_call_records_the_assertion_false_and_names_it(self) -> None:
-        steps = self.steps(reply={"isError": True, "structuredContent": "unsupported ordinary key key.keyboard.f1"})
+        steps = self.steps(reply={"isError": True, "structuredContent": {"code": self.F1_REFUSAL}})
         with self.assertRaisesRegex(RuntimeError,
                                     "native-v2-input-camera assertion failed: f1_automation_key_accepted"):
-            steps.call_checked("minecraft_press_inputs", {"keys": ["key.keyboard.f1"]},
-                               "f1_automation_key_accepted")
+            self.checked_press(steps)
         self.assertFalse(steps.report["assertions"]["f1_automation_key_accepted"])
         self.assertIn("unsupported ordinary key key.keyboard.f1", steps.transcript[-1].get("error", ""))
 
@@ -130,10 +135,23 @@ class ProbeStepsCallCheckedTests(unittest.TestCase):
                 steps = self.steps(**request)
                 label = "f1_automation_key_accepted"
                 with self.assertRaises((RuntimeError, TimeoutError)) as caught:
-                    steps.call_checked("minecraft_press_inputs", {"keys": ["key.keyboard.f1"]}, label)
+                    self.checked_press(steps)
                 self.assertNotIn(label, steps.report["assertions"])
                 self.assertIs(type(caught.exception), exception_type)
                 self.assertEqual(str(caught.exception), message)
+                self.assertFalse(hasattr(caught.exception, "failure_phase"))
+
+    def test_operational_replies_do_not_record_checked_call_refusal(self) -> None:
+        for code in ("command_queue_full", "owner_result_unknown", "controller_busy"):
+            with self.subTest(code=code):
+                payload = {"code": code, "stage": "automation", "retryable": False}
+                steps = self.steps(reply={"isError": True, "structuredContent": payload})
+                with self.assertRaises(RuntimeError) as caught:
+                    self.checked_press(steps)
+                self.assertNotIn("f1_automation_key_accepted", steps.report["assertions"])
+                self.assertIsInstance(caught.exception, McpToolRefusal)
+                self.assertEqual(caught.exception.code, code)
+                self.assertEqual(caught.exception.payload, payload)
                 self.assertFalse(hasattr(caught.exception, "failure_phase"))
 
 

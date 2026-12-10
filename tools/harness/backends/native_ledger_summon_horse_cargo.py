@@ -44,7 +44,7 @@ def run(steps: ProbeSteps, origin: tuple[int, int, int]) -> None:
     # a bare `call` would abort on the refusal without an assertion entry (probe_steps.py).
     donkey = steps.call_checked("minecraft_wait_for_visible_entity", {
         "entity_type": DONKEY, "radius": 12, "timeout_seconds": steps.remaining()},
-        "summoned_cargo_mount_appears")
+        "summoned_cargo_mount_appears", refusal_code="entity wait timed out without its received-state predicate")
     identity = {key: donkey[key] for key in ("entity_id", "entity_uuid", "entity_type")}
     steps.report["donkey"] = identity
     steps.call("minecraft_approach_entity", {

@@ -5,7 +5,8 @@ area = "harness"
 severity = "major"
 status = "open"
 repro = "script"
-regression = []
+regression = ["python:tools.harness.test_probe_steps_wait:ProbeStepsCallCheckedTests.test_operational_replies_do_not_record_checked_call_refusal"]
 failing_first = "reported"
+fix_commit = "patch:048d8ad819a6f2f45b5a49e5dffff9a2b70ff01ef6191aaf75c2ae1d1f8db193"
 source = "Injected Native-shaped MCP tool results with codes command_queue_full, owner_result_unknown, and controller_busy reached the real McpClient and ProbeSteps.call_checked. All three set f1_automation_key_accepted=false and were tagged as assertion failures. These are envelope injections, not live saturation or lease-contention reproductions. See receipts/D83McpToolRefusal/operational-gap.j1yKrmGj/CONTROLLER-BUSY-PROOF.sha256. Proof owner: Main."
-repro_check = "Inject each structured code at a checked F1 request. The original code and payload must propagate without the F1 product assertion or an assertion phase. Preserve the named failure for the exact unsupported-key response and for the visible-entity predicate expiry in the summon cargo check. Do not retry an operation whose outcome is unknown."
+repro_check = "Inject each structured code at a checked F1 request. The original code and payload must propagate, without the F1 product assertion or an assertion phase. Preserve the named failure for the exact unsupported-key response and for the actual visible-entity predicate expiry in the summon cargo check. Do not suppress a refusal or retry an operation whose outcome is unknown."

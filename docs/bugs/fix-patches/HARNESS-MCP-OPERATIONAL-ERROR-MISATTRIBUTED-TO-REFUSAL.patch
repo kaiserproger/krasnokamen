@@ -1,0 +1,12 @@
+diff --git a/tools/harness/backends/probe_steps.py b/tools/harness/backends/probe_steps.py
+--- a/tools/harness/backends/probe_steps.py
++++ b/tools/harness/backends/probe_steps.py
+@@ -73,6 +74,8 @@
+         try:
+             result = self.call(name, arguments)
+         except McpToolRefusal as error:
++            if error.code != refusal_code:
++                raise
+             self.report["assertions"][label] = False
+             with runtime.phase("assertion"):
+                 raise RuntimeError(f"{self.report['id']} assertion failed: {label} ({error})") from error

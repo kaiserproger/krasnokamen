@@ -60,8 +60,9 @@ class ProbeSteps:
             entry["error"] = str(error)
             raise
 
-    def call_checked(self, name: str, arguments: dict[str, Any], label: str) -> dict[str, Any]:
-        """Record acceptance or an explicit tool refusal, not an infrastructure failure.
+    def call_checked(self, name: str, arguments: dict[str, Any], label: str, *,
+                     refusal_code: str) -> dict[str, Any]:
+        """Record acceptance or the exact refusal this scenario expects to prove.
 
         A probe that only calls `call()` aborts on a refused tool argument without an assertion
         entry, so a row whose symptom is the refusal (TEST-NATIVE-F1: automation rejects
@@ -73,6 +74,8 @@ class ProbeSteps:
         try:
             result = self.call(name, arguments)
         except McpToolRefusal as error:
+            if error.code != refusal_code:
+                raise
             self.report["assertions"][label] = False
             with runtime.phase("assertion"):
                 raise RuntimeError(f"{self.report['id']} assertion failed: {label} ({error})") from error

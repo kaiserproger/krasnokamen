@@ -25,7 +25,7 @@ class RefusedSummonClient:
 
     def call_tool(self, name: str, arguments: dict) -> dict:
         if name == "minecraft_wait_for_visible_entity":
-            raise McpToolRefusal('minecraft_wait_for_visible_entity failed: "no matching entity"')
+            raise McpToolRefusal(name, {"code": "entity wait timed out without its received-state predicate"})
         return {"ok": True}
 
 
