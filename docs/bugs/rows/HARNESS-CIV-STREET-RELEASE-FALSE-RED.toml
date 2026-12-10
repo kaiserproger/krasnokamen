@@ -1,0 +1,13 @@
+[[bug]]
+id = "HARNESS-CIV-STREET-RELEASE-FALSE-RED"
+title = "The street release oracle reports a stall without observing a nonstreet project"
+area = "harness"
+severity = "major"
+status = "fixed"
+repro = "script"
+failing_first = "reported"
+fix_commit = "32fb3a0c458d87bb126c90d67d110b1e307cd18d"
+regression = ["python:tools.harness.test_civ_row_signals:RowSignalTest.test_released_builder_without_continuously_observed_work_is_not_a_stall"]
+source = "The full seed-24 Native run nx9_njr6 stopped at street_completion_releases_the_builder. Road settlement-1-2 recorded Elena's terminal role None at game tick 2208 and the subsequent client census showed her unemployed. Across 17 samples, all 44 recorded road/lamp completions released their builder. No sample listed a nonstreet project, but the harness treated that absence and flat stock as a stalled project. See receipts/D83StreetOracleFalseRed/real-inputs.sha256 and recorded-oracle.log."
+repro_check = "The retained 17 real observations reduce to False on the original harness and None after requiring a continuously observed nonstreet project at the same progress. None does not certify release-plus-follow-on work. The original retention RED on an observed terminal Builder role, a full-day stall on the same observed project, and the positive follow-on work or matched furnace cases remain unchanged. This fixes the harness symptom, not a street, farm, or house product bug."
+promotion = "docs/bugs/promotions/HARNESS-CIV-STREET-RELEASE-FALSE-RED.json"
