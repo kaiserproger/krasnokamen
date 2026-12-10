@@ -9,7 +9,7 @@ from typing import Any, Callable
 from unittest.mock import patch
 
 from . import item_merge, native_client
-from .probe_steps import ProbeSteps
+from .probe_steps import ObservationDeadlineExpired, ProbeSteps
 
 
 OBSERVER_WAIT = "observer_move_bounded_landing"
@@ -107,7 +107,7 @@ def observer_wait(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, ser
                     lambda s: abs(float((s.get("player") or {}).get("y", point[1])) - point[1]) >= 1.0,
                     "observer_real_vertical_landing", timeout_seconds=15.0)
                 player = state["player"]
-        except (RuntimeError, TimeoutError):
+        except (RuntimeError, ObservationDeadlineExpired):
             continue
         if abs(float(player["y"]) - point[1]) >= 1.0:
             selected_line, selected_building = line, building
@@ -170,7 +170,7 @@ def house_door(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server
             tuple(float(bed[axis]) + 0.5 for axis in ("x", "y", "z")), scan["solid"],
             teleport=lambda x, y, z: _teleport(server, (x, y, z)),
         )
-    except (RuntimeError, TimeoutError) as exc:
+    except RuntimeError as exc:
         error = str(exc)
     calls = probe.transcript[before:]
     door_calls = [entry for entry in calls

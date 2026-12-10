@@ -1,0 +1,17 @@
+[[bug]]
+id = "HARNESS-MCP-TIMEOUT-MISATTRIBUTED-TO-OBSERVATION"
+title = "Client-control infrastructure failures can be reported as failed gameplay observations"
+area = "harness"
+severity = "major"
+status = "open"
+repro = "script"
+regression = [
+  "python:tools.harness.test_probe_steps_wait:ProbeStepsWaitTests.test_transport_timeout_does_not_record_a_failed_observation",
+  "python:tools.harness.test_probe_steps_wait:ProbeStepsWaitTests.test_scenario_timeout_takes_precedence_when_both_deadlines_elapsed",
+  "python:tools.harness.test_civilization_seed_qa:RemoteHouseDoorTests.test_mcp_read_timeout_does_not_fail_the_cold_door_oracle",
+  "python:tools.harness.test_probe_steps_wait:ProbeStepsCallCheckedTests.test_infrastructure_failure_does_not_record_checked_call_refusal",
+]
+failing_first = "reported"
+fix_commit = "patch:f94128507bd7cd41f6f1010018c129e8c931a3bb261a7028a766dd306bbb6de3"
+source = "An injected MCP response read timeout on exact b0924925d9d6 reached ProbeSteps.wait after a live-shaped menu observation. The pre-image recorded the menu assertion as false and tagged the same transport exception with phase=assertion. Optional Camel and horse menu probes also caught that same TimeoutError as if their own observation deadline had elapsed. The private candidate propagates the transport exception without a menu assertion. See receipts/D83ObservationDeadline/checks.5S27bbnh/OBSERVATION-DEADLINE-CHECKS.sha256. Proof owner: Main."
+repro_check = "A timed-out MCP request, invalid tool reply, or expired scenario budget must not create a product assertion. Exercise a state event returning after both deadlines, a cold house door's loaded-block request, and a checked key press. A genuine local observation deadline can still name a failed predicate; an explicit MCP refusal still records the checked tool's named failure. These controls do not accept or close a player-facing menu or house-door defect."

@@ -135,6 +135,13 @@ verified rider and opened nothing, so staying mounted belongs to the outcome,
 not setup. Check: the control fails at the named behavior, not a timeout or
 launch error; the restored run satisfies every part of that behavior.
 
+Only `ObservationDeadlineExpired` means the probe's own predicate stayed
+false after healthy reads. An MCP request timeout or exhausted scenario
+budget must propagate without an assertion; otherwise an infrastructure
+failure can be mistaken for a product regression. Check that an injected
+MCP response timeout and a late state event after both deadlines leave the
+named assertion absent.
+
 **A first birth was cited as proof of a second-birth fix.** The 2026-11-29
 civilization run's 5 → 6 residents was the same first birth the pre-fix tree
 produced, so it exercised nothing the courtship fix changed. An observation

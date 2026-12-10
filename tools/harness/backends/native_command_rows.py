@@ -11,7 +11,7 @@ import uuid
 from typing import Any
 
 from .native_v2 import _echo
-from .probe_steps import ProbeSteps
+from .probe_steps import ObservationDeadlineExpired, ProbeSteps
 
 PEER = "CmdRowsLate"
 WAIT_SECONDS = 15
@@ -38,7 +38,7 @@ def _seen(steps: ProbeSteps, needle: str, name: str, *, absent: str | None = Non
 
     try:
         steps.wait(lambda s: enough(_lines(s)), name, timeout_seconds=WAIT_SECONDS)
-    except TimeoutError:
+    except ObservationDeadlineExpired:
         pass
     lines = _lines(steps.observe())
     found = _record(steps, name, enough(lines))

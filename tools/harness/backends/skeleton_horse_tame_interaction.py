@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from . import native_client
 from .native_p1 import _aim
-from .probe_steps import container_slot, item_count
+from .probe_steps import ObservationDeadlineExpired, container_slot, item_count
 from .scene_shot_execute import execute as scene_execute
 
 HORSE = "minecraft:skeleton_horse"
@@ -85,7 +85,7 @@ def execute(probe, artifact, steps, client):
     try:
         menu = probe.wait(lambda state: state["container"]["container_id"] != 0,
                           "tamed_menu_observed", timeout_seconds=6, record=False)
-    except TimeoutError:
+    except ObservationDeadlineExpired:
         menu = probe.observe()
     after = _without_rider(probe, uuid, "tamed_after_sneak_use")
     inventory = menu["container"]

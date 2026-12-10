@@ -8,7 +8,7 @@ from typing import Any
 
 from .native_p1 import _aim, _capture, _inventory, _rows
 from .native_v2 import _block, _click, _echo, _give, _open, _point, _set, _use
-from .probe_steps import ProbeSteps, container_slot, item_count
+from .probe_steps import ObservationDeadlineExpired, ProbeSteps, container_slot, item_count
 
 class DamageWireReceipt:
     """Decode received damage packets without changing the forwarded stream."""
@@ -65,7 +65,7 @@ def _restart(steps: ProbeSteps) -> None:
     try:
         state = steps.wait(lambda state: state["player"]["on_ground"], "restart_player_grounded",
                            timeout_seconds=min(60.0, steps.remaining()))
-    except TimeoutError:
+    except ObservationDeadlineExpired:
         state = steps.observe()
         # Keep the observation that failed: a player that stays in play without ever grounding is a
         # fixture question (which columns arrived, where the server put the player), and the numbers

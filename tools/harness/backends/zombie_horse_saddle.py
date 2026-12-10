@@ -4,7 +4,7 @@ from __future__ import annotations
 from . import native_client
 from .light_wire import Reader
 from .native_p1 import _aim
-from .probe_steps import container_slot, item_count
+from .probe_steps import ObservationDeadlineExpired, container_slot, item_count
 from .scene_shot_execute import execute as scene_execute
 
 SADDLE = "minecraft:saddle"
@@ -161,7 +161,7 @@ def execute_inventory(probe, artifact, steps, client, *, proxy):
         try:
             state = probe.wait(lambda s: s["container"]["container_id"] != 0,
                                label, timeout_seconds=5, record=False)
-        except TimeoutError:
+        except ObservationDeadlineExpired:
             state = probe.observe()
         menu = state["container"]
         probe.check(label, menu["container_id"] != 0

@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import subprocess
 
+from .probe_steps import ObservationDeadlineExpired
 from .scene_shot_client import capture_java
 from .scene_shot_execute import execute as scene_execute
 
@@ -35,7 +36,7 @@ def execute(probe, artifact, steps, client):
     try:
         opened = probe.wait(lambda s: s["container"]["container_id"] != 0,
                             "camel_mounted_player_menu", timeout_seconds=10, record=False)
-    except TimeoutError:
+    except ObservationDeadlineExpired:
         opened = probe.observe()
     mounted = same_rider(opened)
     menu = opened["container"]

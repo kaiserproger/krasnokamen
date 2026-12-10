@@ -6,6 +6,7 @@ import unittest
 from unittest import mock
 
 from tools.harness.backends import native_promotion_wave1 as wave1
+from tools.harness.backends.probe_steps import ObservationDeadlineExpired
 
 
 class Steps:
@@ -42,7 +43,7 @@ class Steps:
     def wait(self, predicate, label, **kwargs):
         state = self.observe()
         if not predicate(state):
-            raise RuntimeError(label)
+            raise ObservationDeadlineExpired(f"timed out waiting for {label}")
         return state
 
     def remaining(self, **kwargs):
@@ -100,12 +101,6 @@ class GolemChatSteps(Steps):
         state["time"] = dict(self.time)
         return state
 
-    def wait(self, predicate, label, timeout_seconds=None, **kwargs):
-        state = self.observe()
-        if not predicate(state):
-            raise TimeoutError(f"timed out waiting for {label}")
-        return state
-
 
 AGE_KINDS = ("minecraft:squid", "minecraft:glow_squid", "minecraft:skeleton_horse", "minecraft:zombie_horse")
 BABY_KINDS = ("minecraft:zombie", "minecraft:piglin", "minecraft:zoglin")
@@ -144,7 +139,7 @@ class Wave1Tests(unittest.TestCase):
                 wave1._summon_age(steps, (0, 0, 0))
         steps = Steps(chat=["Squid has the following entity data: 6000"])  # age not applied
         with self._patch_common(steps, _summon_rows(True)):
-            with self.assertRaisesRegex(RuntimeError, "minecraft:squid_age_is_negative"):
+            with self.assertRaisesRegex(ObservationDeadlineExpired, "minecraft:squid_age_is_negative"):
                 wave1._summon_age(steps, (0, 0, 0))
 
     def test_death_messages_require_death_screen_despite_suppression(self):
@@ -156,7 +151,7 @@ class Wave1Tests(unittest.TestCase):
         steps = Steps(chat=["Killed HarnessEntities"], screen_open=False)
         with mock.patch.multiple(wave1, _echo=mock.Mock(side_effect=lambda s, l: s.observe()),
                                  _capture=mock.Mock()):
-            with self.assertRaisesRegex(RuntimeError, "victim_gets_death_screen_despite_show_death_messages_false"):
+            with self.assertRaisesRegex(ObservationDeadlineExpired, "victim_gets_death_screen_despite_show_death_messages_false"):
                 wave1._death_messages(steps, (0, 0, 0))
 
     def test_score_food_requires_auto_update(self):
@@ -186,7 +181,7 @@ class Wave1Tests(unittest.TestCase):
                  mock.patch.object(wave1, "_same_row", side_effect=lambda s, ident: next(
                      (r for r in rows if r["entity_uuid"] == ident["entity_uuid"]), None)), \
                  mock.patch.object(wave1.uuid, "uuid4", return_value=types.SimpleNamespace(hex="c" * 32)):
-                with self.assertRaisesRegex(RuntimeError, "golem_repaired_exactly_25_to_65"):
+                with self.assertRaisesRegex(ObservationDeadlineExpired, "golem_repaired_exactly_25_to_65"):
                     wave1._golem(steps, (0, 0, 0))
 
     def test_axolotl_requires_play_dead_metadata_19(self):
@@ -201,7 +196,7 @@ class Wave1Tests(unittest.TestCase):
         steps = Steps(rows=[ax2], chat=[])
         with self._patch_common(steps, [ax2]):
             with mock.patch.object(wave1, "_same_row", side_effect=lambda s, ident: ax2):
-                with self.assertRaisesRegex(RuntimeError, "axolotl_play_dead_metadata_19"):
+                with self.assertRaisesRegex(ObservationDeadlineExpired, "axolotl_play_dead_metadata_19"):
                     wave1._axolotl(steps, (0, 0, 0))
 
     def test_spawner_egg_requires_configured_spawn_and_later_cow(self):
@@ -222,7 +217,7 @@ class Wave1Tests(unittest.TestCase):
         with mock.patch.multiple(wave1, _echo=mock.Mock(side_effect=lambda s, l: s.observe()),
                                  _capture=mock.Mock(), _give=mock.Mock(), _set=mock.Mock(),
                                  _block=mock.Mock(), _use=mock.Mock(), _rows=mock.Mock(return_value=[])):
-            with self.assertRaisesRegex(RuntimeError, "spawner_spawned_configured_cow_on_peaceful"):
+            with self.assertRaisesRegex(ObservationDeadlineExpired, "spawner_spawned_configured_cow_on_peaceful"):
                 wave1._spawner_egg(steps, (0, 0, 0))
 
     def test_golem_premise_reads_a_reply_newer_than_its_marker(self):

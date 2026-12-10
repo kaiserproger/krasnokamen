@@ -7,8 +7,13 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .. import runtime
+from ..mcp import McpToolRefusal
 
 CLIENT_STATE_EVENT_EXPIRED = "client state event did not arrive"
+
+
+class ObservationDeadlineExpired(TimeoutError):
+    """The observation predicate stayed false through its local deadline."""
 
 
 class ProbeSteps:
@@ -56,7 +61,7 @@ class ProbeSteps:
             raise
 
     def call_checked(self, name: str, arguments: dict[str, Any], label: str) -> dict[str, Any]:
-        """A call whose acceptance is itself evidence: a tool error records `label` false.
+        """Record acceptance or an explicit tool refusal, not an infrastructure failure.
 
         A probe that only calls `call()` aborts on a refused tool argument without an assertion
         entry, so a row whose symptom is the refusal (TEST-NATIVE-F1: automation rejects
@@ -67,7 +72,7 @@ class ProbeSteps:
         """
         try:
             result = self.call(name, arguments)
-        except Exception as error:
+        except McpToolRefusal as error:
             self.report["assertions"][label] = False
             with runtime.phase("assertion"):
                 raise RuntimeError(f"{self.report['id']} assertion failed: {label} ({error})") from error
@@ -105,8 +110,10 @@ class ProbeSteps:
         deadline = None if timeout_seconds is None else time.monotonic() + timeout_seconds
         try:
             while True:
+                # If a wait overran both deadlines, the scenario budget owns the failure.
+                self.remaining()
                 if deadline is not None and time.monotonic() >= deadline:
-                    raise TimeoutError(f"{self.report['id']} timed out waiting for {label}")
+                    raise ObservationDeadlineExpired(f"{self.report['id']} timed out waiting for {label}")
                 state = self.observe(wait_for_play=wait_for_play, outside_play=outside_play)
                 if predicate(state):
                     self.check(label, True)
@@ -128,10 +135,10 @@ class ProbeSteps:
                     # re-observe and let the label name a timeout. Any other error is fatal.
                     if CLIENT_STATE_EVENT_EXPIRED not in str(error):
                         raise
-        except TimeoutError as error:
+        except ObservationDeadlineExpired as error:
             if record:
                 self.report["assertions"][label] = False
-            runtime.tag_failure(error, "assertion")
+                runtime.tag_failure(error, "assertion")
             raise
 
     def fixture(self, command: str) -> None:

@@ -12,7 +12,7 @@ from typing import Any
 
 from .native_command_rows import _lines, _record, _seen
 from .native_v2 import _echo
-from .probe_steps import ProbeSteps, item_count
+from .probe_steps import ObservationDeadlineExpired, ProbeSteps, item_count
 
 LATE_PEER = "CmdPersistLate"
 
@@ -31,7 +31,7 @@ def run(steps: ProbeSteps, origin: tuple[int, int, int]) -> None:
     try:
         steps.wait(lambda s: item_count(s, "minecraft:cobblestone") > before, "loot_block_table_gives_cobblestone",
                    timeout_seconds=15)
-    except TimeoutError:
+    except ObservationDeadlineExpired:
         pass
     state = steps.observe()
     _record(steps, "loot_block_table_gives_cobblestone", item_count(state, "minecraft:cobblestone") > before)

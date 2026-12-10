@@ -22,7 +22,7 @@ from ..profiles import ProfileContext
 from . import native_client
 from .chisel import rewrite_config
 from .gameplay import prepare_operator_fixture, require_tools
-from .probe_steps import ProbeSteps, container_slot, item_count
+from .probe_steps import ObservationDeadlineExpired, ProbeSteps, container_slot, item_count
 
 USERNAME = "ReloadGate"
 SEED = 82
@@ -247,7 +247,7 @@ def scenario(probe: ProbeSteps, artifact: Path, world: Path, address: str,
         try:
             probe.wait(lambda s: any(all(m in str(line) for m in markers) for line in s.get("recent_chat", [])),
                        label, timeout_seconds=30)
-        except TimeoutError:
+        except ObservationDeadlineExpired:
             probe.report.setdefault("chat_at_timeout", {})[label] = probe.observe().get("recent_chat", [])
             raise
 
@@ -321,7 +321,7 @@ def scenario(probe: ProbeSteps, artifact: Path, world: Path, address: str,
         """Wait for a chat line holding every marker that arrives after the line holding `after`."""
         try:
             probe.wait(lambda s: chat_says_after(s.get("recent_chat", []), after, *markers), label, timeout_seconds=30)
-        except TimeoutError:
+        except ObservationDeadlineExpired:
             probe.report.setdefault("chat_at_timeout", {})[label] = probe.observe().get("recent_chat", [])
             # A named assertion, not a bare timeout: the ledger reads a failed assertion of the
             # scenario as the check going red (a timeout is an unrunnable run, not evidence).

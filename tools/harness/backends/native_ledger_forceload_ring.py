@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .probe_steps import ProbeSteps
+from .probe_steps import ObservationDeadlineExpired, ProbeSteps
 
 DATA = "has the following entity data: "
 # One chunk east of the forced chunk: the level-32 ring.
@@ -45,7 +45,7 @@ def _read_position(steps: ProbeSteps, selector: str, label: str) -> str | None:
 
     try:
         state = steps.wait(newer, label, timeout_seconds=20)
-    except TimeoutError:  # a refused or absent entity answers without the data line
+    except ObservationDeadlineExpired:  # a refused or absent entity answers without the data line
         return None
     lines = _data_lines(state)
     return lines[0].split(DATA, 1)[1].strip() if lines else None

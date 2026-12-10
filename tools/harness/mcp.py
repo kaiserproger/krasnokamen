@@ -46,6 +46,10 @@ REQUIRED_TOOLS = {
 }
 
 
+class McpToolRefusal(RuntimeError):
+    """The client replied with an error result for a tool call."""
+
+
 class McpClient:
     def __init__(self, endpoint: str, token: str, request_timeout_seconds: float = 15.0) -> None:
         self.endpoint = endpoint
@@ -109,7 +113,7 @@ class McpClient:
             result = self._request("tools/call", {"name": name, "arguments": arguments or {}})
         if result.get("isError"):
             payload = result.get("structuredContent", result)
-            raise RuntimeError(f"{name} failed: {json.dumps(payload, ensure_ascii=False)}")
+            raise McpToolRefusal(f"{name} failed: {json.dumps(payload, ensure_ascii=False)}")
         structured = result.get("structuredContent")
         if not isinstance(structured, dict):
             raise RuntimeError(f"{name} response omitted structuredContent")

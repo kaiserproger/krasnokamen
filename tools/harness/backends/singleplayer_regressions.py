@@ -16,6 +16,7 @@ from .. import runtime
 from ..profiles import ProfileContext
 from . import native_client
 from . import singleplayer_slow
+from .probe_steps import ObservationDeadlineExpired
 from .title_connect import TITLE_CLASS, _TitleProbeSteps
 
 SELECT = "net.minecraft.client.gui.screens.worldselection.SelectWorldScreen"
@@ -210,7 +211,7 @@ def run(ctx: ProfileContext) -> dict:
                             or s["screen"].get("class") == SELECT,
                             "slow_world_play_or_failure",
                             timeout_seconds=min(300.0, probe.remaining(limit=None)))
-                    except TimeoutError:
+                    except ObservationDeadlineExpired:
                         # A gate that never released is this row's datum, not an unrunnable run:
                         # keep the observation and let the assertions below carry it
                         # (SP-PREPARING-TERRAIN-STUCK-SLOW-MACHINE).

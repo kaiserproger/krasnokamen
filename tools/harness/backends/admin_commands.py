@@ -28,7 +28,7 @@ from .. import runtime
 from ..profiles import ProfileContext
 from . import gameplay, native_client
 from .gameplay import peak_rss_kib
-from .probe_steps import ProbeSteps
+from .probe_steps import ObservationDeadlineExpired, ProbeSteps
 
 USERNAME = "AdminProof"
 
@@ -255,7 +255,7 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
             try:
                 first = probe.wait(lambda s: s["client_tick"] > frozen_start, "frozen_local_tick_observed",
                                    timeout_seconds=5, record=False)
-            except TimeoutError:
+            except ObservationDeadlineExpired:
                 first = probe.observe()
             if first["client_tick"] <= frozen_start:
                 probe.report["frozen_client_ticks"] = [frozen_start, first["client_tick"]]

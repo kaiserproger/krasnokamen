@@ -1576,6 +1576,51 @@ class RemoteHouseDoorTests(unittest.TestCase):
             "properties": {"half": "lower", "facing": "north", "open": "true"}}
     DOOR_XYZ = (96, 64, -297)
 
+    def _focused_door_with_failed_load(self, failure):
+        artifact = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        client = Mock()
+        client.call_tool_once.return_value = {
+            "isError": True, "structuredContent": {"code": "client chunk is not loaded"},
+        }
+        fences = 0
+
+        def call_tool(name, arguments):
+            nonlocal fences
+            if name == "minecraft_observe":
+                return {"in_play": True, "player": {"x": 132.2, "y": 77.0, "z": -215.5}}
+            if name == "minecraft_wait_for_loaded_block":
+                fences += 1
+                if fences == 2:
+                    raise failure
+            return {}
+
+        client.call_tool.side_effect = call_tool
+        probe = qa.ProbeSteps(client, artifact, 30.0, "house")
+        detail = {"verdicts": {}}
+        bed = {"x": 96, "y": 64, "z": -296}
+        with (patch.object(focused, "_furnished_house", return_value=({}, {"solid": self._blocks()}, self.DOOR, bed)),
+              patch.object(focused.item_merge, "_console"), patch.object(focused, "_move"),
+              self.assertRaises((RuntimeError, TimeoutError)) as caught):
+            focused.house_door(probe, detail, artifact, Mock())
+        self.assertTrue(probe.report["assertions"]["remote_house_door_chunk_evicted"])
+        return probe.report["assertions"], detail, caught.exception
+
+    def test_mcp_read_timeout_does_not_fail_the_cold_door_oracle(self):
+        failure = TimeoutError("timed out reading the MCP response")
+        assertions, detail, caught = self._focused_door_with_failed_load(failure)
+        self.assertNotIn(focused.HOUSE_DOOR, assertions)
+        self.assertNotIn(focused.HOUSE_DOOR, detail["verdicts"])
+        self.assertIs(caught, failure)
+        self.assertFalse(hasattr(caught, "failure_phase"))
+
+    def test_client_door_load_refusal_still_fails_the_cold_door_oracle(self):
+        failure = RuntimeError("client chunk is not loaded")
+        assertions, detail, caught = self._focused_door_with_failed_load(failure)
+        self.assertFalse(assertions[focused.HOUSE_DOOR])
+        self.assertFalse(detail["verdicts"][focused.HOUSE_DOOR])
+        self.assertEqual(detail[focused.HOUSE_DOOR]["capture_error"], str(failure))
+        self.assertIn(f"assertion failed: {focused.HOUSE_DOOR}", str(caught))
+
     def _blocks(self):
         """The house envelope plus one standable exterior column beside the door."""
         blocks = [{"x": 93, "y": 63, "z": -297, "block_id": "minecraft:cobblestone",

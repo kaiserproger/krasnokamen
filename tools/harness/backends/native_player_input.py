@@ -9,7 +9,7 @@ from . import native_client
 from .menu_observer import holds, observe_menu
 from .native_craft_drag import Pointer, center
 from .native_v2 import _echo
-from .probe_steps import ProbeSteps
+from .probe_steps import ObservationDeadlineExpired, ProbeSteps
 
 
 def sent_drop_actions(state: dict) -> dict[str, int]:
@@ -349,7 +349,7 @@ def camera(steps: ProbeSteps, origin: tuple[int, int, int]) -> None:
         current = steps.wait(lambda s: s["player"]["on_ground"]
                              and at_landing_eye(s["player"]["camera_position"]),
                              "frozen_camera_landing", timeout_seconds=5, record=False)
-    except TimeoutError:
+    except ObservationDeadlineExpired:
         current = steps.observe()
     second = _shot(steps, "frozen-after-teleport")
     steps.report["frozen_teleport"] = {

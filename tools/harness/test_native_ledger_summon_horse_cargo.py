@@ -14,6 +14,7 @@ from . import ledger
 from .backends.native_ledger_summon_horse_cargo import (
     APPLE, CARGO_FIRST, DIAMOND, DONKEY, LAST_CARGO, MENU, MENU_SLOTS, run)
 from .backends.probe_steps import ProbeSteps
+from .mcp import McpToolRefusal
 
 SCENARIO = "native-v2-ledger-summon-horse-cargo"
 ASSERTION = "summoned_cargo_mount_appears"
@@ -24,7 +25,7 @@ class RefusedSummonClient:
 
     def call_tool(self, name: str, arguments: dict) -> dict:
         if name == "minecraft_wait_for_visible_entity":
-            raise RuntimeError('minecraft_wait_for_visible_entity failed: "no matching entity"')
+            raise McpToolRefusal('minecraft_wait_for_visible_entity failed: "no matching entity"')
         return {"ok": True}
 
 

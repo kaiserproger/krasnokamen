@@ -4,8 +4,10 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from .backends.probe_steps import ProbeSteps
+from .backends.probe_steps import ObservationDeadlineExpired, ProbeSteps
+from .mcp import McpClient
 
 EXPIRED = 'minecraft_wait_for_state_change failed: {"code": "client state event did not arrive", "retryable": false, "stage": "automation"}'
 
@@ -45,14 +47,50 @@ class ProbeStepsWaitTests(unittest.TestCase):
     def test_never_true_predicate_times_out_naming_the_label_not_the_transport(self) -> None:
         client = IdleClient(flip_after=None)
         steps = self.steps(client)
-        with self.assertRaisesRegex(TimeoutError, "timed out waiting for never_ready"):
+        with self.assertRaisesRegex(ObservationDeadlineExpired, "timed out waiting for never_ready"):
             steps.wait(lambda s: s["ready"], "never_ready", timeout_seconds=0.3)
         self.assertFalse(steps.report["assertions"]["never_ready"])
 
     def test_scenario_deadline_ends_an_idle_wait_as_a_timeout(self) -> None:
-        client = IdleClient(flip_after=None)
-        with self.assertRaisesRegex(TimeoutError, "idle-client deadline expired"):
-            self.steps(client, timeout=0.3).wait(lambda s: s["ready"], "ready")
+        steps = self.steps(IdleClient(flip_after=None), timeout=0.3)
+        with self.assertRaisesRegex(TimeoutError, "idle-client deadline expired") as caught:
+            steps.wait(lambda s: s["ready"], "ready")
+        self.assertNotIsInstance(caught.exception, ObservationDeadlineExpired)
+        self.assertNotIn("ready", steps.report["assertions"])
+
+    def test_scenario_timeout_takes_precedence_when_both_deadlines_elapsed(self) -> None:
+        now = 100.0
+
+        class Client(IdleClient):
+            def call_tool(self, name: str, arguments: dict) -> dict:
+                nonlocal now
+                if name == "minecraft_wait_for_state_change":
+                    now += 3.0  # The event wait returned after both the 1 s and 2 s deadlines.
+                return super().call_tool(name, arguments)
+
+        with patch("tools.harness.backends.probe_steps.time.monotonic", new=lambda: now):
+            steps = self.steps(Client(flip_after=None), timeout=1.0)
+            with self.assertRaises(TimeoutError) as caught:
+                steps.wait(lambda s: s["ready"], "menu_open", timeout_seconds=2.0)
+        self.assertNotIn("menu_open", steps.report["assertions"])
+        self.assertEqual(str(caught.exception), "idle-client deadline expired")
+        self.assertFalse(hasattr(caught.exception, "failure_phase"))
+
+    def test_transport_timeout_does_not_record_a_failed_observation(self) -> None:
+        transport_timeout = TimeoutError("timed out reading the MCP response")
+
+        class Client(IdleClient):
+            def call_tool(self, name: str, arguments: dict) -> dict:
+                if name == "minecraft_wait_for_state_change":
+                    raise transport_timeout
+                return super().call_tool(name, arguments)
+
+        steps = self.steps(Client(flip_after=None))
+        with self.assertRaises(TimeoutError) as caught:
+            steps.wait(lambda s: s["ready"], "menu_open", timeout_seconds=3)
+        self.assertIs(caught.exception, transport_timeout)
+        self.assertNotIn("menu_open", steps.report["assertions"])
+        self.assertFalse(hasattr(caught.exception, "failure_phase"))
 
     def test_other_state_wait_errors_stay_fatal(self) -> None:
         client = IdleClient(flip_after=None, wait_error="minecraft_wait_for_state_change failed: connection lost")
@@ -60,37 +98,43 @@ class ProbeStepsWaitTests(unittest.TestCase):
             self.steps(client).wait(lambda s: s["ready"], "ready")
 
 
-class RefusingPressClient:
-    """Accepts the observation tool; refuses one key press the way the pre-fix client did."""
-
-    def __init__(self, refused: str | None) -> None:
-        self.refused = refused
-
-    def call_tool(self, name: str, arguments: dict) -> dict:
-        if name == "minecraft_press_inputs" and self.refused is not None:
-            raise RuntimeError(f'minecraft_press_inputs failed: "unsupported ordinary key {self.refused}"')
-        return {"ok": True}
-
-
 class ProbeStepsCallCheckedTests(unittest.TestCase):
     """TEST-NATIVE-F1: a refused automation key is an assertion, not an unlabelled abort."""
 
-    def steps(self, client: RefusingPressClient) -> ProbeSteps:
-        return ProbeSteps(client, Path(tempfile.mkdtemp()), 5.0, "native-v2-input-camera")
+    def steps(self, *, reply=None, error=None) -> ProbeSteps:
+        client = McpClient("http://127.0.0.1:0", "")
+        self.enterContext(patch.object(client, "_request", return_value=reply, side_effect=error))
+        artifact = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        return ProbeSteps(client, artifact, 5.0, "native-v2-input-camera")
 
     def test_accepted_call_records_the_assertion_true(self) -> None:
-        steps = self.steps(RefusingPressClient(None))
+        steps = self.steps(reply={"structuredContent": {"ok": True}})
         steps.call_checked("minecraft_press_inputs", {"keys": ["key.keyboard.f1"]}, "f1_automation_key_accepted")
         self.assertTrue(steps.report["assertions"]["f1_automation_key_accepted"])
 
     def test_refused_call_records_the_assertion_false_and_names_it(self) -> None:
-        steps = self.steps(RefusingPressClient("key.keyboard.f1"))
+        steps = self.steps(reply={"isError": True, "structuredContent": "unsupported ordinary key key.keyboard.f1"})
         with self.assertRaisesRegex(RuntimeError,
                                     "native-v2-input-camera assertion failed: f1_automation_key_accepted"):
             steps.call_checked("minecraft_press_inputs", {"keys": ["key.keyboard.f1"]},
                                "f1_automation_key_accepted")
         self.assertFalse(steps.report["assertions"]["f1_automation_key_accepted"])
         self.assertIn("unsupported ordinary key key.keyboard.f1", steps.transcript[-1].get("error", ""))
+
+    def test_infrastructure_failure_does_not_record_checked_call_refusal(self) -> None:
+        timeout = TimeoutError("timed out reading the MCP response")
+        cases = (({"error": timeout}, TimeoutError, str(timeout)),
+                 ({"reply": {}}, RuntimeError, "minecraft_press_inputs response omitted structuredContent"))
+        for request, exception_type, message in cases:
+            with self.subTest(message=message):
+                steps = self.steps(**request)
+                label = "f1_automation_key_accepted"
+                with self.assertRaises((RuntimeError, TimeoutError)) as caught:
+                    steps.call_checked("minecraft_press_inputs", {"keys": ["key.keyboard.f1"]}, label)
+                self.assertNotIn(label, steps.report["assertions"])
+                self.assertIs(type(caught.exception), exception_type)
+                self.assertEqual(str(caught.exception), message)
+                self.assertFalse(hasattr(caught.exception, "failure_phase"))
 
 
 if __name__ == "__main__":

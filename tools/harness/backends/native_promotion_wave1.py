@@ -8,7 +8,7 @@ import uuid
 from .native_p1 import _aim, _capture, _interact, _rows, _use
 from .native_p4 import _entity_at
 from .native_v2 import _block, _echo, _give, _point, _set
-from .probe_steps import ProbeSteps, item_count
+from .probe_steps import ObservationDeadlineExpired, ProbeSteps, item_count
 
 
 def _revive_if_dead(steps: ProbeSteps, label: str) -> None:
@@ -173,7 +173,7 @@ def _score_food(steps: ProbeSteps, _origin: tuple[int, int, int]) -> None:
         try:
             steps.wait(score_below_20, "food_score_get_poll", timeout_seconds=5)
             break
-        except (RuntimeError, TimeoutError):
+        except ObservationDeadlineExpired:
             continue
     else:
         raise RuntimeError("food_score_auto_updated_below_20")
@@ -262,7 +262,7 @@ def _golem(steps: ProbeSteps, origin: tuple[int, int, int]) -> None:
         try:
             steps.wait(detected, "villager_detects_diagonal_aabb_golem", timeout_seconds=5)
             break
-        except (RuntimeError, TimeoutError):
+        except ObservationDeadlineExpired:
             continue
     else:
         raise RuntimeError("villager_detects_diagonal_aabb_golem")
@@ -315,7 +315,7 @@ def _golem(steps: ProbeSteps, origin: tuple[int, int, int]) -> None:
                 hit = steps.wait(lambda s: s["player"]["health"] < 20, f"{diff}_golem_melee_landed",
                                  timeout_seconds=8)
                 break
-            except (RuntimeError, TimeoutError):
+            except ObservationDeadlineExpired:
                 continue
         if hit is None:
             raise RuntimeError(f"{diff}_golem_melee_landed")
@@ -437,8 +437,10 @@ def _dolphin(steps: ProbeSteps, origin: tuple[int, int, int]) -> None:
             _interact(steps, did)
             steps.wait(lambda s: item_count(s, "minecraft:cod") == 0, "dolphin_ate_the_cod", timeout_seconds=4)
             break
-        except (RuntimeError, TimeoutError) as error:
-            if "dolphin_ate_the_cod" not in str(error) and "out of interaction reach" not in str(error):
+        except ObservationDeadlineExpired:
+            continue
+        except RuntimeError as error:
+            if "out of interaction reach" not in str(error):
                 raise
     else:
         raise RuntimeError("dolphin_ate_the_cod")
