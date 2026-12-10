@@ -134,6 +134,113 @@
       "wait_chat": "has the following entity data: 17.0f"
     },
     {
+      "cmd": "effect give @s minecraft:instant_health 1 4 true"
+    },
+    {
+      "tp": [
+        8.5,
+        150.5625,
+        20.5,
+        0,
+        70
+      ]
+    },
+    {
+      "wait_ticks": 65
+    },
+    {
+      "assert_observation": {
+        "name": "bed_six_fall_lands_on_bed",
+        "path": [
+          "player",
+          "y"
+        ],
+        "equals": 144.5625,
+        "wait_seconds": 5
+      }
+    },
+    {
+      "assert_observation": {
+        "name": "bed_six_fall_has_support",
+        "path": [
+          "player",
+          "on_ground"
+        ],
+        "equals": true
+      }
+    },
+    {
+      "cmd": "data get entity @s Health"
+    },
+    {
+      "shot": "bed-six-contact"
+    },
+    {
+      "assert_observation": {
+        "name": "bed_six_fall_is_cushioned",
+        "path": [
+          "player",
+          "health"
+        ],
+        "equals": 20
+      }
+    },
+    {
+      "wait_chat": "has the following entity data: 20.0f"
+    },
+    {
+      "tp": [
+        8.5,
+        152.5625,
+        20.5,
+        0,
+        70
+      ]
+    },
+    {
+      "wait_ticks": 65
+    },
+    {
+      "assert_observation": {
+        "name": "bed_eight_fall_lands_on_bed",
+        "path": [
+          "player",
+          "y"
+        ],
+        "equals": 144.5625,
+        "wait_seconds": 5
+      }
+    },
+    {
+      "assert_observation": {
+        "name": "bed_eight_fall_has_support",
+        "path": [
+          "player",
+          "on_ground"
+        ],
+        "equals": true
+      }
+    },
+    {
+      "shot": "bed-landed"
+    },
+    {
+      "assert_observation": {
+        "name": "bed_eight_fall_costs_one_health",
+        "path": [
+          "player",
+          "health"
+        ],
+        "equals": 19
+      }
+    },
+    {
+      "cmd": "data get entity @s Health"
+    },
+    {
+      "wait_chat": "has the following entity data: 19.0f"
+    },
+    {
       "cmd": "fill 7 149 1 9 149 4 minecraft:air"
     },
     {
@@ -218,93 +325,6 @@
     },
     {
       "wait_chat": "has the following entity data: 19.0f"
-    },
-    {
-      "cmd": "effect give @s minecraft:instant_health 1 4 true"
-    },
-    {
-      "tp": [
-        8.5,
-        150.5625,
-        20.5,
-        0,
-        70
-      ]
-    },
-    {
-      "wait_ticks": 65
-    },
-    {
-      "assert_observation": {
-        "name": "bed_six_fall_lands_on_bed",
-        "path": [
-          "player",
-          "y"
-        ],
-        "equals": 144.5625
-      }
-    },
-    {
-      "assert_observation": {
-        "name": "bed_six_fall_is_cushioned",
-        "path": [
-          "player",
-          "health"
-        ],
-        "equals": 20
-      }
-    },
-    {
-      "cmd": "data get entity @s Health"
-    },
-    {
-      "wait_chat": "has the following entity data: 20.0f"
-    },
-    {
-      "tp": [
-        8.5,
-        152.5625,
-        20.5,
-        0,
-        70
-      ]
-    },
-    {
-      "wait_ticks": 65
-    },
-    {
-      "assert_observation": {
-        "name": "bed_eight_fall_lands_on_bed",
-        "path": [
-          "player",
-          "y"
-        ],
-        "equals": 144.5625,
-        "wait_seconds": 5
-      }
-    },
-    {
-      "assert_observation": {
-        "name": "bed_eight_fall_has_support",
-        "path": [
-          "player",
-          "on_ground"
-        ],
-        "equals": true
-      }
-    },
-    {
-      "shot": "bed-landed"
-    },
-    {
-      "assert_observation": {
-        "name": "bed_eight_fall_costs_one_health",
-        "path": [
-          "player",
-          "health"
-        ],
-        "equals": 19
-      }
     }
   ]
 }

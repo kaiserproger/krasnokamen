@@ -6,6 +6,9 @@ severity = "major"
 status = "open"
 repro = "client"
 regression = ["cargo:mc-core:tick_tests::movement_tests::bed_landing_halves_distance_before_the_safe_fall_threshold", "harness:scene-shot:java-fall-surface-damage"]
+proving_refs = ["cargo:mc-core:tick_tests::movement_tests::bed_landing_halves_distance_before_the_safe_fall_threshold", "harness:scene-shot:java-fall-surface-damage"]
+proving_assertions = { "harness:scene-shot:java-fall-surface-damage" = "bed_six_fall_is_cushioned" }
+fix_commit = "patch:e85bbb5444db458d882989b8d8eadd5cef79bf8f198ff987ccb65b5f22557ff8"
 failing_first = "reported"
 source = "Real Java 26.3 Survival actor landed at y=144.5625 on the same dry red bed from y=150.5625 and y=152.5625. Stock lost 0 and 1 HP; clean Core a87e0b300f49 lost 2 and 4, with an additional damage event after the eight-block contact. Both exposed six and eight blocks of descent to first contact. See receipts/D83RainRiptideFall/MATCHED-BED-FALL.sha256. Proof owner: Main."
 repro_check = "Verify the same two bed blocks and actual supported contacts. A six-block bed landing deals no damage (without disabling normal fall damage); an eight-block bed landing deals one. Stock Block.fallOn halves distance before subtracting the safe fall threshold. Ordinary stone rounding, bed access and the owner's original repeated-jump route are not equivalent coverage."
