@@ -1094,6 +1094,16 @@ SCENARIOS: dict[str, Scenario] = {
         proves="the server witnesses both arrivals; client health stays at 20 on the stairs and reaches 17 on the drop",
         limits="one straight stair shape and one Java client; mixed-client terrace comparison is separate",
     ),
+    "java-fall-surface-damage": _entry(
+        id="java-fall-surface-damage",
+        summary="Dry stone and bed landings charge whole damage after surface effects",
+        owner="core:player", evidence="graphical", profile="scene-shot",
+        scenario_id="java-fall-surface-damage", requires=("xvfb",),
+        sources=("tools/harness/backends/scene_shot.py", "tools/harness/java_fall_surface_damage_scene.json"),
+        fixture="one Survival Java client, a full-block and a bottom-slab runway, one red bed",
+        proves="6 and 4.5 blocks onto stone cost 3 and 1 HP; 6 and 8 blocks onto a bed cost 0 and 1 HP",
+        limits="one client version and one bed; the owner field route and airborne relaunch are separate",
+    ),
     "native-unloaded-eye": _entry(
         id="native-unloaded-eye",
         summary="A far teleport with not-yet-loaded eye terrain keeps the native session alive",

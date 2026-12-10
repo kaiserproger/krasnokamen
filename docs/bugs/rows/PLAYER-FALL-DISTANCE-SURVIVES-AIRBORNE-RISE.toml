@@ -1,0 +1,15 @@
+[[bug]]
+id = "PLAYER-FALL-DISTANCE-SURVIVES-AIRBORNE-RISE"
+title = "A fall before an airborne rise is charged again on landing"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+regression = ["cargo:mc-core:tick_tests::movement_tests::airborne_rise_discards_the_previous_descent_but_level_travel_does_not"]
+failing_first = "reported"
+source = "Real stock Java 26.3 client on Core a87e0b300f49: ordinary held Riptide I released while falling in the rain. The player descended 2.695 blocks before rising, then fell 13.930 blocks and lost 14 HP. That is Core rounding applied to the sum; Core rounding for only the flight after the apex gives 11 HP. Stock's accepted upward-move path calls resetFallDistance. Receipts: D83RainRiptideFall/OBSERVED-A87-VS-26.3.sha256. Proof owner: Main."
+repro_check = [
+  "Witness a real airborne descent, rise after release, second descent and landing, with matching authoritative and client HP. Compare damage against that arm's actual post-rise trajectory; the stock and Core trident launches are not identical. A dry six-block fall must still deal three damage.",
+  "On the private reset-only pin a87-4671cfa2, two physical releases charged 12 and 8 HP after 14.610 and 10.126 blocks of post-rise fall, rather than the 14 and 13 HP Core would charge if the first descent counted. The dry control lost three. See receipts/D83RainRiptideFall/pair.giU0vpa3/REAL-JAVA-RESTORE.sha256.",
+  "On the real Git preimage, the same new movement test reached the landing assertion with 16 instead of 18 HP (e6qv2ahc); restored source passed (jj0xkadn). The original owner field route, fractional rounding, launch velocity, and canonical promotion are separate.",
+]

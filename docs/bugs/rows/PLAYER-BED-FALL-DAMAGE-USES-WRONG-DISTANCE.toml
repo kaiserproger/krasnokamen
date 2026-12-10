@@ -1,0 +1,16 @@
+[[bug]]
+id = "PLAYER-BED-FALL-DAMAGE-USES-WRONG-DISTANCE"
+title = "Beds hurt a player who falls six blocks onto them"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+regression = ["cargo:mc-core:tick_tests::movement_tests::bed_landing_halves_distance_before_the_safe_fall_threshold", "harness:scene-shot:java-fall-surface-damage"]
+failing_first = "reported"
+source = "Real Java 26.3 Survival actor landed at y=144.5625 on the same dry red bed from y=150.5625 and y=152.5625. Stock lost 0 and 1 HP; clean Core a87e0b300f49 lost 2 and 4, with an additional damage event after the eight-block contact. Both exposed six and eight blocks of descent to first contact. See receipts/D83RainRiptideFall/MATCHED-BED-FALL.sha256. Proof owner: Main."
+repro_check = "Verify the same two bed blocks and actual supported contacts. A six-block bed landing deals no damage (without disabling normal fall damage); an eight-block bed landing deals one. Stock Block.fallOn halves distance before subtracting the safe fall threshold. Ordinary stone rounding, bed access and the owner's original repeated-jump route are not equivalent coverage."
+# Private candidate pair.D7QCstLS reproduced both first contacts and Health
+# 20/19 with zero/one wire damage events, matching stock. The named scene
+# p112w3hp also checked support at the eight-block bed; this does not prove
+# how quickly bouncing stops. At tick sample 65, both Core builds were still
+# at y=144.5690318458643 while the stock diagnostic read y=144.5625.

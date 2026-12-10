@@ -1,0 +1,11 @@
+[[bug]]
+id = "JAVA-RIPTIDE-LAUNCH-MOTION-DIVERGES"
+title = "Java bends onto a different flight path after releasing Riptide in the rain"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+regression = []
+failing_first = "reported"
+source = "Same real Java 26.3 client, Riptide I, sky rain, same ledge position and 30-tick input. The first physical release had no local SetEntityMotion in 150 ms on stock; Core a87e0b300f49 sent one after 38.410 ms. Wire apex y=151.131 stock and y=157.930 Core; pre-release trajectories also differ. See receipts/D83RainRiptideFall/OBSERVED-A87-VS-26.3.sha256. Proof owner: Main."
+repro_check = "Match release state and accepted position and velocity, including airborne and grounded cases. Observe client-side prediction and server motion, compare the resulting flight, and retain weather/custody controls. The differing motion packets precede the difference observed at landing but do not on their own establish its sole cause. Fall-distance reset and damage rounding are separate rows."

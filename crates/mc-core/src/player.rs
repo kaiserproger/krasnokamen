@@ -436,12 +436,11 @@ impl PlayerState {
         )
     }
 
-    /// One accepted move's vertical travel (vanilla `checkFallDamage`):
-    /// falling accumulates, landing returns the fall damage owed and
-    /// resets; water, climbing, creative and spectator reset without
-    /// damage.
+    /// Track accepted vertical travel. A rise starts a new fall; landing
+    /// returns the damage owed and resets. Water, climbing, creative and
+    /// spectator reset without damage.
     pub fn fall(&mut self, dy: f64, on_ground: bool, cushioned: bool) -> f32 {
-        self.fall_with_stalagmite(dy, on_ground, cushioned, false)
+        self.fall_with_stalagmite(dy, on_ground, cushioned, false, (1.0, 1.0))
     }
 
     pub(crate) fn fall_with_stalagmite(
@@ -450,6 +449,7 @@ impl PlayerState {
         on_ground: bool,
         cushioned: bool,
         stalagmite: bool,
+        (distance_factor, damage_factor): (f64, f32),
     ) -> f32 {
         if cushioned
             || self.creative()
@@ -481,7 +481,7 @@ impl PlayerState {
                     (self.fall_distance * 100.0).round() as i32,
                 );
             }
-            let distance = (self.fall_distance
+            let distance = (self.fall_distance * distance_factor
                 - f64::from(
                     self.active_effects
                         .level(crate::effects::EffectId::JumpBoost),
@@ -490,10 +490,13 @@ impl PlayerState {
             let damage = if stalagmite {
                 mc_survival::stalagmite_damage(distance)
             } else {
-                mc_survival::fall_damage(distance)
+                mc_survival::fall_damage(distance, damage_factor)
             };
             self.fall_distance = 0.0;
             return damage;
+        }
+        if dy > 0.0 {
+            self.fall_distance = 0.0;
         }
         0.0
     }

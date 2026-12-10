@@ -1,0 +1,310 @@
+{
+  "seed": 81,
+  "java_plain": true,
+  "client_settings": {
+    "render_distance": 4
+  },
+  "steps": [
+    {
+      "cmd": "difficulty peaceful"
+    },
+    {
+      "cmd": "gamerule minecraft:natural_health_regeneration false"
+    },
+    {
+      "cmd": "gamerule minecraft:spawn_mobs false"
+    },
+    {
+      "cmd": "weather clear"
+    },
+    {
+      "cmd": "time set noon"
+    },
+    {
+      "cmd": "gamemode spectator @s"
+    },
+    {
+      "tp": [
+        8.5,
+        160,
+        20.5,
+        0,
+        16
+      ]
+    },
+    {
+      "cmd": "forceload add 5 0 11 47"
+    },
+    {
+      "wait_ticks": 30
+    },
+    {
+      "cmd": "fill 5 144 0 11 161 47 minecraft:air"
+    },
+    {
+      "cmd": "fill 5 143 0 11 143 47 minecraft:stone"
+    },
+    {
+      "cmd": "fill 7 144 1 9 149 4 minecraft:stone"
+    },
+    {
+      "cmd": "setblock 8 144 20 minecraft:red_bed[part=foot,facing=south,occupied=false]"
+    },
+    {
+      "cmd": "setblock 8 144 21 minecraft:red_bed[part=head,facing=south,occupied=false]"
+    },
+    {
+      "cmd": "execute if block 8 143 10 minecraft:stone if block 8 149 4 minecraft:stone if block 8 149 5 minecraft:air run tellraw @s {\"text\":\"fall_stone_ready\"}"
+    },
+    {
+      "wait_chat": "fall_stone_ready"
+    },
+    {
+      "cmd": "execute if block 8 144 20 minecraft:red_bed[part=foot,facing=south,occupied=false] if block 8 144 21 minecraft:red_bed[part=head,facing=south,occupied=false] run tellraw @s {\"text\":\"fall_bed_ready\"}"
+    },
+    {
+      "wait_chat": "fall_bed_ready"
+    },
+    {
+      "tp": [
+        8.5,
+        150,
+        4.35,
+        0,
+        16
+      ]
+    },
+    {
+      "cmd": "gamemode survival @s"
+    },
+    {
+      "wait_ticks": 15
+    },
+    {
+      "assert_observation": {
+        "name": "whole_fall_starts_at_150",
+        "path": [
+          "player",
+          "y"
+        ],
+        "equals": 150
+      }
+    },
+    {
+      "assert_observation": {
+        "name": "whole_fall_starts_healthy",
+        "path": [
+          "player",
+          "health"
+        ],
+        "equals": 20
+      }
+    },
+    {
+      "key": {
+        "keys": [
+          "forward"
+        ],
+        "ticks": 38
+      }
+    },
+    {
+      "wait_ticks": 30
+    },
+    {
+      "cmd": "execute if entity @s[x=8,y=144,z=9,dx=0,dy=0,dz=8] run tellraw @s {\"text\":\"whole_fall_landed\"}"
+    },
+    {
+      "wait_chat": "whole_fall_landed"
+    },
+    {
+      "assert_observation": {
+        "name": "whole_fall_keeps_three_damage",
+        "path": [
+          "player",
+          "health"
+        ],
+        "equals": 17
+      }
+    },
+    {
+      "cmd": "data get entity @s Health"
+    },
+    {
+      "wait_chat": "has the following entity data: 17.0f"
+    },
+    {
+      "cmd": "fill 7 149 1 9 149 4 minecraft:air"
+    },
+    {
+      "cmd": "fill 7 148 1 9 148 4 minecraft:stone_slab[type=bottom,waterlogged=false]"
+    },
+    {
+      "cmd": "execute if block 8 148 4 minecraft:stone_slab[type=bottom,waterlogged=false] if block 8 148 5 minecraft:air run tellraw @s {\"text\":\"fall_slab_runway_ready\"}"
+    },
+    {
+      "wait_chat": "fall_slab_runway_ready"
+    },
+    {
+      "cmd": "effect give @s minecraft:instant_health 1 4 true"
+    },
+    {
+      "tp": [
+        8.5,
+        148.5,
+        4.35,
+        0,
+        16
+      ]
+    },
+    {
+      "wait_ticks": 15
+    },
+    {
+      "assert_observation": {
+        "name": "slab_fall_starts_at_148_5",
+        "path": [
+          "player",
+          "y"
+        ],
+        "equals": 148.5
+      }
+    },
+    {
+      "assert_observation": {
+        "name": "slab_fall_starts_healthy",
+        "path": [
+          "player",
+          "health"
+        ],
+        "equals": 20
+      }
+    },
+    {
+      "shot": "slab-start"
+    },
+    {
+      "key": {
+        "keys": [
+          "forward"
+        ],
+        "ticks": 38
+      }
+    },
+    {
+      "wait_ticks": 30
+    },
+    {
+      "cmd": "execute if entity @s[x=8,y=144,z=9,dx=0,dy=0,dz=8] run tellraw @s {\"text\":\"slab_fall_landed\"}"
+    },
+    {
+      "wait_chat": "slab_fall_landed"
+    },
+    {
+      "shot": "slab-landed"
+    },
+    {
+      "assert_observation": {
+        "name": "fractional_stone_drop_costs_one_health",
+        "path": [
+          "player",
+          "health"
+        ],
+        "equals": 19
+      }
+    },
+    {
+      "cmd": "data get entity @s Health"
+    },
+    {
+      "wait_chat": "has the following entity data: 19.0f"
+    },
+    {
+      "cmd": "effect give @s minecraft:instant_health 1 4 true"
+    },
+    {
+      "tp": [
+        8.5,
+        150.5625,
+        20.5,
+        0,
+        70
+      ]
+    },
+    {
+      "wait_ticks": 65
+    },
+    {
+      "assert_observation": {
+        "name": "bed_six_fall_lands_on_bed",
+        "path": [
+          "player",
+          "y"
+        ],
+        "equals": 144.5625
+      }
+    },
+    {
+      "assert_observation": {
+        "name": "bed_six_fall_is_cushioned",
+        "path": [
+          "player",
+          "health"
+        ],
+        "equals": 20
+      }
+    },
+    {
+      "cmd": "data get entity @s Health"
+    },
+    {
+      "wait_chat": "has the following entity data: 20.0f"
+    },
+    {
+      "tp": [
+        8.5,
+        152.5625,
+        20.5,
+        0,
+        70
+      ]
+    },
+    {
+      "wait_ticks": 65
+    },
+    {
+      "assert_observation": {
+        "name": "bed_eight_fall_lands_on_bed",
+        "path": [
+          "player",
+          "y"
+        ],
+        "equals": 144.5625,
+        "wait_seconds": 5
+      }
+    },
+    {
+      "assert_observation": {
+        "name": "bed_eight_fall_has_support",
+        "path": [
+          "player",
+          "on_ground"
+        ],
+        "equals": true
+      }
+    },
+    {
+      "shot": "bed-landed"
+    },
+    {
+      "assert_observation": {
+        "name": "bed_eight_fall_costs_one_health",
+        "path": [
+          "player",
+          "health"
+        ],
+        "equals": 19
+      }
+    }
+  ]
+}

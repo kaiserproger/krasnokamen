@@ -563,23 +563,20 @@ impl Experience {
     }
 }
 
-/// One damage point per block fallen beyond three.
+/// Whole damage points after applying the landing surface's multiplier.
 #[must_use]
-pub fn fall_damage(fall_distance: f64) -> f32 {
-    if !fall_distance.is_finite() || fall_distance <= SAFE_FALL_DISTANCE {
+pub fn fall_damage(fall_distance: f64, landing_factor: f32) -> f32 {
+    if !fall_distance.is_finite() {
         return 0.0;
     }
-    (fall_distance - SAFE_FALL_DISTANCE).ceil() as f32
+    ((fall_distance + 1.0e-6 - SAFE_FALL_DISTANCE) * f64::from(landing_factor))
+        .floor()
+        .max(0.0) as f32
 }
 
 /// PointedDripstoneBlock.fallOn adds 2.5 blocks and doubles fall power.
 pub fn stalagmite_damage(fall_distance: f64) -> f32 {
-    if !fall_distance.is_finite() {
-        return 0.0;
-    }
-    ((fall_distance + 2.5 + 1.0e-6 - SAFE_FALL_DISTANCE) * 2.0)
-        .floor()
-        .max(0.0) as f32
+    fall_damage(fall_distance + 2.5, 2.0)
 }
 
 /// Equipment slot names of the four armor slots, in `reduce_damage` order.

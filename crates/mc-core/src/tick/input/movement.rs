@@ -396,26 +396,27 @@ pub(in crate::tick) fn move_input(
     }
     let grounded = state.entities.ground(slot);
     let stalagmite = grounded && crate::mob_fall::stalagmite_at(state, new_pos);
-    let landing_factor = if grounded {
+    let landing_factors = if grounded {
         state
             .world
             .block_at(feet[0], (new_pos[1] - 0.01).floor() as i32, feet[2])
             .and_then(|id| state.registry.blocks.by_id(mc_world::BlockStateId(id)))
-            .map_or(1.0, |block| match block.block.id.path() {
-                "hay_block" | "honey_block" => 0.2,
-                "slime_block" if !sneaking => 0.0,
-                name if name.ends_with("_bed") => 0.5,
-                _ => 1.0,
+            .map_or((1.0, 1.0), |block| match block.block.id.path() {
+                "hay_block" | "honey_block" => (1.0, 0.2),
+                "slime_block" if !sneaking => (1.0, 0.0),
+                // A bed shortens the fall before the safe distance is subtracted.
+                name if name.ends_with("_bed") => (0.5, 1.0),
+                _ => (1.0, 1.0),
             })
     } else {
-        1.0
+        (1.0, 1.0)
     };
     let damage = state.players.get_mut(&entity).map_or(0.0, |player| {
         let dy = new_pos[1] - old[1];
         if fall_flying && matches!(input, PlayerInput::Move { .. }) && dy > -0.5 {
             player.fall_distance = 0.0;
         }
-        (player.fall_with_stalagmite(dy, grounded, cushioned, stalagmite) * landing_factor).ceil()
+        player.fall_with_stalagmite(dy, grounded, cushioned, stalagmite, landing_factors)
     });
     if damage > 0.0 {
         let seq = state.next_seq(entity);

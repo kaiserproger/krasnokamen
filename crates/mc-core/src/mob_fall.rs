@@ -1,5 +1,5 @@
 //! Vanilla `Entity.checkFallDamage` for mobs: a falling body accumulates its
-//! drop, and the landing move owes `ceil(distance - 3)` fall damage.
+//! drop, and an ordinary landing deals one damage per whole block past the safe distance.
 //!
 //! Called from the serial movement writeback with the pre/post positions, so
 //! walkers on level ground (no drop, no ground transition) never touch the
@@ -116,7 +116,7 @@ pub(crate) fn after_move(
         if stalagmite {
             mc_survival::stalagmite_damage(distance)
         } else {
-            mc_survival::fall_damage(distance)
+            mc_survival::fall_damage(distance, 1.0)
         },
         stalagmite,
     )

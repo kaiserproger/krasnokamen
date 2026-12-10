@@ -40,8 +40,10 @@ def scene_mcp_calls(steps: list[dict[str, Any]], client: str = 'native'):
             yield SCENE_TOOLS[kind], value
         elif kind == "assert_block":
             yield "minecraft_read_block", value["args"]
-        elif kind == "assert_screen" or kind == "assert_observation":
+        elif kind in ("assert_screen", "assert_observation"):
             yield "minecraft_observe", {}
+            if kind == "assert_observation" and "wait_seconds" in value:
+                yield "minecraft_wait_for_state_change", {"observed_version": 1, "timeout_seconds": 0.1}
         elif kind in ("render_draw_sample", "assert_render_bounded", "assert_chat_components",
                       "hover_chat_component"):
             # `hover_chat_component` also calls `client_pointer`, whose screen class and title
@@ -128,11 +130,15 @@ def validate_steps(steps: list[dict[str, Any]], client: str) -> None:
                      and bool(value["contains"]))
         elif kind == "assert_observation":
             valid = (isinstance(value, dict)
-                     and set(value) == {"name", "path", "equals"}
+                     and {"name", "path", "equals"} <= set(value)
+                     and set(value) <= {"name", "path", "equals", "wait_seconds"}
                      and isinstance(value["name"], str)
                      and re.fullmatch(r"[A-Za-z0-9_-]+", value["name"])
                      and isinstance(value["path"], list) and 1 <= len(value["path"]) <= 4
                      and all(isinstance(key, str) and key for key in value["path"]))
+            if valid and "wait_seconds" in value:
+                wait = value["wait_seconds"]
+                valid = type(wait) in (int, float) and 0.1 <= wait <= 120
         elif kind == "assert_player_sleeping":
             valid = (client == "native" and isinstance(value, dict)
                      and set(value) == {"name", "sleeping"}

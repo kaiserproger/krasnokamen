@@ -151,7 +151,7 @@ fn physics_landing_blocks_reduce_damage_without_trusting_ground_claims() {
         );
         let slot = state.entities.slot_of(player).unwrap();
         state.entities.set_pos(slot, [pos[0], pos[1] + 0.5, pos[2]]);
-        state.players.get_mut(&player).unwrap().fall_distance = 22.5;
+        state.players.get_mut(&player).unwrap().fall_distance = 23.0;
         state.entities.row_mut(slot).protected_until = 0;
         run_tick(&mut state, &[movement([pos[0], pos[1] - 0.1, pos[2]])]);
         assert_eq!(
@@ -702,6 +702,76 @@ fn four_block_fall_landing_exactly_on_the_floor_still_damages() {
     run_tick(&mut state, &[grounded_movement(pos)]);
     assert_eq!(state.players[&player].vitals.health, 19.0);
     assert_eq!(state.players[&player].fall_distance, 0.0);
+}
+
+#[test]
+fn airborne_rise_discards_the_previous_descent_but_level_travel_does_not() {
+    let (mut state, player, [x, y, z]) = flat_player_fixture();
+    let slot = state.entities.slot_of(player).unwrap();
+    state.entities.row_mut(slot).protected_until = 0;
+    state.entities.set_pos(slot, [x, y + 6.0, z]);
+    state.entities.set_ground(slot, false);
+    for at in [
+        [x, y + 4.0, z],
+        [x, y + 5.0, z],
+        [x, y + 2.0, z],
+        [x + 0.25, y + 2.0, z],
+    ] {
+        run_tick(&mut state, &[movement(at)]);
+        assert_eq!(state.entities.pos(slot), at, "airborne move was accepted");
+        assert!(!state.entities.ground(slot));
+    }
+    run_tick(&mut state, &[grounded_movement([x + 0.25, y, z])]);
+    assert_eq!(
+        state.players[&player].vitals.health, 18.0,
+        "only the five blocks after the rise count toward the landing"
+    );
+}
+
+#[test]
+fn fractional_drop_charges_only_whole_points_above_safe_distance() {
+    for (height, health) in [(3.5, 20.0), (4.5, 19.0), (6.0, 17.0)] {
+        let (mut state, player, [x, y, z]) = flat_player_fixture();
+        let slot = state.entities.slot_of(player).unwrap();
+        state.entities.row_mut(slot).protected_until = 0;
+        state.entities.set_pos(slot, [x, y + height, z]);
+        state.entities.set_ground(slot, false);
+        run_tick(&mut state, &[grounded_movement([x, y, z])]);
+        assert!(state.entities.ground(slot));
+        assert_eq!(
+            state.players[&player].vitals.health, health,
+            "{height}-block fall"
+        );
+    }
+}
+
+#[test]
+fn bed_landing_halves_distance_before_the_safe_fall_threshold() {
+    for (height, health) in [(6.0, 20.0), (8.0, 19.0)] {
+        let (mut state, player, [x, y, z]) = flat_player_fixture();
+        for (offset, part) in [(0, "foot"), (1, "head")] {
+            let bed = crate::farming_tests::block(
+                &state,
+                "red_bed",
+                &[("facing", "south"), ("occupied", "false"), ("part", part)],
+            );
+            state
+                .world
+                .set_block(x.floor() as i32, y as i32, z.floor() as i32 + offset, bed);
+        }
+        let slot = state.entities.slot_of(player).unwrap();
+        let top = y + 9.0 / 16.0;
+        state.entities.row_mut(slot).protected_until = 0;
+        state.entities.set_pos(slot, [x, top + height, z]);
+        state.entities.set_ground(slot, false);
+        run_tick(&mut state, &[grounded_movement([x, top, z])]);
+        assert!(state.entities.ground(slot), "landed on the bed");
+        assert_eq!(state.entities.pos(slot), [x, top, z]);
+        assert_eq!(
+            state.players[&player].vitals.health, health,
+            "{height}-block fall onto the bed"
+        );
+    }
 }
 
 #[test]

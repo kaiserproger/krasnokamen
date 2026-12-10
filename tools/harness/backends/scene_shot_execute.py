@@ -25,6 +25,16 @@ from .scene_shot_steps import (
 )
 
 
+def _observation_matches(state: dict[str, Any], spec: dict[str, Any]) -> bool:
+    node = state
+    for key in spec["path"]:
+        if not isinstance(node, dict) or key not in node:
+            raise RuntimeError(f"{spec['name']}: the client observation omits {'.'.join(spec['path'])}; "
+                               "the automation surface does not exist on this tree")
+        node = node[key]
+    return node == spec["equals"]
+
+
 def execute(probe: ProbeSteps, artifact: Path, steps: list[dict[str, Any]], client: str = "native") -> list[str]:
     validate_steps(steps, client)
     capture = _qa.capture_java if client == "java" else _qa.capture_native
@@ -124,24 +134,16 @@ def execute(probe: ProbeSteps, artifact: Path, steps: list[dict[str, Any]], clie
                 probe.check(f"{value['name']}_eof", state.get("disconnect_reason") == "server closed connection")
             (artifact / f"{value['name']}.json").write_text(json.dumps(state, indent=2) + "\n")
         elif kind == "assert_observation":
-            # One observation, then a JSON path inside it compared exactly: the client's own view of
-            # what the server told it (COMMAND-SELECTOR-PERMISSION-SYNC asserts the permission level).
-            state = probe.call("minecraft_observe")
+            # Some observations must follow an in-game transition, not sample a guessed tick.
+            wait = value.get("wait_seconds")
+            if wait is not None:
+                state = probe.wait(lambda snapshot: _observation_matches(snapshot, value),
+                                   value["name"], timeout_seconds=wait)
+            else:
+                state = probe.call("minecraft_observe")
             (artifact / f"{value['name']}.json").write_text(json.dumps(state, indent=2) + "\n")
-            node, found = state, True
-            for key in value["path"]:
-                if isinstance(node, dict) and key in node:
-                    node = node[key]
-                else:
-                    found = False
-                    break
-            if not found:
-                # The client does not report this path at all: that is a missing automation surface,
-                # not an observed defect, so the run is unrunnable (a control can never be red for it).
-                raise RuntimeError(f"{value['name']}: the client observation omits "
-                                   f"{'.'.join(map(str, value['path']))}; the automation surface does not "
-                                   'exist on this tree (an observation-only change is not a fix)')
-            probe.check(f"{value['name']}", node == value["equals"])
+            if wait is None:
+                probe.check(value["name"], _observation_matches(state, value))
         elif kind == "walk_capture":
             args = {"radius": 32, "limit": 128}
             attempts = []

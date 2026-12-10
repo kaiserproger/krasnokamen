@@ -201,9 +201,10 @@ fn experience_maximum_level_consumes_full_bars_without_wrapping() {
 
 #[test]
 fn falls_hurt_one_point_per_block_beyond_three() {
-    assert_eq!(fall_damage(3.0), 0.0);
-    assert_eq!(fall_damage(3.5), 1.0);
-    assert_eq!(fall_damage(10.0), 7.0);
+    assert_eq!(fall_damage(3.0, 1.0), 0.0);
+    assert_eq!(fall_damage(3.5, 1.0), 0.0);
+    assert_eq!(fall_damage(4.5, 1.0), 1.0);
+    assert_eq!(fall_damage(10.0, 1.0), 7.0);
 }
 
 struct ArmorData {
