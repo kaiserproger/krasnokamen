@@ -1,0 +1,96 @@
+{
+  "id": "HARNESS-MCP-TIMEOUT-MISATTRIBUTED-TO-OBSERVATION",
+  "verdict": "promoted",
+  "fix_commit": "patch:f94128507bd7cd41f6f1010018c129e8c931a3bb261a7028a766dd306bbb6de3",
+  "fix_commit_full": "patch:f94128507bd7cd41f6f1010018c129e8c931a3bb261a7028a766dd306bbb6de3",
+  "promoted_at": "2026-12-10T03:53:52+00:00",
+  "tree_head": "b06a3067fcada25676e63109e3de62c06a338fe1",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "800c4b361871160b3e93fc5797a88e223f85bf47291c1a763d1bf9b25ec73103",
+  "control_tree_head": "b06a3067fcada25676e63109e3de62c06a338fe1",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "f94128507bd7cd41f6f1010018c129e8c931a3bb261a7028a766dd306bbb6de3",
+  "reversed_files": [
+    "tools/harness/backends/civ_remaining_fixtures.py",
+    "tools/harness/backends/probe_steps.py"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "python:tools.harness.test_civilization_seed_qa:RemoteHouseDoorTests.test_mcp_read_timeout_does_not_fail_the_cold_door_oracle": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_civilization_seed_qa.py",
+        "line": 1611,
+        "error": "AssertionError"
+      }
+    },
+    "python:tools.harness.test_probe_steps_wait:ProbeStepsCallCheckedTests.test_infrastructure_failure_does_not_record_checked_call_refusal": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_probe_steps_wait.py",
+        "line": 134,
+        "error": "AssertionError"
+      }
+    },
+    "python:tools.harness.test_probe_steps_wait:ProbeStepsWaitTests.test_scenario_timeout_takes_precedence_when_both_deadlines_elapsed": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_probe_steps_wait.py",
+        "line": 75,
+        "error": "AssertionError"
+      }
+    },
+    "python:tools.harness.test_probe_steps_wait:ProbeStepsWaitTests.test_transport_timeout_does_not_record_a_failed_observation": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_probe_steps_wait.py",
+        "line": 92,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.harness.test_civilization_seed_qa:RemoteHouseDoorTests.test_mcp_read_timeout_does_not_fail_the_cold_door_oracle": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_probe_steps_wait:ProbeStepsCallCheckedTests.test_infrastructure_failure_does_not_record_checked_call_refusal": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_probe_steps_wait:ProbeStepsWaitTests.test_scenario_timeout_takes_precedence_when_both_deadlines_elapsed": {
+      "state": "green",
+      "detail": ""
+    },
+    "python:tools.harness.test_probe_steps_wait:ProbeStepsWaitTests.test_transport_timeout_does_not_record_a_failed_observation": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": [],
+    "tests": {
+      "baseline": 0,
+      "after": 0,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83HarnessAttribution/.analysis/validation/20261210T035347-ledger-promote-mf5j5oh6"
+}

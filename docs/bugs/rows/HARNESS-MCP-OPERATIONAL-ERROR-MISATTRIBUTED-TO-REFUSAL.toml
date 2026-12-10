@@ -1,0 +1,11 @@
+[[bug]]
+id = "HARNESS-MCP-OPERATIONAL-ERROR-MISATTRIBUTED-TO-REFUSAL"
+title = "Native queue and controller errors can be reported as a failed gameplay check"
+area = "harness"
+severity = "major"
+status = "open"
+repro = "script"
+regression = []
+failing_first = "reported"
+source = "Injected Native-shaped MCP tool results with codes command_queue_full, owner_result_unknown, and controller_busy reached the real McpClient and ProbeSteps.call_checked. All three set f1_automation_key_accepted=false and were tagged as assertion failures. These are envelope injections, not live saturation or lease-contention reproductions. See receipts/D83McpToolRefusal/operational-gap.j1yKrmGj/CONTROLLER-BUSY-PROOF.sha256. Proof owner: Main."
+repro_check = "Inject each structured code at a checked F1 request. The original code and payload must propagate without the F1 product assertion or an assertion phase. Preserve the named failure for the exact unsupported-key response and for the visible-entity predicate expiry in the summon cargo check. Do not retry an operation whose outcome is unknown."

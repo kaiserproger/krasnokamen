@@ -1,9 +1,9 @@
 [[bug]]
 id = "HARNESS-MCP-TIMEOUT-MISATTRIBUTED-TO-OBSERVATION"
-title = "Client-control infrastructure failures can be reported as failed gameplay observations"
+title = "An MCP read timeout, missing structuredContent, or an expired scenario budget can create a false gameplay assertion"
 area = "harness"
 severity = "major"
-status = "open"
+status = "fixed"
 repro = "script"
 regression = [
   "python:tools.harness.test_probe_steps_wait:ProbeStepsWaitTests.test_transport_timeout_does_not_record_a_failed_observation",
@@ -14,4 +14,5 @@ regression = [
 failing_first = "reported"
 fix_commit = "patch:f94128507bd7cd41f6f1010018c129e8c931a3bb261a7028a766dd306bbb6de3"
 source = "An injected MCP response read timeout on exact b0924925d9d6 reached ProbeSteps.wait after a live-shaped menu observation. The pre-image recorded the menu assertion as false and tagged the same transport exception with phase=assertion. Optional Camel and horse menu probes also caught that same TimeoutError as if their own observation deadline had elapsed. The private candidate propagates the transport exception without a menu assertion. See receipts/D83ObservationDeadline/checks.5S27bbnh/OBSERVATION-DEADLINE-CHECKS.sha256. Proof owner: Main."
-repro_check = "A timed-out MCP request, invalid tool reply, or expired scenario budget must not create a product assertion. Exercise a state event returning after both deadlines, a cold house door's loaded-block request, and a checked key press. A genuine local observation deadline can still name a failed predicate; an explicit MCP refusal still records the checked tool's named failure. These controls do not accept or close a player-facing menu or house-door defect."
+repro_check = "Inject an MCP response read timeout during a player observation, a cold house-door read, and a checked key press. Inject a key-press reply missing structuredContent, and let a state event return after both the observation deadline and scenario budget. None may record a gameplay assertion. A healthy observation may still fail at its own local deadline while the scenario budget remains. Native operational isError responses (command_queue_full, owner_result_unknown, controller_busy) remain open separately as HARNESS-MCP-OPERATIONAL-ERROR-MISATTRIBUTED-TO-REFUSAL. This proof does not close player-facing menu or house-door defects."
+promotion = "docs/bugs/promotions/HARNESS-MCP-TIMEOUT-MISATTRIBUTED-TO-OBSERVATION.json"
