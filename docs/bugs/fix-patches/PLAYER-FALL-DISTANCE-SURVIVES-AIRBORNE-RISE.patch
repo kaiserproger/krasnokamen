@@ -1,0 +1,14 @@
+diff --git a/crates/mc-core/src/player.rs b/crates/mc-core/src/player.rs
+index e70711334..30e0a4985 100644
+--- a/crates/mc-core/src/player.rs
++++ b/crates/mc-core/src/player.rs
+@@ -495,6 +495,9 @@ impl PlayerState {
+             self.fall_distance = 0.0;
+             return damage;
+         }
++        if dy > 0.0 {
++            self.fall_distance = 0.0;
++        }
+         0.0
+     }
+ 

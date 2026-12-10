@@ -1,0 +1,78 @@
+{
+  "id": "PLAYER-FALL-DISTANCE-SURVIVES-AIRBORNE-RISE",
+  "verdict": "promoted",
+  "fix_commit": "patch:a155643303531eb8de2f16dc874d1c492f7cc5b4e2a073b325b3db08ebf935bc",
+  "fix_commit_full": "patch:a155643303531eb8de2f16dc874d1c492f7cc5b4e2a073b325b3db08ebf935bc",
+  "promoted_at": "2026-12-10T04:48:30+00:00",
+  "tree_head": "b0b4374a51ebf0f944fc487a686b1fbda19a67cd",
+  "tree_dirty": true,
+  "tree_sha256": "36dcf87467561eb925b9a91c29f6c7be3929f040aef0c468a5eb998199616c04",
+  "control_tree": "head",
+  "control_tree_sha256": "6bd0de9e11ca3263e9de8b0445726c3be5a51d7a04c4e3d7bad38448c33682d0",
+  "control_tree_head": "b0b4374a51ebf0f944fc487a686b1fbda19a67cd",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "a155643303531eb8de2f16dc874d1c492f7cc5b4e2a073b325b3db08ebf935bc",
+  "reversed_files": [
+    "crates/mc-core/src/player.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:tick_tests::movement_tests::airborne_rise_discards_the_previous_descent_but_level_travel_does_not": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/tick/movement_tests.rs",
+        "line": 725,
+        "error": "panic",
+        "class": "assertion",
+        "column": 5
+      }
+    },
+    "harness:entities:java-airborne-fall-rise": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario java-airborne-fall-rise --client java exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83RiptideCanonicalNow/.analysis/validation/20261210T044228-ledger-promote-_t92_kqv/regressions-client-6.log",
+      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83RiptideCanonicalNow/.analysis/validation/20261210T044228-ledger-promote-_t92_kqv/client-artifacts/20261210T044732-java-airborne-fall-rise-gy40myqt/result.json",
+      "assertion": {
+        "name": "airborne_rise_discards_the_previous_descent"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:tick_tests::movement_tests::airborne_rise_discards_the_previous_descent_but_level_travel_does_not": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83RiptideCanonicalNow/real-green.3iaR7RHh/20261210T043615-java-airborne-fall-rise-1uhml7ga/result.json",
+    "tree_head": "b0b4374a51ebf0f944fc487a686b1fbda19a67cd",
+    "tree_dirty": true,
+    "tree_sha256": "36dcf87467561eb925b9a91c29f6c7be3929f040aef0c468a5eb998199616c04",
+    "server_binary_sha256": "ef8bccac02467c6cbad57a59522c32e40786146ea6d1a2c4c2590f959a8d8621",
+    "covers": [
+      "harness:entities:java-airborne-fall-rise"
+    ],
+    "profile": "entities"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11336,
+      "after": 11336,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83RiptideCanonicalNow/.analysis/validation/20261210T044228-ledger-promote-_t92_kqv"
+}

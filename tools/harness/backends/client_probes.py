@@ -87,6 +87,18 @@ def run(ctx: ProfileContext, kind: str) -> dict[str, Any]:
         from . import java_bow_death
 
         return java_bow_death.run(ctx)
+    if ctx.scenario_id == "java-mounted-riptide":
+        if kind != "entities":
+            raise ValueError("java-mounted-riptide requires the entities profile")
+        from . import java_mounted_riptide
+
+        return java_mounted_riptide.run(ctx)
+    if ctx.scenario_id == "java-airborne-fall-rise":
+        if kind != "entities":
+            raise ValueError("java-airborne-fall-rise requires the entities profile")
+        from . import java_airborne_fall_rise
+
+        return java_airborne_fall_rise.run(ctx)
     if ctx.scenario_id == "mob-skeleton-bow":
         if kind != "entities":
             raise ValueError("mob-skeleton-bow requires the entities profile")

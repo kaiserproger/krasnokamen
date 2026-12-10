@@ -1,0 +1,78 @@
+{
+  "id": "JAVA-MOUNTED-RIPTIDE-SPENDS-TRIDENT-DURABILITY",
+  "verdict": "promoted",
+  "fix_commit": "patch:cdfc16d2ba1f38ebe2e8cd2b1cdcb8d09980459023fa1160c7fc6ecb89f2ffc8",
+  "fix_commit_full": "patch:cdfc16d2ba1f38ebe2e8cd2b1cdcb8d09980459023fa1160c7fc6ecb89f2ffc8",
+  "promoted_at": "2026-12-10T04:48:15+00:00",
+  "tree_head": "b0b4374a51ebf0f944fc487a686b1fbda19a67cd",
+  "tree_dirty": true,
+  "tree_sha256": "36dcf87467561eb925b9a91c29f6c7be3929f040aef0c468a5eb998199616c04",
+  "control_tree": "head",
+  "control_tree_sha256": "dbe720db8016bbe3337d1d491e6f70156a50953f7fc76ed2f0bd526df4aaf9b2",
+  "control_tree_head": "b0b4374a51ebf0f944fc487a686b1fbda19a67cd",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "cdfc16d2ba1f38ebe2e8cd2b1cdcb8d09980459023fa1160c7fc6ecb89f2ffc8",
+  "reversed_files": [
+    "crates/mc-core/src/projectiles/weapons.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:projectiles::weapons::floor_tests::mounted_riptide_release_preserves_trident_wear_until_dismount": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/projectiles/weapons_floor_tests.rs",
+        "line": 570,
+        "error": "panic",
+        "class": "assertion",
+        "column": 5
+      }
+    },
+    "harness:entities:java-mounted-riptide": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario java-mounted-riptide --client java exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83RiptideCanonicalNow/.analysis/validation/20261210T044044-ledger-promote-sd3zezmf/regressions-client-6.log",
+      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83RiptideCanonicalNow/.analysis/validation/20261210T044044-ledger-promote-sd3zezmf/client-artifacts/20261210T044546-java-mounted-riptide-cgyi1f2o/result.json",
+      "assertion": {
+        "name": "mounted_release_preserves_durability"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:projectiles::weapons::floor_tests::mounted_riptide_release_preserves_trident_wear_until_dismount": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83RiptideCanonicalNow/real-green.3iaR7RHh/20261210T043552-java-mounted-riptide-_syf70b6/result.json",
+    "tree_head": "b0b4374a51ebf0f944fc487a686b1fbda19a67cd",
+    "tree_dirty": true,
+    "tree_sha256": "36dcf87467561eb925b9a91c29f6c7be3929f040aef0c468a5eb998199616c04",
+    "server_binary_sha256": "ef8bccac02467c6cbad57a59522c32e40786146ea6d1a2c4c2590f959a8d8621",
+    "covers": [
+      "harness:entities:java-mounted-riptide"
+    ],
+    "profile": "entities"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11336,
+      "after": 11336,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83RiptideCanonicalNow/.analysis/validation/20261210T044044-ledger-promote-sd3zezmf"
+}

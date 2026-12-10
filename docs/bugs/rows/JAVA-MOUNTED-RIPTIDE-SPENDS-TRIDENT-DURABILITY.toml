@@ -3,13 +3,19 @@ id = "JAVA-MOUNTED-RIPTIDE-SPENDS-TRIDENT-DURABILITY"
 title = "Releasing Riptide in a boat spends trident durability"
 area = "gameplay"
 severity = "major"
-status = "open"
+status = "fixed"
 repro = "client"
-regression = ["cargo:mc-core:projectiles::weapons::floor_tests::mounted_riptide_release_preserves_trident_wear_until_dismount"]
+regression = [
+  "cargo:mc-core:projectiles::weapons::floor_tests::mounted_riptide_release_preserves_trident_wear_until_dismount",
+  "harness:entities:java-mounted-riptide",
+]
+proving_assertions = { "harness:entities:java-mounted-riptide" = "mounted_release_preserves_durability" }
 failing_first = "reported"
+fix_commit = "patch:cdfc16d2ba1f38ebe2e8cd2b1cdcb8d09980459023fa1160c7fc6ecb89f2ffc8"
 source = "In rain on a private localhost server, a Java 26.3 Survival player physically boarded a boat, then held and released a Riptide I trident. The same actor sent one use and one release on stock and Core 7ab19487b291 with the self-motion fix. Stock kept the trident undamaged; Core added one damage. Wire confirmed the seat before release on both. The Core arm later could not verify ordinary dismount; the matched release comparison precedes that timeout. See receipts/D83RiptidePort/mounted.uq5D1QqX/MOUNTED-RIPTIDE-OBSERVED-PARTIAL.sha256. Proof owner: Main."
 repro_check = "Use the same actual boat and rider in rain. A mounted release does not start a spin, spend durability, or consume the trident. After ordinary dismount the same type of trident must still launch on foot and spend one durability. Keep this separate from JAVA-RIPTIDE-LAUNCH-MOTION-DIVERGES and from any separate boat dismount finding."
 # Reversing only the release guard spent one durability in the Rust test
 # and in the real Java witness. Restored Java kept the boat, rider and
 # undamaged trident. The same player dismounted, launched on foot and spent
 # one durability. See receipts/D83MountedRiptide/proof.dRU7hWyh/restore.zecIqfxl/MOUNTED-RIPTIDE-REAL.sha256.
+promotion = "docs/bugs/promotions/JAVA-MOUNTED-RIPTIDE-SPENDS-TRIDENT-DURABILITY.json"

@@ -3,10 +3,15 @@ id = "PLAYER-FALL-DISTANCE-SURVIVES-AIRBORNE-RISE"
 title = "A fall before an airborne rise is charged again on landing"
 area = "gameplay"
 severity = "major"
-status = "open"
+status = "fixed"
 repro = "client"
-regression = ["cargo:mc-core:tick_tests::movement_tests::airborne_rise_discards_the_previous_descent_but_level_travel_does_not"]
+regression = [
+  "cargo:mc-core:tick_tests::movement_tests::airborne_rise_discards_the_previous_descent_but_level_travel_does_not",
+  "harness:entities:java-airborne-fall-rise",
+]
+proving_assertions = { "harness:entities:java-airborne-fall-rise" = "airborne_rise_discards_the_previous_descent" }
 failing_first = "reported"
+fix_commit = "patch:a155643303531eb8de2f16dc874d1c492f7cc5b4e2a073b325b3db08ebf935bc"
 source = "Real stock Java 26.3 client on Core a87e0b300f49: ordinary held Riptide I released while falling in the rain. The player descended 2.695 blocks before rising, then fell 13.930 blocks and lost 14 HP. That is Core rounding applied to the sum; Core rounding for only the flight after the apex gives 11 HP. Stock's accepted upward-move path calls resetFallDistance. Receipts: D83RainRiptideFall/OBSERVED-A87-VS-26.3.sha256. Proof owner: Main."
 repro_check = [
   "Witness a real airborne descent, rise after release, second descent and landing, with matching authoritative and client HP. Compare damage against that arm's actual post-rise trajectory; the stock and Core trident launches are not identical. A dry six-block fall must still deal three damage.",
@@ -14,3 +19,4 @@ repro_check = [
   "On the real Git preimage, the same new movement test reached the landing assertion with 16 instead of 18 HP (e6qv2ahc); restored source passed (jj0xkadn). The original owner field route, fractional rounding, launch velocity, and canonical promotion are separate.",
   "On Core b092, reversing only the three-line airborne reset gave 15 HP versus 17 restored after a physical rainy Riptide release. The client reported the same 55 positions and ground flags through supported stone contact: 2.695 blocks fell before the rise, 6.026 after it. The dry fall cost three HP in both arms; the Rust inverse failed at the landing assertion (16 versus 18 HP). See receipts/D83AirborneRiseControl/pre-rise.MMsd5mv0/AIRBORNE-RISE-MATCHED-PATH.sha256. This is not the owner's original route.",
 ]
+promotion = "docs/bugs/promotions/PLAYER-FALL-DISTANCE-SURVIVES-AIRBORNE-RISE.json"
