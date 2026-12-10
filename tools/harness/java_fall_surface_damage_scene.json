@@ -166,7 +166,8 @@
           "player",
           "on_ground"
         ],
-        "equals": true
+        "equals": true,
+        "wait_seconds": 5
       }
     },
     {
@@ -218,7 +219,8 @@
           "player",
           "on_ground"
         ],
-        "equals": true
+        "equals": true,
+        "wait_seconds": 5
       }
     },
     {
