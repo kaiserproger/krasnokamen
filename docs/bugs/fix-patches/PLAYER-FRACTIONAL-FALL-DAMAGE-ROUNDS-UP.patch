@@ -1,3 +1,21 @@
+diff --git a/crates/mc-core/src/effects_tests.rs b/crates/mc-core/src/effects_tests.rs
+index 35adb452bd21d45afd4c37a897fc8e1e53bcffec..faf23149f2ec32539ed72ff9ea2ef1e3e115574f 100644
+--- a/crates/mc-core/src/effects_tests.rs
++++ b/crates/mc-core/src/effects_tests.rs
+@@ -466,10 +466,10 @@ fn haste_fatigue_melee_and_safe_fall_modifiers() {
+ #[test]
+ fn landing_move_counts_its_own_drop_toward_fall_damage() {
+     // Vanilla Entity.checkFallDamage accumulates `ya < 0` before the
+-    // on-ground test, so a 3.5-block fall whose last 0.5 arrives on the landing
+-    // packet is 3.5 > 3 safe blocks: ceil(0.5) = 1 damage, not 0.
++    // on-ground test: the final half block raises the total from 3.5
++    // (safe) to 4.0 (one point of damage).
+     let mut player = PlayerState::new(ConnectionId(1), GameMode::Survival);
+-    player.fall(-3.0, false, false);
++    player.fall(-3.5, false, false);
+     assert_eq!(player.fall(-0.5, true, false), 1.0);
+     assert_eq!(player.fall_distance, 0.0);
+ }
 diff --git a/crates/mc-core/src/mob_fall.rs b/crates/mc-core/src/mob_fall.rs
 index 386003560d2050203cbdb0c97cfc48aaff933036..f22e22ca6af2080e3eeaa124e946580e95b97b88 100644
 --- a/crates/mc-core/src/mob_fall.rs
@@ -19,27 +37,19 @@ index 386003560d2050203cbdb0c97cfc48aaff933036..f22e22ca6af2080e3eeaa124e946580e
          stalagmite,
      )
 diff --git a/crates/mc-core/src/player.rs b/crates/mc-core/src/player.rs
-index 0c11ab090a71eeef4f0c860539a845e02ef9f541..30e0a4985476e7765aa0a424d2b5b7e7e8e1ebc9 100644
+index 77e9d0a527f3cf280853f70bdaf6ce7ca5203030..30e0a4985476e7765aa0a424d2b5b7e7e8e1ebc9 100644
 --- a/crates/mc-core/src/player.rs
 +++ b/crates/mc-core/src/player.rs
-@@ -436,12 +436,11 @@ impl PlayerState {
-         )
-     }
- 
--    /// One accepted move's vertical travel (vanilla `checkFallDamage`):
--    /// falling accumulates, landing returns the fall damage owed and
--    /// resets; water, climbing, creative and spectator reset without
--    /// damage.
-+    /// Track accepted vertical travel. A rise starts a new fall; landing
-+    /// returns the damage owed and resets. Water, climbing, creative and
-+    /// spectator reset without damage.
+@@ -440,7 +440,7 @@ impl PlayerState {
+     /// returns the damage owed and resets. Water, climbing, creative and
+     /// spectator reset without damage.
      pub fn fall(&mut self, dy: f64, on_ground: bool, cushioned: bool) -> f32 {
 -        self.fall_with_stalagmite(dy, on_ground, cushioned, false)
 +        self.fall_with_stalagmite(dy, on_ground, cushioned, false, (1.0, 1.0))
      }
  
      pub(crate) fn fall_with_stalagmite(
-@@ -450,6 +449,7 @@ impl PlayerState {
+@@ -449,6 +449,7 @@ impl PlayerState {
          on_ground: bool,
          cushioned: bool,
          stalagmite: bool,
@@ -47,7 +57,7 @@ index 0c11ab090a71eeef4f0c860539a845e02ef9f541..30e0a4985476e7765aa0a424d2b5b7e7
      ) -> f32 {
          if cushioned
              || self.creative()
-@@ -481,7 +481,7 @@ impl PlayerState {
+@@ -480,7 +481,7 @@ impl PlayerState {
                      (self.fall_distance * 100.0).round() as i32,
                  );
              }
@@ -56,7 +66,7 @@ index 0c11ab090a71eeef4f0c860539a845e02ef9f541..30e0a4985476e7765aa0a424d2b5b7e7
                  - f64::from(
                      self.active_effects
                          .level(crate::effects::EffectId::JumpBoost),
-@@ -490,11 +490,14 @@ impl PlayerState {
+@@ -489,7 +490,7 @@ impl PlayerState {
              let damage = if stalagmite {
                  mc_survival::stalagmite_damage(distance)
              } else {
@@ -65,13 +75,6 @@ index 0c11ab090a71eeef4f0c860539a845e02ef9f541..30e0a4985476e7765aa0a424d2b5b7e7
              };
              self.fall_distance = 0.0;
              return damage;
-         }
-+        if dy > 0.0 {
-+            self.fall_distance = 0.0;
-+        }
-         0.0
-     }
- 
 diff --git a/crates/mc-core/src/tick/input/movement.rs b/crates/mc-core/src/tick/input/movement.rs
 index a7e1de70a5b93830389139eaa3f4d22552fc6478..1e77512180ce51557acf3fe53ad1701a61cf2f7a 100644
 --- a/crates/mc-core/src/tick/input/movement.rs
@@ -147,3 +150,21 @@ index af2c7af7c004d54d3ebb3ee53d2c71c5a880713f..9b783bfc55415cd71b7ce84aadd07231
  }
  
  /// Equipment slot names of the four armor slots, in `reduce_damage` order.
+diff --git a/crates/mc-survival/src/survival_tests.rs b/crates/mc-survival/src/survival_tests.rs
+index 62575d1380e746ce6271ca5b342f89a10e1a7c60..6fdc9b931510f9b04e5303b4c90ada4b815463c2 100644
+--- a/crates/mc-survival/src/survival_tests.rs
++++ b/crates/mc-survival/src/survival_tests.rs
+@@ -201,9 +201,10 @@ fn experience_maximum_level_consumes_full_bars_without_wrapping() {
+ 
+ #[test]
+ fn falls_hurt_one_point_per_block_beyond_three() {
+-    assert_eq!(fall_damage(3.0), 0.0);
+-    assert_eq!(fall_damage(3.5), 1.0);
+-    assert_eq!(fall_damage(10.0), 7.0);
++    assert_eq!(fall_damage(3.0, 1.0), 0.0);
++    assert_eq!(fall_damage(3.5, 1.0), 0.0);
++    assert_eq!(fall_damage(4.5, 1.0), 1.0);
++    assert_eq!(fall_damage(10.0, 1.0), 7.0);
+ }
+ 
+ struct ArmorData {

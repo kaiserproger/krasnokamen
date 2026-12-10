@@ -7,10 +7,12 @@ status = "open"
 repro = "client"
 regression = ["cargo:mc-core:tick_tests::movement_tests::fractional_drop_charges_only_whole_points_above_safe_distance", "harness:scene-shot:java-fractional-fall-damage"]
 proving_assertions = { "harness:scene-shot:java-fractional-fall-damage" = "fractional_stone_drop_costs_one_health" }
-fix_commit = "patch:e85bbb5444db458d882989b8d8eadd5cef79bf8f198ff987ccb65b5f22557ff8"
+fix_commit = "patch:13acd59da7b90c9ad55e4e26a5603c48f545f8c21de7641196d27be467188645"
 failing_first = "reported"
 source = "Same real Java 26.3 client and stone landing from the same bottom-slab runway: accepted descent 148.5 -> 144.0, no rise, one damage event. Stock Health 20 -> 19; exact Core a87e0b300f49 Health 20 -> 18. Six-block stone control lost three on both. See receipts/D83RainRiptideFall/MATCHED-ROUNDED-FALL.sha256. Proof owner: Main."
 repro_check = "Walk off the verified slab with physical forward input in Survival, land on dry stone and observe authoritative and client HP. Compare with stock Java 26.3's floor after its safe distance and landing multipliers; preserve whole-block, cushioned and pointed-dripstone damage behavior with their own controls. No trident, original field jumping route, or existing world's terrain repair claimed."
 # Exact a87 failed fractional_stone_drop_costs_one_health on supported stone (HP 18);
 # the six-block fence first stayed at HP 17. The private candidate p112w3hp
 # retained the fence and finished the slab at HP 19 with matching server data.
+# The control restores the historical landing calculation and its coupled API.
+# It keeps the separate accepted-rise reset and its documentation unchanged.

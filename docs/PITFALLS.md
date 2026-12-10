@@ -115,6 +115,14 @@ assertion, name the hunk that carries the behaviour instead of widening the
 patch until it flips. Check: the reversed tree compiles *and* the row's ref
 fails at its own assertion.
 
+The fractional-fall reversal (2026-12-10) also restored `fall_damage`'s old
+signature. Its non-test-only patch failed during the test inventory check,
+before the proving refs ran. When the signature and behaviour must reverse
+together, keep the original test call-site hunks in the committed patch too.
+The inventory guard reverses the full diff; the actual control reverses only
+the non-test hunks and runs the unchanged proving tests. Keep separately
+proved behaviour, such as the airborne rise reset, on both sides.
+
 **A red test was not counted because of how it failed.** A custom `panic!` or
 an `.unwrap()` inside a test is classified `unknown`/`fixture`, not an
 assertion, so the promote refused even though the log showed the original
