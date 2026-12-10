@@ -812,7 +812,7 @@ fn wet(state: &TickState, actor: EntityId) -> bool {
 fn trident(state: &mut TickState, actor: EntityId, using: &WeaponUse) -> bool {
     let riptide = level(&using.stack, "riptide").min(3);
     if riptide > 0 {
-        if !wet(state, actor) {
+        if crate::mounts::vehicle(state, actor).is_some() || !wet(state, actor) {
             return true;
         }
         let Some((_, velocity)) = geometry(state, actor, 3.0 * f64::from(1 + riptide) / 4.0) else {

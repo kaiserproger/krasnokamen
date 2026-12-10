@@ -542,6 +542,48 @@ fn held_riptide_trident_keeps_source_and_native_spin_metadata_after_legal_wear()
 }
 
 #[test]
+fn mounted_riptide_release_preserves_trident_wear_until_dismount() {
+    use crate::boundary::PlayerInput;
+
+    let (mut state, actor, [x, y, z]) = super::super::flight_tests::setup();
+    let boat_type = state.registry.entity_type_id("minecraft:oak_boat").unwrap();
+    let boat = state.spawn_mob(boat_type, [x, y, z + 1.0], 20.0);
+    let boat_slot = state.entities.slot_of(boat).unwrap();
+    let connection = state.players[&actor].connection;
+    crate::tick::run_tick(
+        &mut state,
+        &[PlayerInput::InteractEntity {
+            connection,
+            target: boat,
+            hand: Hand::Main,
+            location: [0.0; 3],
+        }],
+    );
+    assert_eq!(crate::mounts::vehicle(&state, actor), Some(boat_slot));
+    state.weather = (crate::commands::Weather::Rain, 1000);
+    let mut trident = stack(&state, "trident", 1)
+        .with_enchantment(mc_data::Identifier::parse("minecraft:riptide").unwrap(), 1);
+    state.players.get_mut(&actor).unwrap().inventory.slots[0] = trident.clone();
+
+    draw(&mut state, actor, 10);
+    release(&mut state, actor);
+    assert_eq!(
+        state.players[&actor].inventory.slots[0], trident,
+        "a passenger's release must not spend trident durability"
+    );
+    assert_eq!(crate::mounts::vehicle(&state, actor), Some(boat_slot));
+    assert!(!state.projectiles.riptides.contains_key(&actor));
+
+    crate::mounts::dismount(&mut state, actor);
+    assert_eq!(crate::mounts::vehicle(&state, actor), None);
+    draw(&mut state, actor, 10);
+    release(&mut state, actor);
+    trident.damage = Some(1);
+    assert_eq!(state.players[&actor].inventory.slots[0], trident);
+    assert!(state.projectiles.riptides.contains_key(&actor));
+}
+
+#[test]
 fn riptide_and_bow_keep_independent_living_flags() {
     let (mut state, actor, pos) = super::super::flight_tests::setup();
     let trident = stack(&state, "trident", 1)
