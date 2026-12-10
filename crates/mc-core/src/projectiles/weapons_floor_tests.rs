@@ -1,4 +1,5 @@
 use super::*;
+use crate::boundary::PlayerChange;
 use crate::plugin_inventories;
 use mc_script::{
     ScriptInventoryEndpoint, ScriptInventoryMaterial, ScriptInventoryResourcePlan,
@@ -516,6 +517,13 @@ fn held_riptide_trident_keeps_source_and_native_spin_metadata_after_legal_wear()
     assert_ne!(state.entities.vel(actor_slot), old_velocity);
     assert_eq!(state.players[&actor].inventory.slots[0].count, 1);
     assert_eq!(state.players[&actor].inventory.slots[0].damage, Some(249));
+    let connection = state.players[&actor].connection;
+    assert!(
+        !state.outbox[&connection].iter().any(
+            |change| matches!(change, PlayerChange::Motion { entity, .. } if *entity == actor)
+        ),
+        "Riptide must not overwrite the releasing client's predicted motion"
+    );
     assert!(
         state
             .entities

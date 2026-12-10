@@ -8,7 +8,6 @@ use mc_data::ItemStack;
 use mc_data::statistics::StatType;
 
 use super::{ProjectileKind, ProjectileState};
-use crate::boundary::PlayerChange;
 use crate::tick::TickState;
 use mc_data::entity_data_value::EntityDataValue;
 use mc_domain::{EntityId, Hand};
@@ -827,14 +826,8 @@ fn trident(state: &mut TickState, actor: EntityId, using: &WeaponUse) -> bool {
         let old = state.entities.vel(slot);
         let velocity = std::array::from_fn(|axis| old[axis] + velocity[axis] * 20.0);
         state.entities.set_vel(slot, velocity);
-        let connection = state.players[&actor].connection;
-        state.push_player(
-            connection,
-            PlayerChange::Motion {
-                entity: actor,
-                velocity,
-            },
-        );
+        // The releasing client applies Riptide to its own velocity and handles
+        // the grounded lift. Sending our velocity back would replace that push.
         let position = state.entities.pos(slot);
         state.projectiles.riptides.insert(
             actor,

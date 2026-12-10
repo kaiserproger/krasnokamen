@@ -3,7 +3,7 @@ id = "PLAYER-BED-FALL-DAMAGE-USES-WRONG-DISTANCE"
 title = "Beds hurt a player who falls six blocks onto them"
 area = "gameplay"
 severity = "major"
-status = "open"
+status = "fixed"
 repro = "client"
 regression = ["cargo:mc-core:tick_tests::movement_tests::bed_landing_halves_distance_before_the_safe_fall_threshold", "harness:scene-shot:java-fall-surface-damage"]
 proving_refs = ["cargo:mc-core:tick_tests::movement_tests::bed_landing_halves_distance_before_the_safe_fall_threshold", "harness:scene-shot:java-fall-surface-damage"]
@@ -17,3 +17,4 @@ repro_check = "Verify the same two bed blocks and actual supported contacts. A s
 # p112w3hp also checked support at the eight-block bed; this does not prove
 # how quickly bouncing stops. At tick sample 65, both Core builds were still
 # at y=144.5690318458643 while the stock diagnostic read y=144.5625.
+promotion = "docs/bugs/promotions/PLAYER-BED-FALL-DAMAGE-USES-WRONG-DISTANCE.json"
