@@ -414,6 +414,7 @@ def street_completion_releases_the_builder(rows: list[dict[str, Any]]) -> bool |
             if before is None or before[1] != _ROLE_LABELS["Builder"]:
                 continue
             previous, stock = work(row), row.get("storage")
+            unchanged_work = set(previous.items())
             flat_stock = isinstance(stock, dict)
             start = event.get("game_time")
             if not isinstance(start, int):
@@ -458,12 +459,14 @@ def street_completion_releases_the_builder(rows: list[dict[str, Any]]) -> bool |
                     return True
                 if later_index == index:
                     continue
+                unchanged_work.intersection_update(current.items())
                 observed = later.get("storage")
                 flat_stock = (flat_stock and isinstance(observed, dict)
                               and _logs(observed) <= _logs(stock)
                               and _count(observed, wool) <= _count(stock, wool))
                 if tick - start >= DAY:
-                    if changed and not moved and not furnace_seen and flat_stock:
+                    # Flat stock does not prove stalled work without a project observed throughout.
+                    if changed and unchanged_work and not moved and not furnace_seen and flat_stock:
                         return False
                     break
                 previous = current

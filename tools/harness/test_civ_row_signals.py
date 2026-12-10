@@ -271,6 +271,33 @@ class RowSignalTest(unittest.TestCase):
             with self.subTest(event=event):
                 self.assertIsNone(observe([before, {**cut, "street_completions": [event]}, advanced]))
 
+    def test_released_builder_without_continuously_observed_work_is_not_a_stall(self):
+        """Seed 24: Elena was released; no nonstreet work was observed during the alleged stall."""
+        builder = "12939df5-e2f9-8f90-58e3-633b775db4b9"
+        bank = {"minecraft:oak_log": 32}
+
+        def resident(role):
+            return {"entity_uuid": builder, "received_metadata": {
+                "2": {"kind": "optional_component", "value": f"Елена · {role} · работа"}}}
+
+        before = sprint(1764, entities=[resident("строитель")], storage=bank)
+        event = {"settlement": 1, "structure": "settlement-1-2", "blueprint": "road",
+                 "origin": [130, 76, -218], "builder": builder, "role": "None",
+                 "tick": 2208, "game_time": 2208}
+        for case, projects in {
+            "only street work": ([{**house(), "blueprint": "road"}], [], []),
+            "work first observed later": ([], [house()], [house()]),
+            "work missing midway": ([house()], [], [house()]),
+            "different lot midway": ([house()], [{**house(), "origin": [141, 76, -215]}], [house()]),
+        }.items():
+            with self.subTest(case=case):
+                cut = {**sprint(2270, projects=projects[0], storage=bank,
+                                entities=[resident("безработный")]),
+                       "street_completions": [event]}
+                middle = sprint(10155, projects=projects[1], storage=bank)
+                end = sprint(26315, projects=projects[2], storage=bank)
+                self.assertIsNone(signals.street_completion_releases_the_builder([before, cut, middle, end]))
+
     def test_committed_furnace_after_the_street_is_nonstreet_progress(self):
         uuid = "63c408b1-cd3f-7e58-72ae-41317235751d"
         def villager(role):
