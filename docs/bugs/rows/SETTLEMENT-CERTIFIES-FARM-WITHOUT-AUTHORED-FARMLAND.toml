@@ -1,0 +1,12 @@
+[[bug]]
+id = "SETTLEMENT-CERTIFIES-FARM-WITHOUT-AUTHORED-FARMLAND"
+title = "Farm completion certifies dirt or grass in place of authored farmland"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "source"
+failing_first = "reported"
+source = "The completion-path fixture on ebf7a3848e32 replaced prepared farmland beneath an empty crop with grass before certification. The project completed with grass (9) rather than farmland (6882). The repaired fixture restores the authored support without planting a crop or creating a seed bill. See receipts/D83CropRepair/RECEIPT.md and red.log. This is distinct from the original seed-24 crop-repair slot stall, whose historical mechanism and live House gate remain open."
+regression = ["cargo:mc-core:settlements::construction::fencing_tests::a_farm_floor_back_to_grass_with_air_crop_is_repaired_not_certified_as_is"]
+fix_commit = "0c588cbbfd02579ac6a6086e1e64057e8b5ae52e"
+repro_check = "After an authored farmland cell has been placed, leave grass or dirt in its place before the farm is certified. The ordinary repair restores the farmland for no materials; empty crop space stays farm work. Prepared farmland does not produce a repair, and foreign stone is not overwritten. The fixture does not prove the original seed-24 world or a live House admission."
