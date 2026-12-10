@@ -465,6 +465,15 @@ bound Cargo jobs further instead of repeatedly cold-restarting it. Check:
 both profiles list the intended tests within the same memory scope without
 an OOM kill.
 
+**A full correctness run had less time than the previous green.**
+The 2026-12-10 harness batch was given 1,200 seconds after the previous
+complete L2 took 1,245. The outer deadline interrupted two world-conversion
+tests that had passed in just over 300 seconds on the previous run. Set the
+outer deadline from the previous complete run, including cold compilation
+and ledger checks. In an interrupted run, distinguish killed tests from
+assertions that failed before cancellation; an isolated pass does not make
+the integrated run green. Check the terminal `result.json` before landing.
+
 **Taking the exclusive lock before the scene slot deadlocked the host.** Gates
 hold a scene slot while they wait for the `-x` lock (shared), so a `-x` window
 that then waits for a scene slot blocks every build and gate; on 2026-11-14 one
