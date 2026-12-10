@@ -1,0 +1,14 @@
+[[bug]]
+id = "HARNESS-BUILDINGS-UNTESTED-FORT-FUNCTION"
+title = "Buildings QA reports a fortification function pass after inspecting geometry only"
+area = "harness"
+severity = "minor"
+status = "fixed"
+repro = "script"
+failing_first = "reported"
+source = "Owner TODO 15, Main. The original buildings QA level checker at dbd1f2769094 issues an unconditional _fort assertion and records PASS for fort function after teleporting to inspect the entrance. With authored Gate L1 geometry, the original checker fails the report regression at PASS != NOT-RUN. See receipts/D83BuildingsDeadFlows/fort-report-authentic-red.log. No product failure is claimed."
+regression = ["python:tools.harness.test_buildings_qa:SequentialFlowTest.test_gate_geometry_pass_does_not_prove_gate_function"]
+proving_assertions = { "python:tools.harness.test_buildings_qa:SequentialFlowTest.test_gate_geometry_pass_does_not_prove_gate_function" = "tools/harness/test_buildings_qa.py:676" }
+fix_commit = "1e3090a933246e1b51667b0ee77304fdd8201c78"
+repro_check = "Give the level checker its actual Gate L1 blueprint and matching block reads, a lit position, and the ordinary teleported entrance observation. The geometry matrix still passes; report function as NOT-RUN without a passing fort assertion, because this path never opens a gate or traverses it. The separate live perimeter checks do not substitute for authored gate functionality."
+promotion = "docs/bugs/promotions/HARNESS-BUILDINGS-UNTESTED-FORT-FUNCTION.json"

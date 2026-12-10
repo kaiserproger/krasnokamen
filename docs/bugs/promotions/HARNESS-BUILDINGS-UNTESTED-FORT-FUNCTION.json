@@ -1,0 +1,58 @@
+{
+  "id": "HARNESS-BUILDINGS-UNTESTED-FORT-FUNCTION",
+  "verdict": "promoted",
+  "fix_commit": "1e3090a933246e1b51667b0ee77304fdd8201c78",
+  "fix_commit_full": "1e3090a933246e1b51667b0ee77304fdd8201c78",
+  "promoted_at": "2026-12-10T13:57:57+00:00",
+  "tree_head": "1e3090a933246e1b51667b0ee77304fdd8201c78",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "499ff7fb552945c6a3ff24ff9b3301047db51dcb5b241b8180e9e71dc5bfa2a2",
+  "control_tree_head": "1e3090a933246e1b51667b0ee77304fdd8201c78",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": null,
+  "reversed_files": [
+    "tools/harness/backends/buildings_qa_verify.py"
+  ],
+  "kept_test_files": [
+    "tools/harness/test_buildings_qa.py"
+  ],
+  "negative_control": {
+    "python:tools.harness.test_buildings_qa:SequentialFlowTest.test_gate_geometry_pass_does_not_prove_gate_function": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_buildings_qa.py",
+        "line": 676,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.harness.test_buildings_qa:SequentialFlowTest.test_gate_geometry_pass_does_not_prove_gate_function": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": [],
+    "tests": {
+      "baseline": 0,
+      "after": 0,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83BuildingsDeadFlows/.analysis/validation/20261210T135752-ledger-promote-iez25g75"
+}
