@@ -960,10 +960,9 @@ fn a_base_evicted_from_the_chain_rescans_with_the_no_history_reason() {
         history.record(&out);
     }
     assert!(
-        history
+        !history
             .chain(out.snapshot.dimension)
-            .steps(evicted_base.revision(), out.snapshot.entities.revision())
-            .is_none(),
+            .covers(evicted_base.revision(), out.snapshot.entities.revision()),
         "the base has been evicted from the bounded chain"
     );
     let rescans_before = viewer.rescans;

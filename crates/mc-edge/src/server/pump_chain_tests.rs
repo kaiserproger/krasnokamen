@@ -237,13 +237,10 @@ async fn a_lagged_publication_keeps_the_full_rescan_fallback() {
         .expect("the newer output is retained");
     assert_eq!(next.tick, 3, "the dropped output is never published");
     assert!(
-        history
-            .chain(next.snapshot.dimension)
-            .steps(
-                first.snapshot.entities.revision(),
-                next.snapshot.entities.revision()
-            )
-            .is_none(),
+        !history.chain(next.snapshot.dimension).covers(
+            first.snapshot.entities.revision(),
+            next.snapshot.entities.revision()
+        ),
         "a Lagged gap must not be bridged"
     );
 

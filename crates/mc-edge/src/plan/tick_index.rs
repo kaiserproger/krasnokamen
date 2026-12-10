@@ -129,28 +129,6 @@ impl PublicationChain {
         self.links.clear();
     }
 
-    /// The contiguous steps from `base` to `revision`, oldest first; `None`
-    /// when any step between them is missing (tests and diagnostics).
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn steps(&self, base: u64, revision: u64) -> Option<Vec<EntityLink>> {
-        let mut steps = Vec::new();
-        let mut want = base;
-        for (link, _) in &self.links {
-            if steps.is_empty() && link.base != base {
-                continue;
-            }
-            if link.base != want {
-                return None;
-            }
-            steps.push(*link);
-            want = link.revision;
-            if want == revision {
-                return Some(steps);
-            }
-        }
-        None
-    }
-
     /// Whether every step from `base` to `revision` is held, without
     /// materializing the ids: the cheap half of [`Self::changed_between`],
     /// used to pick the base before paying for the union.
@@ -208,8 +186,8 @@ impl PublicationChain {
         }
     }
 
-    /// Drained steps the chain holds (tests and diagnostics).
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// Drained steps the chain holds, for the bounded-history tests.
+    #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.links.len()
     }
