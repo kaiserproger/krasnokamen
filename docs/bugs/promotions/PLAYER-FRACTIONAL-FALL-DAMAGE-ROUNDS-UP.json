@@ -1,0 +1,85 @@
+{
+  "id": "PLAYER-FRACTIONAL-FALL-DAMAGE-ROUNDS-UP",
+  "verdict": "promoted",
+  "fix_commit": "patch:13acd59da7b90c9ad55e4e26a5603c48f545f8c21de7641196d27be467188645",
+  "fix_commit_full": "patch:13acd59da7b90c9ad55e4e26a5603c48f545f8c21de7641196d27be467188645",
+  "promoted_at": "2026-12-10T06:19:24+00:00",
+  "tree_head": "bdeb4d56e5e7a8a33f0ee314db79e94d0bfae9a4",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "438cdf346462dbcc70097550d60733e61381401ee1259c6ad15fd42b24dd5b67",
+  "control_tree_head": "bdeb4d56e5e7a8a33f0ee314db79e94d0bfae9a4",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "13acd59da7b90c9ad55e4e26a5603c48f545f8c21de7641196d27be467188645",
+  "reversed_files": [
+    "crates/mc-core/src/mob_fall.rs",
+    "crates/mc-core/src/player.rs",
+    "crates/mc-core/src/tick/input/movement.rs",
+    "crates/mc-survival/src/lib.rs"
+  ],
+  "kept_test_files": [
+    "crates/mc-core/src/effects_tests.rs",
+    "crates/mc-survival/src/survival_tests.rs"
+  ],
+  "negative_control": {
+    "cargo:mc-core:tick_tests::movement_tests::fractional_drop_charges_only_whole_points_above_safe_distance": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/tick/movement_tests.rs",
+        "line": 741,
+        "error": "panic",
+        "class": "assertion",
+        "column": 9
+      }
+    },
+    "harness:scene-shot:java-fractional-fall-damage": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario java-fractional-fall-damage --client java --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83FractionalOnly/.analysis/validation/20261210T061348-ledger-promote-ns75iqll/regressions-client-6.log",
+      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83FractionalOnly/.analysis/validation/20261210T061348-ledger-promote-ns75iqll/client-artifacts/20261210T061820-java-fractional-fall-damage-4kta9hjk/result.json",
+      "assertion": {
+        "name": "fractional_stone_drop_costs_one_health"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:tick_tests::movement_tests::fractional_drop_charges_only_whole_points_above_safe_distance": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83FractionalOnly/promote.jzQ2s3y0/green/20261210T061304-java-fractional-fall-damage-3sg9mkxn/result.json",
+    "tree_head": "bdeb4d56e5e7a8a33f0ee314db79e94d0bfae9a4",
+    "tree_dirty": false,
+    "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "server_binary_sha256": "561327ae26fd77619e504a67c8bdc5d9db14e42c19d37ad4b6acea3cc7746808",
+    "covers": [
+      "harness:scene-shot:java-fractional-fall-damage"
+    ],
+    "profile": "scene-shot"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-core",
+      "mc-survival"
+    ],
+    "tests": {
+      "baseline": 11382,
+      "after": 11382,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83FractionalOnly/.analysis/validation/20261210T061348-ledger-promote-ns75iqll"
+}

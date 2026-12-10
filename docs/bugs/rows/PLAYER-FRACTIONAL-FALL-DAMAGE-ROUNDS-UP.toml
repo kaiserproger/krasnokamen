@@ -3,7 +3,7 @@ id = "PLAYER-FRACTIONAL-FALL-DAMAGE-ROUNDS-UP"
 title = "A dry four-and-a-half-block fall costs one extra health point"
 area = "gameplay"
 severity = "major"
-status = "open"
+status = "fixed"
 repro = "client"
 regression = ["cargo:mc-core:tick_tests::movement_tests::fractional_drop_charges_only_whole_points_above_safe_distance", "harness:scene-shot:java-fractional-fall-damage"]
 proving_assertions = { "harness:scene-shot:java-fractional-fall-damage" = "fractional_stone_drop_costs_one_health" }
@@ -16,3 +16,4 @@ repro_check = "Walk off the verified slab with physical forward input in Surviva
 # retained the fence and finished the slab at HP 19 with matching server data.
 # The control restores the historical landing calculation and its coupled API.
 # It keeps the separate accepted-rise reset and its documentation unchanged.
+promotion = "docs/bugs/promotions/PLAYER-FRACTIONAL-FALL-DAMAGE-ROUNDS-UP.json"
