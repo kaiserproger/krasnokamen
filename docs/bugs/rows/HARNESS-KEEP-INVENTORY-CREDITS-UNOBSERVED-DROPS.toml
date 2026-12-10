@@ -1,0 +1,14 @@
+[[bug]]
+id = "HARNESS-KEEP-INVENTORY-CREDITS-UNOBSERVED-DROPS"
+title = "Native keep-inventory matrix can report no drops that it did not observe"
+area = "harness"
+severity = "minor"
+status = "fixed"
+repro = "python"
+failing_first = "reported"
+source = "Owner TODO 15, Main. On public 7e5c16dcf475 the native matrix reports death_drops_at_death_spot with an empty item list. With injected observations it then passes nothing_dropped when the respawned client has no visible diamond although the death-site server census contains one. The exact old driver also passes with missing census feedback. This reproduces an oracle defect, not a product duplication. See receipts/D83KeepInventoryOracle/old-selector-red.log."
+regression = ["python:tools.harness.test_native_matrix:NativeMatrixTests.test_keep_inventory_rejects_server_ground_copy_outside_respawn_view"]
+proving_assertions = { "python:tools.harness.test_native_matrix:NativeMatrixTests.test_keep_inventory_rejects_server_ground_copy_outside_respawn_view" = "tools/harness/test_native_matrix.py:63" }
+fix_commit = "patch:8942ecad9124b96edb573a24db849ca71cac65aa236f6e23d6a7abadb202dfeb"
+repro_check = "The negative cases reject a nearby authoritative diamond at death and after restart, and leave missing feedback inconclusive. On the unchanged 717 Core command implementation, a private server selector detected one real nearby diamond item entity while ignoring an emerald and a diamond outside the four-block radius. The frozen Native clean-restart cell passed 22 assertions, including two real death-site queries, exactly two retained diamonds and level 20, on the same private world and binary across restart. See receipts/D83KeepInventoryOracle/live.fgc7usVM/KEEP-INVENTORY-ORACLE.sha256. This does not requalify the full native matrix."
+promotion = "docs/bugs/promotions/HARNESS-KEEP-INVENTORY-CREDITS-UNOBSERVED-DROPS.json"

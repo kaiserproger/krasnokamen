@@ -1,0 +1,56 @@
+{
+  "id": "HARNESS-KEEP-INVENTORY-CREDITS-UNOBSERVED-DROPS",
+  "verdict": "promoted",
+  "fix_commit": "patch:8942ecad9124b96edb573a24db849ca71cac65aa236f6e23d6a7abadb202dfeb",
+  "fix_commit_full": "patch:8942ecad9124b96edb573a24db849ca71cac65aa236f6e23d6a7abadb202dfeb",
+  "promoted_at": "2026-12-10T15:15:10+00:00",
+  "tree_head": "a708cdb503ca1bf88d73bde1f8fad8c97ecc06d7",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "3dd682b0adde71d6442f67d81a406b2f31c03baa7c86c4d11e07169ce25088f8",
+  "control_tree_head": "a708cdb503ca1bf88d73bde1f8fad8c97ecc06d7",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "8942ecad9124b96edb573a24db849ca71cac65aa236f6e23d6a7abadb202dfeb",
+  "reversed_files": [
+    "tools/harness/backends/native_matrix_custody.py"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "python:tools.harness.test_native_matrix:NativeMatrixTests.test_keep_inventory_rejects_server_ground_copy_outside_respawn_view": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_native_matrix.py",
+        "line": 63,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.harness.test_native_matrix:NativeMatrixTests.test_keep_inventory_rejects_server_ground_copy_outside_respawn_view": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": [],
+    "tests": {
+      "baseline": 0,
+      "after": 0,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83KeepInventoryOracle/.analysis/validation/20261210T151505-ledger-promote-ybw6u0yr"
+}
