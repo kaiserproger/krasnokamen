@@ -423,9 +423,13 @@ pub(crate) fn recover(
                 .by_id(mc_world::BlockStateId(cell.state))
                 .ok_or(Failure::InvalidRequest)?;
             // Only an emptied cell is re-placed, as in `reopen_emptied`: a
-            // solid foreign block in a placed cell keeps its place.
+            // solid foreign block in a placed cell keeps its place. Authored
+            // farmland over natural soil is the exception (`farmland_over_soil`):
+            // the build placed it over that same soil, so a floor back to
+            // grass/dirt is emptied construction work, not a foreign block.
             if actual.block.raw_id != expected.block.raw_id
-                && crate::settlements::construction::clearable(target, now)
+                && (crate::settlements::construction::clearable(target, now)
+                    || farmland_over_soil(target, cell, now))
             {
                 repair.push(cell.clone());
             }
@@ -579,13 +583,16 @@ fn free_soil_work(state: &TickState, cell: &Cell) -> bool {
             .is_some_and(|definition| matches!(definition.block.id.path(), "dirt" | "dirt_path"))
 }
 
-/// Whether a manifest cell holds a farm crop: a farmer harvests it and the
-/// farming pass replants into the same farmland, so an emptied crop is the
-/// farm's own work, not damage to repair. Seed-24 gate 20261124T195404: a
-/// harvested farm reopened a 12-wheat_seeds repair stage (structure
-/// `settlement-1-229`, watermark 215) that no stock could fund, and it held the
-/// settlement's only construction slot for 39 000 ticks, so no House was ever
-/// admitted.
+/// Whether a manifest cell holds a farm crop. An authored crop cell is
+/// farm work after the build, never a repair debt: the native harvest
+/// replants a mature crop atomically to age 0 in the same `set_block`
+/// (same raw id, so it never reaches this derivation), and an emptied
+/// crop over its farmland support must not reopen a `wheat_seeds`
+/// repair stage. Seed-24 gate 20261124T195404: that reopen held the
+/// settlement's only construction slot for 39 000 ticks (structure
+/// `settlement-1-229`, watermark 215/225), so no House was admitted.
+/// The farmland support below a crop is not covered by this skip; see
+/// [`farmland_over_soil`].
 fn harvestable_crop(state: &TickState, cell: &Cell) -> bool {
     state
         .registry
@@ -597,6 +604,20 @@ fn harvestable_crop(state: &TickState, cell: &Cell) -> bool {
                 "wheat" | "carrots" | "potatoes" | "beetroots"
             )
         })
+}
+
+/// Whether an authored farmland cell now holds natural soil: authored
+/// farmland per the farming registry authority
+/// (`state.registry.farming.is_farmland`, as `relayout::village_soil`
+/// uses it) over the soil family `relayout::soil` owns. Such soil is
+/// solid, so the `clearable` gate alone skipped it and completion
+/// certified a farm whose floor had reverted to soil, masking the
+/// pending floor repair. Every other solid stays foreign and keeps
+/// its place. Farmland is free soil work (`resource` is `None`), so
+/// this repair charges no material and cannot strand the builder.
+fn farmland_over_soil(state: &TickState, cell: &Cell, now: u32) -> bool {
+    state.registry.farming.is_farmland(cell.state)
+        && crate::settlements::construction::relayout::soil(state, now)
 }
 
 /// Free soil work can only rewrite the ground already present, never create
@@ -620,7 +641,11 @@ pub(super) fn soil_work_noop(state: &TickState, cell: &Cell, current: u32) -> bo
 /// the blueprint needs a block) is queued into the `repair` stage, which the
 /// ordinary placement loop then re-places, paying the cell's material again;
 /// the structure leaves `Committed` for `Running`. A solid foreign block in an
-/// authored cell is not emptied and is never replaced.
+/// authored cell is not emptied and is never replaced, with one narrow
+/// exception: authored farmland now holding natural soil
+/// (`farmland_over_soil`) is queued like an emptied cell, because the
+/// build placed that floor over the same soil. No other solid and no
+/// authored crop cell is re-placed here.
 /// The completion pass runs whenever a builder has no next cell while the
 /// certificate refuses, which is every stall tick, so the scan borrows the
 /// chain's cells and clones only the ones it queues. Returns whether cells were
@@ -663,7 +688,8 @@ pub(crate) fn reopen_emptied(
             .block_at(cell.at[0], cell.at[1], cell.at[2])
             .ok_or(Failure::Unloaded)?;
         if identity(now) != identity(cell.state)
-            && crate::settlements::construction::clearable(target, now)
+            && (crate::settlements::construction::clearable(target, now)
+                || farmland_over_soil(target, cell, now))
         {
             stale.push(cell.clone());
         }
@@ -682,7 +708,8 @@ pub(crate) fn reopen_emptied(
             .block_at(cell.at[0], cell.at[1], cell.at[2])
             .ok_or(Failure::Unloaded)?;
         if identity(now) != identity(cell.state)
-            && crate::settlements::construction::clearable(target, now)
+            && (crate::settlements::construction::clearable(target, now)
+                || farmland_over_soil(target, cell, now))
         {
             stale.push(cell.clone());
         }

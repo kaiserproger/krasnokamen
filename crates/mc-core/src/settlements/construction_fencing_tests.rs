@@ -240,11 +240,14 @@ fn farmland_drying_and_wheat_growth_during_native_work_do_not_pause_construction
     crate::plugin_structures::validate(&state).unwrap();
 }
 
-/// Seed-24 gate 20261124T195404: the farm's own harvest emptied a crop cell, the
-/// completion pass reopened a repair stage of 12 wheat_seeds that no stock could
-/// fund (structure `settlement-1-229`, watermark 215), and the project held the
-/// settlement's only construction slot for 39 000 ticks, so no House was ever
-/// admitted. A harvested crop is the farm's work, not construction damage.
+/// A crop cell emptied while its farmland support stands (watermark 215
+/// of the 225-cell farm, structure `settlement-1-229`) must not reopen a
+/// repair stage: a `wheat_seeds` stage no stock could fund held the
+/// settlement's only construction slot for 39 000 ticks, so no House was
+/// ever admitted. This is not attributed to a resident harvest — the
+/// native farmer replants a mature crop atomically to age 0 on the same
+/// farmland, so an air crop cell reached this derivation some other way.
+/// The support-below-crop cases are the three tests after this one.
 #[test]
 fn a_harvested_farm_crop_does_not_reopen_a_repair_stage() {
     let (mut state, id, slot) = fixture();
@@ -262,7 +265,7 @@ fn a_harvested_farm_crop_does_not_reopen_a_repair_stage() {
         Some(crop_state),
         "the farm's crops are built"
     );
-    // The farmer harvests the crop before the completion pass.
+    // The crop cell is emptied before the completion pass; its support stands.
     state
         .world
         .set_block(crop[0], crop[1], crop[2], state.registry.states.air);
@@ -275,6 +278,128 @@ fn a_harvested_farm_crop_does_not_reopen_a_repair_stage() {
         state.world.block_at(crop[0], crop[1], crop[2]),
         Some(state.registry.states.air),
         "construction never re-plants a crop"
+    );
+    crate::plugin_structures::validate(&state).unwrap();
+}
+
+/// Build farm L1 until the crop and its farmland support stand, replace
+/// the support with `support_block` and the crop with air, then run the
+/// project to its end. Returns the state, the support cell, its authored
+/// farmland state, and the crop cell.
+fn farm_with_support_replaced(
+    support_block: &str,
+) -> (TickState, SettlementId, EntitySlot, [i32; 3], u32, [i32; 3]) {
+    let (mut state, id, slot) = fixture();
+    start(&mut state, id, "farm", 1, None);
+    fund(&mut state, "farm", 1);
+    let (crop, crop_state) = first_cell(&state, "farm", "wheat");
+    let (_soil, soil_state) = first_cell(&state, "farm", "farmland");
+    let support = [crop[0], crop[1] - 1, crop[2]];
+    for _ in 0..4096 {
+        if state.world.block_at(crop[0], crop[1], crop[2]) == Some(crop_state)
+            && state.world.block_at(support[0], support[1], support[2]) == Some(soil_state)
+        {
+            break;
+        }
+        attempt(&mut state, id, slot);
+    }
+    assert_eq!(
+        state.world.block_at(support[0], support[1], support[2]),
+        Some(soil_state),
+        "the crop's real farmland support is built"
+    );
+    assert_eq!(
+        state.world.block_at(crop[0], crop[1], crop[2]),
+        Some(crop_state),
+        "the farm's crop is built"
+    );
+    let replaced = block_id(&state, support_block);
+    state
+        .world
+        .set_block(support[0], support[1], support[2], replaced);
+    state
+        .world
+        .set_block(crop[0], crop[1], crop[2], state.registry.states.air);
+    complete(&mut state, id, slot);
+    (state, id, slot, support, soil_state, crop)
+}
+
+/// Matched original support state of the retained 215/225 farm
+/// (`settlement-1-229`, seed-24): the authored farmland support reads
+/// `grass_block` and the authored crop directly above it reads air.
+/// This is not a native harvest, which replants atomically to wheat
+/// age 0 on farmland in one `set_block` (`villager/harvest.rs`), and it
+/// is not `a_harvested_farm_crop_does_not_reopen_a_repair_stage`, where
+/// the crop is air over real farmland. Dead support is construction's
+/// own authored floor cell: the build placed farmland over this soil,
+/// so completion must repair the floor (free soil work) instead of
+/// certifying grass-and-air as a farm. The crop stays farm work and is
+/// never re-planted by construction.
+#[test]
+fn a_farm_floor_back_to_grass_with_air_crop_is_repaired_not_certified_as_is() {
+    let (state, id, _slot, support, soil_state, crop) =
+        farm_with_support_replaced("minecraft:grass_block");
+    assert!(
+        state.settlements.get(id).unwrap().projects.is_empty(),
+        "the farm completes after its floor repair"
+    );
+    assert_eq!(
+        state.world.block_at(support[0], support[1], support[2]),
+        Some(soil_state),
+        "authored farmland back to grass must be repaired like the build placed it"
+    );
+    assert_eq!(
+        state.world.block_at(crop[0], crop[1], crop[2]),
+        Some(state.registry.states.air),
+        "construction never re-plants a crop"
+    );
+    crate::plugin_structures::validate(&state).unwrap();
+}
+
+/// Same matched support state with the other soil the floor reverts to
+/// when farmland dries back to dirt: repaired like the grass case.
+#[test]
+fn a_farm_floor_back_to_dirt_with_air_crop_is_repaired_not_certified_as_is() {
+    let (state, id, _slot, support, soil_state, crop) =
+        farm_with_support_replaced("minecraft:dirt");
+    assert!(
+        state.settlements.get(id).unwrap().projects.is_empty(),
+        "the farm completes after its floor repair"
+    );
+    assert_eq!(
+        state.world.block_at(support[0], support[1], support[2]),
+        Some(soil_state),
+        "authored farmland back to dirt must be repaired like the build placed it"
+    );
+    assert_eq!(
+        state.world.block_at(crop[0], crop[1], crop[2]),
+        Some(state.registry.states.air),
+        "construction never re-plants a crop"
+    );
+    crate::plugin_structures::validate(&state).unwrap();
+}
+
+/// A solid obstruction that is not soil the build hoed (stone) keeps
+/// its place under the same solid-foreign rule as a house cell: the
+/// repair derivation neither overwrites it nor charges for it.
+#[test]
+fn a_farm_floor_under_a_stone_obstruction_is_not_overwritten() {
+    let (state, id, _slot, support, _soil_state, crop) =
+        farm_with_support_replaced("minecraft:stone");
+    let stone = block_id(&state, "minecraft:stone");
+    assert_eq!(
+        state.world.block_at(support[0], support[1], support[2]),
+        Some(stone),
+        "a solid foreign obstruction is never replaced by repair"
+    );
+    assert_eq!(
+        state.world.block_at(crop[0], crop[1], crop[2]),
+        Some(state.registry.states.air),
+        "construction never re-plants a crop"
+    );
+    assert!(
+        state.settlements.get(id).unwrap().projects.is_empty(),
+        "the solid-foreign rule still completes the project, as for a house cell"
     );
     crate::plugin_structures::validate(&state).unwrap();
 }
