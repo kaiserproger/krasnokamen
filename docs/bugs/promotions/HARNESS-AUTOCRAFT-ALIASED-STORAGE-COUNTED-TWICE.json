@@ -1,0 +1,58 @@
+{
+  "id": "HARNESS-AUTOCRAFT-ALIASED-STORAGE-COUNTED-TWICE",
+  "verdict": "promoted",
+  "fix_commit": "42afabdf4ae26cb00302443796cf82296fccf844",
+  "fix_commit_full": "42afabdf4ae26cb00302443796cf82296fccf844",
+  "promoted_at": "2026-12-10T11:48:32+00:00",
+  "tree_head": "42afabdf4ae26cb00302443796cf82296fccf844",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "bbb8b609543c5686b7dba39a99ced324fe2a51dfe011185165f608b261dcf416",
+  "control_tree_head": "42afabdf4ae26cb00302443796cf82296fccf844",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": null,
+  "reversed_files": [
+    "tools/harness/backends/autocraft_qa.py"
+  ],
+  "kept_test_files": [
+    "tools/harness/test_autocraft_qa.py"
+  ],
+  "negative_control": {
+    "python:tools.harness.test_autocraft_qa:AutocraftFixtureTests.test_aliased_storage_counts_same_chest_once": {
+      "state": "red",
+      "detail": "test assertion failed",
+      "assertion": {
+        "file": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_autocraft_qa.py",
+        "line": 142,
+        "error": "AssertionError"
+      }
+    }
+  },
+  "restored": {
+    "python:tools.harness.test_autocraft_qa:AutocraftFixtureTests.test_aliased_storage_counts_same_chest_once": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": [],
+    "tests": {
+      "baseline": 0,
+      "after": 0,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83EmberRC6CraftFence/.analysis/validation/20261210T114823-ledger-promote-d81t296h"
+}
