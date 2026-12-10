@@ -8,15 +8,64 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from tools.harness import ledger, wal_frame
-from tools.harness.backends import native_matrix, native_v2
+from tools.harness.backends import native_matrix, native_matrix_custody, native_v2
 from tools.harness.backends.protocol_lifecycle import ProtocolServer, transfer_publication_proof
+from tools.harness.backends.probe_steps import ProbeSteps
 from tools.harness.matrix_api import MatrixContext, MissingCapability
 
 
 class NativeMatrixTests(unittest.TestCase):
+    def test_keep_inventory_rejects_server_ground_copy_outside_respawn_view(self):
+        passed = "Test passed\n"
+        duplicate = "Test failed. Count: 1\n"
+        cases = (
+            (passed, passed, None),
+            (duplicate, passed, "no_diamond_drop_at_death"),
+            (passed, duplicate, "nothing_dropped"),
+            ("", passed, "keepInventory: no definite death-drop census"),
+        )
+        for before, after, error in cases:
+            with self.subTest(before=before, after=after), tempfile.TemporaryDirectory() as directory:
+                inventory = []
+                player = {"on_ground": True, "x": 192.5, "y": 100., "z": -447.5,
+                          "health": 20, "experience_level": 20}
+                replies = iter((before, after))
+
+                def console(command):
+                    if command.startswith("give "):
+                        inventory.append({"item_id": "minecraft:diamond", "slot": 0, "count": 2})
+                    elif command.startswith("kill "):
+                        player["health"] = 0
+                    elif command.startswith('execute positioned 192.5 100.5 -447.5 unless entity '):
+                        return next(replies)
+                    return ""
+
+                def call(name, _args):
+                    if name == "minecraft_respawn":
+                        player.update(x=240.5, health=20)
+                    if name == "minecraft_observe":
+                        return {"in_play": True, "player": dict(player), "inventory": list(inventory),
+                                "screen": {"open": False}}
+                    if name == "minecraft_wait_for_no_visible_item":
+                        # The server copy isn't in the respawned client's tracking range.
+                        return {"matched": True, "visible": False, "item_id": "minecraft:diamond"}
+                    return {"matched": True}
+
+                steps = ProbeSteps(SimpleNamespace(call_tool=call), Path(directory), 20, "keep-inventory")
+                lane = SimpleNamespace(names=["NativeMx0"], steps=steps, console=console,
+                                       custody_boundary=Mock())
+                scenario = {"subject": "death_respawn.keep_inventory_true"}
+                if error:
+                    expected = MissingCapability if not before else RuntimeError
+                    with self.assertRaisesRegex(expected, error):
+                        native_matrix_custody.run(lane, scenario)
+                else:
+                    native_matrix_custody.run(lane, scenario)
+                    self.assertIs(steps.report["assertions"]["nothing_dropped"], True)
+
     def test_unoverridden_wave_uses_frozen_matrix_and_receipt_paths(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
