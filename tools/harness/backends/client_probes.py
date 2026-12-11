@@ -69,6 +69,12 @@ def run_core_subset(client: Any, artifact_dir: Path, timeout: float) -> dict[str
 def run(ctx: ProfileContext, kind: str) -> dict[str, Any]:
     if kind not in {"inventory", "entities", "core-client", "native-lifecycle"}:
         raise ValueError(f"unknown shared client probe: {kind}")
+    if ctx.scenario_id == "java-cat-sitting":
+        if kind != "entities":
+            raise ValueError("java-cat-sitting requires the entities profile")
+        from . import java_cat_sitting
+
+        return java_cat_sitting.run(ctx)
     if ctx.scenario_id == "java-sprint-swim":
         if kind != "entities":
             raise ValueError("java-sprint-swim requires the entities profile")

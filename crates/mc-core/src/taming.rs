@@ -6,6 +6,9 @@ use mc_domain::EntityId;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+const TAMABLE_FLAGS: u8 = 18;
+const SITTING_FLAG: i8 = 1;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TamingState {
@@ -342,13 +345,14 @@ pub(crate) fn restore(row: &mut ColdRow, name: &str, bone_pet: bool) {
         "minecraft:wolf" | "minecraft:cat" | "minecraft:parrot"
     ) {
         let collar = if name == "minecraft:cat" { 23 } else { 21 };
+        appearance.extra.retain(|(i, _)| {
+            *i != TAMABLE_FLAGS && *i != 19 && (name == "minecraft:parrot" || *i != collar)
+        });
+        let sitting = if life.sitting { SITTING_FLAG } else { 0 };
+        let tame = if life.tamed { 4 } else { 0 };
         appearance
             .extra
-            .retain(|(i, _)| *i != 18 && *i != 19 && (name == "minecraft:parrot" || *i != collar));
-        appearance.extra.push((
-            18,
-            EntityDataValue::Byte(i8::from(life.sitting) | if life.tamed { 4 } else { 0 }),
-        ));
+            .push((TAMABLE_FLAGS, EntityDataValue::Byte(sitting | tame)));
         appearance.extra.push((
             19,
             EntityDataValue::OptionalLivingEntityReference(life.taming.owner),
@@ -371,6 +375,56 @@ pub(crate) fn restore(row: &mut ColdRow, name: &str, bone_pet: bool) {
                 .push((19, EntityDataValue::Boolean(life.mount.chested)));
         }
     }
+}
+
+/// Water suppresses a cat's wire pose, not the owner's persisted sit order.
+pub(crate) fn reconcile_cat_sitting(state: &mut TickState, changed: &mut Vec<EntityId>) {
+    let updates: Vec<_> = state
+        .entities
+        .mob_slots(*crate::cat::TYPE)
+        .filter_map(|slot| cat_sit_update(state, slot))
+        .collect();
+    for (slot, index, flags) in updates {
+        let row = state.entities.row_mut(slot);
+        std::sync::Arc::make_mut(&mut row.appearance).extra[index].1 = EntityDataValue::Byte(flags);
+        changed.push(state.entities.body(slot).id);
+    }
+}
+
+fn cat_sit_update(state: &TickState, slot: EntitySlot) -> Option<(EntitySlot, usize, i8)> {
+    let body = state.entities.body(slot);
+    let row = state.entities.row(slot);
+    if !body.alive || !row.entity_life.tamed || !row.entity_life.sitting {
+        return None;
+    }
+    let (index, &(_, EntityDataValue::Byte(current))) = row
+        .appearance
+        .extra
+        .iter()
+        .enumerate()
+        .find(|(_, (index, _))| *index == TAMABLE_FLAGS)?
+    else {
+        return None;
+    };
+    let [x, y, z] = state.entities.pos(slot);
+    let in_water = crate::fluids::body_overlaps_water(
+        state,
+        mc_physics::EntityBody {
+            position: mc_physics::Vec3::new(x, y, z),
+            velocity: mc_physics::Vec3::ZERO,
+            aabb: mc_physics::Aabb {
+                half_width: body.half_width,
+                height: body.height,
+            },
+            on_ground: false,
+        },
+    );
+    let flags = if in_water {
+        current & !SITTING_FLAG
+    } else {
+        current | SITTING_FLAG
+    };
+    (flags != current).then_some((slot, index, flags))
 }
 fn wolf_health(row: &mut ColdRow) {
     if let Some(attribute) = row

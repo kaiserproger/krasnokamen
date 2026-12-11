@@ -1,0 +1,81 @@
+{
+  "id": "MOB-CAT-KEEPS-SITTING-POSE-IN-WATER",
+  "verdict": "promoted",
+  "fix_commit": "patch:8e590ff79b86bd125dcf0f2e90ef05d6172751a1d813988f3043a689eb478a74",
+  "fix_commit_full": "patch:8e590ff79b86bd125dcf0f2e90ef05d6172751a1d813988f3043a689eb478a74",
+  "promoted_at": "2026-12-11T21:10:09+00:00",
+  "tree_head": "52f91f1eddd4f03d326740a09dc2e5be89770ef6",
+  "tree_dirty": true,
+  "tree_sha256": "5347577928a6a5a97391be5e234ccea01118c22781b933d0aefc3df89daac2df",
+  "control_tree": "head",
+  "control_tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree_head": "52f91f1eddd4f03d326740a09dc2e5be89770ef6",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "8e590ff79b86bd125dcf0f2e90ef05d6172751a1d813988f3043a689eb478a74",
+  "reversed_files": [
+    "crates/mc-core/src/dimensions_travel.rs",
+    "crates/mc-core/src/fluids.rs",
+    "crates/mc-core/src/taming.rs",
+    "crates/mc-core/src/tick/dimension.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:entity_life_tests::ordered_cat_sits_again_after_water_clears_without_losing_its_order": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/entity_life_tests.rs",
+        "line": 1392,
+        "error": "panic",
+        "class": "assertion",
+        "column": 13
+      }
+    },
+    "harness:entities:java-cat-sitting": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario java-cat-sitting --client java exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83AuthorityCatPromote/.analysis/validation/20261211T210256-ledger-promote-dzw8lc7l/regressions-client-6.log",
+      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83AuthorityCatPromote/.analysis/validation/20261211T210256-ledger-promote-dzw8lc7l/client-artifacts/20261211T210827-java-cat-sitting-crv_yd0k/result.json",
+      "assertion": {
+        "name": "flooded_ordered_cat_stops_rendering_seated"
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:entity_life_tests::ordered_cat_sits_again_after_water_clears_without_losing_its_order": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83AuthorityCatPromote/20261211T205919-java-cat-sitting-gno7_qbq/result.json",
+    "tree_head": "52f91f1eddd4f03d326740a09dc2e5be89770ef6",
+    "tree_dirty": true,
+    "tree_sha256": "5347577928a6a5a97391be5e234ccea01118c22781b933d0aefc3df89daac2df",
+    "server_binary_sha256": "66bfd4987d72de9a318431afa37af88d72d5226f187742c56377f4f75bd47330",
+    "covers": [
+      "harness:entities:java-cat-sitting"
+    ],
+    "profile": "entities"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11344,
+      "after": 11344,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83AuthorityCatPromote/.analysis/validation/20261211T210256-ledger-promote-dzw8lc7l"
+}

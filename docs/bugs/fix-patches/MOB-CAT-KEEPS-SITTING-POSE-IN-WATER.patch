@@ -1,0 +1,189 @@
+diff --git a/crates/mc-core/src/dimensions_travel.rs b/crates/mc-core/src/dimensions_travel.rs
+index 7a6c41de9cde3cefee3d9287b792dbb912839dc4..8e8c9cb3eb0bf37e449a00939766c332ae94da44 100644
+--- a/crates/mc-core/src/dimensions_travel.rs
++++ b/crates/mc-core/src/dimensions_travel.rs
+@@ -688,7 +688,8 @@ fn refresh(
+     world.world.fold_overlay();
+     snapshot.chunks = world.world.snapshot();
+     let chunks_done = phase_start.map(|start| start.elapsed()).unwrap_or_default();
+-    if entity_changes {
++    crate::taming::reconcile_cat_sitting(world, &mut changes.entities_appearance_changed);
++    if entity_changes || !changes.entities_appearance_changed.is_empty() {
+         snapshot.entities = crate::battle::drain_entity_views(world);
+     }
+     let views_done = phase_start.map(|start| start.elapsed()).unwrap_or_default();
+diff --git a/crates/mc-core/src/fluids.rs b/crates/mc-core/src/fluids.rs
+index 11d60b0a42989670962d13e6b5fb790716adde77..d76de2fd5acf79485b676f5c623780ca40cb16c4 100644
+--- a/crates/mc-core/src/fluids.rs
++++ b/crates/mc-core/src/fluids.rs
+@@ -46,26 +46,48 @@ fn water_plant(name: &str) -> bool {
+ 
+ /// Point immersion includes flowing fluid height and pose-dependent eye samples.
+ pub(crate) fn water_at_point(state: &TickState, point: [f64; 3]) -> bool {
+-    let at = |id| {
+-        contained(state, id).or_else(|| {
+-            state
+-                .registry
+-                .blocks
+-                .by_id(mc_world::BlockStateId(id))
+-                .filter(|entry| water_plant(entry.block.id.path()))
+-                .map(|_| (Fluid::Water, 0))
+-        })
+-    };
+     let [x, y, z] = point.map(|v| v.floor() as i32);
+-    let Some((Fluid::Water, level)) = state.world.block_at(x, y, z).and_then(at) else {
+-        return false;
+-    };
+-    let above = state
+-        .world
+-        .block_at(x, y + 1, z)
+-        .and_then(at)
+-        .is_some_and(|(fluid, _)| fluid == Fluid::Water);
+-    point[1] < f64::from(y) + surface_height(level, above)
++    let height = water_surface(state, x, y, z);
++    height > 0.0 && point[1] < f64::from(y) + height
++}
++
++fn water_level(state: &TickState, x: i32, y: i32, z: i32) -> Option<u8> {
++    let id = state.world.block_at(x, y, z)?;
++    if let Some((fluid, level)) = contained(state, id) {
++        return (fluid == Fluid::Water).then_some(level);
++    }
++    state
++        .registry
++        .blocks
++        .by_id(mc_world::BlockStateId(id))
++        .filter(|entry| water_plant(entry.block.id.path()))
++        .map(|_| 0)
++}
++
++fn water_surface(state: &TickState, x: i32, y: i32, z: i32) -> f64 {
++    water_level(state, x, y, z).map_or(0.0, |level| {
++        surface_height(level, water_level(state, x, y + 1, z).is_some())
++    })
++}
++
++struct WaterSampler<'a>(&'a TickState);
++
++impl mc_physics::BlockSampler for WaterSampler<'_> {
++    fn material_at(&self, x: i32, y: i32, z: i32) -> mc_physics::BlockMaterial {
++        if self.fluid_height_at(x, y, z) > 0.0 {
++            mc_physics::BlockMaterial::Water
++        } else {
++            mc_physics::BlockMaterial::Air
++        }
++    }
++
++    fn fluid_height_at(&self, x: i32, y: i32, z: i32) -> f64 {
++        water_surface(self.0, x, y, z)
++    }
++}
++
++pub(crate) fn body_overlaps_water(state: &TickState, body: mc_physics::EntityBody) -> bool {
++    mc_physics::body_overlaps_fluid(body, &WaterSampler(state))
+ }
+ 
+ fn surface_height(level: u8, same_fluid_above: bool) -> f64 {
+diff --git a/crates/mc-core/src/taming.rs b/crates/mc-core/src/taming.rs
+index 66bf881c4db491f38b2cc3122ef493421b152986..ee151270e04a2c42ee8e2c2e7d3c75ffa92f96fc 100644
+--- a/crates/mc-core/src/taming.rs
++++ b/crates/mc-core/src/taming.rs
+@@ -6,6 +6,9 @@ use mc_domain::EntityId;
+ use serde::{Deserialize, Serialize};
+ use uuid::Uuid;
+ 
++const TAMABLE_FLAGS: u8 = 18;
++const SITTING_FLAG: i8 = 1;
++
+ #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+ #[serde(default)]
+ pub struct TamingState {
+@@ -342,13 +345,14 @@ pub(crate) fn restore(row: &mut ColdRow, name: &str, bone_pet: bool) {
+         "minecraft:wolf" | "minecraft:cat" | "minecraft:parrot"
+     ) {
+         let collar = if name == "minecraft:cat" { 23 } else { 21 };
++        appearance.extra.retain(|(i, _)| {
++            *i != TAMABLE_FLAGS && *i != 19 && (name == "minecraft:parrot" || *i != collar)
++        });
++        let sitting = if life.sitting { SITTING_FLAG } else { 0 };
++        let tame = if life.tamed { 4 } else { 0 };
+         appearance
+             .extra
+-            .retain(|(i, _)| *i != 18 && *i != 19 && (name == "minecraft:parrot" || *i != collar));
+-        appearance.extra.push((
+-            18,
+-            EntityDataValue::Byte(i8::from(life.sitting) | if life.tamed { 4 } else { 0 }),
+-        ));
++            .push((TAMABLE_FLAGS, EntityDataValue::Byte(sitting | tame)));
+         appearance.extra.push((
+             19,
+             EntityDataValue::OptionalLivingEntityReference(life.taming.owner),
+@@ -372,6 +376,56 @@ pub(crate) fn restore(row: &mut ColdRow, name: &str, bone_pet: bool) {
+         }
+     }
+ }
++
++/// Water suppresses a cat's wire pose, not the owner's persisted sit order.
++pub(crate) fn reconcile_cat_sitting(state: &mut TickState, changed: &mut Vec<EntityId>) {
++    let updates: Vec<_> = state
++        .entities
++        .mob_slots(*crate::cat::TYPE)
++        .filter_map(|slot| cat_sit_update(state, slot))
++        .collect();
++    for (slot, index, flags) in updates {
++        let row = state.entities.row_mut(slot);
++        std::sync::Arc::make_mut(&mut row.appearance).extra[index].1 = EntityDataValue::Byte(flags);
++        changed.push(state.entities.body(slot).id);
++    }
++}
++
++fn cat_sit_update(state: &TickState, slot: EntitySlot) -> Option<(EntitySlot, usize, i8)> {
++    let body = state.entities.body(slot);
++    let row = state.entities.row(slot);
++    if !body.alive || !row.entity_life.tamed || !row.entity_life.sitting {
++        return None;
++    }
++    let (index, &(_, EntityDataValue::Byte(current))) = row
++        .appearance
++        .extra
++        .iter()
++        .enumerate()
++        .find(|(_, (index, _))| *index == TAMABLE_FLAGS)?
++    else {
++        return None;
++    };
++    let [x, y, z] = state.entities.pos(slot);
++    let in_water = crate::fluids::body_overlaps_water(
++        state,
++        mc_physics::EntityBody {
++            position: mc_physics::Vec3::new(x, y, z),
++            velocity: mc_physics::Vec3::ZERO,
++            aabb: mc_physics::Aabb {
++                half_width: body.half_width,
++                height: body.height,
++            },
++            on_ground: false,
++        },
++    );
++    let flags = if in_water {
++        current & !SITTING_FLAG
++    } else {
++        current | SITTING_FLAG
++    };
++    (flags != current).then_some((slot, index, flags))
++}
+ fn wolf_health(row: &mut ColdRow) {
+     if let Some(attribute) = row
+         .loot
+diff --git a/crates/mc-core/src/tick/dimension.rs b/crates/mc-core/src/tick/dimension.rs
+index 3e49c7b35bb58f5a99287527e9e131ba6d571129..689d3aab9600b30fbf756194ec34a973c2886aad 100644
+--- a/crates/mc-core/src/tick/dimension.rs
++++ b/crates/mc-core/src/tick/dimension.rs
+@@ -657,6 +657,7 @@ fn run_dimension_tick_inner<'a>(
+     let chunks = state.world.snapshot();
+     let snapshot_time = publish_start.elapsed();
+     let views_start = std::time::Instant::now();
++    crate::taming::reconcile_cat_sitting(state, &mut changes.entities_appearance_changed);
+     let views = crate::battle::drain_entity_views(state);
+     let views_time = views_start.elapsed();
+     let snapshot = Arc::new(WorldSnapshot {

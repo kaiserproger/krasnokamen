@@ -1346,3 +1346,72 @@ fn sitting_cat_breeds_with_a_standing_partner_but_not_two_sitting() {
         "a sitting cat and standing partner produce a kitten"
     );
 }
+
+#[test]
+fn ordered_cat_sits_again_after_water_clears_without_losing_its_order() {
+    use mc_data::entity_data_value::EntityDataValue;
+
+    let (mut state, actor, [x, y, z]) = fixture();
+    let owner = row(&state, actor).uuid;
+    // A cat straddles the east cell, but its centre remains dry.
+    let cat_pos = [x + 0.45, y, z];
+    let ordered = spawn(&mut state, "cat", cat_pos);
+    let standing = spawn(&mut state, "cat", [x + 1.0, y, z + 1.0]);
+    for (entity, sitting) in [(ordered, true), (standing, false)] {
+        let slot = state.entities.slot_of(entity).unwrap();
+        let life = &mut state.entities.row_mut(slot).entity_life;
+        life.tamed = true;
+        life.taming.owner = Some(owner);
+        life.sitting = sitting;
+        crate::taming::sync(&mut state, slot);
+    }
+    state.tick_control.set_frozen(true);
+    run_tick(&mut state, &[]);
+    let air = state.registry.states.air;
+    let water = state.registry.states.water;
+    let lava = state
+        .registry
+        .blocks
+        .block(&mc_data::Identifier::parse("minecraft:lava").unwrap())
+        .unwrap()
+        .default
+        .0;
+    let [bx, by, bz] = [x.floor() as i32 + 1, y as i32, z.floor() as i32];
+    for (block, expected, changed) in [
+        (air, 5, Some(false)),
+        (water, 4, Some(true)),
+        (water, 4, Some(false)),
+        (air, 5, Some(true)),
+        (lava, 5, None),
+    ] {
+        state.world.set_block(bx, by, bz, block);
+        state.world.set_block(bx, by, bz + 1, block);
+        let (out, _, _) = run_tick(&mut state, &[]);
+        for (id, flags) in [(ordered, expected), (standing, 4)] {
+            let view = out.snapshot.entities.get(id).unwrap();
+            assert_eq!(
+                view.appearance.extra.iter().find(|(index, _)| *index == 18),
+                Some(&(18, EntityDataValue::Byte(flags))),
+                "wrong visible pose for {id:?} at block state {block}"
+            );
+        }
+        // Lava can publish independent fire metadata; only its sitting bit
+        // is a control here. Water entry/exit must publish exactly the pose
+        // changes, and a steady water tick must not publish another one.
+        if let Some(changed) = changed {
+            let deltas = &out.changes.entities_appearance_changed;
+            assert_eq!(
+                deltas.contains(&ordered),
+                changed,
+                "unexpected appearance delta at block {block} with sit byte {expected}"
+            );
+            assert!(!deltas.contains(&standing));
+        }
+        assert!(row(&state, ordered).entity_life.sitting);
+        assert_eq!(
+            state.entities.pos(state.entities.slot_of(ordered).unwrap()),
+            cat_pos,
+            "reconciling the pose does not move an entity during freeze"
+        );
+    }
+}

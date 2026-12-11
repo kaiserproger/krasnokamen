@@ -46,26 +46,48 @@ fn water_plant(name: &str) -> bool {
 
 /// Point immersion includes flowing fluid height and pose-dependent eye samples.
 pub(crate) fn water_at_point(state: &TickState, point: [f64; 3]) -> bool {
-    let at = |id| {
-        contained(state, id).or_else(|| {
-            state
-                .registry
-                .blocks
-                .by_id(mc_world::BlockStateId(id))
-                .filter(|entry| water_plant(entry.block.id.path()))
-                .map(|_| (Fluid::Water, 0))
-        })
-    };
     let [x, y, z] = point.map(|v| v.floor() as i32);
-    let Some((Fluid::Water, level)) = state.world.block_at(x, y, z).and_then(at) else {
-        return false;
-    };
-    let above = state
-        .world
-        .block_at(x, y + 1, z)
-        .and_then(at)
-        .is_some_and(|(fluid, _)| fluid == Fluid::Water);
-    point[1] < f64::from(y) + surface_height(level, above)
+    let height = water_surface(state, x, y, z);
+    height > 0.0 && point[1] < f64::from(y) + height
+}
+
+fn water_level(state: &TickState, x: i32, y: i32, z: i32) -> Option<u8> {
+    let id = state.world.block_at(x, y, z)?;
+    if let Some((fluid, level)) = contained(state, id) {
+        return (fluid == Fluid::Water).then_some(level);
+    }
+    state
+        .registry
+        .blocks
+        .by_id(mc_world::BlockStateId(id))
+        .filter(|entry| water_plant(entry.block.id.path()))
+        .map(|_| 0)
+}
+
+fn water_surface(state: &TickState, x: i32, y: i32, z: i32) -> f64 {
+    water_level(state, x, y, z).map_or(0.0, |level| {
+        surface_height(level, water_level(state, x, y + 1, z).is_some())
+    })
+}
+
+struct WaterSampler<'a>(&'a TickState);
+
+impl mc_physics::BlockSampler for WaterSampler<'_> {
+    fn material_at(&self, x: i32, y: i32, z: i32) -> mc_physics::BlockMaterial {
+        if self.fluid_height_at(x, y, z) > 0.0 {
+            mc_physics::BlockMaterial::Water
+        } else {
+            mc_physics::BlockMaterial::Air
+        }
+    }
+
+    fn fluid_height_at(&self, x: i32, y: i32, z: i32) -> f64 {
+        water_surface(self.0, x, y, z)
+    }
+}
+
+pub(crate) fn body_overlaps_water(state: &TickState, body: mc_physics::EntityBody) -> bool {
+    mc_physics::body_overlaps_fluid(body, &WaterSampler(state))
 }
 
 fn surface_height(level: u8, same_fluid_above: bool) -> f64 {

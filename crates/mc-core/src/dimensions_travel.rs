@@ -688,7 +688,8 @@ fn refresh(
     world.world.fold_overlay();
     snapshot.chunks = world.world.snapshot();
     let chunks_done = phase_start.map(|start| start.elapsed()).unwrap_or_default();
-    if entity_changes {
+    crate::taming::reconcile_cat_sitting(world, &mut changes.entities_appearance_changed);
+    if entity_changes || !changes.entities_appearance_changed.is_empty() {
         snapshot.entities = crate::battle::drain_entity_views(world);
     }
     let views_done = phase_start.map(|start| start.elapsed()).unwrap_or_default();

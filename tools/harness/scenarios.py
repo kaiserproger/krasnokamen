@@ -2855,6 +2855,15 @@ SCENARIOS: dict[str, Scenario] = {
         proves="live minecraft_observe.client_settings.render_distance is 8; all 289 view-square chunks client-readable via minecraft_read_block at unique per-chunk cells (unheld chunks raise, fail-closed); no ForgetLevelChunk for a square member on the wire",
         limits="stationary readability only, not gameplay activity at the square edge or visual fidelity of every distant chunk mesh",
     ),
+    "java-cat-sitting": _entry(
+        id="java-cat-sitting", summary="An ordered cat stops sitting while swimming and sits again on dry ground",
+        owner="core:gameplay", evidence="graphical", profile="entities", scenario_id="java-cat-sitting",
+        requires=("xvfb",),
+        sources=("tools/harness/backends/java_cat_sitting.py", "tools/harness/backends/client_probes.py"),
+        seed="81", fixture="two tamed cats and separate flood basins; one real stock Java 26.3 observer",
+        proves="the same ordered cat rises in the flood, stops showing the sitting pose, and sits after drainage without losing its order; the standing cat never sits",
+        limits="settled dry/flooded/drained samples; no first-tick AI, wolves or restart claim",
+    ),
     "java-sprint-swim": _entry(
         id="java-sprint-swim", summary="Physical sprint swimming with Horizon and a Java peer",
         owner="core:gameplay", evidence="graphical", profile="entities", scenario_id="java-sprint-swim",
