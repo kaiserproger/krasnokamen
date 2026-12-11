@@ -1,0 +1,69 @@
+{
+  "id": "SETTLEMENT-CERTIFIES-FARM-WITHOUT-AUTHORED-FARMLAND",
+  "verdict": "promoted",
+  "fix_commit": "0c588cbbfd02579ac6a6086e1e64057e8b5ae52e",
+  "fix_commit_full": "0c588cbbfd02579ac6a6086e1e64057e8b5ae52e",
+  "promoted_at": "2026-12-10T20:54:35+00:00",
+  "tree_head": "3114eb0aa9532d61ef99706c05a0edc985206c46",
+  "tree_dirty": false,
+  "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "control_tree": "head",
+  "control_tree_sha256": "9babcd47e7f4bdcee9e756fece75770e1329c1fb8764d26e487a452afd61e0c8",
+  "control_tree_head": "3114eb0aa9532d61ef99706c05a0edc985206c46",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": null,
+  "reversed_files": [
+    "crates/mc-core/src/plugin_structures/settlement_builds.rs"
+  ],
+  "kept_test_files": [
+    "crates/mc-core/src/settlements/construction_fencing_tests.rs"
+  ],
+  "negative_control": {
+    "cargo:mc-core:settlements::construction::fencing_tests::a_farm_floor_back_to_grass_with_air_crop_is_repaired_not_certified_as_is": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/construction_fencing_tests.rs",
+        "line": 346,
+        "error": "panic",
+        "class": "assertion",
+        "column": 5
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:settlements::construction::fencing_tests::a_farm_floor_back_to_grass_with_air_crop_is_repaired_not_certified_as_is": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11336,
+      "after": 11342,
+      "lost": [],
+      "newly_ignored": [],
+      "added": [
+        "ci/mc-core::settlements::construction::fencing_tests::a_farm_floor_back_to_dirt_with_air_crop_is_repaired_not_certified_as_is",
+        "ci/mc-core::settlements::construction::fencing_tests::a_farm_floor_back_to_grass_with_air_crop_is_repaired_not_certified_as_is",
+        "ci/mc-core::settlements::construction::fencing_tests::a_farm_floor_under_a_stone_obstruction_is_not_overwritten",
+        "mc-core::settlements::construction::fencing_tests::a_farm_floor_back_to_dirt_with_air_crop_is_repaired_not_certified_as_is",
+        "mc-core::settlements::construction::fencing_tests::a_farm_floor_back_to_grass_with_air_crop_is_repaired_not_certified_as_is",
+        "mc-core::settlements::construction::fencing_tests::a_farm_floor_under_a_stone_obstruction_is_not_overwritten"
+      ]
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83FarmlandSourceControl/.analysis/validation/20261210T204920-ledger-promote-ie3jw167"
+}
