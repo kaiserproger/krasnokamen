@@ -3,7 +3,7 @@ id = "MOB-ZOMBIE-HORSE-SECONDARY-MENU-MISSING"
 title = "Sneak-use on a tamed adult zombie horse does not open its saddle inventory"
 area = "gameplay"
 severity = "major"
-status = "open"
+status = "fixed"
 repro = "client"
 failing_first = "reported"
 source = "The independent Native input probe j767fmko reached a tamed adult, observed crouch and use, retained the saddle, but received no mount menu. The stock 26.3 ZombieHorse delegates a tamed adult's secondary use to AbstractHorse, which opens its horse inventory. Owner: Main."
@@ -25,5 +25,7 @@ repro_check = [
   "Java 26.3 against Core d672189b96 deposited and returned iron horse armor once in kju5uj29; both clicks were acknowledged and server NBT verified the same horse and player inventory. See receipts/D83MountMenusFinal/CORE-JAVA-ZOMBIE-BODY-ARMOR.sha256.",
   "On clean ebf7a3848e32, Java 26.3 transferred one marked iron horse armor to the body slot on an older private save, cleanly stopped at checkpoint 686, reopened a copy, and returned the exact marked piece to the player. Same horse UUID and saved saddle; 20/20 assertions in each phase and source saves unchanged. See receipts/D83ZombieArmorRestart/chain.ZCd0fJOF/ZOMBIE-ARMOR-RESTART.sha256. The old private save is not a previous public release; this is not a breaker verdict.",
   "Two real Java 26.3 players passed all 14 zombie-horse assertions in dwqpwyr1: the rider opened the occupied horse inventory; the observer could not open it until the same rider dismounted. The overall scene failed in the separate Camel rider arm; see receipts/D83MountMenusFinal/OCCUPIED-MOUNT-MIXED.sha256 and MOB-CAMEL-MOUNTED-INVENTORY-MISSING.",
-  "The registered exact b821ec773471 Native control received a main-hand secondary packet for the tracked tamed horse but failed zombie_secondary_opens_inventory; the restore passed 26 checks through saddle equip, mount, dismount and reopening. All four Rust refs also flipped. See receipts/D83ZombieMenuScene/control-preimage.DAxWOTq1/ZOMBIE-MENU-POSTPORT-CANONICAL.sha256. This is canonical red/restore evidence, not an independent breaker verdict; acceptance remains open.",
+  "The earlier b821ec773471 Native control received a main-hand secondary packet for the tracked tamed horse but failed zombie_secondary_opens_inventory. Its restore passed 26 checks and all four Rust refs flipped. See receipts/D83ZombieMenuScene/control-preimage.DAxWOTq1/ZOMBIE-MENU-POSTPORT-CANONICAL.sha256; that pair was not a breaker verdict.",
+  "Independent breaker PASS on clean Core 3114eb0aa953: the exact Native scene passed 26/26 three times, including secondary-use custody and reopen. Three Java 26.3 two-player runs verified rider access, occupied non-rider refusal and access after dismount. A private older save retained the same horse and marked equipment across a clean restart; with all 36 storage slots full, physical shift-click left the armor on the horse and the cursor empty. See receipts/D83ZombieMenuIndependentQA/ZOMBIE-MENU-INDEPENDENT-PASS.sha256. No public-release upgrade claim.",
 ]
+promotion = "docs/bugs/promotions/MOB-ZOMBIE-HORSE-SECONDARY-MENU-MISSING.json"

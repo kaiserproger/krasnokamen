@@ -3,13 +3,13 @@
   "verdict": "promoted",
   "fix_commit": "patch:578d8da27b57a887668feb6b957d81d42b17ad42189d13c788fac6cd6dd28036",
   "fix_commit_full": "patch:578d8da27b57a887668feb6b957d81d42b17ad42189d13c788fac6cd6dd28036",
-  "promoted_at": "2026-12-09T20:50:03+00:00",
-  "tree_head": "b821ec7734716c29bdd8ed8184b650f291ad334b",
+  "promoted_at": "2026-12-11T07:04:36+00:00",
+  "tree_head": "3114eb0aa9532d61ef99706c05a0edc985206c46",
   "tree_dirty": false,
   "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
   "control_tree": "head",
   "control_tree_sha256": "79f1b232bf0e48b2fe65d5b6dabfbd13aee550e1392c9ed38629288493c85d93",
-  "control_tree_head": "b821ec7734716c29bdd8ed8184b650f291ad334b",
+  "control_tree_head": "3114eb0aa9532d61ef99706c05a0edc985206c46",
   "control": "reversed_fix_hunks",
   "control_b": null,
   "fix_patch_sha256": "578d8da27b57a887668feb6b957d81d42b17ad42189d13c788fac6cd6dd28036",
@@ -18,6 +18,28 @@
   ],
   "kept_test_files": [],
   "negative_control": {
+    "cargo:mc-core:mounts::tests::occupied_mount_inventory_distinguishes_zombie_horse_and_camel": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/mounts_tests.rs",
+        "line": 783,
+        "error": "panic",
+        "class": "assertion",
+        "column": 9
+      }
+    },
+    "cargo:mc-core:mounts::tests::tamed_zombie_horse_saddles_but_wild_saddle_hand_neither_equips_nor_mounts": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/mounts_tests.rs",
+        "line": 562,
+        "error": "panic",
+        "class": "assertion",
+        "column": 5
+      }
+    },
     "cargo:mc-core:mounts::tests::zombie_horse_mount_inventory_transfers_and_returns_body_armor": {
       "state": "red",
       "detail": "FAIL",
@@ -40,38 +62,24 @@
         "column": 9
       }
     },
-    "cargo:mc-core:mounts::tests::tamed_zombie_horse_saddles_but_wild_saddle_hand_neither_equips_nor_mounts": {
-      "state": "red",
-      "detail": "FAIL",
-      "assertion": {
-        "file": "crates/mc-core/src/mounts_tests.rs",
-        "line": 562,
-        "error": "panic",
-        "class": "assertion",
-        "column": 5
-      }
-    },
-    "cargo:mc-core:mounts::tests::occupied_mount_inventory_distinguishes_zombie_horse_and_camel": {
-      "state": "red",
-      "detail": "FAIL",
-      "assertion": {
-        "file": "crates/mc-core/src/mounts_tests.rs",
-        "line": 783,
-        "error": "panic",
-        "class": "assertion",
-        "column": 9
-      }
-    },
     "harness:scene-shot:native-zombie-horse-inventory": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-zombie-horse-inventory --client native --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83ZombieMenuScene/.analysis/validation/20261209T204637-ledger-promote-p9hccqzj/regressions-client-6.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83ZombieMenuScene/.analysis/validation/20261209T204637-ledger-promote-p9hccqzj/client-artifacts/20261209T204923-native-zombie-horse-inventory-w2cmjq0m/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-zombie-horse-inventory --client native --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83EmberZombieMenu3114/.analysis/validation/20261211T065826-ledger-promote-lf6vx57r/regressions-client-6.log",
+      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83EmberZombieMenu3114/.analysis/validation/20261211T065826-ledger-promote-lf6vx57r/client-artifacts/20261211T070343-native-zombie-horse-inventory-yjz1qqyp/result.json",
       "assertion": {
         "name": "zombie_secondary_opens_inventory"
       }
     }
   },
   "restored": {
+    "cargo:mc-core:mounts::tests::occupied_mount_inventory_distinguishes_zombie_horse_and_camel": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:mounts::tests::tamed_zombie_horse_saddles_but_wild_saddle_hand_neither_equips_nor_mounts": {
+      "state": "green",
+      "detail": ""
+    },
     "cargo:mc-core:mounts::tests::zombie_horse_mount_inventory_transfers_and_returns_body_armor": {
       "state": "green",
       "detail": ""
@@ -79,22 +87,14 @@
     "cargo:mc-core:mounts::tests::mount_inventory_opens_for_each_tamed_mount": {
       "state": "green",
       "detail": ""
-    },
-    "cargo:mc-core:mounts::tests::tamed_zombie_horse_saddles_but_wild_saddle_hand_neither_equips_nor_mounts": {
-      "state": "green",
-      "detail": ""
-    },
-    "cargo:mc-core:mounts::tests::occupied_mount_inventory_distinguishes_zombie_horse_and_camel": {
-      "state": "green",
-      "detail": ""
     }
   },
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83ZombieMenuScene/.analysis/validation/20261209T203840-native-zombie-horse-inventory-3pnep34u/result.json",
-    "tree_head": "b821ec7734716c29bdd8ed8184b650f291ad334b",
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83EmberZombieMenu3114/run.aGf6WR0t/20261211T063218-native-zombie-horse-inventory-4g4zvx_0/result.json",
+    "tree_head": "3114eb0aa9532d61ef99706c05a0edc985206c46",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "server_binary_sha256": "278fea3338fece553058aaac5663aecf44eec99504671c1a15cd21e57209718c",
+    "server_binary_sha256": "b0f8dff8058615fbf68ee0d04b467b46b09b6877397b6b268ef76ab0c66f717f",
     "covers": [
       "harness:scene-shot:native-zombie-horse-inventory"
     ],
@@ -105,8 +105,8 @@
       "mc-core"
     ],
     "tests": {
-      "baseline": 11326,
-      "after": 11326,
+      "baseline": 11342,
+      "after": 11342,
       "lost": [],
       "newly_ignored": [],
       "added": []
@@ -119,5 +119,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83ZombieMenuScene/.analysis/validation/20261209T204637-ledger-promote-p9hccqzj"
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83EmberZombieMenu3114/.analysis/validation/20261211T065826-ledger-promote-lf6vx57r"
 }
