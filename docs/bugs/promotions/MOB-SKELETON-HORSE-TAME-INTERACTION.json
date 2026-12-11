@@ -3,13 +3,13 @@
   "verdict": "promoted",
   "fix_commit": "8d887ffda1e2d59919202aa1ffc9e0c9696eb56e",
   "fix_commit_full": "8d887ffda1e2d59919202aa1ffc9e0c9696eb56e",
-  "promoted_at": "2026-12-09T20:35:12+00:00",
-  "tree_head": "8391649ca3d40e7b0aee30e7a33f7c38939f39ba",
+  "promoted_at": "2026-12-11T07:55:17+00:00",
+  "tree_head": "3114eb0aa9532d61ef99706c05a0edc985206c46",
   "tree_dirty": false,
   "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
   "control_tree": "head",
   "control_tree_sha256": "126378e362dcceb960e4a2b8c258009c806afc7e90b13130128fc39c5f015968",
-  "control_tree_head": "8391649ca3d40e7b0aee30e7a33f7c38939f39ba",
+  "control_tree_head": "3114eb0aa9532d61ef99706c05a0edc985206c46",
   "control": "reversed_fix_hunks",
   "control_b": null,
   "fix_patch_sha256": null,
@@ -47,8 +47,8 @@
     },
     "harness:scene-shot:native-skeleton-horse-tame-interaction": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-skeleton-horse-tame-interaction --client native --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SkeletonPostPortPromote/.analysis/validation/20261209T203016-ledger-promote-2_y41ixz/regressions-client-6.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SkeletonPostPortPromote/.analysis/validation/20261209T203016-ledger-promote-2_y41ixz/client-artifacts/20261209T203427-native-skeleton-horse-tame-interaction-8k6u7mrm/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-skeleton-horse-tame-interaction --client native --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SkeletonMenuExact3114/.analysis/validation/20261211T074934-ledger-promote-50msfwm2/regressions-client-6.log",
+      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SkeletonMenuExact3114/.analysis/validation/20261211T074934-ledger-promote-50msfwm2/client-artifacts/20261211T075427-native-skeleton-horse-tame-interaction-vtjd8ouk/result.json",
       "assertion": {
         "name": "tamed_sneak_use_opens_horse_inventory"
       }
@@ -65,11 +65,11 @@
     }
   },
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83EquineBatch/exact-player.GhvvQpIg/20261209T192141-native-skeleton-horse-tame-interaction-hqh5zbyx/result.json",
-    "tree_head": "8391649ca3d40e7b0aee30e7a33f7c38939f39ba",
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83SkeletonMenuBreaker3114/run.ryYuNBhY/20261211T074756-native-skeleton-horse-tame-interaction-xchcritj/result.json",
+    "tree_head": "3114eb0aa9532d61ef99706c05a0edc985206c46",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "server_binary_sha256": "9524b2c3cf2e9bd2ccf36c159956dee4a2af10e08c8e7a38934fb7fd47a9e272",
+    "server_binary_sha256": "b0f8dff8058615fbf68ee0d04b467b46b09b6877397b6b268ef76ab0c66f717f",
     "covers": [
       "harness:scene-shot:native-skeleton-horse-tame-interaction"
     ],
@@ -81,8 +81,8 @@
       "mc-core"
     ],
     "tests": {
-      "baseline": 11324,
-      "after": 11326,
+      "baseline": 11340,
+      "after": 11342,
       "lost": [],
       "newly_ignored": [],
       "added": [
@@ -98,5 +98,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SkeletonPostPortPromote/.analysis/validation/20261209T203016-ledger-promote-2_y41ixz"
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SkeletonMenuExact3114/.analysis/validation/20261211T074934-ledger-promote-50msfwm2"
 }
