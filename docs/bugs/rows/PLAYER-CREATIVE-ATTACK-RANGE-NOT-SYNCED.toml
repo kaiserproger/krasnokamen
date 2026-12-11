@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-CREATIVE-ATTACK-RANGE-NOT-SYNCED"
+title = "Stock Java cannot hit a valid target at creative attack distance"
+area = "gameplay"
+repro = "client"
+severity = "major"
+status = "open"
+source = "Friends field attack-range complaint isolated to Creative on Java 26.3. Same client and stationary cow with eye-to-hitbox entry at 4.9 blocks: vanilla and private candidate reduce target health 10 to 9, installed e7d14f282c47 leaves it at 10. Survival 2.9/3.1, Creative 5.1 and blocked line-of-sight controls agree in all arms. Receipts/D83FriendsAttackReach/RESULT.md, artifacts dj3wxbp3, q_pnop0q, vw6fiixe. The reported Survival failure was not reproduced."
+failing_first = "reported"
+regression = []
+repro_check = "Switch a stock Java 26.3 player into Creative without an inventory mutation, aim and attack a stationary animal at 4.9 blocks, and observe its received health. The hit must land; 5.1 blocks and solid occlusion must miss. Repeat Survival inside and outside range and switch back to confirm the creative modifier is not retained. The Friends candidate has cargo:mc-core:player::tests::creative_range_modifiers_follow_game_mode_without_inventory_changes; register it when present on this tree and require a repeatable real-client check before promotion."

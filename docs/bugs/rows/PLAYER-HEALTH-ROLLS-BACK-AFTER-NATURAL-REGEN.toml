@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-HEALTH-ROLLS-BACK-AFTER-NATURAL-REGEN"
+title = "An appearance update after the last half-heart heals rolls back visible health"
+area = "gameplay"
+repro = "client"
+severity = "major"
+status = "open"
+source = "Friends field report confirmed with stock Java 26.3. On installed binary e7d14f282c47, a Survival player at food 20 heals from 19 to 20 HP, then sneaking drops the client's health to 19 for at least 40 ticks while server Health remains 20. Vanilla and a private candidate keep both values at 20. Two cycles per arm; receipts/D83FriendsRegeneration/README.md and Java artifacts y8_ym441, d97woc4j, 8lxfw0f_. No reconnect or installed fix claimed."
+failing_first = "reported"
+regression = []
+repro_check = "With food 20, positive saturation and no effects, lose one HP, let natural regeneration heal to 20, then physically crouch. Read client LocalPlayer health and authoritative Health before and after. Both must stay 20 through the appearance update and the next 40 ticks. The Friends candidate has cargo:mc-core:effects::tests::natural_regeneration_syncs_player_appearance_health; register it when that test is present on this tree and require a repeatable real-client check before promotion."
