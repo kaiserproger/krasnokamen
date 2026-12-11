@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-TRAVEL-LOSES-INVENTORY-VIEW"
+title = "A dimension change clears the client's inventory view and resets the selected slot"
+area = "gameplay"
+repro = "client"
+severity = "major"
+status = "open"
+source = "Friends stock Java 26.3 on installed e7d14f282c47: a natural Overworld-to-Nether transition showed an empty client inventory and zero XP. The server kept the five bag/hotbar stacks, but accepted a selected-slot change from 1 to 0. Private candidate d9d6554c111a preserves client and server items and selected slot 1 in both directions; its return fixture differs from baseline. Receipts/D83FriendsNetherInventory/RESULT.md and actual scene artifacts l90jvggo and bl2goizp. Stopped checkpoint probes are not WAL or live restart proof."
+failing_first = "reported"
+regression = []
+repro_check = "Cross a natural portal in Survival with distinct hotbar, bag, armor and offhand stacks, nonzero experience and the second hotbar slot selected; observe client and authoritative state before and after Play, then return without using items. Verify the same-dimension negative control. Candidate ref cargo:mc-core:dimensions::tests::dimension_travel_reimages_full_inventory_after_the_respawn_packet; register when present, and retain exact real-client evidence before promotion."

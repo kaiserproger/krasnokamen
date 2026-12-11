@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-HELD-BOAT-DOES-NOT-PLACE-ON-WATER"
+title = "Using a held boat on clear deep water does not place it"
+area = "gameplay"
+repro = "client"
+severity = "major"
+status = "open"
+source = "Friends stock Java 26.3 presses the ordinary Use key with one oak boat over a 3-by-3 clear, three-block-deep basin. Installed e7d14f282c47 leaves the stack at one and creates no boat. Private candidate 58cf78e23b94 creates exactly one boat and consumes the item; the occupied follow-up and solid collision controls do not consume a second boat. Receipts/D83FriendsBoatE7/RESULT.md, artifacts ge1e_vel and q_idol5i. Creative reach composition is a separate required intake control, not covered by this Survival comparison."
+failing_first = "reported"
+regression = []
+repro_check = "Use the real Java Use key from Survival over clear water and observe exactly one placed vehicle and one stack debit. Press Use again on the occupied surface and keep the same UUID and held boat; reject a solid collision with no debit. Candidate ref cargo:mc-core:vehicles::tests::use_item_aimed_at_water_places_boat_once; register when present, and require the real-client proof before promotion."
