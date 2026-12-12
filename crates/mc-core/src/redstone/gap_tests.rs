@@ -158,6 +158,49 @@ fn gap_comparator_reads_analog_blocks_through_stone() {
     }
 }
 
+fn hopper_composter_signals(extract: bool) {
+    let mut s = state();
+    let level = if extract { "8" } else { "0" };
+    let bin = place(&mut s, 4, 200, 2, "composter", &[("level", level)]);
+    let observer = place(&mut s, 3, 200, 2, "observer", &[("facing", "east")]);
+    place(&mut s, 4, 200, 3, "stone", &[]);
+    let diode = place(&mut s, 4, 200, 4, "comparator", &[("facing", "north")]);
+    wake(&mut s, diode);
+    advance(&mut s, 6);
+    assert_eq!(comparator_output(&s, diode), if extract { 8 } else { 0 });
+    assert_eq!(value(&s, observer, "powered"), "false");
+
+    let y = if extract { 199 } else { 201 };
+    let hopper = place(&mut s, 4, y, 2, "hopper", &[("facing", "down")]);
+    containers::register(&mut s, hopper);
+    if !extract {
+        let id = s
+            .registry
+            .items
+            .id_of(&mc_data::Identifier::parse("minecraft:pumpkin_pie").unwrap())
+            .unwrap();
+        s.block_entities.get_mut(&(4, y, 2)).unwrap().slots[0] = mc_data::ItemStack::new(id, 1);
+    }
+    advance(&mut s, 1);
+    let expected = if extract { 0 } else { 1 };
+    assert_eq!(crate::composter::output_level(&s, bin), Some(expected));
+    advance(&mut s, 2);
+    let pulse = value(&s, observer, "powered") == "true";
+    advance(&mut s, 3);
+    assert_eq!((pulse, comparator_output(&s, diode)), (true, expected));
+    assert_eq!(value(&s, observer, "powered"), "false");
+}
+
+#[test]
+fn hopper_fill_notifies_observer_and_comparator_through_stone() {
+    hopper_composter_signals(false);
+}
+
+#[test]
+fn hopper_extraction_notifies_observer_and_comparator_through_stone() {
+    hopper_composter_signals(true);
+}
+
 #[test]
 fn gap_comparator_container_changes_wake_through_solid() {
     let mut s = state();

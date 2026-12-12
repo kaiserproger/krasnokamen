@@ -212,6 +212,22 @@ fn player_and_hoppers_publish_the_final_compost_level_each_tick() {
 }
 
 #[test]
+fn due_maturation_and_final_player_fill_publish_only_the_ready_level() {
+    let (mut state, entity) = fixture(6);
+    // A scheduled tick for the previous composter can outlive its replacement.
+    state.block_ticks.schedule(ScheduledBlockTick::new(
+        POS,
+        Identifier::parse("minecraft:composter").unwrap(),
+        state.tick,
+        0,
+    ));
+    give(&mut state, entity, "pumpkin_pie", 1, Hand::Main);
+    let (output, _, _) = run_tick(&mut state, &[use_input(1, Hand::Main)]);
+    assert!(state.players[&entity].inventory.slots[0].is_empty());
+    assert_published_level(&mut state, &output, READY);
+}
+
+#[test]
 fn fill_debits_once_matures_after_twenty_ticks_and_collects_one_bone_meal() {
     let (mut state, entity) = fixture(0);
     give(&mut state, entity, "pumpkin_pie", 9, Hand::Main);
