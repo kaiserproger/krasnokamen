@@ -120,15 +120,7 @@ fn fresh_v2_sites_describe_generated_villagers_from_the_same_plans() {
     );
 }
 
-/// Review wave2-10 M2: does the House assessment fit a generated house at all?
-///
-/// The seed-24 village's real pieces certify by function and substance. Each
-/// piece gets its own settlement record so adjacent pieces cannot overlap-certify
-/// against each other; the assertions use only `certify_generated`/`inspect`, the
-/// same API adoption calls, so the row's reversal control still compiles.
-#[test]
-#[ignore = "requires the local vanilla content cache"]
-fn seed24_generated_pieces_certify_by_function() {
+fn seed24_world() -> (tempfile::TempDir, TickState) {
     let directory = tempfile::tempdir().unwrap();
     let mut config = CoreConfig::new(directory.path().to_owned(), 24);
     config.vanilla_data_dir = Some(
@@ -150,7 +142,7 @@ fn seed24_generated_pieces_certify_by_function() {
         world_spawn: Some([0, 128, 0]),
         ..Default::default()
     };
-    let mut state = load_dimension_state(
+    let state = load_dimension_state(
         &config,
         registry,
         crate::dimensions::Dimension::Overworld,
@@ -161,6 +153,80 @@ fn seed24_generated_pieces_certify_by_function() {
         None,
     )
     .unwrap();
+    (directory, state)
+}
+
+/// The igloo at (-2975, -3291) contributes a roofed bed inside the mason's
+/// workshop. The crossing street also contains both POIs, but must not own them.
+#[test]
+fn seed24_adoption_keeps_the_igloo_bed_and_mason_on_the_same_parcel() {
+    use crate::boundary::{BlockPos, ChangeSet, ChunkPos};
+    use crate::settlements::{allocator, autonomy, buildings::BuildingKind};
+    use mc_villager::VillagerProfession;
+
+    let (_directory, mut state) = seed24_world();
+    let start = (-2974, -3289);
+    let site = state
+        .world
+        .village_sites_in_region(start, start)
+        .pop()
+        .expect("snowy village");
+    let (lo, hi) = site
+        .pieces
+        .iter()
+        .find(|p| {
+            p.template.as_deref() == Some("minecraft:village/snowy/houses/snowy_masons_house_2")
+                && p.bounds
+                    .is_some_and(|(min, _)| [min.x, min.y, min.z] == [-47602, 68, -52658])
+        })
+        .and_then(|p| p.bounds)
+        .expect("the generated mason parcel");
+    let bounds = mc_script::ScriptWorldBounds::new([lo.x, lo.y, lo.z], [hi.x, hi.y, hi.z]).unwrap();
+    // Only the columns between the overlapping structures and the village bell.
+    let wanted = (-2976..=-2974)
+        .flat_map(|x| (-3292..=-3289).map(move |z| (ChunkPos { x, z }, 0)))
+        .collect();
+    let loaded = state.world.ensure_blocking(&wanted);
+    let head = BlockPos {
+        x: -47595,
+        y: 71,
+        z: -52651,
+    };
+    assert_eq!(
+        allocator::bed_pair(&state.world, &state.registry, head),
+        Some(BlockPos { z: -52652, ..head })
+    );
+    assert!(allocator::roofed(&state.world, &state.registry, head));
+    assert!(state.settlements.records().next().is_none());
+    let mut changes = ChangeSet::default();
+    crate::villager::generated::load(&mut state, &loaded, &mut changes);
+    changes.chunks_loaded.extend(loaded);
+    for _ in 0..20 {
+        autonomy::tick(&mut state, &mut changes);
+        changes.chunks_loaded.clear();
+        state.tick += 1;
+    }
+    let village = state.settlements.records().next().expect("adopted village");
+    let mut on_parcel = village.buildings.values().filter(|b| b.bounds == bounds);
+    let house = on_parcel
+        .clone()
+        .find(|b| b.kind == BuildingKind::House)
+        .expect("certified igloo bed");
+    let mason = on_parcel
+        .find(|b| b.kind == BuildingKind::Workshop(VillagerProfession::Mason))
+        .expect("certified stonecutter");
+    assert_ne!(house.id, mason.id);
+    assert_eq!(mason.work_points, [[-47598, 69, -52652]]);
+}
+
+/// The seed-24 village's real pieces certify by function and substance. Each
+/// piece gets its own settlement record so adjacent pieces cannot overlap-certify
+/// against each other; the assertions use only `certify_generated`/`inspect`, the
+/// same API adoption calls, so the row's reversal control still compiles.
+#[test]
+#[ignore = "requires the local vanilla content cache"]
+fn seed24_generated_pieces_certify_by_function() {
+    let (_directory, mut state) = seed24_world();
     let sites = state.world.village_sites_in_region((0, -24), (16, -8));
     let site = sites
         .iter()

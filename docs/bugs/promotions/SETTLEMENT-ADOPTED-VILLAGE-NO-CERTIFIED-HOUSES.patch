@@ -1,8 +1,8 @@
 diff --git a/crates/mc-core/src/settlements/buildings.rs b/crates/mc-core/src/settlements/buildings.rs
-index a57068949..e19e77d73 100644
+index 3640cf8b6..4144e0305 100644
 --- a/crates/mc-core/src/settlements/buildings.rs
 +++ b/crates/mc-core/src/settlements/buildings.rs
-@@ -405,16 +405,149 @@ pub(crate) fn assess(
+@@ -420,16 +420,149 @@ pub(crate) fn assess(
      })
  }
  
@@ -154,7 +154,7 @@ index a57068949..e19e77d73 100644
      requirements.retain(|requirement| requirement.found < requirement.required);
      if !requirements.is_empty() {
          return Err(CertError {
-@@ -429,6 +562,25 @@ pub(crate) fn inspect(
+@@ -444,6 +577,25 @@ pub(crate) fn inspect(
      Ok(points.into_iter().take(cap).collect())
  }
  
@@ -180,7 +180,7 @@ index a57068949..e19e77d73 100644
  /// Certify a building an owner, an operator or construction authored.
  ///
  /// Every different-kind overlap is refused; see `certify_generated` for the one
-@@ -439,19 +591,29 @@ pub(crate) fn certify(
+@@ -454,19 +606,29 @@ pub(crate) fn certify(
      kind: BuildingKind,
      bounds: ScriptWorldBounds,
  ) -> Result<BuildingId, CertError> {
@@ -213,7 +213,7 @@ index a57068949..e19e77d73 100644
  }
  
  fn certify_impl(
-@@ -459,8 +621,9 @@ fn certify_impl(
+@@ -474,8 +636,9 @@ fn certify_impl(
      settlement: SettlementId,
      kind: BuildingKind,
      bounds: ScriptWorldBounds,
@@ -224,7 +224,7 @@ index a57068949..e19e77d73 100644
      let record = state
          .settlements
          .get(settlement)
-@@ -523,7 +686,10 @@ fn certify_impl(
+@@ -538,7 +701,10 @@ fn certify_impl(
      if settlement.0 > u64::from(u32::MAX) {
          return Err(failure("settlement identity exhausted"));
      }

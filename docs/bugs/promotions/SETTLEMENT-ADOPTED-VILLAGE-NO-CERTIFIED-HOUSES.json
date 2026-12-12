@@ -1,0 +1,227 @@
+{
+  "id": "SETTLEMENT-ADOPTED-VILLAGE-NO-CERTIFIED-HOUSES",
+  "verdict": "promoted",
+  "fix_commit": "patch:c9dd841809210d3c974e112ee08a7748bed8b8323626b6035d0217cb8dcece02",
+  "fix_commit_full": "patch:c9dd841809210d3c974e112ee08a7748bed8b8323626b6035d0217cb8dcece02",
+  "promoted_at": "2026-12-11T06:36:20+00:00",
+  "tree_head": "5a60f676230e9295c7778dd84c29d75bf882ec38",
+  "tree_dirty": true,
+  "tree_sha256": "5be4e63f80937329be9d372acfb016c45ea6c440f65e60cc7c440275a649e34f",
+  "control_tree": "head",
+  "control_tree_sha256": "d7b78ad1fb3f39040efe0edd73dbdbedec06689b24c3bcd64203f473636c6b91",
+  "control_tree_head": "5a60f676230e9295c7778dd84c29d75bf882ec38",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "c9dd841809210d3c974e112ee08a7748bed8b8323626b6035d0217cb8dcece02",
+  "reversed_files": [
+    "crates/mc-core/src/settlements/buildings.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:settlements::autonomy::tests::generated_certification_tests::a_real_plains_small_house_box_certifies_as_a_house": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/generated_certification_tests.rs",
+        "line": 219,
+        "error": "panic",
+        "class": "unknown",
+        "column": 13
+      }
+    },
+    "cargo:mc-core:settlements::autonomy::tests::generated_certification_tests::a_stone_floor_with_an_open_bed_does_not_certify": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/generated_certification_tests.rs",
+        "line": 358,
+        "error": "panic",
+        "class": "assertion",
+        "column": 5
+      }
+    },
+    "cargo:mc-core:settlements::autonomy::tests::generated_certification_tests::a_floor_only_ruin_does_not_certify": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/generated_certification_tests.rs",
+        "line": 335,
+        "error": "panic",
+        "class": "assertion",
+        "column": 5
+      }
+    },
+    "cargo:mc-core:settlements::autonomy::tests::the_pair_rule_is_only_for_the_generated_caller": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::autonomy::tests::a_piece_over_an_unreadable_column_is_classified_later_not_never": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::autonomy::tests::generated_certification_tests::a_real_house_reduced_to_its_furniture_refuses": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/generated_certification_tests.rs",
+        "line": 298,
+        "error": "panic",
+        "class": "assertion",
+        "column": 5
+      }
+    },
+    "cargo:mc-core:settlements::autonomy::tests::an_adopted_house_piece_that_holds_a_workstation_certifies_both": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::autonomy::tests::piece_kinds_separates_the_house_the_workstation_and_neither": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::autonomy::tests::generated_certification_tests::a_lone_bed_and_door_do_not_make_a_house": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/generated_certification_tests.rs",
+        "line": 275,
+        "error": "panic",
+        "class": "assertion",
+        "column": 5
+      }
+    },
+    "cargo:mc-core:settlements::autonomy::tests::generated_certification_tests::a_piece_that_holds_its_own_workstation_certifies_as_the_pair": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/generated_certification_tests.rs",
+        "line": 408,
+        "error": "panic",
+        "class": "unknown",
+        "column": 10
+      }
+    },
+    "cargo:mc-core:settlements::autonomy::tests::generated_certification_tests::the_structure_floor_is_the_boundary": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/generated_certification_tests.rs",
+        "line": 386,
+        "error": "panic",
+        "class": "assertion",
+        "column": 13
+      }
+    },
+    "cargo:mc-core:settlements::autonomy::tests::generated_certification_tests::an_air_box_certifies_nothing": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/generated_certification_tests.rs",
+        "line": 259,
+        "error": "panic",
+        "class": "assertion",
+        "column": 5
+      }
+    },
+    "cargo:mc-core:settlements::autonomy::tests::generated_certification_tests::a_real_plains_medium_house_box_certifies_as_a_house": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/settlements/generated_certification_tests.rs",
+        "line": 240,
+        "error": "panic",
+        "class": "unknown",
+        "column": 13
+      }
+    },
+    "harness:civilization-seed-qa:adopted_houses_certified": {
+      "state": "red",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run civilization-seed-qa --client native --windowed --timeout-seconds 7200 exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83AdoptedHousingPromote/.analysis/validation/20261211T062923-ledger-promote-han4botr/regressions-client-6.log",
+      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83AdoptedHousingPromote/.analysis/validation/20261211T062923-ledger-promote-han4botr/client-artifacts/20261211T063401-civilization-seed-qa-50580qpb/result.json"
+    }
+  },
+  "restored": {
+    "cargo:mc-core:settlements::autonomy::tests::generated_certification_tests::a_real_plains_small_house_box_certifies_as_a_house": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::autonomy::tests::generated_certification_tests::a_stone_floor_with_an_open_bed_does_not_certify": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::autonomy::tests::generated_certification_tests::a_floor_only_ruin_does_not_certify": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::autonomy::tests::the_pair_rule_is_only_for_the_generated_caller": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::autonomy::tests::a_piece_over_an_unreadable_column_is_classified_later_not_never": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::autonomy::tests::generated_certification_tests::a_real_house_reduced_to_its_furniture_refuses": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::autonomy::tests::an_adopted_house_piece_that_holds_a_workstation_certifies_both": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::autonomy::tests::piece_kinds_separates_the_house_the_workstation_and_neither": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::autonomy::tests::generated_certification_tests::a_lone_bed_and_door_do_not_make_a_house": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::autonomy::tests::generated_certification_tests::a_piece_that_holds_its_own_workstation_certifies_as_the_pair": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::autonomy::tests::generated_certification_tests::the_structure_floor_is_the_boundary": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::autonomy::tests::generated_certification_tests::an_air_box_certifies_nothing": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:settlements::autonomy::tests::generated_certification_tests::a_real_plains_medium_house_box_certifies_as_a_house": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": {
+    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83AdoptedHousingPromote/.analysis/validation/20261211T055654-civilization-seed-qa-jbedwskp/result.json",
+    "tree_head": "5a60f676230e9295c7778dd84c29d75bf882ec38",
+    "tree_dirty": true,
+    "tree_sha256": "5be4e63f80937329be9d372acfb016c45ea6c440f65e60cc7c440275a649e34f",
+    "server_binary_sha256": "b0f8dff8058615fbf68ee0d04b467b46b09b6877397b6b268ef76ab0c66f717f",
+    "covers": [
+      "harness:civilization-seed-qa:adopted_houses_certified"
+    ],
+    "profile": "civilization-seed-qa"
+  },
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11342,
+      "after": 11342,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83AdoptedHousingPromote/.analysis/validation/20261211T062923-ledger-promote-han4botr"
+}
