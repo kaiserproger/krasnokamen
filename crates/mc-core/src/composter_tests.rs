@@ -137,6 +137,80 @@ fn automation_regression_compost_table() {
     }
 }
 
+fn assert_published_level(state: &mut TickState, output: &crate::boundary::TickOutput, want: u8) {
+    use crate::journal::{JournalEntry, block_pos_array};
+
+    assert_eq!(level(state, POS), Some(want));
+    let expected = level_state(state, POS, want).unwrap();
+    assert_eq!(snapshot_block(output), Some(expected));
+    let mut changes = output.changes.blocks.iter().filter(|c| c.position == POS);
+    assert_eq!(changes.next().map(|c| c.state), Some(expected));
+    assert!(changes.next().is_none(), "published an intermediate level");
+    let entries = crate::core::journal_entries_for_tick(state, output).unwrap();
+    let mut images = entries.iter().filter_map(|entry| match entry {
+        JournalEntry::Block { pos, state } if *pos == block_pos_array(POS) => Some(*state),
+        _ => None,
+    });
+    assert_eq!(images.next(), Some(expected));
+    assert!(images.next().is_none(), "journaled an intermediate level");
+}
+
+#[test]
+fn player_and_hoppers_publish_the_final_compost_level_each_tick() {
+    let (mut state, entity) = fixture(5);
+    let hopper = state
+        .registry
+        .blocks
+        .by_name_and_props(
+            &Identifier::parse("minecraft:hopper").unwrap(),
+            &[
+                ("enabled".into(), "true".into()),
+                ("facing".into(), "down".into()),
+            ],
+        )
+        .unwrap()
+        .0;
+    let upper = (POS.x, POS.y + 1, POS.z);
+    let lower = (POS.x, POS.y - 1, POS.z);
+    for (x, y, z) in [upper, lower] {
+        state.world.set_block(x, y, z, hopper);
+        crate::redstone::containers::register(&mut state, BlockPos { x, y, z });
+    }
+    state.world.fold_overlay();
+    give(&mut state, entity, "pumpkin_pie", 1, Hand::Main);
+    let pie = state.players[&entity].inventory.slots[0].item_id;
+    state.block_entities.get_mut(&upper).unwrap().slots[0] = ItemStack::new(pie, 2);
+
+    let due = state.tick + DELAY;
+    let (filled, _, _) = run_tick(&mut state, &[use_input(1, Hand::Main)]);
+    assert!(state.players[&entity].inventory.slots[0].is_empty());
+    assert_eq!(
+        state.block_entities[&upper].slots[0],
+        ItemStack::new(pie, 1)
+    );
+    assert_published_level(&mut state, &filled, 7);
+
+    while state.tick < due {
+        run_tick(&mut state, &[]);
+        assert_eq!(level(&state, POS), Some(7));
+        assert!(state.block_entities[&lower].slots[0].is_empty());
+    }
+    // The lower hopper empties the newly ready composter before the upper
+    // hopper feeds it again. Neither intermediate level may escape the tick.
+    let (refilled, _, _) = run_tick(&mut state, &[]);
+    let bone_meal = state
+        .registry
+        .items
+        .id_of(&Identifier::parse("minecraft:bone_meal").unwrap())
+        .unwrap();
+    assert_eq!(
+        state.block_entities[&lower].slots[0],
+        ItemStack::new(bone_meal, 1)
+    );
+    assert!(state.block_entities[&upper].slots[0].is_empty());
+    assert_published_level(&mut state, &refilled, 1);
+}
+
 #[test]
 fn fill_debits_once_matures_after_twenty_ticks_and_collects_one_bone_meal() {
     let (mut state, entity) = fixture(0);
