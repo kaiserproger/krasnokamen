@@ -1,0 +1,11 @@
+[[bug]]
+id = "COMPOSTER-SAME-TICK-HOPPER-FILL-LOST"
+title = "A player and the hopper above a composter can both spend an item but publish only one level of compost"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "source"
+failing_first = "not recorded"
+source = "Source finding at 1b1fcf25dca8. tick/dimension.rs copies early merge_block_writes before redstone::containers::run and consumes only the appended tail afterwards. The hopper calls composter::stage_level, which overwrites a matching early entry in place. The stale copied level can reach tick/blocks.rs, ChangeSet and the journal after both debits. COMPOSTER-HOPPER-AUTOMATION exercises a standalone hopper, not an early player write in the same tick."
+regression = []
+repro_check = "Run a real tick with a level-5 composter, one guaranteed player fill and an enabled upper hopper holding two pumpkin pies. Check both debits and level 7 in the world, published snapshot, block changes and journal. After the normal 20-tick maturation a lower hopper must collect one bone meal while the upper hopper refills once, leaving level 1, not a stale full or empty post-image."
