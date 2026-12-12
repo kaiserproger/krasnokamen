@@ -157,32 +157,41 @@ non-merge commits appears exactly once:
 | `a2ec37ac2`, `720176338` | F7 planner/courtship diagnostics | landed; row fixed |
 | `ece50bfc5` | style only | dropped (rustfmt call, D142) |
 
-No commit is unassigned and none is merged wholesale; the tracking row
-`SPAININTEG-REPORT-UNPORTED-WORK` closes when the family rows close, and it names this
-table as its record.
+No commit is unassigned and none is merged wholesale. The tracking row
+`SPAININTEG-REPORT-UNPORTED-WORK` records the source disposition; the family
+rows carry the runtime evidence.
 
-## Current execution record (2026-12-03, Main `1dcd1b306d`)
+## Final disposition audit (public `1f6d672bd06a`)
 
-The D142 decision recorded by `2f4d802c0` remains final: retain the parked branch
-as source history and port by family; never merge it wholesale. Git accounting is
-26 commits = 22 non-merges + four merges. The table above now includes both F7
-commits and uses the correct F1 `ccc408d56` identifier. F3 and F7 are fixed. F1,
-F2, F4, F5 and F6 have their behaviours in Main, but remain open until their own
-current-tree controls and required live checks pass. `SpainF4F6Batch` owns the
-next related proof batch.
+The decision in `2f4d802c0` stands: keep `wt/SpainInteg` as source history and
+port by family, with no wholesale merge. All 26 commits are accounted for:
+21 non-merge commits went to F1–F7, one formatting-only commit was dropped, and
+four merge commits were reviewed rather than replayed.
 
-Merge-resolution audit: `03bc5b514` is represented in current
-`construction_storage.rs` by free storage plus builder receiving slots.
-`b8333768b` is represented with a deliberate precedence difference: current Main
-checks storehouse capacity before planning or debiting terrain. Keep that order;
-an unstoreable site must not acquire terrain work or a debit merely to report the
-second refusal. F1's closing evidence must include a dual-failure lot proving
-capacity-first refusal and zero terrain debit. This records equivalence of the
-retained checks without claiming identical refusal ordering.
+| Family | Canonical ledger promotion | Control refs red | Restore refs green | Retained real-client proof |
+|---|---|---:|---:|---|
+| F1 terrain reach | [SPAININTEG-F1-TERRAIN-REACH](../../docs/bugs/promotions/SPAININTEG-F1-TERRAIN-REACH.json) | 2 | 15 | Yes |
+| F2 founding outposts | [SPAININTEG-F2-FOUNDING-OUTPOSTS](../../docs/bugs/promotions/SPAININTEG-F2-FOUNDING-OUTPOSTS.json) | 5 | 22 | Yes |
+| F3 construction supply | [SPAININTEG-F3-CONSTRUCTION-SUPPLY](../../docs/bugs/promotions/SPAININTEG-F3-CONSTRUCTION-SUPPLY.json) | 6 | 16 | Yes |
+| F4 builder shun | [SPAININTEG-F4-BUILDER-SHUN](../../docs/bugs/promotions/SPAININTEG-F4-BUILDER-SHUN.json) | 6 | 7 | Yes |
+| F5 released carry | [SPAININTEG-F5-RELEASED-CARRY](../../docs/bugs/promotions/SPAININTEG-F5-RELEASED-CARRY.json) | 4 | 12 | Yes |
+| F6 perimeter route | [SPAININTEG-F6-PERIMETER-ROUTE](../../docs/bugs/promotions/SPAININTEG-F6-PERIMETER-ROUTE.json) | 2 | 7 | Yes |
+| F7 diagnostics | [SPAININTEG-F7-DIAGNOSTICS](../../docs/bugs/promotions/SPAININTEG-F7-DIAGNOSTICS.json) | 1 | 2 | Not required |
 
-The tracking row has no independent product patch or regression and is not
-promotable as a docs-only row. After F1/F2/F4/F5/F6 close, Main will add an
-explicit dependency-aware closure audit of their promotion receipts; it will not
-invent a synthetic control for this tracker or leave the 26-commit decision
-implicit.
+The seven rows are fixed. All seven promotion files are byte-identical at
+`71769964ae45`, and all seven test guards passed. The related
+[paid resident construction regression](../../docs/bugs/promotions/SPAININTEG-F5-BREAKS-PAID-RESIDENT-CONSTRUCTION.json)
+was promoted separately; it is not another historical family.
+
+The storage merge resolution `03bc5b514` is represented by free storage plus
+builder receiving slots. For `b8333768b`, the port deliberately checks storage
+capacity before terrain. On the same sealed shaft, the dual-failure test
+observed `StorageFull` with zero terrain work charged, then `TerrainNoAccess`
+after removing the capacity limit. It passed in integrated correctness on
+`fefb78a3a490` (`correctness-kjmnm365`, `test.log:4074`).
+
+The branch disposition and its dependency audit are complete.
+`SPAININTEG-REPORT-UNPORTED-WORK` remains `open`: it has no independent product
+patch or regression refs, and `ledger promote` has no dependency-only closure
+path. The tracking row is not a second promotion of its seven families.
 
