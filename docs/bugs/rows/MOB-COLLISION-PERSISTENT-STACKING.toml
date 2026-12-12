@@ -1,0 +1,11 @@
+[[bug]]
+id = "MOB-COLLISION-PERSISTENT-STACKING"
+title = "Mobs pile up in the same space rather than pushing apart"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+failing_first = "reported"
+source = "Friends player report, 2026-12-12, item 9. This concerns contact between mobs, not the previously fixed penetration into stone walls in ENTITY-CROWD-PUSH-INTO-WALL."
+regression = []
+repro_check = "On flat ground with room to separate, bring several ordinary pushable mobs to one point and remove the attractor. Track the same entities, their bounding boxes and velocities over measured ticks on Core and stock Java 26.3. Compare with a queue in a narrow passage. Distinguish normal momentary overlap, riders and crowding from persistent stacking despite free space."

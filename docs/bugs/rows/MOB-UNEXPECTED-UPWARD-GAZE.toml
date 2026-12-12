@@ -1,0 +1,11 @@
+[[bug]]
+id = "MOB-UNEXPECTED-UPWARD-GAZE"
+title = "Mobs abruptly look upward with no apparent target above them"
+area = "gameplay"
+severity = "minor"
+status = "open"
+repro = "client"
+failing_first = "reported"
+source = "Friends player report, 2026-12-12, item 6. Species and circumstances unknown. The reported direction is vertical; MOB-YAW-FACES-POST-COLLISION-VELOCITY addresses horizontal facing."
+regression = []
+repro_check = "Track the same mob on level ground while idle, walking, and acquiring or losing a player at its own height. Compare pitch, head and body orientation and visible targets with stock Java 26.3. Use an elevated target as a positive control and distinguish normal idle glances from persistent or abrupt vertical rotation."

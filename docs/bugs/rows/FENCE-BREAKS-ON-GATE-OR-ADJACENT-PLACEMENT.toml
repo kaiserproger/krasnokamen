@@ -1,0 +1,11 @@
+[[bug]]
+id = "FENCE-BREAKS-ON-GATE-OR-ADJACENT-PLACEMENT"
+title = "A fence breaks when opening the gate or building against the fence"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+failing_first = "reported"
+source = "Friends player report, 2026-12-12, item 4. The report does not distinguish a destroyed fence or gate from a lost visual connection. This concerns player-built fencing, not settlement construction."
+regression = []
+repro_check = "Build a short connected fence with a gate. Open and close the gate, then separately place a block beside and against the fence. Compare both orientations with stock Java 26.3. Record the gate and adjacent blocks, connections, collision, drops and client view before and after each action and after chunk reload."

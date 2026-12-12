@@ -1,0 +1,11 @@
+[[bug]]
+id = "HARNESS-CAT-WET-POSE-OUT-OF-FRAME"
+title = "The wet-cat scene passes its pose check with no cat visible in the flooded frames"
+area = "harness"
+severity = "major"
+status = "open"
+repro = "client"
+failing_first = "reported"
+source = "Private Java 26.3 scene java-cat-sitting, 9ca1c0603e3f, hqwf_bpp, independent QA. The check flooded_ordered_cat_stops_rendering_seated used metadata; flooded-ordered.png and flooded-standing.png did not establish the observed poses. The metadata transition remains useful but is not a visual control."
+regression = []
+repro_check = "Keep the same identified animals visible through dry, flooded and drained phases. Compare the ordered cat with the standing control and the wire flags. Require a missing or obscured wet subject to fail the visual observation rather than pass on metadata alone. Keep this gate issue separate from MOB-CAT-KEEPS-SITTING-POSE-IN-WATER."

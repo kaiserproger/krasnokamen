@@ -1,0 +1,11 @@
+[[bug]]
+id = "ANIMAL-FEEDING-AND-BREEDING-EFFECTS-MISSING"
+title = "Players do not see the effects of feeding animals and breeding them"
+area = "gameplay"
+severity = "minor"
+status = "open"
+repro = "client"
+failing_first = "reported"
+source = "Friends player report, 2026-12-12, item 8. Missing effects were reported for both feeding and reproduction, not necessarily a failure to consume food or produce offspring. Species and client unspecified."
+regression = []
+repro_check = "With particles enabled, feed one eligible adult the correct food and observe it, then feed its partner and follow the pair through breeding. Compare each stage with stock Java 26.3, including visible effects, sound, food consumed, love state and offspring. Check a nearby observer and an ineligible or cooldown case. A newborn alone does not establish that the effects were visible."

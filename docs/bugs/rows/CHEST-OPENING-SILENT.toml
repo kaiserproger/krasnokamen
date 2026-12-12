@@ -1,0 +1,11 @@
+[[bug]]
+id = "CHEST-OPENING-SILENT"
+title = "Opening a chest produces no audible opening sound"
+area = "gameplay"
+severity = "minor"
+status = "open"
+repro = "client"
+failing_first = "reported"
+source = "Friends player report, 2026-12-12, item 2. The missing sound is on opening a chest, not a failure to open its menu. No client or chest variant was specified."
+regression = []
+repro_check = "With block sounds enabled, open an unobstructed closed chest in Survival. Compare the first lid opening, the audible event at the chest and the actual menu with stock Java 26.3. Check once with a second viewer and with a double chest; distinguish a missing server event from a client that does not play it."

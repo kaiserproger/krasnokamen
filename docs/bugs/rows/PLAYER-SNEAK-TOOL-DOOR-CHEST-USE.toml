@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-SNEAK-TOOL-DOOR-CHEST-USE"
+title = "A held tool does not interact with a door or chest while sneaking"
+area = "gameplay"
+severity = "minor"
+status = "open"
+repro = "client"
+failing_first = "reported"
+source = "Friends player report, 2026-12-12, item 3. The tool and intended action were not specified. The occupied-hand bypass in 5bc59c6a0 is intentional; NOTE-BLOCK-SECONDARY-USE-TUNES-WITH-HELD-ITEM tested a note block, not these targets. Do not assume Shift should open a container."
+regression = []
+repro_check = "Compare physical use with and without Shift on an unpowered wooden door and accessible chest in stock Java 26.3 and Core. Record both hands, tool action, actual door state, menu and held stack. Include empty hands and a placeable item as controls. Distinguish vanilla suppression of block activation from loss of the held item's own use."

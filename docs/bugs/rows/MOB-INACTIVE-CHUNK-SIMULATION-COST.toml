@@ -1,0 +1,11 @@
+[[bug]]
+id = "MOB-INACTIVE-CHUNK-SIMULATION-COST"
+title = "Check whether distant mobs still cost live simulation work after their chunks unload"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "manual"
+failing_first = "not recorded"
+source = "Friends report and clarification, 2026-12-12, item 7. The concern is the per-tick cost of mobs across the map. The owner distinguishes intentional abstract simulation from live mob activity. An idle snapshot with zero loaded chunks and 2911 total entities does not show 2911 mobs running AI. This is a hypothesis to measure, not a request to delete stored entities."
+regression = []
+repro_check = "Keep one real player active and compare identical nearby work with and without a distant population. At unchanged view and simulation distance, record active, resident-inactive and actually evicted chunks, forced tickets, per-phase work, admitted AI, motion, ages, despawns and tick times. Distinguish index and whole-store traversal from live simulation. Return to the area and check retained identities and legitimate despawns. Do not substitute client forget packets or the global entity count for server eviction or active work."

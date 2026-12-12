@@ -1,0 +1,14 @@
+[[bug]]
+id = "HARNESS-X11-FOCUS-DISCOVERY-BADWINDOW"
+title = "A disappearing child window aborts X11 focus discovery before the mapped client is focused"
+area = "harness"
+severity = "major"
+status = "open"
+repro = "client"
+failing_first = "reported"
+source = "Private windowed native-v2-p4-damage 20261211T014929-native-v2-p4-damage-5uubu0t4, Core 3114eb0aa953 and Native 17c570547fe4: MCP initialized, then X11 input focus failed on the owned Xwayland display with BadWindow (3, 20, 4194305) in GetProperty, before Play. This is not the pre-MCP Xvfb Surface::configure failure. Owner: Main."
+regression = []
+repro_check = [
+  "The private Xvfb control destroys a child after XQueryTree returns it. The unmodified focus lookup stops with BadWindow (3, 20); it never focuses the other mapped window owned by the expected PID. The candidate focuses that surviving window and reads the same ID back from the X server. Child loss during attribute or subtree lookup also leaves the survivor focusable, while loss of the selected window during the later raise still fails. See receipts/D83FocusDiscovery/FOCUS-DISCOVERY.sha256 (ab194a28a49c). The control is not registered as a promotion ref.",
+  "The complete private GNOME/Xwayland Native damage scenario 20261211T015515-native-v2-p4-damage-gtn6fbpa reached verified input focus and passed 114 checks on the same Core and Native binaries with the focus lookup and damage fixture changes. This is a successful startup and gameplay run, not an isolated reproduction of the timing race on Xwayland. See receipts/D83DamageDripstoneRestore/clock-focus-full/FULL-DAMAGE-RESTORE.sha256.",
+]
