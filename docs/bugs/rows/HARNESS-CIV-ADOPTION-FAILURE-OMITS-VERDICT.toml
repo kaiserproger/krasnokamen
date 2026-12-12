@@ -1,0 +1,13 @@
+[[bug]]
+id = "HARNESS-CIV-ADOPTION-FAILURE-OMITS-VERDICT"
+title = "The civilization gate observes zero adopted houses but omits the registered adoption verdict from its failed receipt"
+area = "harness"
+severity = "major"
+status = "fixed"
+repro = "script"
+failing_first = "reported"
+source = "The seed-24 native scene on Core 3114eb0aa953 with only the adopted house assessment fix reversed (20261210T173152-civilization-seed-qa-seaegn2l) reached ordinary claim and certified founding storage. The client building list held zero Houses and the scene failed adopted_houses_at_claim. result.json omitted adopted_houses_certified because the profile wrote it after funding, so the ledger could not distinguish this product failure from an unobserved check. Owner: Main."
+regression = ["python:tools.harness.test_civilization_seed_qa:CivilizationEvidenceTests.test_adoption_verdict_reaches_the_ledger_before_founding_stops"]
+repro_check = "Use received building lists with founding storage present. When no certified House is listed, the existing early assertion fails and the ledger sees adopted_houses_certified=false. When an adopted House is listed but stock transfer then fails, adopted_houses_certified stays true and is not classified red. The same test on the exact old harness has no verdict for either observed result. Neither case changes the product acceptance or the four construction and birth milestones."
+fix_commit = "7de047ef04de0208fb145761dc1d46baefdd204d"
+promotion = "docs/bugs/promotions/HARNESS-CIV-ADOPTION-FAILURE-OMITS-VERDICT.json"
