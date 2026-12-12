@@ -74,6 +74,16 @@ inventory reservations, unopened loot and live clocks must survive an unrelated
 metadata edit. Placement installation is for replacing a block entity, not
 editing one in place.
 
+Composters have two write phases. Direct player use (`composter::use_on`)
+and approved fills (`tick/build.rs` → `tick/merge.rs`) stage the level before
+`tick/dimension.rs` copies the merge list. A hopper acts **after** that copy:
+use `redstone::set` with the block phase's writes, not the copied prefix of
+`merge_block_writes`. Otherwise the two debits survive but the earlier level
+can overwrite the later one. Maturation also replaces the earlier level in
+that list. Hopper writes occur after redstone's neighbour pass, so notify
+neighbours for each actual level change. A slot notification alone misses
+observers and comparators reading through a conductor.
+
 Fluid spread cannot wash kelp or seagrass because their liquid containers
 refuse it; lava bucket placement may replace those non-solid blocks instead.
 

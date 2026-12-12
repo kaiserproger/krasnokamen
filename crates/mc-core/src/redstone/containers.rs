@@ -990,7 +990,7 @@ fn suction(state: &mut TickState, pos: BlockPos, above: BlockPos) -> bool {
 
 pub(super) fn run(
     state: &mut TickState,
-    _writes: &mut Vec<(BlockPos, u32)>,
+    writes: &mut Vec<(BlockPos, u32)>,
     _spawned: &mut Vec<EntityId>,
 ) {
     let mut hoppers = std::mem::take(&mut state.redstone_containers.hoppers);
@@ -1049,13 +1049,14 @@ pub(super) fn run(
             && let Some(target) = super::offset(pos, travel)
         {
             moved |= transfer_one(state, pos, target, travel, false)
-                || (kind(state, target) == Some("composter") && feed_composter(state, pos, target));
+                || (kind(state, target) == Some("composter")
+                    && feed_composter(state, pos, target, writes));
         }
         if let Some(above) = super::offset(pos, (0, 1, 0)) {
             moved |= if kind(state, above).and_then(size).is_some()
                 || kind(state, above) == Some("composter")
             {
-                take_composter(state, above, pos)
+                take_composter(state, above, pos, writes)
                     || transfer_one(state, above, pos, (0, -1, 0), true)
             } else if crate::vehicles::pull_into_hopper(state, above, pos) {
                 // The vehicle syncs its own viewers; the hopper's need the same notice.
@@ -1100,7 +1101,12 @@ pub(super) fn run(
 /// Hopper push into a composter below: one compostable item feeds the
 /// composter level (vanilla hopper automation); side/powered rules follow the
 /// ordinary push path (only the facing cell receives).
-fn feed_composter(state: &mut TickState, pos: BlockPos, target: BlockPos) -> bool {
+fn feed_composter(
+    state: &mut TickState,
+    pos: BlockPos,
+    target: BlockPos,
+    writes: &mut Vec<(BlockPos, u32)>,
+) -> bool {
     // Only downward feeding admits compostables (vanilla hopper-below rule).
     let Some(block) = state
         .world
@@ -1121,7 +1127,7 @@ fn feed_composter(state: &mut TickState, pos: BlockPos, target: BlockPos) -> boo
             continue;
         }
         // Skip ineligible stacks; full/ready composters refuse every slot.
-        if crate::composter::feed_level(state, target, &moving).is_none() {
+        if crate::composter::feed_level(state, target, &moving, writes).is_none() {
             continue;
         }
         decrement_stack(
@@ -1132,7 +1138,6 @@ fn feed_composter(state: &mut TickState, pos: BlockPos, target: BlockPos) -> boo
                 .slots[index],
         );
         changed(state, pos);
-        changed(state, target);
         state
             .redstone_containers
             .set_cooldown(key(pos), 8, state.tick);
@@ -1143,7 +1148,12 @@ fn feed_composter(state: &mut TickState, pos: BlockPos, target: BlockPos) -> boo
 
 /// Hopper extraction from a ready composter below/above: one bone meal
 /// moves into the hopper and the composter empties (vanilla automation).
-fn take_composter(state: &mut TickState, source: BlockPos, target: BlockPos) -> bool {
+fn take_composter(
+    state: &mut TickState,
+    source: BlockPos,
+    target: BlockPos,
+    writes: &mut Vec<(BlockPos, u32)>,
+) -> bool {
     if kind(state, source) != Some("composter") {
         return false;
     }
@@ -1165,8 +1175,7 @@ fn take_composter(state: &mut TickState, source: BlockPos, target: BlockPos) -> 
         return false;
     }
     insert(state, destination, slot, &moving, 1);
-    crate::composter::empty_level(state, source);
-    changed(state, source);
+    crate::composter::empty_level(state, source, writes);
     changed(state, target);
     true
 }

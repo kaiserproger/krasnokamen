@@ -1,0 +1,146 @@
+{
+  "id": "COMPOSTER-SAME-TICK-HOPPER-FILL-LOST",
+  "verdict": "promoted",
+  "fix_commit": "patch:eeb7a18104e4823b51d9711d9c9e6ee89892211d94e314293c64a50d289f375e",
+  "fix_commit_full": "patch:eeb7a18104e4823b51d9711d9c9e6ee89892211d94e314293c64a50d289f375e",
+  "promoted_at": "2026-12-12T11:00:32+00:00",
+  "tree_head": "d79f406d434da8370802585676f01e718b4277d9",
+  "tree_dirty": true,
+  "tree_sha256": "cd560f8178cc0675bb4c7c3bb84b8561be10aef9b6f3efac4a436edcb0f12af0",
+  "control_tree": "head",
+  "control_tree_sha256": "5f3504f9fcfded202ff82edcf67e2c76ced91639077c52de2509ba1ee2d266c8",
+  "control_tree_head": "d79f406d434da8370802585676f01e718b4277d9",
+  "control": "reversed_fix_hunks",
+  "control_b": null,
+  "fix_patch_sha256": "eeb7a18104e4823b51d9711d9c9e6ee89892211d94e314293c64a50d289f375e",
+  "reversed_files": [
+    "crates/mc-core/src/composter.rs",
+    "crates/mc-core/src/redstone/containers.rs"
+  ],
+  "kept_test_files": [],
+  "negative_control": {
+    "cargo:mc-core:composter::tests::due_maturation_and_final_player_fill_publish_only_the_ready_level": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/composter_tests.rs",
+        "line": 147,
+        "error": "panic",
+        "class": "assertion",
+        "column": 5
+      }
+    },
+    "cargo:mc-core:composter::tests::player_and_hoppers_publish_the_final_compost_level_each_tick": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/composter_tests.rs",
+        "line": 143,
+        "error": "panic",
+        "class": "assertion",
+        "column": 5
+      }
+    },
+    "cargo:mc-core:redstone::containers::tests::hopper_composting_consumes_seeds_even_when_level_does_not_advance": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:redstone::containers::tests::automation_regression_hopper_composter": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:composter::tests::wal_restart_matures_and_checkpoint_restart_collects_without_recrediting_or_redebiting": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:redstone::tests::gap_tests::hopper_extraction_notifies_observer_and_comparator_through_stone": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/redstone/gap_tests.rs",
+        "line": 190,
+        "error": "panic",
+        "class": "assertion",
+        "column": 5
+      }
+    },
+    "cargo:mc-core:composter::tests::fill_debits_once_matures_after_twenty_ticks_and_collects_one_bone_meal": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:redstone::containers::tests::hopper_composting_skips_ineligible_items_and_keeps_input_when_full": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:redstone::tests::gap_tests::hopper_fill_notifies_observer_and_comparator_through_stone": {
+      "state": "red",
+      "detail": "FAIL",
+      "assertion": {
+        "file": "crates/mc-core/src/redstone/gap_tests.rs",
+        "line": 190,
+        "error": "panic",
+        "class": "assertion",
+        "column": 5
+      }
+    }
+  },
+  "restored": {
+    "cargo:mc-core:composter::tests::due_maturation_and_final_player_fill_publish_only_the_ready_level": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:composter::tests::player_and_hoppers_publish_the_final_compost_level_each_tick": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:redstone::containers::tests::hopper_composting_consumes_seeds_even_when_level_does_not_advance": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:redstone::containers::tests::automation_regression_hopper_composter": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:composter::tests::wal_restart_matures_and_checkpoint_restart_collects_without_recrediting_or_redebiting": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:redstone::tests::gap_tests::hopper_extraction_notifies_observer_and_comparator_through_stone": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:composter::tests::fill_debits_once_matures_after_twenty_ticks_and_collects_one_bone_meal": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:redstone::containers::tests::hopper_composting_skips_ineligible_items_and_keeps_input_when_full": {
+      "state": "green",
+      "detail": ""
+    },
+    "cargo:mc-core:redstone::tests::gap_tests::hopper_fill_notifies_observer_and_comparator_through_stone": {
+      "state": "green",
+      "detail": ""
+    }
+  },
+  "client_receipt": null,
+  "test_guard": {
+    "packages": [
+      "mc-core"
+    ],
+    "tests": {
+      "baseline": 11352,
+      "after": 11352,
+      "lost": [],
+      "newly_ignored": [],
+      "added": []
+    },
+    "lock": {
+      "removed": [],
+      "rerecorded": [],
+      "added_cases": []
+    },
+    "verdict": "pass",
+    "problems": []
+  },
+  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83ComposterReview/.analysis/validation/20261212T105516-ledger-promote-bzrn1q67"
+}

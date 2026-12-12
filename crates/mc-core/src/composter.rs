@@ -201,16 +201,35 @@ pub(crate) fn output_level(state: &TickState, pos: BlockPos) -> Option<u8> {
     level(state, pos)
 }
 
+// Hoppers run after the redstone neighbour pass. A composter level is a
+// block change, not a container slot change: observers and comparators
+// behind conductors need the same notification as for a player fill.
+fn hopper_level(
+    state: &mut TickState,
+    writes: &mut Vec<(BlockPos, u32)>,
+    pos: BlockPos,
+    block: u32,
+) {
+    crate::redstone::set(state, writes, pos, block);
+    crate::redstone::containers::inventory_changed(&mut state.redstone_containers, pos);
+    crate::redstone::neighbours(state, &[(pos, block)]);
+}
+
 /// Empty a harvested composter back to level 0.
-pub(crate) fn empty_level(state: &mut TickState, pos: BlockPos) {
+pub(crate) fn empty_level(state: &mut TickState, pos: BlockPos, writes: &mut Vec<(BlockPos, u32)>) {
     if let Some(empty) = level_state(state, pos, 0) {
-        stage_level(state, pos, empty);
+        hopper_level(state, writes, pos, empty);
     }
 }
 
 /// Attempt one hopper-fed item. A failed roll still consumes the item;
 /// a full composter or non-compostable item refuses it.
-pub(crate) fn feed_level(state: &mut TickState, pos: BlockPos, stack: &ItemStack) -> Option<u8> {
+pub(crate) fn feed_level(
+    state: &mut TickState,
+    pos: BlockPos,
+    stack: &ItemStack,
+    writes: &mut Vec<(BlockPos, u32)>,
+) -> Option<u8> {
     let current = level(state, pos)?;
     if current >= FULL {
         return None;
@@ -224,7 +243,7 @@ pub(crate) fn feed_level(state: &mut TickState, pos: BlockPos, stack: &ItemStack
     let next = current + u8::from(succeeds);
     if succeeds {
         let block = level_state(state, pos, next)?;
-        stage_level(state, pos, block);
+        hopper_level(state, writes, pos, block);
         schedule_fill(state, pos, next == FULL);
     }
     Some(next)
@@ -275,8 +294,8 @@ pub(crate) fn use_on(
     true
 }
 
-/// Serial uses see the new level immediately. The final cell value also rides
-/// the canonical block phase so neighbors, comparators and WAL see one write.
+/// Player input runs before the block phase copies the merge list. Hoppers
+/// run after that copy and must update the block phase's own writes instead.
 fn stage_level(state: &mut TickState, pos: BlockPos, next: u32) {
     state.world.set_block(pos.x, pos.y, pos.z, next);
     crate::redstone::containers::inventory_changed(&mut state.redstone_containers, pos);
@@ -304,9 +323,8 @@ pub(crate) fn mature(
     let Some(ready) = level_state(state, pos, READY) else {
         return false;
     };
-    state.world.set_block(pos.x, pos.y, pos.z, ready);
+    crate::redstone::set(state, writes, pos, ready);
     crate::redstone::containers::inventory_changed(&mut state.redstone_containers, pos);
-    writes.push((pos, ready));
     true
 }
 

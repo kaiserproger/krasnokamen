@@ -3,9 +3,27 @@ id = "COMPOSTER-SAME-TICK-HOPPER-FILL-LOST"
 title = "A player and the hopper above a composter can both spend an item but publish only one level of compost"
 area = "gameplay"
 severity = "major"
-status = "open"
+status = "fixed"
 repro = "source"
-failing_first = "not recorded"
+failing_first = "reported"
+fix_commit = "patch:eeb7a18104e4823b51d9711d9c9e6ee89892211d94e314293c64a50d289f375e"
 source = "Source finding at 1b1fcf25dca8. tick/dimension.rs copies early merge_block_writes before redstone::containers::run and consumes only the appended tail afterwards. The hopper calls composter::stage_level, which overwrites a matching early entry in place. The stale copied level can reach tick/blocks.rs, ChangeSet and the journal after both debits. COMPOSTER-HOPPER-AUTOMATION exercises a standalone hopper, not an early player write in the same tick."
-regression = []
+regression = [
+  "cargo:mc-core:composter::tests::player_and_hoppers_publish_the_final_compost_level_each_tick",
+  "cargo:mc-core:composter::tests::due_maturation_and_final_player_fill_publish_only_the_ready_level",
+  "cargo:mc-core:redstone::tests::gap_tests::hopper_fill_notifies_observer_and_comparator_through_stone",
+  "cargo:mc-core:redstone::tests::gap_tests::hopper_extraction_notifies_observer_and_comparator_through_stone",
+  "cargo:mc-core:composter::tests::fill_debits_once_matures_after_twenty_ticks_and_collects_one_bone_meal",
+  "cargo:mc-core:composter::tests::wal_restart_matures_and_checkpoint_restart_collects_without_recrediting_or_redebiting",
+  "cargo:mc-core:redstone::containers::tests::automation_regression_hopper_composter",
+  "cargo:mc-core:redstone::containers::tests::hopper_composting_consumes_seeds_even_when_level_does_not_advance",
+  "cargo:mc-core:redstone::containers::tests::hopper_composting_skips_ineligible_items_and_keeps_input_when_full",
+]
+proving_refs = [
+  "cargo:mc-core:composter::tests::player_and_hoppers_publish_the_final_compost_level_each_tick",
+  "cargo:mc-core:composter::tests::due_maturation_and_final_player_fill_publish_only_the_ready_level",
+  "cargo:mc-core:redstone::tests::gap_tests::hopper_fill_notifies_observer_and_comparator_through_stone",
+  "cargo:mc-core:redstone::tests::gap_tests::hopper_extraction_notifies_observer_and_comparator_through_stone",
+]
 repro_check = "Run a real tick with a level-5 composter, one guaranteed player fill and an enabled upper hopper holding two pumpkin pies. Check both debits and level 7 in the world, published snapshot, block changes and journal. After the normal 20-tick maturation a lower hopper must collect one bone meal while the upper hopper refills once, leaving level 1, not a stale full or empty post-image."
+promotion = "docs/bugs/promotions/COMPOSTER-SAME-TICK-HOPPER-FILL-LOST.json"
