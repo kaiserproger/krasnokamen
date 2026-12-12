@@ -1,0 +1,11 @@
+[[bug]]
+id = "SERVER-FRIENDS-ACTIVE-PLAY-TICK-BUDGET"
+title = "Friends falls below 12 TPS during ordinary active play"
+area = "gameplay"
+repro = "manual"
+severity = "blocker"
+status = "open"
+source = "2026-12-11 Friends field telemetry: 13:35:57 UTC retained 16,384 samples with 0 source skips; trailing ~60 s gave 543 ticks / 59.904 s = 9.06 TPS. At 13:42:55 UTC the trailing ~60 s gave 11.64 TPS and trailing ~300 s gave 9.42 TPS. The 13:37:19–40 UTC slice near the CPU capture gave 145 ticks / 20.778 s = 6.98 TPS, wall p95 290.15 ms, mean block 53.59 ms and input 31.99 ms. The separate 15 s cycles profile retained 998 samples, none lost: mc-core-tick 80.39% of sampled cycles, farming::sample_chunk 16.78% self of the whole process, Chunk::get_block 4.61% self across callers. This is not a wall-time attribution or a sole root cause. A nearby server stats snapshot records 2 players, view and simulation radii 32, 6,857 resident chunks (not a simulated-chunk count), and 2,066 entities. This does not date or explain the separate construction-status disconnect."
+repro_check = "Retain timestamped tick deltas and wall/phase distributions from ordinary play. For an isolated change, preserve random-tick speed and simulation radius; compare identical admitted work, seed, ticks and ordered block/drop outcomes before measuring matched tick cost. A reduction in sample_chunk CPU alone does not establish restoration of live TPS."
+regression = []
+failing_first = "reported"
