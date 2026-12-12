@@ -178,7 +178,18 @@ diff ownership at intake; session isolation is not a file permission boundary.
 - **DeepSeek** can execute where `opencode-go/deepseek-v4.1-flash` is available.
   Generalist executor seats also include `worker-sol62` (Sol 6.2),
   `worker-sol` (Sol 6.1) and `worker-terra` (Terra 6.1).
-- **Gemini** is not authorized by this decision.
+- **Gemini Neon** in the owner's existing Antigravity terminal can own a large
+  task from design through implementation and scoped proof, not just review.
+  Send the outcome, private worktree, write scope and return address via
+  [`hc send`](../RULES.md#agents-and-the-owner-host). Include this instruction:
+  “Before ending your turn or as soon as blocked, run `hc send <return-address>
+  'task ID | done, partial or blocked | result | checks and receipt path or blocker'`
+  and check the exit status.” Substitute Main's actual address in the brief.
+  A local reply, `idle`, or delivery acknowledgement is not a result. After
+  cancellation, resume from the last completed action and report that state
+  first. Neon cannot independently review its own changes.
+  For that terminal, record the conversation ID, final `PLANNER_RESPONSE`
+  step and its `model` from the Antigravity transcript, not the model picker.
 - Selectors are read from `omp models` on the host. Roles are written by the
   `/model` picker or `config.yml`; `omp config set modelRoles.*` fails with
   unknown setting.

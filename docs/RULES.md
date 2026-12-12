@@ -21,6 +21,7 @@ Design choices are in [DECISIONS.md](../DECISIONS.md), mistakes already made in
 - Finish the active work before a newer request unless the owner explicitly interrupts. (contract)
 - Fix every visible gap; a gap stays a work item until fixed, never an implicit acceptance. (2026-11-07)
 - An autonomous goal is the whole objective and queue: a finished or expired subtask does not end it. Take the next authorized item, or name the blocker and what will unblock it; stop only on an owner stop or the goal's own stop condition. (contract, D105)
+- While a gate or executor is running, continue independent work on the active chains. Wait only when every remaining authorized step depends on an outstanding result. (owner 2026-12-12)
 - Keep the complete ordered queue across compaction and handoff, blocked items included. Only the owner or a recorded dependency reorders it; side requests append. (contract, D106, D118)
 - Queue hygiene: keep one ordered working queue in the existing TODO list, linking both original owner TODOs and `docs/bugs/rows/*.toml`. Preserve each obligation's original text, rank, owner and proof; link overlaps rather than dropping either obligation, and append new requests without displacing old work. At resume, goal start and before a final answer, restore the TODOs as well as counting the ledger with `python3 -m tools.harness ledger list`; name the next unfinished TODOs and rows with their owners. The ledger owns bug status and promotion, not the whole task queue. Do not create another queue file. (owner D147/D148; owner clarification 2026-12-08)
 - No fixed cap on unfinished product chains or fleet staffing. Limit concurrency temporarily only on explicit owner instruction or observed provider quota or host headroom. Keep constrained work in the same order with its owner, original refs and proof intact; do not interrupt live proof just to meet a staffing target. (2026-12-08)
@@ -70,6 +71,8 @@ Design choices are in [DECISIONS.md](../DECISIONS.md), mistakes already made in
 - Main alone checks the owner's open issues, hourly and before commits: `gh issue list -R kaiserproger/krasnokamen --author kaiserproger --state open`. (contract)
 
 ## Agents and the owner host
+
+- Give Neon substantial architecture and implementation work through `hc send` to the owner's existing Antigravity terminal in Herdr (`hc ls`), not just reviews. Do not start a second session. Require a reply to Main via `hc send` before finishing or on a blocker; idle is not a result. (owner 2026-12-12)
 
 - Stay in your write set, respect shared limits (disk, memory, audio, desktop, live server) and end with one honest result that carries its receipts.
 - Briefs and results follow the [templates](development/agent-fleet.md#briefs): implementers return `status: done|partial|blocked`, reviewers and breakers `verdict: pass|changes|blocked`; at most three messages to Main per task, only blockers or decisions; `partial` and gaps name only blockers outside the agent's reach. (2026-11-07)
