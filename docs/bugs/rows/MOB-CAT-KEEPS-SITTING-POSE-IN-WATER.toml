@@ -3,7 +3,7 @@ id = "MOB-CAT-KEEPS-SITTING-POSE-IN-WATER"
 title = "A cat ordered to sit keeps rendering the sitting pose while swimming"
 area = "gameplay"
 severity = "minor"
-status = "fixed"
+status = "open"
 repro = "client"
 failing_first = "reported"
 source = "Friends follow-up, then matched isolated seed-81 stock Java 26.3 d052f14d7a17 versus deployed Core a9caa3ce4c5e, with a real Java 26.3 observer. The same ordered cat in each arm retained Sitting:1b and rose from y=144 after flooding a three-block-deep basin for 40 measured game ticks. The observer received tame/sit metadata 18 as 5→4 on stock and 5→5 on Core. The standing cat control received 4→4 on both. Private receipt D83FriendsCatWater/CAT-WET-POSE-PAIR.sha256 (bf4cc0cc74c5). The authority-derived promotion verifies the Rust and Java reversals and restores, not deployment or visual confirmation from the partly obscured screenshot. No drowning or wolf/dog defect is established. Owner: Main."
@@ -14,4 +14,6 @@ regression = [
 ]
 proving_assertions = { "harness:entities:java-cat-sitting" = "flooded_ordered_cat_stops_rendering_seated" }
 repro_check = "Observe a tamed adult cat that is already sitting on dry ground. Flood the cat with three layers of water and observe the same cat as it swims: it keeps the owner's sit order but stops rendering as seated in the water. A standing cat stays standing. Use a real client and keep the observed pose separate from the saved Sitting order."
-promotion = "docs/bugs/promotions/MOB-CAT-KEEPS-SITTING-POSE-IN-WATER.json"
+# Historical control: 52f91f1eddd4 plus a local diff, before the squash into
+# 521b9661b4d1. Re-run on a retained candidate with independent client QA:
+# the earlier independent scene lost the cat before it could observe swimming.

@@ -14,7 +14,7 @@ tree and already have their own recorded manual reversal, so this patch carries 
 | commit | what it closes | buildings.rs hunks |
 |---|---|---|
 | `5060bc323f19` fix(settlements): an adopted generated piece certifies by function and substance | the row's cause: `assess`'s all-or-nothing envelope over the whole piece box refused every generated House | `GENERATED_STRUCTURE_CELLS`, `generated_requirements`, `assess_generated`, `inspection_points`, `inspect_generated`, `Caller` and the `certify_impl` wiring |
-| review commit fix(settlements): an adopted House needs a roofed bed | ReviewD123Civ13-Opus finding: the substance floor counted any solid cell | the `allocator::roofed` condition on the bed count in `assess_generated` |
+| `75910f878a9b` fix(settlements): an adopted House needs a roofed bed | ReviewD123Civ13-Opus finding: the substance floor counted any solid cell | the `allocator::roofed` condition on the bed count in `assess_generated` |
 
 Omitted hunks, with the README reasons:
 
@@ -47,5 +47,6 @@ The four classification refs stay registered and stay green on the assessment re
 - `a_piece_over_an_unreadable_column_is_classified_later_not_never`
 
 The graphical ref `harness:civilization-seed-qa:adopted_houses_certified` observes
-`adopted_houses_at_claim` on the control. The full candidate restore `jbedwskp` passed; the
-earlier `3114` pair is retained separately and cannot substitute for the same-tree restore.
+`adopted_houses_at_claim` on the control. The historical restore `jbedwskp` passed with a
+local focus-discovery change. Neither that run nor the earlier `3114` pair substitutes for
+a new same-tree restore and independent client QA.

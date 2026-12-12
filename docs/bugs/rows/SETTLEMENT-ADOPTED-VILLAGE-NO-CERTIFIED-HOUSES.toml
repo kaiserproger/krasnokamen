@@ -4,7 +4,7 @@ title = "An adopted generated village certifies no House, so the settlement repo
 area = "gameplay"
 repro = "client"
 severity = "major"
-status = "fixed"
+status = "open"
 source = "Seed-24 civilization-seed-qa 20261124T192024-civilization-seed-qa-1plri8w2 (pin d38c666a1fda): the claimed, adopted village reports 'Migration A=21.7 (housing=0.00 ...); members=6 beds=0 ... buildings=5' in every snapshot, and its building list holds butcher and mason Workshops, a natural lumber camp, a natural mine, the founding Storage and (later) the farm Workshop - never a House. The saved state at the end of the run has six buildings with no House record and households 1-1 (origin adoption) and 1-2 (origin split), both home [114,72,-278], while the generated village's houses hold beds. Same symptom in run 20261124T170423 (beds=0 at every portal read, housing=0.00)."
 failing_first = "reported"
 fix_commit = "patch:c9dd841809210d3c974e112ee08a7748bed8b8323626b6035d0217cb8dcece02"
@@ -27,4 +27,6 @@ repro_check = [
   "Exact 3114 live pair in receipts/D83AdoptedHousingCanonical/ORIGINAL-LIVE-PAIR.sha256: the historical assessment preimage refused the original box at adopted_houses_at_claim with no certified Houses in seaegn2l. The full restore n_4bff75 passed and reported five certified Houses before founding stock. That pair does not certify another revision.",
   "The fix-only control retains classification and chunk-read behavior. The four classification refs stay green; nine geometry and certification refs fail on the assessment reversal. The matching full restore jbedwskp passed on the 5a60 candidate with the separately proved focus-discovery harness fix. The full live gate and every registered ref remain required.",
 ]
-promotion = "docs/bugs/promotions/SETTLEMENT-ADOPTED-VILLAGE-NO-CERTIFIED-HOUSES.json"
+# Historical control only: jbedwskp used an unlanded native_focus.py change.
+# Repeat the full client pair on a retained candidate and obtain independent
+# QA before promotion. A building-list observation alone is not the full gate.
