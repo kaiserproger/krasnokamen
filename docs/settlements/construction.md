@@ -1,10 +1,11 @@
 # Construction and buildings
 
-Settlements build from authored blueprints and can certify player-built structures and natural work zones.
+- [Order construction](#owner-build-requests) to have Builders spend settlement stock.
+- [Certify](#certification-commands) existing blocks, or see [natural work zones](#natural-zones-and-radius).
+- Related: [jobs](jobs.md), [menus](menus.md), [breeding](breeding.md), [settlement architecture](../architecture/settlements.md).
 
-See [jobs](jobs.md), [menus](menus.md), [breeding](breeding.md), and the [settlement architecture](../architecture/settlements.md).
-
-Runtime billing uses explicit project handles or the joint active bill, and carry returns address a builder UUID. Queue-fixture stamping and plain-text failure diagnostics are test-only, not alternate runtime construction paths.
+Runtime bills use project handles or the joint active bill; returns use a Builder UUID.
+Queue-fixture stamping and plain-text failure diagnostics are test-only.
 
 ## Blueprint files
 
@@ -20,306 +21,756 @@ Krasnokamen owns the JSON templates in `crates/mc-core/assets/blueprints/`. The 
 | Military | `barracks` | 1–3 |
 | Fortification | `wall`, `watch_tower`, `gate` | 1–3 |
 
-Each workshop is built around its profession's vanilla job-site block (blast furnace, smoker, cartography table, brewing stand, barrel, fletching table, cauldron, lectern, smithing table, grindstone), one more per level, so a resident of that profession claims it like any certified workshop. A workshop's bill includes that block, which workers do not produce (iron, flint, books, a blaze rod): stock the delivered item or its ingredients first. The gate opens one more door per level between four solid pillars; wall, tower and barracks level 3 meet the level-3 certificate dimensions below (13 × 6 wall, 10-high tower, 6 beds). A geometric certificate can reach level 3 even when its blueprint has no corresponding upgrade.
+The ten workshops add one claimable vanilla job site per level, in table order:
+blast furnace, smoker, cartography table, brewing stand, barrel, fletching table,
+cauldron, lectern, smithing table, grindstone. **Stock the block or its ingredients**
+(e.g. iron, flint, books, blaze rod); workers do not supply every input.
+Gates add one door per level between four pillars. Level 3 builds a 13 × 6 wall,
+10-high tower or 6-bed barracks. [Certificates](#certificate-requirements) can
+reach level 3 even without a blueprint upgrade.
 
-Each file has an `id`, a building `kind`, a character-to-block-state `palette`, and `levels`. Each level contains `cert`, the certification box dimensions `[x, y, z]`; `entrance`, an `[x, y, z]` offset; and bottom-up `layers`, each made of Z rows of X characters. A dot is air. Palette states can include properties, for example `loom[facing=north]`. Each level is a complete picture, not an upgrade patch: the loader derives placements, removals, materials and rotations from it. A level must keep every container of the previous level (chest, barrel, furnace and other inventories) as the same block state; the loader refuses a level that replaces or removes one, because Builders never write over a stocked container and such an upgrade could not finish. The maximum placed dimensions are 13 × 11 × 11 blocks: 13 is the level-3 wall's length, which runs along its road, and a lot is at most 11 deep across the front a building turns to the road.
+**JSON contract:**
 
-The origin is the minimum corner of the rotated **maximum footprint across all levels**. Its Y is the ground-surface block, replaced by the floor layer. Certification bounds rotate in the same frame and may be smaller than the placed footprint. Upgrades retain the origin, prepared foundation and rotation. The farm's certificate includes its field as well as its shed.
+- `id`, `kind`, `palette` (character → block state, e.g. `loom[facing=north]`),
+  `levels`. Each level has `cert` dimensions and `entrance` offset `[x, y, z]`,
+  then bottom-up `layers` of Z rows of X characters. `.` means air.
+- Supply a complete picture. The loader derives placements, removals, materials
+  and rotations. Preserve every earlier inventory block (including furnaces,
+  barrels and chests) in the same state: the loader rejects removal or replacement,
+  since Builders cannot overwrite stocked containers.
+- Maximum placement: 13 × 11 × 11. The long wall runs along the road; lots
+  extend at most 11 blocks back. Origin = minimum corner of the rotated maximum
+  footprint over all levels; floor replaces the surface at origin Y. Upgrades
+  keep origin, foundation and rotation. `cert` rotates in that frame and may
+  be smaller than placement. Farm certification includes shed and field.
 
-For authoring, `tools/blueprints.py check` checks structure, `tools/blueprints.py materials [id ...]` estimates material totals, and `tools/blueprints.py preview [id ...]` writes PNG previews. Material estimates are not runtime funding proofs: recipes may have fractional estimates even though real crafting consumes whole batches. The Rust blueprint tests check certification of the levels; the Python check is not that gate.
+| Authoring command | Result |
+|---|---|
+| `tools/blueprints.py check` | Structural check. **Rust blueprint tests** check level certification. |
+| `tools/blueprints.py materials [id ...]` | Estimate only. Fractional recipes cannot prove funding for whole craft batches. |
+| `tools/blueprints.py preview [id ...]` | PNG previews. |
 
 ## Planning and streets
 
-Keep the anchor, storage and worksite chunks loaded. Construction uses real items in certified storage and the settlement's bootstrap container, not player inventories. A founding grants its own free empty chest only while the player's lifetime granted count is below the number of settlements that player currently owns across dimensions, including the new one. Concurrent settlements can each receive a chest; removing settlements, breaking chests and restarting never decrease the granted count. The chest is placed beside the anchor only when a supported site permits the founding player to place blocks, with headroom and no neighbouring or underlying container. Otherwise founding succeeds without a chest and leaves the count unchanged; place and certify your own storage, or use the unspent entitlement on a later founding. Console-owned settlements receive no player grant. Existing containers are never adopted or emptied by player founding. Per-player granted counts live in the global registry, stored as `settlement_chest/<uuid>` native rows and absolute `StarterChestGranted` WAL images.
+**Keep anchor, storage and worksite chunks loaded.** Only certified storage
+and the bootstrap container supply construction, not player inventories.
 
-The planner selects one active settlement every 20 ticks. It considers missing kinds in this order: storage; houses when certified house capacity is below population; farm; lumber camp; mine; Builder hut (`mason`); barracks from 6 residents; tower from 8. Natural mine and lumber zones do not count as built blueprint kinds. The shepherd's hut and the ten profession workshops are never started autonomously; the owner orders them, and so are single wall sections and gates (`/settlement build wall|gate`): from 10 residents the planner instead walls the settlement in itself, see [perimeter, gates and well](#perimeter-gates-and-well). **While the village is short of roofed beds (`roofed_beds <= residents`) the priority House's level-1 bill is
-reserved from upgrades**: an upgrade is admitted only when, for every item its own bill needs,
-`upgrade + other active projects' share + the House's share <= in store`. The reserve applies to upgrades only
-(new buildings of later kinds can still spend it), is checked per item so a House item an upgrade never asks
-for - its bed, which nobody stocks autonomously - cannot refuse it, stops as soon as a roofed bed is free or a
-House project is active, and never applies to an upgrade of a house (an upgraded house adds beds and is the
-documented fallback when no new House finds a legal lot).
+**Founding chest.** Player founding grants one empty chest if lifetime grants
+are below current settlements owned across dimensions, including the new one.
+Beside the anchor, require support, headroom, placement permission and no
+adjacent or underlying container. Otherwise founding succeeds without spending
+the grant: certify storage yourself or use the grant at a later founding.
+No console grant; never adopt or empty existing containers. Removal, breakage
+and restart do not reduce counts. The global registry persists `settlement_chest/<uuid>`
+native rows and absolute `StarterChestGranted` WAL images.
 
-Funded upgrades are considered for eligible blueprint-built certificates **whose whole bill already lies in store** (the chosen species and bed colour, netted of what other active projects are promised) and **only when a builder could take the upgrade without borrowing an extraction worker**: an upgrade is an admission policy, not a crafting promise. The executor does craft bill items at haul, so an upgrade whose bill needs crafted items waits until those items are stocked; workshops requiring iron or flint are not on this automatic list. A need without available stock or a capable local source does not conjure materials or have to block another funded kind.
+**Admission order.** Every 20 ticks the planner considers one active settlement.
 
-**Receiving capacity (owner D54).** When fewer than one quarter of the physical
-deposit slots are empty, another storehouse takes priority over other autonomous
-construction. The existing owner-order precedence is unchanged. At most one
-storehouse may be active or pending; there is no store-count cap beyond the
-ordinary territory and legal lots. Capacity uses the executor's own deduplicated
-source images, including its physical-container limit, not a second chest index.
-The first cultural store remains unchanged; further Spanish capacity uses the
-ordinary wood/cobblestone `storage` warehouse, not another calcite civic plaza.
-Emergency priority and the receiving-capacity fence apply after a storehouse is
-completed; a missing first civic store keeps its ordinary admission and fallback
-to other funded work.
+1. Up to **8 active projects** and **8 pending owner orders**. Never preempt
+   active work, even before its first cell. Try pending orders in submission
+   order; a blocked site or missing stock can let a later funded order through.
+   Any pending order blocks unrelated autonomous starts, including housing.
+2. A waiting order can fund its own prerequisite furnace for iron or shears
+   with raw iron, fuel and furnace materials. No unrelated furnace. If no order
+   is funded and the first Farm L1 is at the head, a free Builder can clear
+   one meadow at a time for its missing wheat seeds. The Farm keeps its place
+   in the queue. An existing expedition can hand over a completed outpost or
+   cancel if it loses its eligible household. New expeditions and outpost
+   structures wait.
+3. With no pending orders, prioritize extra storage under [D54](#receiving-capacity).
+   Otherwise try missing kinds: storage → housing if certified capacity is below
+   population → farm → lumber camp → mine → Builder hut (`mason`) → barracks
+   (6 residents) → tower (8) → `spanish_church` (Spanish owner cohort, Cleric).
+   Natural mines and lumber zones do not count as built. Skip unfunded or
+   unsuitable sites. Shepherd and the ten workshops require owner orders, as
+   do single wall sections and gates (`/settlement build wall|gate`).
+   [Automatic perimeter](#perimeter-gates-and-well) starts at 10 residents.
+4. A fundable cultural house on a legal lot also qualifies when paired roofed
+   beds ≤ population. Use the allocator's completed physical POI index, not
+   certificate levels. `house` and `spanish_house` give 1/2/3 beds at levels
+   1/2/3. Growth needs a physically suitable spare bed.
+5. A missing source or unfunded priority bill does not block funded alternatives.
+   Protect its staffed extraction worker from autonomous recruitment. Optional
+   streets wait if priority extraction has a certified simulated work point,
+   even unclaimed. No such source, no street hold. Explicit owner work keeps
+   its active-bill gathering rules.
 
-An additional storehouse's bill is ordered by resource name before the existing
-species and joint-reservation funding proof, rather than by protocol item id.
-Consuming an owed small stack can then make real room for a later recipe output;
-no recipe or capacity check is waived. This funding projection never supplies
-slots to the preparation fence, which still reads the current physical images.
-The selected haul is ordered by its concrete resource names as well, so a small
-owed stack can leave the bank before a recipe needs its slot. The existing
-one-pass packing, joint reservations and atomic inventory commit are unchanged.
-Hauling is not moved ahead of terrain clearing, and no future loan is counted as
-receiving capacity.
+**Autonomous upgrades.** After bounded lot search, lack of a new lot need not
+block an upgrade inside a reserved footprint. Require an idle planner (no active
+project), eligible blueprint-built certificate, a Builder without borrowing an
+extraction worker, and the **whole chosen bill already stocked**, net of other
+promises, including species, bed colour and crafted items. Crafting at haul is
+not a funding promise. Workshops requiring iron or flint are not on this list.
 
-A pressured storehouse is refused **inside the normal candidate sweep** if its
-early drops cannot be conservatively received. The bound counts current empty
-bank slots plus the minimum current empty carry slots of eligible builders:
-one per possible terrain/plant cut and two per retired crop. It never counts
-future fetching, filling, deposits or partial-stack merge room. Terrain heights
-also bound cuts above the authored roof. Any tree on the lot or a possible
-walking corridor still refuses that candidate, because its whole registered
-crown can extend outside the footprint and have random loot. The sweep reuses
-its tree-column answers and walk without materializing preparation per candidate.
+When `roofed_beds <= residents` and no House project is active, reserve the
+priority level-1 House bill against non-house upgrades only. For **each item
+the upgrade needs**, require `upgrade + other active shares + House share <= stock`.
+An unrelated missing bed cannot block it. New buildings can spend the reserve;
+house upgrades add beds and remain the fallback. A spare roofed bed ends the reserve.
 
-Excavation credits storage first, as before. Soil the bank cannot receive stays
-in the bound Builder's real native carry, atomically journaled with the cut.
-Fill consumes that same soil. Unspent excavation stock is included in the
-site's durable return duty and deposited into the first storage with room after
-the work, including the new warehouse. Cumulative cut-credit receipts own the
-accounting, not a second item inventory. Exhausted bank and carry refuse without
-changing the block; a later Fill never pretends to have opened room already.
+### Receiving capacity
 
-Native hauls also journal their canonical recipe plan's net inputs and outputs,
-before custody transfers; zero-net intermediate ingredient kinds stay recorded.
-Together with cumulative cut credits and the existing consumed bill, this
-reconciles physical construction stock without treating receipts as custody or
-excusing unrelated world changes.
+**Owner D54:** after the first storehouse completes, if fewer than ¼ of physical
+deposit slots are empty, prioritize another storehouse over other autonomous
+work, never over owner orders. Only one active or pending
+storehouse at a time; no count cap beyond territory and legal lots. Use the
+executor's deduplicated physical source images and container limit. The first
+cultural store keeps normal admission and fallback. Additional Spanish storage
+uses the wood/cobblestone `storage` warehouse, not another calcite plaza.
 
-An unfunded priority bill does not stop the search for funded buildings or upgrades. Its staffed extraction worker is protected from Builder recruitment for autonomous work, leaving another resident free to build; explicit owner projects retain their active-bill gathering rules. Optional streets wait when the priority bill needs extraction and a certified source has a simulated work point, even before a worker claims it. A demand without such a source does not hold street work.
+- Sort the extra store's bill by resource name, not protocol ID, before species
+  selection and joint funding. Sort the selected haul by concrete resource
+  name too. Consuming a small owed stack
+  may free a recipe output slot. Keep one-pass packing, reservations, capacity
+  checks and atomic commits. Hauling still follows terrain clearing.
+- During the normal sweep, prove room for early drops: current empty bank slots
+  plus minimum empty carry slots among eligible Builders must cover one per
+  possible terrain/plant cut and two per retired crop. Include above-roof cuts
+  from terrain heights. Never count future loans, fetching, fills, deposits,
+  projected funding slots or partial-stack merges. Reject trees on lot or
+  possible corridor: a registered crown can extend outside and yield random loot.
+  Reuse the walk and tree-column answers; do not prepare each candidate.
+- Credit bank first. Overflow soil stays in the bound Builder's native carry,
+  journaled with the cut. Fill can spend it; return leftovers under the site's
+  durable duty to the first storage with room, including the new warehouse.
+  If both destinations are full, leave the block unchanged.
+- Reconcile cumulative cut credits, consumed bill and native hauls' canonical
+  recipe net inputs/outputs journaled before transfers, including zero-net
+  intermediate kinds. Receipts are not custody or permission for unrelated edits.
 
-New buildings without a legal lot do not suppress funded upgrades: after the bounded new-site search, the planner can upgrade an existing blueprint-built house inside its already reserved maximum footprint. An upgrade opens only from an idle planner (no other project), with its whole chosen bill in store and with a non-borrowing builder available; otherwise it waits for a later pass, because a site that cannot be staffed or supplied holds the admission gate for every other project. Both `house` and `spanish_house` intentionally provide one, two and three beds at levels 1, 2 and 3; the level-one house is not an eight-resident dormitory. Growth needs further houses or upgrades and a physically suitable spare bed.
+### Trial and fixture rules
 
-For a Spanish owner cohort, a missing `spanish_church` is an additional autonomous Cleric workshop candidate after the ordinary missing kinds, including the tower at eight residents. An unordered tower before a church follows this priority; funding and legal sites can skip an earlier candidate.
+**Spain trials.** Skip cultural blueprints already active or completed in the
+observed parent: a duplicate autonomous fortress could block housing. The
+population-16 gift is one bounded manifest. Top up observed stacks first,
+then use empty slots; later scheduled censuses deliver only the `run.json`
+remainder as space opens. Initial and daughter fixtures require full delivery
+before observation continues.
 
-Construction admits up to **eight active projects** and retains up to **eight pending owner orders**. Active work keeps its slot even before its first cell; later requests never replace or preempt it. Pending orders are considered in submission order, but an unfunded or site-blocked order permits a later funded owner order to use a free slot. Any pending order fences unrelated autonomous admission, including houses. When the queue is empty, the planner may choose a fully fundable culture-appropriate house if live paired, roofed bed capacity is at or below population and a site is available. This need uses the allocator's completed physical POI index, not certificate levels.
+For long phase profiles use disk (omit `--scratch`). Capture console stdout and
+diagnostic stderr separately before filtering: interleaved partial timing lines
+can hide replies. Retain every raw byte. Command readers exclude timing and
+item diagnostics. Count only Overworld laps: search logs the current tick,
+completed native phase header the next tick.
 
-A pending unfunded order still allows its own furnace prerequisite, paid through ordinary construction when that order's iron or shears demand has raw iron, fuel and furnace materials. It does not allow a furnace for unrelated autonomous demand. An already prepared founding expedition can also hand over a fully built outpost or cancel after losing its eligible household; admitting an expedition or starting another outpost structure waits for the pending order.
+**Native `civilization-seed-qa`:**
 
-The Spain trial driver skips cultural blueprints already completed or active in
-the observed parent settlement before issuing its next order. In particular,
-it does not order a second autonomous fortress and leave an unfunded duplicate
-fencing all later autonomous housing.
-The population-16 expansion gift is one bounded manifest, not a new grant on
-each census. It tops up observed existing stacks before using empty slots and
-delivers only its remaining units at later scheduled censuses as storage clears.
-`run.json` records that remainder explicitly; initial and daughter fixtures
-still require their complete delivery before observation continues.
-Long Spain phase profiles use disk output (omit `--scratch`). Console stdout is
-captured separately from diagnostic stderr before filtering: a native timing
-line can be written in pieces while a console reply arrives, so merging the
-pipes first could discard that real reply. Every raw byte remains retained.
-Command readers exclude timing and item diagnostics. The settlement tail
-measures Overworld laps only: a search logs the current tick, and its completed
-native phase header names the following tick.
-
-The native `civilization-seed-qa` census uses `minecraft_list_entities` cursor pages of 16 across the original 128-block radius, without reducing or dropping entity kinds. Native type filtering is used only for the targeted newborn refresh; birth proof still requires that same UUID's received baby metadata, targeted screenshot and final checkpoint audit. This chooses native cursor pagination rather than replacing the client census with server counts: the original client-visible coverage remains intact while each MCP reply stays below its transport byte limit. Use a pinned client exporting these optional arguments through `mcp-schema`; the Loader schema remains its own actual Java catalog.
-
-Each native paginated census captures its complete matching received rows on the first page. Later pages retain that membership and metadata despite incoming packets or player motion; continuation tokens cannot be replayed, reused after a new census, or used with another context/query. The harness checks the same total on every page and never substitutes a partial baseline.
-
-Non-house building milestone captures keep the original inside-building look target but navigate to one supported exterior standpoint selected deterministically from received perimeter geometry, using the same dry-cell walkability check as the village approach. A bounding-volume midpoint is neither a player-feet position nor a route through a closed door. Missing support fails the capture; there are no candidate retries, door mutations, teleports or relaxed ray-target checks. House captures instead approach the received entrance, use it ordinarily if closed, await both open door halves and retain the exact-bed raycast and screenshot before returning to the original observer.
+- Pin a client exposing cursor arguments in `mcp-schema`. Loader uses its actual
+  Java catalog. Page `minecraft_list_entities` by 16 within 128 blocks, all
+  kinds, to fit MCP. Never substitute server counts or a partial baseline.
+  First page freezes all received rows and metadata despite motion or packets.
+  Require the same total on each page. Tokens are single-use, bound to census,
+  context and query; a new census invalidates them.
+- Only targeted newborn refresh uses type filtering. Require received baby
+  metadata for that UUID, targeted screenshot and final checkpoint audit.
+- Non-house captures: keep the interior look target. Choose one deterministic
+  supported exterior stand from received perimeter geometry using the approach's
+  dry walkability check. No midpoint shortcut, retries, door changes, teleports
+  or relaxed ray checks. Missing support fails.
+- Houses: approach the received entrance, use a closed door normally, wait for
+  both halves open, retain exact-bed raycast and screenshot, then return to
+  the original observer.
 
 The deterministic adopted-village closure runs the native root tick, including renewable growth and block publication, rather than advancing only autonomy, settlements and brains. It still requires all four harvested source types, built storage and housing, certified natural worksites and a Builder; construction evidence is published plank placement rather than an undrained pending-write buffer. Closure is deterministic at tick 72,901 on the base tree; with the D123 cadence lane and the stock-only upgrade policy it closes at tick 26,573 (12,276 funding proofs, 542,572 recipe candidates: off-clock steps 47,189 / 17,085 / 1,825,275, cadence without the policy never closes and stops at 1.9M). The test is bounded at 80,000 ticks and never substitutes a shorter successful scenario. Instead of a wall-clock guard it checks a deterministic work budget on every tick: at most 30,000 full funding proofs and 1,900,000 recipe candidates over the run (the adopted village uses 12,276 and 542,572 with the cadence lane; about 20,000 and 870,000 on the base tree). Disabling the recipe index, dependency admission or the funding memo separately exceeds that budget. Timings belong to profiling runs, not to this test. This is fixture evidence, not server-capacity or graphical acceptance. Movement follows admitted navigation targets in this fixture; graphical movement remains the separate real-client gate.
 
-The street plan is fixed relative to the bell: roads are three blocks wide every 28 blocks on both axes, with a one-block verge, an open 9 × 9 plaza, and two back-to-back rows of lots up to 11 blocks deep. The wall line is the outer verge of the first ring road, 30 blocks from the bell in each direction: the ring road runs inside it, every lot of the four blocks around the bell keeps its frontage, and no lot reaches the line. `/settlement layout` reports the plan, reachable and obstructed roads, paving, lamps, building access and next street work.
+### Streets and lot selection
 
-- A frontage must be reachable from the plaza on loaded ground, with steps no higher than one block between street columns. Ground is found within eight blocks of the bell's elevation, and beyond that band from the column next to it that the walk has already reached (one block up, three down: what a villager walks), so a hillside village's streets climb. The one-block step from road to verge to a lot's floor is replaced by that same walkable step (up one, down three), so a lot's door stays reachable (owner, 2026-11-17). A funded building may include natural-forest clearing on its lot and walking corridor; admission itself changes no blocks. Water, lava, steep terrain and unrelated obstructions still cut the network off.
-- A building's entrance faces its road. The planner seeks a free, fundable lot. Autonomous passes examine up to 64 candidates and resume from their cursor. Constructing is admitted on a four-tick clock and the planner's settlement pass runs once per 20 ticks; on the ticks between those a settlement whose own last pass left an unfinished walk that already holds a legal lot has only that walk stepped - one site slice a tick for the whole server, never an admission, a duty or a construction cell (review round 3 C1-C5). So a full walk of a real village (~4800 frontages, ~76 stepping ticks) fits inside a quiet window between street changes, while a walk that holds no candidate yet, a finished one and one a street change restarted all stop being stepped (a restart clears it until that settlement's next 20-tick admission pass, so continuous churn cannot become steady-state stepping); a walk that finishes off the clock parks its proven winner for that same next admission pass. The slice comes from the one site budget below and is never its last one; a new owner request is queued at once (`Queued <blueprint>: waiting for a site`, or the funding reason) and its command examines no lot. A lot is admitted only after its whole cursor sweep has been examined, and then the **cheapest** one, measured by the number of cut, fill and liquid cells it really needs. Equal work goes first to the lot with fewer lava cells, then fewer water cells, then to the lot whose origin is nearest the settlement's anchor (the bell), then to the lot's own block position and rotation. Both depend on the lot alone, so a restart in the middle of a sweep cannot change the winner, and a village on flat ground grows from its bell rather than from the edge of its loaded plan. The sweep holds the project slot only while it already holds a legal candidate: an unfinished sweep with nothing legal yet leaves the slot to upgrades, meadow, fortification and street work. A sweep whose stored ranking no longer matches the re-checked cost restarts instead of admitting the stale winner. An unfinished sweep admits nothing, and only the winner is materialized (no per-candidate planning pass).
-- **One site budget for the whole server (owner D42).** A tick examines at most two 64-candidate sweep slices (128 lots), all settlements, players and lumberjacks together: the tick's planner pass takes its slices first, and a settlement stepping an unfinished holding walk between planner passes takes one of them on the ticks that are not construction admission ticks, always leaving a whole slice; then one *order turn* gives a slice to the next settlement (in settlement-id order, round robin) whose funded order waits — a new building's site search, or an upgrade's admission, which searches no site but takes a slice too — and inside a settlement to the next new building after the one searched last. An owner order, upgrade included, is only checked and queued by its command (`Queued <blueprint>: waiting for a site` / `Queued <blueprint> L<n>: ready`, or the funding reason); nothing is admitted or withdrawn in the command's tick. Many simultaneous orders therefore cost no more per tick than one planner pass; each starts (`Started <blueprint> construction.`) on its turn. A lumberjack's replanting proof (crown keeps building access and a house lot, below) is site search too: each village proof takes a slice of what the tick has left — its street walks and at most that slice's lot checks; house blueprints of one footprint share their lot checks. Per house blueprint the proof first re-checks the village's last free lot found (one check): if the walk with the new crown keeps it, nothing more is needed. Otherwise it checks, in this proof, every lot the crown would take (a lot whose door, verge or footprint the crown covers, or whose frontage the crowned walk loses): if none is free now, the crown takes nothing and is planted, so a full village needs no scan. Only a crown that takes a free lot scans its crowned walk for another, with a fair share of the slice; the crown's next proof continues that scan, which plants when it finds one (the village's next hint) and refuses when the walk has none. No proof plants on an answer older than itself. A proof without a slice, or while its scan runs, does not plant yet: the lumberjack keeps the stump and asks again on its next brain run; a waiting crown's scan outlives its last proof by 64 ticks, longer than the longest villager brain period. The turn, the hints and the scans are runtime state: after a restart a queued order waits for its settlement's planner pass and the scans start again.
-- **Terrain is no refusal reason inside the territory (owner D7, D45 2026-11-19).** The builder levels, digs, fills or cuts as deep and as high as the ground needs, and a lot is accepted only when its builder can actually do that work: acceptance and executor are one rule (`construction::preparation::terrain`, `construction_terrain.rs`). Work within the old limits (fill within the eight-row band, cuts within the authored roof) keeps the **perimeter rule** unchanged and costs the plan nothing. A lot that holds a fill deeper than the band or a cut above the roof is planned by the **terrain rule**. A *stand* is a dry, lava-safe cell outside every other project's site, reached by the navigator's own graph (`allocator::walk_edge`: up one, down three) from the column outside the lot's door; it works a cell within 11.7 blocks (`REACH`: the placement reach less the arrival tolerance) that is neither its body nor its support. Cells the persistent stands reach (outside the footprint, and the footprint's natural ground that stays) need nothing more; the rest need a **ramp** the builder walks. A *fill ramp* descends one block per step: its supports are fill cells placed from the stand above (hanging blocks), every stand has a four-high passable head, and the builder climbs back placing the other fill cells *below its feet only*, so it never walls itself in (`terrain::serves`); a fill is always one real dirt block, never a falling block. A *cut ramp* ascends through cut head cells, top-down inside each head, and the builder retreats cutting the cells at or above its feet; a gravity block above the head refuses the plan, since it would refill the ramp. The ramp comes from a bounded depth-first search (1024 nodes, 48 roots, the root proved by a real router call); its head cells lead their stage in execution order and the rest follow in the ordinary order. A lot with no ramp (a sealed shaft too narrow for it, or no walkable route to a root stand) refuses as `TerrainNoAccess`, the only terrain refusal inside the territory. The check's cost is proportional to the terrain cells: `construction_terrain::plan` returns the work units, exposed as `Cost::units` and charged to the site budget; the walk is capped at 4096 nodes. Ground is found within eight blocks of the lot's floor first, then in eight-block bands up to `terrain::SPAN` (112 rows beyond the band, so at most 120 either side of the bell's elevation), upper band first, inside the territory sphere (`SurfaceUnavailable` beyond). Reserved volumes may be up to 256 blocks tall (`MAX_BLUEPRINT_RESERVED_HEIGHT`; the footprint stays within 64 × 64). Every fill and every cut cell must lie inside the territory sphere; a fill column deeper than four blocks with a cell outside it is `HeightVariance`, and a hillside cell outside it is `CutBeyondEnvelope`, as at a founding site outside the territory, where the eight-block band and the four-block foundation limit hold unchanged. Gaps up to the floor are filled with real material bought from storage, and natural terrain inside the authored level and above its roof is cut: the excavatable blocks (soil, stone, sand, gravel, clay) join the plan's cuts and cost, widen the reserved work volume and its fluid shell, and are credited to storage like any cut. Ore, containers and other blocks the excavation path cannot credit refuse (`CutBeyondEnvelope`). A swapped block that appears in an accepted cut cell before it is worked is paid its real drops, as inside the authored volume (village property, D27). Fluid anywhere in the footprint's columns up to the highest cut refuses (`LiquidInWork`) before the cut could be blocked. The lot's cost, and so the least-preparation choice, counts every fill and cut cell. Everywhere, any fluid in the one-cell shell around the work volume (`LavaShell`, lava or water) refuses the site. Unloaded or unsuitable sites and protected paths, farmland, containers and other obstructions are not cleared to prepare a site. Each cleared or filled cell is work and each fill bills one real filler block. Admission is decided on the authored blueprint bill: a foundation shortfall is the active project's own wait (`collecting_material`), served by the existing gathering, crafting and carrying rules, and never a reason to skip the lot.
-- **Water and lava below the authored floor are prepared as fill cells** (owner D10/D21). Levelling inside the territory reaches these paths more often (a closed bowl deeper than four blocks under a dry floor is no longer refused by the depth limit first); the liquid refusals themselves are unchanged. The fill is at most eight rows deep and the shipped catalogue's largest footprint is 121 columns, so a shipped lot stays under the 1024-cell liquid bound (968); a blueprint the validator accepts at 13 × 11 could exceed it and would be refused as `LiquidBeyondBound`, a safe named refusal. A fluid fill cell is one ordinary fill: one real filler block from storage, billed and debited exactly like a dry fill, and it is counted once — as a liquid cell, never also as a dry fill. Such a lot is admitted only as a **closed bowl**: the footprint's one-cell ring must hold fluid back (not air, not replaceable, not a fluid and not a tree, which this same plan fells) from the deepest discovered support up to the highest fluid cell, and the interior under every column's own support must be solid ground; otherwise it is `LiquidOpenShell`. Water and lava in the same work volume refuse as `MixedLiquids` (the engine would harden lava into stone or obsidian outside the bill); with lava, a flammable ring cell refuses as `CombustibleShell` because fire replaces it. A waterlogged block or bubble column in the work volume refuses as `LiquidInWork` (a source no fill can cut off), a fluid at an authored floor row refuses the same way, and outside the territory a player-attributed cell — fluid included — refuses as `ProtectedObstruction`. An actual fluid block on an unfloored floor row is admitted and becomes exactly one paid fill cell. Every plan puts fluid sources first, top-down inside their column, and the rest of the fill keeps its order; the cost counts cut, dry fill and liquid cells disjointly and ranks equal work by fewer lava cells, then fewer water cells. A lot whose own door or verge column holds fluid is still refused, now by name `LiquidAccess`. **Execution (wired with the executor).** A fill cell that holds a real fluid *source* at preparation runs in its own leading `liquid` portion before any air cut, so a cut beside lava never waits on a supply that would be filled later; the cell belongs to exactly one stage, so the bill is unchanged. Before any debit, the write gate refuses a **flowing or falling lava** cell with `lava_draining` — the cell is never written, and the gate wakes that flow's orphaned fluid tick once (a queued tick around the cell is the wake, so a repeated wait adds no entry); an air write whose six neighbours include lava waits as `lava_neighbour`; water is written immediately. A preparation stand beside lava is vetoed: the cell's support, feet and head rows and their four horizontal neighbours must all be lava-free. The certified fluid envelope includes the one-cell x/z ring and the discovered supports. Every advance re-proves that physical envelope before debit: an opened ring, missing support, unsafe remaining supply or (outside the territory) a player-attributed block returns `Blocked` without storing a stale pause or changing stock, already-paid cells or the cursor. Explicit owner-paused work re-proves the same recorded envelope again during recovery, including paid cells, and a refusal keeps that explicit pause. A wait is named from the plan entry's state, so a cut beside lava reports `lava_neighbour`, and the wake for a lava wait runs once per waiting neighbourhood: the fluid queue keeps a position index, so an outstanding tick around the cell is found without walking the queue.
-- A cut credits the mined drop of its own block (one shared `villager::mining` mapping: stone to cobblestone, grass block to dirt, ore to its raw item) to real storage in the same transaction as the debit, before the block changes. Full storage waits without editing the cell or losing the material. Ores are not `excavatable`, so this slice makes no ore-credit promise: ore inside the authored level is refused (`CutBeyondEnvelope`) rather than paid out. Outside the settlement's territory a cut cell that a player touches stops the project as `Blocked`, and so does a cut cell a fluid reaches anywhere; that stop is indefinite until the owner cancels or clears the obstruction, exactly like a protected tree. The top-down order of the clear cells is a property of the plan manifest (proven by the manifest test), not a promise about falling-block physics. Outside the territory a player-attributed cell in the work volume reports `ProtectedObstruction` at survey and refuses the debit again; inside it the debit cuts and credits it. Cuts run top-down, so surviving terrain above never loses its support and a standing builder steps down at most one block per work unit.
-- Fill takes the material settlement storage actually holds, most preferred first: dirt, coarse dirt, rooted dirt, podzol, cobblestone, stone. The choice happens **after** the authored bill and its whole crafting chain are reserved — a wall of stone bricks consumes stone, and its stairs more bricks, so the fill never spends what the building's own crafters need — and only the remainder is spent, from the top layer down, so the visible floor takes the preferred material. A lot whose fill is short of dirt is therefore not refused for a material it does not need; falling blocks (sand, gravel) are never fill.
-- A certified natural work zone is terrain, not a building: it keeps only its own columns and reserves no one-block building setback. It refuses when the lot's whole preparation volume — the authored footprint **and the fill below it down to the lowest discovered ground** — meets the zone's bounds, so a house that would sit inside a grove or above a mine's shafts is still refused.
-- When no building or upgrade starts, Builders can pave reachable road stretches serving standing buildings: natural soil becomes dirt path and replaceable plants above are cleared without a material charge. Lamps on served stretches use two fences and a torch from storage, at the planned positions every nine blocks. Stone and sand remain as they are. Once the streets owe nothing, a settlement of 10 or more residents starts [perimeter, gates and well](#perimeter-gates-and-well) work.
-- Completed free paving does not reserve a street against later free paving or lamps: newly reachable soil in that stretch can still be paved. Active work, standing buildings and paid street features remain protected by the canonical structure ledger.
-- The first Farm's field costs 12 wheat seeds, and only a farm produces them. While a settlement has no Farmer workshop and fewer seeds in storage than the Farm needs, the same free Builder time goes first to a **meadow clearing**, even while a priority material worker is out (that worker is not recruited for it): a 16 × 16 window within 48 blocks of the bell holding at least 8 seed-bearing plants (short grass, tall grass, fern or large fern), nearest window first, outside every building and container. The clearing costs nothing, and each plant drops its vanilla loot into real storage (a wheat seed one time in eight), so a fresh town gathers the seeds itself; a sparse savanna needs several clearings. Street work follows when no window qualifies or the stock suffices.
+**Read `/settlement layout`** for the plan, reachable and obstructed roads,
+paving, lamps, building access and next street work. From the bell: 9 × 9 open
+plaza, three-wide roads every 28 blocks on both axes, one-block verges and
+back-to-back lots up to 11 deep. The first ring road runs inside the wall line
+on its outer verge, 30 blocks out. All four inner blocks retain frontage.
 
-**Village property inside the territory (owner D27 p.4, 2026-11-18, [decision](OWNER_DECISIONS.md#village-property-inside-the-territory--owner-d27-p4-2026-11-18)):** everything built on a settlement's territory belongs to the settlement. The territory is the record's sphere (`SettlementRecord::contains`: within `radius` of the anchor), decided per modified cell, and only the working settlement's own territory counts. For a cell inside it, the site survey, the plan, a lot's ground discovery, builder footing, upgrade forest clearing, the stall watch, a water or lava fill cell and a liquid plan's resume re-proof read no block history, player attribution, persistent-leaf mark, live-player veto or generator evidence: a player's log, leaves, sapling, excavatable terrain or fluid is cleared or filled like natural ground, with its vanilla drop credited to storage. A street column's ground and headroom read no player history inside the territory either, so a player's log on or over a street column is the village's forest; an unattributed tree there still needs this world's generator evidence, which a cold town's street walk requests. Fields and village paths on a needed lot are the re-lay's own work (below), which reads no history inside the territory either. The settlement's own registered lumberjack plantings keep their protection, a container or other block-entity cell keeps refusing the lot, and the liquid rules, setbacks and the terrain window are unchanged. A daughter's founding site lies outside its parent's territory, and so do corridor, crown or fill cells beyond the sphere: there every protection in the paragraphs below stays.
+**Lot selection:**
 
-Outside the territory, natural forest must match deterministic regeneration by this world's generator, with no retained player edit at that block; imported Anvil baselines and baselines without generator provenance are protected. Natural leaves may differ from regeneration in their evolving `distance` property. Regeneration runs off-tick and caches only tree evidence within a 64 MiB payload budget. Its worker stops with its world: closing the world waits for at most the chunk being generated, then releases the world's store. Lumberjack-planted sapling positions are persisted, protecting their trunks and nearby crowns after restart; vanished trees are retired when their trunk column is loaded. With block history disabled, forest within 32 horizontal blocks of a live player is additionally protected. An identical player replacement at its original natural coordinate after `/co` history expires is indistinguishable from nature and may be felled into settlement storage, with its items conserved.
+- Face entrances to roads. Reach frontage from the plaza on loaded ground;
+  ordinary adjacent street columns differ by at most one block. Search within
+  eight blocks of bell elevation, extending from reached columns by the walking
+  step (up one, down three). Use that step from road to verge to floor too
+  (owner, 2026-11-17). Funded work may clear natural forest on lot and corridor.
+  Water, lava, steep slopes and unrelated obstructions can still cut access.
+- Finish the cursor sweep before admitting anything. Minimize actual work
+  (cuts + dry fills + liquid cells), then lava count, water count, origin
+  distance to anchor, block position and rotation. Only materialize the winner.
+  Restart if rechecked cost changes its ranking. A partial sweep holds the slot
+  only once it has a legal lot; otherwise upgrades, meadow, fortification and
+  streets can proceed. Admission changes no blocks.
+- **Server-wide D42 budget:** two slices of 64 candidates per tick (128 lots
+  total), shared across settlements, players and lumberjacks. Planner first.
+  Autonomous passes resume their cursor. On ticks between four-tick construction
+  admissions, step at most one unfinished holding walk server-wide, never
+  spending the last slice. No admission, duty or cell on that step. Park a
+  finished winner for that settlement's next 20-tick pass. An empty, finished
+  or street-invalidated walk gets no stepping; a restart waits for that pass
+  (review round 3 C1–C5; ~4800 frontages, ~76 stepping ticks).
+- Next, one order turn gives a slice to a funded waiting settlement, round
+  robin by ID. Rotate new buildings within each settlement after the last
+  searched. An upgrade uses a slice even without a site search. Commands only
+  check and queue: `Queued <blueprint>: waiting for a site`,
+  `Queued <blueprint> L<n>: ready` or the funding reason. No survey, admission
+  or withdrawal in the command. `Started <blueprint> construction.` comes on
+  its turn. After restart, queued orders wait for the settlement's planner pass.
+- Each village replanting proof uses one remaining slice for street walks and
+  bounded lot checks. Share checks for identical footprints. Per housing
+  blueprint, recheck the last free lot once with the future crown. If lost,
+  check all lots affected at door, verge, footprint or lost frontage. If none
+  is free now the crown takes nothing. Only if it takes a free lot, scan the
+  crowned walk for another using a fair slice share. Continue on the next
+  proof; success sets the next hint, exhaustion refuses. Never plant on a stale
+  answer. With no slice or unfinished scan, keep the stump and retry next
+  brain run. Scans live 64 ticks past last proof, longer than any villager
+  brain period. Turns, hints and scans reset on restart.
 
-New lumberjack plantings must keep their protected crown halo outside the executor's held site and access-corridor reservations. **D7/D10 needed-lot clearing:** a paid new building may clear an exact registered sapling or fell a registered grown tree needed by its lot, including its connected trunk and attached nonpersistent crown outside the footprint. Only non-stripped tree logs join the owned component; stripped logs, wood blocks, stems and hyphae remain foreign. Connectivity includes vanilla acacia's diagonal upward steps, within the existing four-block horizontal radius and 64-block height bound. A log neighbour beyond that envelope makes the entire component ambiguous, rather than truncating it. A second trunk column standing on soil or on a solid support other than tree logs or leaves also makes the component ambiguous. Foreign logs protect leaves within six face-adjacent steps; missing neighbourhood evidence keeps the tree. One immutable selection scan shares each relevant root's proof across all candidates and materialization, then drops it. Its box ends at the connected log top plus twelve blocks, accounting for both owned-leaf reach and foreign-log support. A nonoverlapping registered halo never triggers a proof; there is no cross-tick cache or executor-tick volume scan.
+### Terrain and liquids
 
-Vanilla and native player placement set leaves `persistent=true`; distance updates and decay do not remove that mark. Outside the territory, persistent leaves and retained player edits always veto clearing; with history disabled, a live player within 32 horizontal blocks also vetoes every permission. Unlogged operator-created `persistent=false` leaves attached to the registered tree may also be cleared. A historyless player log touching that tree without a distinct soil-root column is likewise indistinguishable from its trunk and may be felled, with conserved drops; this is the owner's accepted residual, not proof of player authorship. Other cells outside the territory still require positive deterministic natural-baseline evidence.
+**Terrain access (owner D7, D45 2026-11-19).** Inside territory, depth or
+height alone does not reject a lot. Survey and execution share
+`construction::preparation::terrain` and `construction_terrain.rs`.
 
-A registered off-lot sapling whose future halo overlaps the site refuses admission as `PlantingProvenance` until grown; an already-grown crown is checked per cell. Ambiguous grown foliage reports `AmbiguousFoliage`, while persistent or player-touched cells outside the territory report `ProtectedObstruction`. **An upgrade clears natural forest on its own new cells (owner D18, 2026-11-17):** every work-diff cell that currently holds a tree or sapling goes through the same clearance fence as a new site, and a registered root touched there is felled as a whole tree with conserved drops. Outside the territory, attribution, persistent leaves and the disabled-history live-player veto precede any authored-state exemption, and unknown or imported generator evidence still refuses; a protected halo refuses everywhere. An upgrade replaces cells matching the building's own prior authored state, and outside the territory an identical player replacement there is protected only while its history is retained.
+- Search within eight blocks of floor, then eight-block bands (upper first)
+  through `terrain::SPAN` (112 more rows, at most 120 each side of bell
+  elevation). Stay in the territory sphere (`SurfaceUnavailable` beyond).
+  Reserved volumes: ≤64 × 64 footprint, ≤256 high (`MAX_BLUEPRINT_RESERVED_HEIGHT`).
+  Outside territory, including founding, keep the eight-block band and
+  four-block foundation limit. A deeper fill column extending outside is
+  `HeightVariance`; an outside hillside cut is `CutBeyondEnvelope`.
+- Fills within the band and cuts within the authored roof keep the perimeter
+  rule without additional planning. Deeper fills or higher cuts require
+  reachable stands. Walk from outside the door via `allocator::walk_edge`
+  (up one, down three). A dry lava-safe stand outside other sites serves cells
+  within `REACH` (11.7 blocks after arrival tolerance), excluding body and
+  support. Use persistent stands outside the footprint or on ground that stays.
+- For other cells find a ramp by bounded DFS (1024 nodes, 48 roots, actual
+  route proof to root). Its head cells lead their stage; other cells retain
+  normal order. No access, e.g. a narrow sealed shaft, gives `TerrainNoAccess`.
+  Walk ≤4096 nodes. Charge `construction_terrain::plan` work proportional to
+  terrain cells as `Cost::units` against site budget.
+- Fill ramps descend one step at a time. Place real non-falling dirt supports
+  from above, leave four passable head cells, then climb back filling **only
+  below feet** (`terrain::serves`). Cut ramps ascend through heads cut top-down;
+  retreat cutting at or above feet. Gravity blocks above the head refuse.
+- Count every cut and fill. Include excavatable soil, stone, sand, gravel and
+  clay above the roof; extend reservation and fluid shell to highest cut.
+  Fluid in the cut volume through that height gives `LiquidInWork`. Ore, containers
+  and uncreditable obstructions refuse excavation (`CutBeyondEnvelope`). Never
+  clear unloaded or unsuitable sites, protected paths, farmland or containers.
+  See the [detour rule](#path-detours) for village soil. A natural zone reserves
+  its columns without building setback; reject intersection with any preparation
+  volume, including foundations down to lowest ground.
+- Admit against the authored bill. A foundation shortfall waits on the active
+  project (`collecting_material`), using normal gathering, crafting and carrying.
+  Reserve the building's whole crafting chain first. Spend remaining filler
+  top-down in preference order: dirt, coarse dirt, rooted dirt, podzol,
+  cobblestone, stone. Never use sand or gravel.
 
-**Touching registered groves (N5):** a log of another non-ambiguous registered component stops being foreign evidence, so leaves between two registered trunks are certified by both trees. A tree whose own log stands within six blocks of a certified lot, corridor or upgrade cell is marked needed and felled whole; a crown leaf that an *unneeded* neighbouring tree still supports is not cleared, so no neighbour is left mutilated. Needed trees are kept in a sorted set, marked only from certified work cells (no transitive expansion of the grove), and their whole-tree cells stay inside the tree's own `root ± 4` crown box and connected logs. Player attribution wins: a retained player log anywhere in a component, the root included, makes that component ambiguous and keeps the whole tree. Any tree log outside the root's column — a level lateral step, a treehouse, a beam — is treated as a player structure attached to the trunk and keeps the whole tree, with or without retained history; a sideways-grown vanilla tree is cleared through its worldgen evidence instead, per cell. Limbs that step both horizontal axes in one move stay foreign: a sapling of this server grows a straight trunk (`crates/mc-world/src/plant_rules_26_1_2.rs`) and world generation refuses `fancy_trunk_placer` (`crates/mc-worldgen/src/vanilla_features_tests.rs`), so no felled tree can carry one, and joining diagonal neighbours would instead merge two separate trunks that each stand on soil. Mixed groves of a registered and a natural tree still refuse on the natural one.
+**Liquids (owner D10/D21):**
 
-**Upgrade placement fence (D7 §2.4, owner D27).** Before a paid upgrade is admitted, every planned placement cell must hold either air — already air, or a cell the same plan empties earlier and therefore places onto air — or the block the previous build last committed at that position, compared by **raw block identity**. The evidence is the whole executed chain of that settlement's committed records for the same blueprint and site, oldest first with the last write per position winning, because a level's record holds only its diff from the level below and the newest record alone would lose cells it never touched. The chain is ordered by each record's creation revision (the one in its structure handle), not its last-change revision, which a repair or a founding transfer moves on every record alike. Raw identity, not the state id, keeps an opened door, a connected fence or a lit furnace the building's own block instead of a divergence. The foundation row keeps the grant a new site already has: there the floor layer replaces the ground-surface block by construction, so a cell at the origin's own Y is admitted when the site search would admit that surface — floor-replaceable, no block entity, and no retained player edit.
+| Survey condition | Result |
+|---|---|
+| Water or lava in the one-cell shell around work | `LavaShell` |
+| Fluid in door or verge column | `LiquidAccess` |
+| Waterlogged block, bubble column or fluid at an authored floor cell | `LiquidInWork` |
+| Actual fluid below floor or on an unfloored floor row | One paid fill per cell, never also dry fill. At most eight liquid rows, 1024 cells (`LiquidBeyondBound`). Shipped maximum 121 × 8 = 968; a valid 13 × 11 template can exceed it. |
+| Open bowl | `LiquidOpenShell`. Require solid ground under every interior support. From deepest support through highest fluid the one-cell ring must contain no air, replaceable blocks, fluid or trees the plan fells. |
+| Both water and lava | `MixedLiquids`: hardening is outside the bill. |
+| Flammable ring beside lava | `CombustibleShell` |
+| Player-attributed cell outside territory, even fluid | `ProtectedObstruction` |
 
-**Everything else standing inside the village's territory is the village's own property (owner D27, 2026-11-18):** the plan clears that cell first and the debit credits its drop into the village's storage, whatever actor built it — block history is not consulted for the placement fence inside the territory. Such cells are planned as ordinary clear-stage work before the placement, so the drop is credited exactly once and no material is charged for it. **Outside** the territory a divergent cell still refuses admission with `PreviousBuildDiverged`, naming the cell in the player message, the owner's queue status and one `settlement_construction_order_refused` warning per distinct reason, before any receipt, debit or block write. A cell holding a **block entity** (a chest, furnace, barrel or other container) refuses in both cases: clearing it would destroy its contents, which no drop credit covers, and the executor would otherwise refuse `Blocked` after the project is paid for. A natural clearable cut whose block is not the building's own is refused outside the territory rather than credited automatically. An autonomous planner skips a building whose fence refuses it and tries the next funded one, so one diverged site cannot starve the other buildings' upgrades. `Cancelled` records are not evidence, committed records are never pruned, and the chain is read as committed at admission time, so a rewrite by recovery or `reopen_emptied` is honoured. Residual: with block history disabled, a player block on the foundation row **outside** the territory is indistinguishable from the site's ground, the same residual the site search carries.
+Source fills lead in `liquid`, top-down per column, before any air cut.
+Keep other fill order and charge each cell once. Before debit:
 
-**Residual of the fence's scope.** Only placement cells are fenced: a `removals` or `cuts` cell carries its own air target and erases whatever stands there (a natural plant, or a payload the debit credits by its drops) without comparing it against the committed evidence. That is §2.4's decision — the clear half keeps D18/F3's rules, whose own evidence, attribution and persistence checks apply — and it is not a rollover gap the fence was meant to close.
+- Flowing or falling lava waits as `lava_draining`, never written. Wake an
+  orphaned flow once per waiting neighbourhood; a position index finds an
+  outstanding tick without scanning the queue. Air writes beside lava (six
+  neighbours) wait as `lava_neighbour`. Name waits from plan-entry state.
+  Water writes immediately.
+- Keep support, feet and head rows and all four horizontal neighbours lava-free.
+  Re-prove the recorded x/z ring and supports every advance. An opened ring,
+  missing support, unsafe remaining supply or outside player attribution gives
+  `Blocked` without changing stock, paid cells or cursor or storing a stale
+  pause. Recovery of explicit owner pauses rechecks paid cells too; refusal
+  preserves the pause.
 
-**Inside the territory (owner D27.4):** the N5 attribution rule above and the N6 executor identity check below apply outside the working settlement's territory. Inside it a tree cell is village property: no history, attribution, persistent-leaf mark or generator evidence is read, and the settlement's own registered planting still decides which whole trees are felled.
+**Cut accounting.** Work top-down so remaining ground stays supported and
+the Builder descends at most one block per unit. Manifest order is tested,
+not falling-block physics. Credit actual mined drops before editing in the
+same transaction as debit (`villager::mining`: stone → cobblestone, grass block
+→ dirt, ore → raw item). This mapping does **not** admit ore excavation, even
+inside authored levels. Credit swaps inside territory under D27. No fitting
+destination means no cut. Fluid reaching a cut anywhere or player edits outside
+territory give `Blocked`; cancel or clear the obstruction to resume.
 
-**Executor identity (N6):** the prepared executor no longer trusts its manifest for identity. Before a clear cell is debited, a **log** must still match deterministic regeneration or stand inside a registered root's own column and height bound; selection certifies exactly that set, because a tree log outside the root's column makes the whole component ambiguous and refuses the lot before any clearing; a **leaf** needs no such check because player placement always sets `persistent=true` and persistent leaves are refused. Missing forest evidence is a `Unloaded` wait rather than a refusal, and a registered root retires only through the ordinary retire pass at an empty trunk column, never cell by cell, so a tree's unfinished crown keeps its identity evidence until the last cell. The stall watch uses the same predicate, so a lost-evidence cell still reports `protected_tree_in_preparation` and takes the cancel/requeue recovery.
+**When no building or upgrade starts:**
 
-**Accepted risk (owner):** with block history disabled or expired, a player log placed exactly in, or attached to, a registered tree's trunk column is indistinguishable from that trunk and may be felled with conserved drops; outside the owning settlement's territory, non-tree blocks in a build cell are replaced regardless of history (only block entities are checked before the write). Block history is on by default (`core` and `mc-edge` configuration) with a 200 000 record / 30 day retention, so the residual needs capture deliberately off or an expired record. This residual is not proof of player authorship, and it never covers a log the retained history attributes to a player. Terrain edits share it: a player-placed natural block in the work volume is protected only while its block-history attribution is retained (30 days or 200 000 records); after expiry it is ordinary natural ground again. Inside territory, history is not an authority for village-owned cells (D27, below).
+1. With no Farmer workshop and fewer than 12 wheat seeds for the first Farm,
+   clear the nearest eligible 16 × 16 meadow within 48 blocks of bell, outside
+   buildings and containers. Require ≥8 short/tall grass, fern or large fern.
+   Free Builder time can do this even during priority extraction, without
+   recruiting that worker. Vanilla loot goes to storage (seed chance 1/8);
+   several clearings may be needed.
+   For the first Farm at the head of the queue, open the wheat seed card
+   in **Projects**. It distinguishes a pending search, a missing Builder or
+   project slot, and a crew clearing grass. If the last search found no
+   suitable meadow, put the missing seeds in settlement storage.
+2. If no window qualifies or stock suffices, prioritize [fortification](#perimeter-gates-and-well)
+   from 10 residents, then optional streets.
+3. Pave reachable stretches serving standing buildings and passable gates:
+   clear replaceable plants and turn natural soil to dirt path free. Leave
+   stone and sand. Lamps along the street and at crossings each cost two
+   fences and a torch. At the east and south gates the post stands on the
+   inside corner, clear of the wall. Finished free paving allows later paving
+   and lamps on newly accessible ground. The structure ledger protects
+   active work, standing buildings and paid features.
 
-Site checks, ground discovery, preparation, loot credit and the stall watch share the permission; admission changes neither blocks nor planting metadata. Clearing a registered root's last trunk cell empties its column; the ordinary forest retire pass then removes the registration in a journaled revision bump, so the inventory credit and the world edits of that tree are never split by a retirement in the middle. **Inside the territory a registered planted tree on a street column the building's walking corridor needs is felled whole, like a tree on the lot (owner D7, 2026-11-17; D44):** the construction forecast walks through its crown, the preparation clears the trunk and head-height cells (up to two blocks above the ground) and marks the root so the whole tree goes, and its drops enter real storage. A crown above that headroom is no obstacle until then. Beyond the territory, outside-lot access columns keep their future-crown protection unless they are part of the selected whole tree. A missing access route cannot bypass protection merely because the lot is empty. A winding walk's rectangular executor envelope may enclose unrelated trees; that empty space is not clearance work and does not veto admission.
+### Property and tree protection
 
-**Provenance lifetime outside the territory (PrepLifecycle §2.3, owner D27/D28).** A manifest records the block-log boundary its survey ran under. Outside the owning settlement's territory sphere (a founding site, or cells beyond the sphere's edge), a block that a commit destroys (a dig, a plant cut, or a placement over a block) is refused while it carries a retained player edit. Its survey must also still be covered: the log has to retain every attributed edit made since the survey. When eviction or a capture-off restart has broken that coverage, the remaining plan is admitted again as a fresh survey would admit it. If no remaining destructive cell outside the territory carries a retained player edit, work continues under a fresh admission (while capture is off, the stored admission is kept). Otherwise the commit is refused as `Blocked`, before any cut or credit, and no pause is stored. The ordinary stall path then cancels and requeues unpaid work, and paid work waits until that player edit leaves the log. With time eviction off (`[block_log] retention_days = 0`), that wait can be endless: this is the one exception to "never endless", and it is not silent. After the episode's first stall report, the owner is told the blocking cell once per episode (`<blueprint> is waiting: a player's block at x y z outside the village is in the way.`). The notice counts only once the owner's queue has accepted it. An owner who is offline when the episode is reported, or has chat hidden, still gets the notice after logging in or showing chat again, even with no new progress. So does an owner whose stall turns into such a refusal later. **Accepted residual (Main, 2026-11-18), identical identity only:** like any fresh survey, a re-admission cannot see a player edit the log has already evicted. As a result, an evicted edit whose block still has the surveyed identity (for example sand replaced by sand) is not protected. A cell whose identity differs from its survey is refused while coverage has lapsed. Inside the territory block history is not consulted. A manifest surveyed with capture off keeps the residual above.
+**Village property ([owner D27 p.4, 2026-11-18](OWNER_DECISIONS.md#village-property-inside-the-territory--owner-d27-p4-2026-11-18)).**
+Check each modified cell against the **working settlement's** sphere
+(`SettlementRecord::contains`, anchor and `radius`). Daughter founding sites
+and corridor, crown or fill cells beyond the sphere retain outside protection.
 
-Preparation uses the existing ledger stages in disposition order: `liquid` → `saplings` → `trees` → `cut` → `fill` → `build`; empty portions are omitted and derived `repair` work is last. The leading liquid portion contains source fills; their original material bill is retained, not duplicated. The ledger persists each portion's ordered raw-block expected-before identities and registered roots (read when detecting a sapling grown since admission). Certificates simulate earlier portions at overlapping positions. Every still-unprocessed cell is checked immediately before work, including after a restart or midway through a portion; already-completed cells are never billed again, and their original evidence is not rewritten.
+| Inside | Outside |
+|---|---|
+| Player logs, leaves, saplings, excavatable ground and fluid are village property. Survey, ground discovery, footing, planning, upgrades, field/path re-lay, liquid recovery and stall watch ignore history, attribution, persistence, live-player veto and generator evidence for those cells. Credit actual drops. | Require deterministic natural forest from this world's generator and no retained player edit. Imported Anvil or missing generator provenance is protected. Natural leaf `distance` may evolve. |
+| Street ground and headroom ignore player history. A player's log is village forest; an unattributed street tree still needs generator evidence, requested on a cold walk. | Player edits and persistent leaves give `ProtectedObstruction`. Native and vanilla player placement mark leaves `persistent=true`; decay and distance changes cannot clear it. With history off, a live player within 32 horizontal blocks vetoes clearing. |
 
-Inside the owning settlement's three-dimensional territory (owner D27), a changed cell is re-derived from the live world, not paused for stale admission evidence. Its actual destroyed block's canonical loot enters physical storage in the same transaction as placement payment, block writes and cursor advancement. Already-air clear cells credit nothing; full storage, non-empty containers and fluid-safety refusals publish no partial custody. Preparation/removal drops are rolled with the canonical suitable tool: the lowest ordinary tier allowed by settlements' implicit extraction-tool authority, without silk touch or fortune; known zero-drop blocks such as glass may yield nothing. Unchanged foundation placement keeps its original bill and does not earn new ground income or perform air-cut fluid checks. History is not an authority for village-owned cells. Outside territory, a changed cell requires continuous provenance coverage as well as passing per-cell forestry/history vetoes; lapsed coverage or a veto returns `Blocked` without storing a stale pause, while covered, unprotected natural drift proceeds on the same project. A registered sapling grown to a tree before its first cut takes the existing unpaid cancel/requeue path so selection certifies the whole grown tree.
+Both sides retain registered planting protection, block-entity refusals, liquid
+rules, setbacks and terrain limits. Off-tick regeneration caches only tree
+evidence (64 MiB). World close waits at most for the current generation chunk,
+then releases the store.
 
-Before refreshing a lapsed admission, recheck every still-unprocessed outside-territory coordinate, including later portions. Its first unprocessed occurrence compares the certificate with the live world; later occurrences compare with the preceding planned result at that coordinate, so a cut-to-air followed by fill is not a false refusal. Completed cells are excluded. An unchanged current portion must not renew coverage for a later player edit whose history record was evicted; refusal leaves the admission, world, inventory and cursor untouched and uses the ordinary once-per-episode owner notice naming the refused cell.
+**Registered trees (D7/D10, N5):**
 
-Non-terrain blocks under a placement are credited exactly once, changed or unchanged. The planner's ground class (`excavatable`: soil, stone, sand, gravel and clay, plus managed village soil) stays uncredited under placement even after a foreign change, so foundations do not manufacture stock. Air-target cuts retain their own single credit. Waterlogged blocks use their ordinary canonical drops; only actual water/lava blocks are liquid-fill work. Drop recipients must survive the step: a container being replaced, including either half of a paired chest, cannot receive that step's credit; without other fitting physical storage the step refuses before payment or publication.
+- Persist lumberjack sapling positions across restart. Keep future crown halos
+  outside held sites and access corridors. Overlapping off-lot saplings give
+  `PlantingProvenance` until grown; check grown crowns per cell. A paid new
+  lot may clear its exact registered sapling or a needed grown tree, including
+  connected trunk and attached nonpersistent crown beyond the footprint.
+- Scan non-stripped tree logs only. Stripped logs, wood blocks, stems and
+  hyphae are foreign. Connectivity includes acacia's upward diagonal steps
+  within four horizontal blocks and 64 height. A log neighbour beyond that
+  envelope or a second trunk on soil or solid non-log/non-leaf support makes
+  the component ambiguous; never truncate it. Foreign logs protect leaves
+  within six face-adjacent steps. Missing neighbourhood evidence keeps the tree.
+- For registered felling, logs outside the root column (lateral step, treehouse,
+  beam) protect the entire component even without history. Use per-cell
+  worldgen evidence for sideways-grown vanilla trees. A step across both
+  horizontal axes stays foreign: server saplings grow straight
+  (`crates/mc-world/src/plant_rules_26_1_2.rs`); worldgen rejects
+  `fancy_trunk_placer` (`crates/mc-worldgen/src/vanilla_features_tests.rs`).
+  Do not merge separate soil-rooted trunks. Outside territory, a retained
+  player log anywhere, even the root, makes the whole component ambiguous.
+  Ambiguous grown foliage gives `AmbiguousFoliage`.
+- Other unambiguous registered components may share leaf support. Mark a
+  tree needed only from certified lot, corridor or upgrade cells within six
+  blocks of its logs. Sort needed roots; never expand transitively. Fell whole
+  needed trees within their own `root ± 4` crown boxes and connected logs.
+  Keep leaves still supported by an unneeded neighbour. Mixed natural and
+  registered groves still refuse on the natural tree.
+- One immutable selection scan shares each overlapping root proof across
+  candidates and materialization through connected log top + 12. No proof
+  for disjoint halos, cross-tick cache or executor volume scan.
+- Upgrade work-diff trees and saplings use the same fence (owner D18,
+  2026-11-17). Fell a touched registered root whole and conserve drops.
+  Protected halos refuse everywhere. Outside territory, history, persistence
+  and live-player checks precede authored-state exemptions. Unknown/imported
+  generator evidence still refuses.
+- **Executor identity (N6, outside only):** before debit a log must still
+  match regeneration or a registered root's column and height bound. Leaf
+  persistence already guards leaves. Missing evidence waits as `Unloaded`.
+  Stall watch uses the same predicate (`protected_tree_in_preparation`,
+  cancel/requeue). Never retire roots cell by cell.
 
-Canonical demolition supplies the acting Builder to loot evaluation. Empty `this`-entity predicates therefore use real actor presence; unsupported non-empty entity predicates remain unavailable rather than silently dropping their conditions. Snow and layered snow use those same vanilla tables and the ordinary implicit tool, not a block-name fallback.
+**Upgrade placement (D7 §2.4, D27).** Before admission inspect placements,
+not `removals` or `cuts`: their air targets keep D18/F3 clearance, provenance
+and drop rules. Compare **raw block identity**, not state ID, so open doors,
+connected fences and lit furnaces still match.
 
-Recovery scans completed `liquid`, `fill` and `build` cells for repair. Free soil retirement neither repairs free ground nor hides an earlier paid floor at the same coordinate. Every repair/truncate/reopen changes stage plans, cell batches and certificates together through the structure ledger's marked per-record write API. Settlement admission images are retained, not recomputed over the whole box; generic plugin structures retain their exact whole-box fencing.
+1. Replay committed records for this settlement, blueprint and site in creation
+   revision order (structure handle), last write per position wins. Each level
+   holds only its diff. Ignore `Cancelled`; committed records are never pruned.
+   Read current commits, including recovery or `reopen_emptied` rewrites.
+   Last-change revisions can move together on repair or founding transfer.
+2. Accept air (including earlier planned clears) or the prior build's block.
+   At origin Y allow the same floor-replaceable surface as new construction:
+   no block entity, no retained player edit where history applies.
+3. **Never clear block entities**, including chests, furnaces and barrels.
+   Inside territory clear other divergent blocks first, credit once, no extra
+   charge. Outside, even clearable natural divergence refuses as
+   `PreviousBuildDiverged` before receipt, debit or write. Name the cell in
+   player message and owner status; emit `settlement_construction_order_refused`
+   once per distinct reason. Autonomous planning tries the next funded upgrade.
 
-Registered saplings on the lot form the `saplings` portion, ahead of `trees`. A `footprint_changed` pause cancels and requeues an unpaid preparation only for its own stale-tree hazard: the current portion is `saplings`, no cell has been felled yet, the order keeps its queue slot (no newer pending order would take it), and a registered root in the remaining manifest is no longer a sapling. Natural leaf decay, a foreign edit, any started felling and any later stage re-snapshot the footprint and resume the same structure; a newer order never takes the active order's slot. Fresh selection must certify any regrown tree before further work; paid construction retains its existing recovery behavior.
+**Accepted risk (owner).** History defaults on in `core` and `mc-edge`,
+retaining 200,000 records / 30 days. Outside territory, disabled or expired
+`/co` history can leave player ground (including foundation), identical natural
+or authored replacements, or a log in or attached to a registered trunk
+without a distinct soil root indistinguishable from eligible blocks. Unlogged
+operator `persistent=false` leaves may clear too. Conserve drops. This is not
+proof of authorship and never exempts a retained player log. The non-tree
+build write itself checks block entities, not history; apply the separate
+admission and destructive-commit rules below.
 
-Before replanting, lumberjacks preview the same loaded street and housing geometry with the proposed future crown excluded. A planting may change the preferred route or lot, but must retain access to already reachable standing buildings and a remaining feasible lot for each previously feasible housing blueprint, independently of current stock. The preview first excludes settlements whose territory and outpost claims are horizontally disjoint from the crown; a distant town's cold cache cannot veto local renewal. Unused theoretical streets are not a blanket planting ban: a proved remaining house lot and access suffice even if unrelated forest evidence is pending elsewhere. Unknown evidence still refuses a planting when no remaining lot can be proved. The preview changes no world blocks, stock or durable reservations, and never removes an existing planting or weakens managed-tree protection.
+**Access corridors (owner D7, 2026-11-17; D44).** Site checks, footing,
+preparation, loot and stall watch share permission. Admission changes neither
+blocks nor registrations. Inside territory forecast through needed registered
+crowns. Trunk or headroom conflicts (up to two above ground) mark the whole
+tree for felling and storage credit; higher crowns alone do not. Outside-lot
+access beyond territory keeps future-crown protection unless part of the
+selected tree. An empty lot still needs access. Unrelated trees inside the
+walk's rectangular envelope are not work and do not veto it. Ordinary forest
+retirement removes registration in a journaled revision only once the trunk
+column is loaded and empty, never mid-cut.
 
-Builders approach a tree's footing within four blocks and clear the selected tree cells through the canonical one-cell executor, including the rest of a needed registered tree outside the lot and walking corridor. A preparation cell is a forestry-planned tree cell, including one already emptied by leaf decay or a player; it is cleared from a dry, open stand within four blocks of that cell's footing. A stand is a cell the builder's body can stand on, so the top of a fence or wall post never counts. On uneven ground the builder walks to such a stand rather than the nearest one, and a cell with no such stand is cleared from the perimeter like any blueprint cell, so it never holds the project slot. Forced leaf removal uses vanilla loot without a tool (saplings, sticks and apples by chance); those drops and log drops are credited atomically to real settlement storage before removal, and full storage leaves the block untouched. Surface plants a new building or street clears also yield their vanilla loot without a tool, so short grass drops wheat seeds one time in eight. That loot goes to storage; what storage cannot hold drops at the cleared cell. It is how a settlement gets the seeds for its first farm. Unselected leaves are left to vanilla decay. Once preparation is complete, normal footprint/perimeter construction rules apply.
+**Provenance lifetime outside territory (PrepLifecycle §2.3, owner D27/D28):**
 
-Ordinary grass and other non-tree clear cells use the perimeter rule and its twelve-block work reach (infrastructure such as meadows can be worked while walked on); they do not send a meadow Builder toward an unnecessary felling stand. An already-air clear cell still uses the column-footing rule, so a planned tree cell cannot lose its target when it decays.
+1. Record the survey's block-log boundary. Before destroying any block by
+   digging, plant clearing or replacement, refuse retained player edits.
+   Changed cells also need continuous coverage since survey and must pass
+   forestry/history vetoes. Covered unprotected natural drift may proceed.
+2. On eviction or capture-off restart, re-survey all remaining destructive
+   work outside territory, not just this portion. For each coordinate compare
+   first unprocessed occurrence to live identity, later ones to prior planned
+   results (e.g. cut then fill). Exclude completed cells. A mismatch under
+   lapsed coverage or retained player edit gives `Blocked` before cuts or
+   credits. Leave admission, world, inventory and cursor untouched; no stale
+   pause. Otherwise renew admission, keeping the stored one while capture is off.
+3. Stall recovery cancels/requeues unpaid work; paid work waits for attribution
+   to expire. With `[block_log] retention_days = 0` this may be **indefinite**.
+   After the first stall report tell the owner once per episode:
+   `<blueprint> is waiting: a player's block at x y z outside the village is in the way.`
+   Count only accepted queue delivery. Retry after login or showing chat,
+   even without progress; also notify if the refusal appears later.
+4. **Accepted residual (Main, 2026-11-18), identical identity only:** an
+   evicted edit matching the surveyed block (sand for sand) cannot be seen
+   on re-admission. Capture-off surveys retain the risks above.
+
+### Preparation ledger
+
+`liquid` → `saplings` → `trees` → `cut` → `fill` →
+`build` → derived `repair`. Skip empty portions. Persist ordered expected-before
+raw identities and registered roots; certificates simulate earlier overlapping
+portions. Check every remaining cell just before work, including after restart.
+Never rebill completed work or rewrite its original evidence.
+
+- Within territory re-derive changed cells from live blocks. Commit canonical
+  loot, payment, block writes and cursor together. No partial custody on full
+  storage, non-empty containers or fluid refusal. Air clears credit nothing.
+  Unchanged foundation placement keeps its bill, with no ground income or
+  air-cut fluid check.
+- Under placement, credit non-terrain once even after changes. Never credit
+  `excavatable` soil, stone, sand, gravel, clay or managed village soil under
+  placement, even after substitution. Air-target cuts retain one credit.
+  Waterlogged blocks use ordinary drops; actual water/lava alone are liquid
+  fill. Never credit a container being replaced or either half of its paired
+  chest. Without another fitting recipient, refuse before payment/publication.
+- Demolition uses the acting Builder and lowest suitable ordinary implicit
+  extraction-tool tier, no Silk Touch or Fortune. Use canonical tables even
+  for snow and layers. Glass may yield nothing. Empty `this` predicates see
+  the actor; unsupported non-empty entity predicates stay unavailable.
+- Recover completed `liquid`, `fill` and `build` cells for repair. Free soil
+  retirement neither repairs free ground nor masks an earlier paid floor.
+  Repair, truncate and reopen update stage plans, cell batches and certificates
+  together via the ledger's marked per-record write API. Keep settlement
+  admission images; generic plugin structures keep exact whole-box fencing.
+- `footprint_changed` cancels and requeues unpaid preparation only in
+  `saplings`, before any felling, with a remaining registered root no longer
+  a sapling and the order's queue slot retained (no newer pending order taking
+  it). Fresh selection must certify the grown tree. Natural decay, foreign
+  edits, started felling or later stages re-snapshot and resume the same
+  structure subject to the checks above. Never displace active work.
+
+**Replanting.** Preview loaded streets and lots excluding the proposed crown.
+Skip towns whose territory and outpost claims are horizontally disjoint.
+Allow different routes and lots, but preserve access to reachable standing
+buildings and one feasible lot per previously feasible housing blueprint,
+regardless of stock. Unused streets or unrelated pending forest evidence need
+not block a proved lot. Refuse if unknown evidence prevents proof. No changes
+to blocks, stock, durable reservations, existing trees or their protections.
+
+**Clearing stands and drops:**
+
+- Work selected tree cells one at a time, including needed parts outside lot
+  and corridor. Approach within four blocks of each column's footing. Choose
+  a dry open stand supporting the whole body, not a fence or wall post. On
+  uneven ground walk to a valid stand; without one use the perimeter. Already-air
+  clears keep column footing so decay cannot lose a target.
+- Credit logs and tool-free forced leaf loot (chance of saplings, sticks and
+  apples) atomically before removal. Full storage leaves the block. Unselected
+  leaves decay normally.
+- Grass and other non-tree clears use ordinary 12-block perimeter reach; Builders
+  may stand on infrastructure such as meadows. Surface plants cleared for
+  buildings or streets yield tool-free vanilla loot, including short grass
+  seeds (1/8). Store it, spilling excess at the cell. After preparation return
+  to normal footprint and perimeter rules.
 
 ### Perimeter, gates and well
 
-From 10 residents (the threshold the single wall section used to have) the planner walls the settlement in and gives it a well. The wall is not a blueprint building: it is street-style work taken from the plan with the project slot, bought from real stock and built by Builders one project at a time, in this order:
+At **10 residents** Builders use project slots and real stock for plan work,
+not blueprint certification. Meadow for first Farm seeds precedes fortification;
+fortification precedes streets. Skip unfunded candidates. The planner checks
+standing blocks each pass, not a saved wall checklist, stopping at the first
+fundable project. Priority extraction and running work can defer starts.
 
-- **Well.** A 3 × 3 cobblestone rim, one block high, around one water source set into the ground, on the first plaza corner that is level (within one block) and free of buildings and containers: north-west, then north-east, then south-west (the south-east corner holds the crossing's lamp). The rim costs 8 cobblestone; the water source is free, because no storage holds a filled bucket. A well standing on any corner ends the work.
-- **Perimeter.** The square line 30 blocks from the bell on both axes (240 columns), the outer verge of the first ring road, cut into projects of at most 11 columns: per side a gatehouse where the road through the bell crosses it, then the wall outward on both sides of the gatehouse, north, east, south, west. The other roads that cross the line get plain wall; the ring road inside connects them. A wall column is 3 blocks of cobblestone on the ground; a gatehouse is seven columns 4 blocks tall with one oak door in the road's centre column (the door's upper half is free), so the road stays open through a door. Wall and gate columns follow the ground; a column on water, a cliff, a tree, a building or outside the territory is left out and stays a gap (terrain-blocked stays blocked). A column the ground itself excludes is left out of its stretch and the rest of the stretch still builds; a column the plan still owes but whose builder stand is absent (both inward columns are open water below the site band) drops the whole stretch instead, because the Builder could never place it. The whole ring costs 748 cobblestone and 4 oak doors.
-- **Nothing is stored.** What stands is read from the world on every pass: finished columns (stacked cobblestone, a door) and a standing well owe nothing, and the lazy search stops at the first project the stock can fund. Each stretch, gatehouse and well is built once: a finished one stays reserved in the structure ledger, so a column lost later is not rebuilt by the planner. An unfunded project does not stop a funded later one, and none starts while an extraction worker is out for a priority bill or while another project is running. Builders stand inside the wall (or on the road beside the well's rim) to place a column. A stretch whose still-owed columns have no builder stand beside them (both inward columns are open water below the site band) is not planned at all, instead of being admitted and cancelled again on every rotation.
-- **Roads and meadows.** The fortification is planned before street work (streets reach every standing building in the radius and owe work without end); the meadow clearing for a first Farm's seeds still goes first. Finished road paving and meadow clearing hold nothing the wall must protect, so a stretch may cross a paved road. A road stretch whose area the wall or a gatehouse already holds is not paved later and stays a gap; lots and other clearings honour both.
-
-The wall columns are the plan's `Wall` cells: no lot or lamp post stands on them and no frontage forms across them, so buildings stand inside the wall (frontages facing outward from the ring road are unused; the ring road's lamp columns on the line get no post), and the road network beyond a built gatehouse is no longer walked.
+1. **Well:** first corner level within one block and free of buildings and
+   containers, NW → NE → SW (SE has a crossing lamp). Place a one-high 3 × 3
+   rim for eight cobblestone on solid, suitable ground. The centre starts
+   without a free water source. Rain or a manual pour fills it; a roof
+   intercepts later rain. Emptying the basin or leaving it partly filled
+   does not start a second project or charge for another rim. Stand on the
+   road beside it. A well on any corner suffices.
+2. **Wall:** the flat ring has 240 columns, 30 blocks from the bell. A new
+   front starts at a gate. If no complete gate is affordable, builders can
+   first pay for one three-column abutment. Subsequent work extends standing
+   masonry in whole columns, not isolated cheap stretches. The flat bill is
+   748 cobblestone and four wooden doors. On slopes the lower stack rises
+   high enough to overlap its higher neighbour by three blocks.
+3. **Gaps and repairs:** check the whole stack and a reachable Builder stand
+   before charging for it. A short obstruction (up to three columns) can be
+   bypassed one block outward if both ends join and the bend is clear. Keep
+   a one-column buffer around registered buildings. Water, cliffs, other
+   structures or the territory edge can still prevent closure. If a flower,
+   water or another structure appears after planning, builders wait rather
+   than replace it. Removing the obstruction lets the same job continue
+   without paying twice for finished work. A finished project keeps its
+   reservation: repair missing original cells against that same project,
+   charging only for missing materials.
+4. **Crossings:** a seven-column gate follows the reached road. Pay for
+   missing approaches, sill, jambs and lintel before hanging the door. A
+   standing door does not prove that both flanks are intact. Later paving
+   skips held stretches; lots and clearings respect walls and gates.
+   No lots, lamps or outward frontage on `Wall` cells.
 
 Two residual risks of planning the fortification before street work are recorded here, not fixed (review D123 wave 2, minor 7): with a staffed gatherer the wall can take all eight project slots — the 2026-11-24 gate read `Active projects: 8/8`, every slot a fortification project — and spend each new storage delivery before an unpaid priority bill, because `jointly_fundable` counts only active projects; a new house therefore waits behind the bounded wall list. That is a bounded housing delay, not a livelock, and an owner order still fences autonomous admission. An adopted village (`owner None`) has no separate rule and the wall is now reachable in its ordinary state with a staffed gatherer; `layout::column_cells` places the line over a path, and vanilla paths that cross the ring off-axis are untested.
 
 ## Builders and supplies
 
-An eligible adult resident can become a Builder; the planner prefers unemployed residents and may borrow eligible miners or lumberjacks, restoring their profession afterwards. Farmers, shepherds, soldiers, nitwits and traded villagers are not recruited, and miners and lumberjacks are lent only while the settlement has a single project. Autonomous work therefore opens a new site only when every active project has its Builder and some resident could take one more: a free native Builder, or a resident this rule recruits at the project count the new site makes. A resident whose last route to storage failed in the past 1200 ticks does not count; the planner itself searches no route, and this memory is runtime only. An owner's order is admitted on its own path whether or not a Builder is free. A Builder who cannot reach storage can be released for another candidate. A Builder whose project has not advanced a cell in 3000 shift ticks (a hostile mob that never closes in can keep a resident fleeing and returning on the only road to the lot) is released the same way; the replaced Builder is chosen last for the next 24,000 ticks. The watch is runtime only and is not saved. Work requires the daytime work shift, ticks 2000–8999, and `mob_griefing` enabled.
+**Work shift:** ticks 2000–8999 with `mob_griefing` enabled. Every four ticks
+choose a settlement. Each admission transfers materials **or** advances one
+cell. Builders batch real loads, walk to site and wait for missing deliveries.
 
-With no failure on record the gate may still open a site that nobody can reach from storage. If the binding pass then tries residents for it and every route to storage fails, the autonomous site that pass opened is withdrawn unbuilt through the ordinary cancellation (`settlement_site_withdrawn`), so it never holds the planner; the failures it recorded keep the gate closed until they lapse. A resident whose failure still stands is not tried for any project until it lapses. An owner's order is never withdrawn this way.
+- Use living members from the population occupancy index, not the civil radius.
+  Outpost Builders and carry remain visible outside it. Rebuild from native
+  entity columns on recovery; no persisted roster.
+- Autonomous starts require every active site staffed and a free native Builder
+  or recruitable adult at the resulting project count. Prefer unemployed
+  residents. Borrow eligible miners or lumberjacks only with one project,
+  restoring their profession afterwards. Never recruit farmers, shepherds,
+  soldiers, nitwits or traded villagers. Owner admission does not require
+  a free Builder.
+- Planning searches no routes. Exclude failed storage routes' residents from
+  all projects for 1200 ticks (runtime only). Release an unreachable Builder.
+  If binding tries residents and every storage route fails, withdraw the
+  autonomous site opened that pass unbuilt (`settlement_site_withdrawn`).
+  Never withdraw an owner order this way.
+- For blueprint work keep the whole body outside the maximum future footprint,
+  with next cell within **12 blocks** of feet. Target stands two cells outside.
+  Keep a supported committed perimeter target while in reach; reselect only
+  on invalid stand or failed route to avoid hillside reversals. No cancellation
+  or refund; keep blocks and carry. Check certification at completion.
 
-Construction enumerates living settlement members through the same derived occupancy index used for population counts, not through the civil radius. Builders remain eligible while travelling to and working at a daughter outpost outside that radius; their carried materials remain visible to the active bill. This membership index is rebuilt from native entity columns after recovery and is never a persisted roster.
+**Stalls.** Runtime watches include paused projects. Count work shifts, not
+nights, except the unbound-day rule. Only real progress resets an episode.
 
-After three in-game work hours without a completed cell, the runtime watch emits one WARN event, `settlement_construction_stalled`, with the settlement, blueprint, origin, stage, work counter, next cell, and a named `cause`. Builder rotations do not repeat the event until real progress starts a new episode. Paused work is observed too. If a protected tree blocks unpaid clearing, the old structure is cancelled without removing the tree or changing paid stock; its owner order is requeued when no newer pending order exists. This protection includes player-edited trees outside the territory and managed trees outside the lot, not the clearable managed cells on the needed lot. Paid construction is never discarded.
+| Trigger | Report and recovery |
+|---|---|
+| Three game work hours (3000 shift ticks) without a cell | WARN `settlement_construction_stalled` once: settlement, blueprint, origin, stage, counter, next cell, named `cause`. Release stalled Builder; choose last for 24,000 ticks. Rotation preserves project, pending order and stock. |
+| Material stall | Include next item and quantity, carried quantity, canonical pickup, incumbent UUID, position, navigation state and last executor refusal including fetches. `recovery` names actual action (e.g. `builder_released`); `preparation` reports the protected-tree retry. |
+| Protected tree during unpaid clearing | Cancel without cutting or changing paid stock. Includes outside player edits and managed trees outside the lot, not clearable needed trees. `PlantingProvenance` can leave an order pending without an alternate site. |
+| Same cell and counter 3000 more shift ticks after recovery | `settlement_construction_recovery_failed` once: project, cell, `first_recovery`, current cause and recovery. `no_builder` and `project_paused` are not actions. Release unpaid work (`preparation_cancelled`), including free paving. Leave placed cells. |
+| Unbound full game day of active planner time, no assignment observed | Release unconsumed autonomous work, even outside shift. Keep owner orders and paid sites. |
+| Funded pending order without a site after ≥1 full frontage scan | WARN `settlement_construction_site_refused`: settlement, blueprint, frontage and examined counts, refusal checks and one position per check (protection, buildings, terrain, prepared bill). Repeat only for changed checks or a new order. No protection or FIFO exceptions. |
 
-Already-grown protected crowns may leave no alternative site; an order refused for `PlantingProvenance` remains pending.
+Never discard or preempt paid work. On unpaid cancellation requeue the owner
+order if no newer pending order exists. Before replacement, record a return
+duty for the released Builder's whole project load, including later stages.
+Deliver to storage on a later pass. Return leftover loads on completion too.
 
-Village paths and farmland on a needed lot are removed, and the road network stays connected: a path the lot would cut is re-laid around it ([owner decision](OWNER_DECISIONS.md#lots-and-terrain-inside-the-settlement--owner-2026-11-17)). Parallel projects share that proof (D8, P2-5): an unfinished structure holds its whole detour corridor against a neighbour lot, and every plan mounts the active projects' manifests — their unbuilt detour stands as nodes, their unretired village line is already gone — so two individually valid plans cannot cut the network together. A free pavement cell is refused when the ground under it is gone (a player-dug column), never laid as a block from nothing. The network is read from the world on every plan, never stored: its nodes are the plan's road, plaza and verge columns plus every walkable dirt-path column, joined on foot by steps of at most one block from the bell. A lot may retire only path cells whose loss leaves every remaining node and every door connected to the bell; a piece the lot cuts off is bridged by a detour of new path cells outside the lot and its one-block clearance. The detour paves natural soil for free, exactly as street paving does, and any fill under a raised detour cell is real storage dirt; it never touches a player-placed block (`ProtectedObstruction`) or a fluid, and it may not cross a wall column or a certified building. When no detour exists the lot is refused with `NoPathDetour`. The detour stands before any old path cell is retired, so the walk is connected at every executor tick; the retired path and farmland cells become the soil they are made of (a dirt path and farmland are dirt), at no material cost and with no drop, and the lot's crops — wheat, carrots, potatoes, beetroots and the flower crops — leave as removal cells whose vanilla harvest the clear stage credits to settlement storage, exactly as the settlement's own farmers reap one (a ripe plant gives its produce and one seed, an unripe one gives the seed back); storage that cannot hold the harvest spills it at the cell, as vanilla does. Farmland, a path or a crop inside another building's certified footprint stays refused by the ordinary one-block building buffer (`BuildingBuffer`). Isolated path remnants proved disconnected from the bell are retired without a detour.
+### Path detours
 
-Material stalls name the next item and quantity, carried quantity, canonical pickup point, the incumbent's UUID, position and navigation state, and its last executor refusal (including failed fetches). `recovery` reports the action actually taken, such as `builder_released`, rather than only the optional protected-tree preparation retry; the separate `preparation` field retains that retry's result. An ordinary builder rotation preserves the paid project, pending order and real stock. Nights do not count toward the 3000-shift-tick watch.
+[Owner decision](OWNER_DECISIONS.md#lots-and-terrain-inside-the-settlement--owner-2026-11-17), D8, P2-5:
 
-A released Builder's load of its project's materials, including the later stages' materials one trip carries, becomes a recorded return duty before another Builder takes the project; a later pass delivers it to storage. The load a Builder still carries once every cell of its project is placed is returned the same way.
+1. Rebuild the network from roads, plaza, verges and walkable dirt paths
+   connected from the bell by steps ≤1 block. Mount all active manifests:
+   count planned detours, exclude paths awaiting retirement. Reserve full
+   detour corridors against parallel lots.
+2. Keep every remaining connected node and door reachable. Before retiring
+   a needed path, build its detour outside lot and one-block clearance.
+   No viable detour → `NoPathDetour`. Already disconnected remnants need none.
+3. Pave supported natural soil free; never create pavement over dug-out ground.
+   Raised fills consume stored dirt. Avoid protected player blocks
+   (`ProtectedObstruction`), fluids, walls and certified buildings. Another
+   certificate's one-block buffer protects paths, farmland and crops (`BuildingBuffer`).
+4. Retire path and farmland to dirt without cost or drops. Clear wheat,
+   carrots, potatoes, beetroots and flower crops with vanilla harvest credits
+   (ripe produce plus seed, unripe seed return). Store or spill excess locally.
 
-If the first recovery leaves the same cell and work counter unchanged for another 3000 shift ticks, `settlement_construction_recovery_failed` names the project, cell, `first_recovery` outcome, current cause and current recovery. Outcomes such as `no_builder` or `project_paused` are not actions. It reports once per unchanged-progress episode, not once per builder rotation. Unpaid work (nothing consumed yet, such as free road paving or a project that never placed a cell) gives back its slot at this point the same way as at a protected tree, with recovery `preparation_cancelled`: placed cells stay in the world, carried material returns to storage, and an owner order is requeued when no newer pending order exists. A rotation that only picks Builders who cannot reach the worksite (residents trapped in a one-cell water basin under a tree crown; a wall stretch whose inward stand columns are open water) would otherwise hold the only slot forever. Paid work continues to retry without being discarded or overtaken by a later order.
+### Supplies and repair
 
-An autonomous project that remains unbound for a full game day of active
-planner time gives back its slot if it has consumed no materials and the
-watch has not seen an assigned builder during that episode. This also works
-outside the builder shift. Owner orders and paid construction keep their sites.
-
-A funded pending order with no site emits `settlement_construction_site_refused` after its bounded cursor has examined at least one full street-frontage scan. The WARN names the settlement and blueprint, frontage and examined counts, rejection checks and one candidate position per check (including protected obstructions, existing buildings, terrain and the prepared material bill). Unchanged refusal checks do not repeat the event on later scans; a changed set of checks or a new order starts a new report. This watch is runtime-only, and neither logging nor a blocked order relaxes player protection, outside-lot tree protection or FIFO admission.
-
-Construction admissions select a settlement every four ticks. One admission performs either a real material transfer or one cell of construction, not both. The Builder batches materials into its real carry slots and walks to the site. For blueprint work, its entire body must be outside the full future footprint and the next cell within **12 blocks** of its feet; perimeter targets are two cells outside the footprint. While walking around terrain, the Builder retains a supported committed perimeter target while it still reaches the next cell; a failed route or an invalid stand is selected afresh. Repeatedly choosing the nearest adjacent stand can otherwise reverse the route at every step of a hillside detour. This recovery keeps the same paid project, placed blocks and physical carry; it does not cancel or refund construction. Missing materials wait for replenishment. Completion checks the resulting certificate.
-
-If an active project's remaining bill loses its funding, the planner staffs the missing extraction job. When its only suitable worker is the project's borrowed Builder, it releases that worker back to extraction until real deliveries fund the remaining bill; the project stays in place. A lumberjack gathering for that shortfall seeks the project's fixed wood family. A partial load that funds the remaining bill is returned to storage rather than held until a stack fills.
+**Supply shortages.** Staff missing extraction. If only the borrowed Builder
+qualifies, return that worker to extraction until actual deliveries fund the
+remaining bill. Keep the project. Lumberjacks seek its fixed wood family.
 
 A partial lumber load triggers an early delivery only when it closes a funding gap. If the candidate or active remaining bill is already funded, normal harvesting continues instead of sending each newly cut log home while the planner waits for a legal site.
 
-The planner tries wood species by available stock and chooses one that can fund the complete bill, including oak as a candidate. The chosen species and bed color are fixed in the admitted project's cells. A bed needs three wool of the same color; local eligible workers can shear an adult sheep using real shears, including shears crafted from two iron ingots. Construction iron demand can be supplied by workers carrying real ore and fuel to an owned ordinary furnace and returning ingots to storage. Unemployed residents, shepherds and miners load the furnace; other employed residents only carry its output to storage. The demand is the larger of the active project's remaining bill and the largest skipped autonomous candidate, so a funded later building does not stop the shears for an unfunded house bed. When needed and fundable, a Builder can place a furnace near storage using a stored furnace or one crafted from eight cobblestone. These supplies are not free. The site is the store's own yard: a column whose surface is more than two blocks from the storage chest's level is not a site, because the surface search takes the highest standable block in its band and another structure overhead - an adopted generated village's well roof reached five blocks above the plaza in seed 24 - would otherwise certify a furnace no tender can walk to.
+**Materials and recipes:**
 
-Those same tenders supply stone only while active projects need it. The budget
-combines direct stone cells and whole grid batches for uncovered masonry,
-including stairs and walls that first need stone bricks. Already-stocked
-derivatives, builder carry and the furnace pipeline count toward the bill.
-Tenders move real cobblestone and fuel; they prefer coal or charcoal across
-town storage and spend only the quantity left after reserving the active
-bill's direct items and projected grid inputs. Pending and speculative bills
-do not reserve fuel. The reservation counts plain stacks only, the identity
-the tender can physically move, so a modelled twin never sells a plain item
-as surplus. A batch whose bill is cancelled or cannot be fuelled returns its
-uncooked remainder to storage instead of locking the furnace.
-If the active bill cannot be read, stone waits and
-iron keeps its ordinary fenced storage access, with a rate-limited warning.
-Ordinary furnaces cook the stone and the
-existing builder craft makes the masonry. Neither pending orders nor
-autonomous candidates request stone, and the joint funding proof is unchanged.
+- Choose a species (including oak) by stock sufficient for the whole bill.
+  Fix species and bed colour in admitted cells. Reserve species-specific work
+  before generic recipes in both proof and haul. Generic work can mix remaining
+  species. Whole-batch surplus remains usable.
+- Beds need three matching wool. Eligible workers shear adult sheep using
+  real shears (two iron ingots). Iron demand is the larger of active remaining
+  need and largest skipped autonomous candidate. Carry real ore and fuel to
+  an owned ordinary furnace and return ingots to storage. Unemployed residents,
+  shepherds and miners load it; other employed residents only return output.
+- When needed and funded, Builders place a stored furnace or craft one from
+  eight cobblestone in the store yard. Keep the highest standable surface
+  within two blocks of chest level to exclude inaccessible roofs (seed 24:
+  well roof five above plaza).
+- **Stone only for active projects.** Count direct cells and whole batches
+  for missing masonry, including intermediate stone bricks for stairs and
+  walls. Deduct derivatives in stock, Builder carry and furnace pipeline.
+  Tenders supply cobblestone and fuel, preferring coal/charcoal across town.
+  Reserve direct items and projected grid inputs first. Count movable plain
+  stacks only, never modelled twins. Pending/speculative bills neither request
+  stone nor reserve fuel. Return uncooked leftovers on cancellation or missing
+  fuel. An unreadable active bill delays stone, preserves normal fenced iron
+  access and produces a rate-limited warning. Keep joint funding unchanged.
+- Ordinary furnaces smelt. Builders use bounded recursive shaped/shapeless
+  vanilla grid recipes (logs → planks → doors, wool + planks → beds), not
+  smelting or stonecutting. Fetch and craft commit storage and carry together;
+  insufficient inputs or space never partially debit.
+- Hoe existing soil for free (Farm bills no dirt). Wheat costs seeds. Upper
+  door halves and bed heads are free counterparts; double slabs cost two.
+  No water creation for fields.
 
-Builders can use bounded recursive vanilla shaped and shapeless crafting chains, such as logs to planks to doors or planks and wool to beds. Fetch and crafting commit against real storage and carry; insufficient inputs or carry space do not partially debit the batch. This crafting path does not itself smelt or stonecut. Farmland is free (the soil already in place is hoed, as paving is shoveled; the Farm bills no dirt), wheat costs seeds, door upper halves and bed heads are free counterpart cells, and double slabs cost two slabs. Water is not created for fields.
+**Funding proofs and persistence:**
 
-The whole-bill proof and the Builder's hauling account for wood needed by the remaining species-specific cells. Generic recipes use stock left after that reservation, so a mixed-species stock can fund generic items without exhausting the project's chosen wood. Crafting yields whole batches, and surplus from a batch remains available for later cells.
+- Rebuild an immutable ordered recipe/ingredient index on every recipe or tag
+  install. Boolean funding may reject dependencies lacking base stock. Cycles,
+  depth boundary and custom-model inputs/outputs defer to ordinary proof.
+  Keep quantities, slots, wood, surplus, capacity and work limits there, using
+  derived counts and an exact slot undo journal.
+- Memoize at most 16 Boolean and wood-reservation proofs combined. Compare
+  probe kind, full ordered bill, slot and stack components by value and a
+  strongly held recipe-index identity. Native calls run on the tick owner,
+  not entity workers. Concurrent misses may duplicate work or vary eviction,
+  never results. Restart empty.
+- Derive the typed structure ledger from the canonical plugin domain.
+  Invalidate on any domain write, mutable borrow, deletion or WAL replay.
+  Persist only [per-record keys](../architecture/persistence.md#structure-ledger-keys)
+  in journal and checkpoint, not the cache.
 
-The content registry rebuilds an immutable, ordered recipe/ingredient index with every recipe or tag installation. Boolean funding can reject a bill whose ingredient dependency has no available base stock; cycles, the depth boundary and custom-model inputs or outputs remain conservative and fall through to the ordinary proof. Quantities, physical slot choice, wood reservations, whole-batch surplus, capacity and work limits still use that proof, with per-proof derived counts and an exact slot undo journal.
+**Completion and repair:**
 
-A non-persisted settlement-registry memo retains at most 16 Boolean or wood-reservation proofs together. Its keys compare the probe kind, full ordered bill, every slot and stack component by value, and a strongly owned recipe-index identity; it is never saved, so a loaded world starts without it. Native callers run on the tick owner, not entity workers. Concurrent misses may duplicate computation and vary eviction order, never results. The typed structure ledger is likewise derived from the canonical plugin domain: every write, mutable borrow, deletion and WAL replay of any key of that domain invalidates it. The cache itself is never saved; the checkpoint and journal carry the domain's per-record keys ([layout](../architecture/persistence.md#structure-ledger-keys)).
-
-A village construction edit follows the per-cell property and outside-territory coverage rules above, without a whole-footprint stale pause. The unpaid grown-sapling case alone pauses as `footprint_changed` for its owner order to cancel and requeue. A solid foreign block in an already placed cell stays and keeps the geometric certificate. A placed authored cell that an edit emptied (air or a replaceable plant where the blueprint needs a block, for example a player breaking a placed log) is re-placed: the bounded completion pass queues emptied paid cells into a final `repair` stage of the same canonical structure, and a second break requeues that one stage. An upgrade also owns the cells its level image inherits unchanged from the level below, because the certificate inspects the whole level box while the plan is only the diff (the last write at each position in the executed build chain of the same site): an emptied cell of that inherited shell is queued into the same `repair` stage and pays the material that chain recorded, so a birch or spruce house is repaired in its own species and colour, while a cell this level's plan places keeps its own accounting. Only chain cells inside the upgrading record's own box are inherited: the previous level's foundation fill below the new floor and its detour or retired cells stay its own, because a repair stage cell outside the record would make the saved ledger invalid on the next load. A farm's crop cells are not re-placed by a repair stage: a repair stage never re-plants a crop, so a crop a repair stage emptied would be farm work and not a paid construction cell (seed-24 gate 20261124T195404: a reopened 12-wheat_seeds repair stage no stock could fund held the only construction slot for 39 000 ticks and no House was admitted). The native farmer harvests and replants in one write, so a resident harvest does not empty a cell and cannot open that stage; a cell a player breaks is left to the farm's own work, which today does not plant into empty farmland (see `SETTLEMENT-HARVEST-REOPENS-FARM-REPAIR`). The Builder uses the ordinary loop and pays the cell's material again because the edit destroyed the block. Explicit owner pauses are not automatically resumed. The project certifies only when the pass finds nothing emptied. Roads, meadows, lamps and the furnace workstation have no certificate and are not rechecked. Removing a settlement cancels its construction handle but leaves placed blocks and carried materials.
+- Apply per-cell property and coverage rules, not a whole-footprint pause.
+  Only unpaid grown saplings use `footprint_changed` for cancel/requeue.
+  Never resume explicit owner pauses automatically.
+- Solid replacements stay and preserve geometric certification. A bounded
+  completion pass queues emptied paid cells (air or replaceable plants) into
+  one final `repair` stage on the same structure. Reuse that stage for repeat
+  breaks. Builders pay again; certify only after a clear pass.
+- Upgrades inherit unchanged shell cells inside their own record box only.
+  Use the same site's last committed write per cell, including species and
+  colour. Current-level placements keep their own accounting. Earlier
+  below-floor fill, detours and retired cells stay with earlier records;
+  out-of-box repairs invalidate the saved ledger.
+- Never repair crops (seed-24 gate 20261124T195404: a reopened 12-wheat_seeds repair stage no stock could fund held the only construction slot for 39 000 ticks and no House was admitted).
+  Native farmers harvest/replant in one write. Player-emptied farmland is
+  left to farming, which does not currently plant empty cells
+  (`SETTLEMENT-HARVEST-REOPENS-FARM-REPAIR`).
+- Upgrades need solid ground even in gaps between the building and its
+  fields. If the plan leaves that ground untouched, **Projects** shows the
+  missing floor's coordinates. The order keeps its place without spending
+  materials. If the ground disappears after work begins, a fully paid site
+  waits for inspection and frees the Builder. Restore the ground to finish;
+  the village will not drain water or charge for the whole upgrade again.
+- New Farm upgrades put the fence post on paid cobblestone and leave the
+  stone path unplanted. Older Farms keep their paid work: builders no longer
+  till soil under the post, but still restore damaged crop beds.
+- Roads, meadows, lamps and furnace workstations have no certificate or
+  recheck. Removing a settlement cancels its handle, leaving blocks and carry.
 
 ## Owner build requests
 
-Chat build commands target the claimed settlement containing the player and require its owner or an operator:
+Chat build commands target the claimed settlement containing the player and require management rights there:
 
 - `/settlement build <blueprint>` requests a new level-one blueprint.
 - `/settlement build upgrade <buildingId>` requests an available blueprint upgrade by building ID; it is not the same as rechecking a certificate.
 - `/settlement build cancel` cancels the first pending owner order, not active work. `/settlement build cancel <n>` cancels the n-th pending order (1-based); an absent index reports `No pending construction order #<n>.` The Projects status screen lists every pending order and its own waiting reason, so the queue can be inspected and trimmed without draining it.
 
-The **Projects** menu offers `Order: <blueprint>`, available upgrade buttons, **Status**, and **Cancel pending order**. Menu targeting can select a nearby settlement or an owned-settlement fallback; permission is checked on the selected claimed settlement, without requiring the player to stand inside it. See [menus](menus.md).
+**Projects** offers `Order: <blueprint>`, upgrades, **Status** and **Cancel
+pending order**. [Menus](menus.md) check permission on a selected nearby
+claimed settlement or owned fallback; standing inside is not required. Labels
+fall back to authored IDs. Projects and Status show progress and unmet needs.
 
-Project and pending-order labels use the blueprint's authored ID when no localized name exists, so cultural and custom blueprints remain distinguishable instead of all appearing as “Building”.
-
-An order can start when fewer than **eight** projects are active and the full real-material bill, including crafting and site preparation, can be funded **on top of every other active project** — the admission proof is joint, so two projects that are each fundable alone are not both admitted out of the same stock. Site preparation material (its own foundation dirt) is part of the admitted project's remaining bill and waits for real delivery instead of blocking admission. Admission itself neither places blocks nor debits stock, and one planning pass admits at most one project. Active work is never preempted by a later request, including untouched autonomous projects. Each project builds at its own pace: several projects on one settlement advance in the same tick, each with its own builder, its own bill and its own stall watch, so a stuck site never masks another. A project's builder is the resident bound to it, and only that resident advances it; a builder that dies, loses its profession or walks away is replaced, and any materials it carried go back to that project's account. While pending, an unfunded order blocks unrelated new autonomous projects; current work, its own furnace prerequisite and existing founding handover/cancellation can proceed. Refused requests are not queued, and the ninth pending request is refused with `Construction queue is full: MAX_ORDERS=8.` **Projects** and **Status** report progress and unmet needs per project; cancelling a pending order releases autonomous planning.
-
-A queued upgrade retains the exact level confirmed by the owner. The next request follows the highest completed, active or queued level for that building. If a prerequisite upgrade is cancelled, a later level stays pending with a reason naming the next required level: it never starts the cancelled level or silently changes its own level or material bill. Cancel the dependent orders and request the desired chain again to change it. If the target building disappears or the stored level has no blueprint definition, the planner drops the invalid order and notifies the online owner. A wall order builds one blueprint wall section with Builders and a gate order one blueprint gate; neither is certification of player blocks, and neither is part of the automatic [perimeter](#perimeter-gates-and-well), whose wall and gatehouses are plan work, not certified buildings.
+- Refused requests are not queued. Ninth pending order:
+  `Construction queue is full: MAX_ORDERS=8.` Clearing the queue releases
+  [autonomous planning](#planning-and-streets).
+- Below eight active projects, admit at most one per planning pass. Prove
+  the authored bill, including crafting, **jointly** with all active promises.
+  Foundation dirt joins remaining costs and may wait for delivery. Admission
+  spends nothing and places nothing.
+- Active projects can advance together, each with its own bill, watch and
+  bound Builder. Only that Builder advances it. Replace dead, reassigned or
+  absent Builders and return loads to that project's account.
+- Upgrade orders lock the confirmed level and bill. Next request follows
+  the highest completed, active or queued level. If a prerequisite is cancelled,
+  dependents wait and name the missing level. Cancel them and reorder to
+  change the chain. Missing building or undefined level: drop the invalid
+  order and notify the online owner.
+- `wall` and `gate` each order one blueprint structure, not certification or
+  automatic [perimeter](#perimeter-gates-and-well) work.
 
 ## Certification commands
 
-Certification inspects loaded blocks without placing them or charging materials. Certify and list select the settlement containing the player, choosing the nearest anchor and then lowest ID if radii overlap. Certification requires the owner or an operator of a claimed settlement; certificate upgrades address a building globally and require management permission for its settlement.
+Certification inspects loaded blocks without placing them or charging materials. Certify and list select the settlement containing the player, choosing the nearest anchor and then lowest ID if radii overlap. Certification requires management rights in a claimed settlement; certificate upgrades address a building globally and require management permission for its settlement.
 
 - `/settlement building certify <kind>` discovers and certifies the room or open work area at your position. The certification dialog's **Check here** shows every requirement before committing.
 - Operators (level 2+) additionally have an explicit-bounds administration/fixture command: `/settlement building certify <kind> <x1> <y1> <z1> <x2> <y2> <z2>`. Ordinary owners cannot use coordinates; this branch is not offered in their completion tree.
 - `/settlement building upgrade <id>` checks the existing bounds for the next certificate level, up to 3; build the extra blocks first. This does not order Builder work.
 - `/settlement building list` shows IDs, kinds, levels and bounds.
 
-Re-certifying the same kind with bounds containing an existing certificate refreshes or expands it without changing its ID or level, and re-certifying the exact bounds of a certificate of the same kind returns that certificate unchanged. Other overlapping certificates are rejected; the one exception is adoption of a generated village, whose own piece may certify a House and one profession workshop on the exact same bounds (a plains library holds a lectern beside its beds) - an owner, an operator or construction still cannot add either over the other. An adopted generated piece is admitted by the piece's function and substance instead of the room envelope above: paired beds and a door for a House, a workstation for a Workshop, a container for Storage, plus at least 32 solid cells in its bounds, so air, water or loose furniture never certifies. A vanilla village box keeps its ridge, eaves, door opening and yard non-solid, so the envelope would refuse every generated house; builder, operator, construction and discovery bounds keep it. A generated House additionally needs at least one paired bed under a roof, the same sleep admission residents and migration use. The two rules are separate on purpose: `/settlement building upgrade` and **Check here** still apply the room envelope, so upgrading an adopted House always refuses and checking it reports the missing roof or floor even though its certificate stands. Bounds must fit inside the settlement and loaded chunks, with at most 64 blocks per axis and 32,768 blocks in total. A settlement can have at most 1,024 buildings.
+**Bounds:** loaded and inside the settlement, ≤64 per axis, ≤32,768 blocks;
+≤1,024 buildings per settlement. Same kind and exact bounds return the same
+certificate. Enclosing bounds refresh or expand it without changing ID or level.
+Reject other overlaps except during generated-village adoption.
+
+**Adoption only:** a generated piece can share exact bounds between one House
+and one profession workshop. Owners, operators and Builders cannot create
+this overlap. Require ≥32 solid cells plus function: paired beds and door for
+a House (at least one roofed pair, as for sleep and migration), a workstation
+for a Workshop or a container for Storage. Generated eaves, ridge, doorway
+and yard leave gaps, so adoption bypasses the ordinary envelope.
+`/settlement building upgrade` and **Check here** still require it: an adopted
+House keeps its certificate but fails upgrade and reports missing roof or floor.
 
 Kinds are `house`, `storage`, `barracks`, `wall`, `tower`, `gate`, `mine`, `lumber_camp` and profession workshops: `armorer`, `butcher`, `cartographer`, `cleric`, `farmer`, `fisherman`, `fletcher`, `leatherworker`, `librarian`, `mason`, `builder`, `shepherd`, `toolsmith`, `weaponsmith`.
 
 ### Position-based bounds
 
-House, Barracks and Tower need a closed head-height air component; solid blocks
-and doors (including open doors) delimit one room. Discovery includes its floor,
-outer walls and roof. Missing roofs remain checklist failures; open walls,
-unloaded cells and exceeded limits refuse. Adjacent rooms do not pool resources.
+Player discovery never takes corners. Exclude other certificates and refuse
+overlap. Without relevant free blocks, show localized approach instructions.
 
-For Storage, every profession Workshop, Mine and LumberCamp, an enclosed room is
-used when present. Otherwise stand within four blocks of matching free
-containers/workstations: the smallest box containing you and those blocks gains
-a one-block horizontal border, the supporting floor and at least four cells of
-work-space height. No walls or roof are invented or required; native inspection
-still checks the real floor and work points. The floor is the first
-collision-bearing block in the eight cells strictly below your feet cell:
-upper slabs over air count, while a bottom slab or carpet in your feet cell
-keeps the structural floor underneath. A bottom slab over air has no such
-floor and refuses certification. An existing same-kind open certificate
-containing you keeps its bounds and re-inspects current blocks.
-
-For Wall, stand within two blocks of its base: discovery follows the nearest
-straight continuous wall in its longer cardinal axis, including its supporting
-floor and column tops. For Gate, stand within four blocks of its door: discovery
-follows the connected collision frame above the floor, within four horizontal
-blocks of the door and eight blocks of height. A frame connected beyond that
-budget refuses rather than claiming a truncated piece. Native length, height,
-door and frame requirements remain authoritative.
-
-Open discovery excludes other certificate volumes and refuses overlapping boxes.
-No relevant free blocks gives a localized instruction to approach the selected
-work area, wall or gate. None of these player paths accepts corners.
+- **House, Barracks, Tower:** enclose head-height air with solid blocks and
+  doors (open counts). Include floor, outer walls and roof. Missing roof fails
+  the checklist; open walls, unloaded cells or exceeded limits refuse discovery.
+  Never combine adjacent rooms.
+- **Storage, Workshops, Mine, LumberCamp:** use an enclosed room if present.
+  Otherwise stand within four blocks of free matching containers/workstations.
+  Bound player and blocks, add one horizontal border, supporting floor and
+  at least four cells of workspace height. No invented walls or roof.
+  Inspect real floor and work points. Existing same-kind open bounds containing
+  the player stay fixed on reinspection.
+- **Open floor:** first collision-bearing block in eight cells strictly below
+  feet. An upper slab over air counts. Bottom slab or carpet in the feet cell
+  uses the underlying floor; bottom slab over air fails.
+- **Wall:** stand within two blocks of base. Follow the nearest continuous
+  straight wall on its longer cardinal axis, including support and column tops.
+- **Gate:** stand within four blocks of door. Follow connected collision frame
+  above floor, within four horizontal blocks of door and eight high. Refuse
+  oversize frames rather than truncate. Native geometry checks still apply.
 
 ## Certificate requirements
 
@@ -335,14 +786,52 @@ work area, wall or gate. None of these player paths accepts corners.
 | Tower height | 6 | 8 | 10 |
 | Gate doors | 1 | 2 | 3 |
 
-Ordinary buildings need a collision-bearing floor across the selection; a mine's bounds instead designate a digging zone. Houses and barracks need correctly paired beds, a door, a complete roof on the top plane and a closed collision-bearing perimeter between floor and roof. Towers need the roof and perimeter but not beds or a door. Walls need a continuous collision-bearing vertical plane along the longer axis at the minimum perpendicular coordinate; gates need four solid corner columns as well as doors. These are geometric checks, not a style requirement. Beds for breeding have their own rules; see [breeding](breeding.md).
-
-Workshops, mines and camps use distinct matching work points in their bounds, with the first 1/2/3 in coordinate order providing slots. Destroying a workstation releases its slot; unloaded chunks alone do not. A workstation moved within the same building keeps the slot: when a jobless resident looks for work, a work point that lost its workstation moves to an unlisted matching one in the bounds (any vanilla job block or barrel; a moved crafting table needs re-certification). Storage recognizes chests, trapped chests and barrels, up to 64 registered points. Barracks provide two soldier slots per level; see [army](army.md). For workstation types and worker behavior, see [jobs](jobs.md).
+- Require collision-bearing floor throughout, except Mine (digging zone).
+  House, Barracks and Tower need a full top-plane roof and closed collision
+  perimeter between floor and roof. House and Barracks also require paired
+  beds and a door. [Breeding](breeding.md) checks beds separately.
+- Wall: continuous collision-bearing vertical plane along the longer axis
+  at the minimum perpendicular coordinate. Gate: doors and four solid corners
+  spanning the height.
+- Workshops, mines and camps: first 1/2/3 distinct matching points in coordinate
+  order supply [job slots](jobs.md). Destruction releases a slot; unload alone
+  does not. During job search a missing point can move to an unlisted matching
+  vanilla job block or barrel in the same bounds. Re-certify moved crafting tables.
+- Storage: up to 64 chests, trapped chests or barrels. Barracks: two [soldier
+  slots](army.md) per level.
 
 ## Natural zones and radius
 
-Generated-village adoption can certify a natural level-one mine or lumber zone without a placed workstation or chest. It has one open entrance and one job slot. A lumber zone needs at least four logs; a mine needs at least 32 stone or ore blocks, a 5 × 5 horizontal area and two blocks of depth below its entrance. Bounds must be loaded, within the radius and nonoverlapping. Workers extract the actual finite resources; upgrading requires the ordinary geometry and workstation.
+`/settlement info` shows radius. It never shrinks below creation or later
+growth: allow four blocks per resident (30 → 120), capped at 256. The whole
+rotated building and foundation must fit. If no eligible lot remains inside
+the radius and scouting finds a suitable lot one street module farther out,
+**Settings** offers expansion by 28 blocks, up to 256. Confirming checks the
+site again. Unloaded land does not count as exhausted. Autonomous villages
+can accept this expansion themselves. Population and generated village size
+can still increase the radius independently.
 
-Natural-zone discovery probes outward over the saved radius, at most four candidates per 20-tick pass, using loaded terrain. A lumber zone avoids generated-piece horizontal footprints. A mine's certificate box spans the village in depth (its floor is 14 below the entrance, its top at ground level), but that box is not what the quarry cuts: `mining::operational_bounds` lowers the dug floor by `QUARRY_DEPTH` (48 blocks) under the certificate while the top stays at ground level and the quarry reaches the surface. So a mine avoids every generated piece it does not lie wholly above - a piece wholly above the quarry top is out of reach (`mining.rs` refuses a block outside `operational_bounds`), while a piece below the box is still inside the dug volume and refuses the mine, exactly as the old X/Z rule did. Streets and roads may cross a mine: they never certify. Depth is not what protects a house - digging only breaks natural blocks (`safe()`/`natural()`) - while the ground between houses is cut down to the quarry floor, and that visible surface is an owner decision. A zone may be certified before the village is adopted only where no built piece stands or lies below, so adoption never finds its box taken. For founding, a mine candidate uses a 15 × 15 footprint, with an entrance on the west edge near a Z edge; quarry depth follows the supported entrance height. The 5 × 5 certification minimum does not guarantee sufficient supplies. A candidate whose entrance chunk is resident but not simulated (the player is one chunk away) waits up to 3200 game ticks of its own age and is then dropped; an entrance chunk that is no longer resident is dropped at once. A mine probe that queues no candidate logs why (`no open entrance`, `first cut unsafe`, a generated piece in the quarry, entrance chunk inactive, no eligible resident, no stock route), and a refused zone logs its bounds and what it lacked.
+**Generated-village adoption** can certify a level-1 natural zone with one
+open entrance and one job slot, no workstation or chest. Require loaded,
+nonoverlapping bounds within radius. Resources are finite. Upgrades require
+ordinary geometry and workstation.
 
-The creation radius is a floor. Population growth raises the radius to at least four blocks per resident, capped at 256; it never shrinks. For example, 30 residents require radius 120. `/settlement info` displays it.
+- **Lumber:** ≥4 logs; avoid generated pieces' horizontal footprints.
+- **Mine:** ≥32 stone or ore blocks, ≥5 × 5 area and ≥2 blocks below entrance.
+  Founding probes use 15 × 15 with entrance on west edge near a Z edge.
+  Depth follows supported entrance height. Minimum geometry does not assure
+  supplies.
+- **Quarry:** certificate floor 14 below entrance, top at ground. Actual
+  `mining::operational_bounds` extends the floor another `QUARRY_DEPTH`
+  (48 blocks) and still reaches the surface. Reject overlapping generated
+  pieces even below the certificate; pieces wholly above quarry top are out
+  of reach (`mining.rs`). Reserve built pieces before adoption too. Roads
+  may cross; they never certify. `safe()`/`natural()` limit cuts to natural
+  blocks, not by depth. Visible excavation between houses is intentional.
+
+Probe outward over saved radius on loaded terrain, ≤4 candidates per 20-tick
+pass. Drop a nonresident entrance chunk immediately. If resident but not
+simulated, wait up to 3200 ticks of candidate age. Empty mine probes log the
+cause: `no open entrance`, `first cut unsafe`, generated piece in quarry,
+inactive entrance chunk, no eligible resident or no stock route. Refused
+zones log bounds and missing requirements.

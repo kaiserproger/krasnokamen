@@ -1,73 +1,53 @@
 # Migrating a vanilla or Paper server
 
-Krasnokamen 1.0 is a **release candidate (prerelease)**, not a drop-in Paper
-replacement. This guide moves a stopped, ordinary Minecraft Java world (26.1.2,
-or a native 26.3 world) into Krasnokamen's native store and describes how to convert
-it back. Test on copies before changing the public endpoint. A successful
-conversion receipt proves conversion, not complete gameplay compatibility:
-consult [STATUS.md](STATUS.md#feature-areas). Everyday commands and
-configuration are in [OPERATING.md](OPERATING.md); this page owns the migration
-procedure and rollback.
+**1.0 is a prerelease, not a Paper replacement.** Rehearse offline on copies
+of a stopped ordinary Java world (26.1.2 or native 26.3) before changing the
+public endpoint. A conversion receipt does not prove [gameplay compatibility](STATUS.md#feature-areas).
 
-Recheck every command against the binary you deploy (`krasnokamen --help`,
-`content import --help`, `world import-anvil --help`, `world export-anvil
---help`); release packaging may name it `krasnokamen`.
+Use the [operator reference](OPERATING.md) and your deployed binary's
+`krasnokamen --help`, `content import --help`, `world import-anvil --help`
+and `world export-anvil --help`.
 
 ## 1. Prerequisites and a recoverable source
 
-- Use one `krasnokamen` build throughout the rehearsal.
-- Install **JDK 25** (`java` and `javac`) for the one-time content extraction.
-  Have the licensed official **26.3 and 26.1.2 server bundles** (not a Paper
-  launcher JAR), or let `content import` download them. For the vanilla rollback
-  rehearsal, have the bundle of the release your export reports (usually
-  26.1.2). Review Minecraft's license/EULA yourself; this guide does not accept
-  terms.
-- Reserve disk space for the unchanged backup, a staging copy, the native world,
-  an Anvil export and conversion staging; there is no safe fixed ratio. Never use
-  a live world's directory as a destination or run two writers on it.
-- Record the actual numeric world seed (`seed` in the old console), game version,
-  enabled datapacks, dimension list, game rules, difficulty, spawn, border,
-  authentication/proxy mode and plugin versions. An empty or textual
-  `level-seed` is **not** the numeric seed of an existing world.
-- Run `save-all flush`, then `stop` on vanilla/Paper and wait for the process to
-  exit. Back up the **entire server installation** (every world, config, access
-  list, plugin JAR/config/database, resource pack and player files), keep that
-  backup read-only, record checksums and rehearse restoring it.
+1. Use one build, **JDK 25** (`java`, `javac`) and licensed **26.3 and 26.1.2**
+   server bundles, not a Paper launcher. `content import` can download them.
+   Rollback needs the export's reported release (usually 26.1.2). Review the
+   Minecraft license/EULA yourself; this guide accepts no terms.
+2. Allow space for backup, source copy, native world, Anvil export and staging.
+   There is no fixed ratio. Never target a live world or allow two writers.
+3. Record the actual numeric `seed` from the old console (not a blank or textual
+   `level-seed`), version, datapacks, dimensions, rules, difficulty, spawn,
+   border, authentication, proxy and plugin versions.
+4. Run `save-all flush`, then `stop` and wait for exit. Back up **everything**:
+   worlds, config, access lists, plugin JARs/config/databases, packs and players.
+   Keep the backup read-only, record checksums and rehearse restoration.
 
-Examples use `/srv/migration/anvil-source` for a disposable stopped source copy,
-`/srv/krasnokamen` for the new installation and seed `42`; substitute your paths and
-**actual seed**. Do not pre-create the native or export destination (the
-converter requires that it not exist); create their parents and the receipts
-directory.
+Replace `/srv/migration/anvil-source` (disposable stopped copy),
+`/srv/krasnokamen` (new installation) and `42` (**actual seed**) below.
+Create parent and receipt directories, **not** native or export destinations.
 
 ### Paper layout and restrictions
 
-Do not point import at the installation root. It expects one world root
-containing `level.dat` plus its dimension, entity and player stores. Vanilla
-26.1.2 uses `dimensions/minecraft/{overworld,the_nether,the_end}` and
-`players/{data,advancements,stats}`; older layouts (`region`, `entities`, `DIM-1`,
-`DIM1`, `playerdata`, `advancements`, `stats`) have explicit conversion mappings,
-export uses the modern layout, and mixed old/new active locations are rejected.
-Symlinks and non-regular entries in the source refuse conversion.
+Import **one world root** with `level.dat`, not an installation. Vanilla 26.1.2
+uses `dimensions/minecraft/{overworld,the_nether,the_end}` and
+`players/{data,advancements,stats}`. Older `region`, `entities`, `DIM-1`, `DIM1`,
+`playerdata`, `advancements` and `stats` have explicit mappings. Export uses
+the modern layout. Mixed active layouts, symlinks and non-regular entries fail.
 
-Paper may keep the Nether/End in sibling world directories and plugins may add
-other worlds or files. There is **no Paper installation importer**, multiworld
-merger or automatic dimension discovery. On a staging copy, use the Paper
-version's documented return-to-vanilla procedure to assemble one vanilla world,
-open and stop it with a vanilla server first, and verify all three dimensions
-before importing. Never choose between two `level.dat` files or overwrite
+Paper may store dimensions separately. No installer import, multiworld merge
+or dimension discovery exists. On a copy, follow that Paper version's
+return-to-vanilla procedure. Open and stop it in vanilla and verify all three
+dimensions first. Never choose between competing `level.dat` files or overwrite
 duplicate saved-data paths.
 
-Only the three standard dimensions with the normal vanilla noise-generator
-settings and biome presets are admitted. Superflat, amplified or custom
-generators and custom dimensions are not a supported migration route; do not
-rewrite their worldgen metadata to pass validation.
+Only standard dimensions, normal vanilla noise settings and biome presets
+qualify. Do not edit metadata to force superflat, amplified or custom worlds through.
 
 ## 2. Import the licensed content cache
 
-Content import is **not world import**. It extracts the registries and game data
-that both conversion and serving need. `--version` accepts only `26.3`; the cache
-pairs the 26.3 protocol identity with the 26.1.2 gameplay pack:
+This installs registries and game data, **not your world**. Only `--version 26.3`
+is accepted: 26.3 protocol identities with the 26.1.2 gameplay pack.
 
 ```sh
 krasnokamen content import --version 26.3 --download --cache /srv/krasnokamen/content/26.3
@@ -75,19 +55,15 @@ krasnokamen content import --version 26.3 --download --cache /srv/krasnokamen/co
 krasnokamen content verify --cache /srv/krasnokamen/content/26.3
 ```
 
-Set the same absolute `[data].vanilla_data_dir` in the conversion and serving
-config; `--cache` applies only to its offline command. Selection order, failure
-behavior and the optional separate 26.1.2 cache for legacy clients are in
-[OPERATING.md](OPERATING.md#vanilla-content-cache).
+Use the same absolute `[data].vanilla_data_dir` for conversion and serving;
+`--cache` is command-local. See [cache selection and endpoint data](OPERATING.md#vanilla-content-cache).
 
 ## 3. Translate configuration explicitly
 
-Krasnokamen does **not** read `bukkit.yml`, `spigot.yml`, `paper-global.yml` or
-per-world Paper configuration, and reads only a subset of `server.properties`
-([import rules](OPERATING.md#importing-serverproperties)). Unknown TOML keys warn
-and are ignored; a successful start does not prove an invented mapping worked.
-Start from [example.toml](../example.toml), not a mechanical hyphen-to-underscore
-rewrite.
+Start with [example.toml](../example.toml). `bukkit.yml`, `spigot.yml`,
+`paper-global.yml` and per-world Paper settings are not read. Only
+[some properties](OPERATING.md#importing-serverproperties) import. Unknown
+TOML keys warn and are ignored; replacing hyphens with underscores is unsafe.
 
 A minimal isolated rehearsal configuration at `/srv/krasnokamen/server.toml`:
 
@@ -122,13 +98,9 @@ beside the selected TOML.
 
 ### `server.properties` mapping
 
-Each row describes the **property**, not the corresponding game mechanic:
-
-- **supported**: imported from `server.properties` beside the TOML (or set the
-  stated TOML key directly).
-- **different**: configure another surface or account for a semantic difference;
-  the property itself is not read.
-- **ignored**: no equivalent operator setting; it warns by name and is dropped.
+These labels describe **properties**, not mechanics. **Supported** imports
+from beside the TOML or can be set directly. **Different** needs an explicit
+mapping or has different semantics. **Ignored** warns and drops the key.
 
 | Vanilla key | Status | Krasnokamen mapping / migration action |
 |---|---|---|
@@ -198,14 +170,11 @@ With Krasnokamen stopped, copy these files from the old **server root** to
 | `banned-ips.json` | Vanilla IP bans, including expiration, read directly; verify forwarded-address policy behind a proxy. |
 | `usercache.json` | Not read. Keep it in the backup for rollback; it does not let Krasnokamen resolve those names. |
 
-If the old server enforced a whitelist, create `/srv/krasnokamen/whitelist.enabled`
-containing `true` **before** first admission, or run console `whitelist on`
-before exposing the port. Operators bypass the whitelist, as in vanilla; bans
-still win. `whitelist reload` re-reads a hand-edited list; a missing list loads
-empty and malformed JSON fails startup. Preserve the actual UUID rows and test
-commands against a joined or already-known player rather than assuming an
-arbitrary offline name resolves. Keep the authentication mode and proxy-forwarded
-UUIDs consistent with the source.
+Before admitting players, write `true` to `/srv/krasnokamen/whitelist.enabled`
+or run `whitelist on` if the source enforced a whitelist. Operators bypass it,
+not bans. Use `whitelist reload` after hand edits. Missing lists load empty;
+malformed JSON fails startup. Keep UUIDs, auth and forwarding consistent.
+Test with a joined or known player; arbitrary offline names may not resolve.
 
 ## 5. Convert the stopped world
 
@@ -216,23 +185,18 @@ krasnokamen --config /srv/krasnokamen/server.toml world import-anvil \
   --receipt /srv/migration/receipts/import.json
 ```
 
-There is no `--dry-run`: a rehearsal is a **real import into a new disposable
-destination**. The receipt's parent must exist and the receipt must lie outside
-both source and destination. Conversion refuses live worlds, checks
-seed/content/layout compatibility and preserves the source. Do not work around a
-refusal by removing version tags, locks or identity metadata; resolve it on the
-staging copy or stay on the original server. Java 26.3 worlds (`DataVersion`
-5023) are accepted in addition to worlds through 26.1.2; intermediate snapshot
-versions are refused.
+No `--dry-run`: import to a **new disposable destination**. Put the receipt
+outside both trees in an existing directory. Conversion preserves the source
+and refuses live worlds, seed/content/layout mismatch and intermediate
+snapshots. Worlds through 26.1.2 and Java 26.3 (`DataVersion` 5023) qualify.
+Resolve refusals on a copy or stay on the original server. Never remove locks,
+version tags or identity metadata.
 
-Read the receipt, not just the exit code: require `status: "PASS"`, then review
-`counts`, `dimensions`, `normalizations`, `upgrades`, `known_gaps` and
-`opaque_retention`. `PASS` may coexist with recorded preservation losses.
-Duplicate entity UUIDs drop later bodies (original NBT is kept as separate
-evidence); some empty unfinished chunks regenerate rather than survive. Region
-compression, palette and compound order, omitted defaults and `LastUpdate` are
-normalized, not byte-identical. The receipt's file inventory uses CRC32, not a
-cryptographic signature.
+Require `status: "PASS"` **and** review `counts`, `dimensions`, `normalizations`,
+`upgrades`, `known_gaps` and `opaque_retention`. PASS can include losses:
+later duplicate UUID bodies drop (original NBT retained separately); empty
+unfinished chunks may regenerate. Compression, palette/compound order, omitted
+defaults and `LastUpdate` normalize. File CRC32 is not a signature.
 
 Anvil reads support gzip, zlib, uncompressed and vanilla LZ4Block streams.
 LZ4 checksums use lz4-java's low 28 bits of XXHash32 (seed `0x9747b28c`);
@@ -282,10 +246,8 @@ not carry over.
 
 ### What survives, and what does not
 
-Storage retention and active gameplay support are different: unsupported active
-records can **reject** an import rather than silently disappear, and a retained
-field is not proof the native game implements its behavior. Do not promise
-lossless migration because an unknown field is kept in an opaque record.
+Unsupported active records can **reject** import. Opaque retention proves
+neither active behavior nor lossless migration.
 
 | Domain | Migration behavior and limits |
 |---|---|
@@ -313,21 +275,15 @@ Implementation boundaries: [world conversion](../crates/mc-world-conversion/src/
 
 ## 6. Replace plugins deliberately
 
-**Bukkit/Spigot/Paper JARs are not supported natively.** Do not copy a Paper
-`plugins/` directory into Krasnokamen's package root. The normal plugin surface is
-sandboxed Wasmtime components for `krasnokamen:plugin@0.9.0`, deployed as
-`plugin.toml` + `plugin.wasm` packages through `[plugins].directory`
-([PLUGINS.md](PLUGINS.md); an experimental offline converter for a tiny Bukkit
-slice is described there with its limits). First-party packages live in
-[krasnokamen-default-plugins](https://github.com/kaiserproger/krasnokamen-default-plugins).
-Matching plugin names do not imply compatible configuration or databases.
+**Never copy Paper's `plugins/` directory.** Bukkit/Spigot/Paper JARs cannot
+run. Deploy Wasmtime `krasnokamen:plugin@0.9.0` packages (`plugin.toml` and
+`plugin.wasm`) to `[plugins].directory`. See [deployment and limited offline
+conversion](PLUGINS.md) and [first-party packages](https://github.com/kaiserproger/krasnokamen-default-plugins).
 
-Rehearse world conversion without plugins first. Inventory every old plugin's
-function, persistence, commands and permissions, then deploy only supported
-replacement packages following their own migration notes. Registry- or
-worldgen-changing deployments can alter native world identity, so do not assume
-adding them after conversion is harmless. Permission, claim and economy checks
-must pass before public login is enabled.
+Rehearse without plugins first. Map each old function, data store, command
+and permission using the replacement's migration notes; matching names prove
+nothing. Registry or worldgen changes can alter world identity. Verify
+permissions, claims and economy before public login.
 
 ## 7. Start, verify, stop and prove rollback
 
@@ -335,14 +291,11 @@ must pass before public login is enabled.
 krasnokamen --config /srv/krasnokamen/server.toml
 ```
 
-Wait for the listening message and successful content, world and plugin
-admission. On the private endpoint, join with an unmodified supported client
-(every release from 26.1.2 through 26.3; import installs all caches, see
-[OPERATING.md](OPERATING.md#client-protocol-compatibility)) and
-complete the checklist below. Stop with console `stop` and wait for the process
-to exit and write its final checkpoint. Serving writes the native
-`native/state.redb` and tick WAL, **not** the old Anvil files; keep the same
-config, content and deployment with the native world.
+Wait for successful content, world and plugin admission and the listening
+message. Join privately with a [supported stock client](OPERATING.md#client-protocol-compatibility)
+(26.1.2–26.3). Complete the checklist, run `stop` and wait for final checkpoint
+and exit. Keep the same config, content and deployment with `native/state.redb`
+and the tick WAL. Serving never updates the old Anvil files.
 
 ### Changing or downgrading the Krasnokamen binary
 

@@ -1,89 +1,90 @@
 # Krasnokamen core architecture
 
-Krasnokamen serves every Minecraft Java release from 26.1.2 through 26.3
-(protocols 775–777). The core speaks 26.3; an older session runs through the
-edge's adjacent translation chain over the endpoint caches `content import`
-installs ([ADR 0015](decisions/0015-multiversion-protocol-translation.md)).
-`krasnokamen` is the `mc-edge` binary over native `mc-core`;
-[ADR 0013](decisions/0013-core-model-v2.md) governs the core model.
+`mc-edge`'s `krasnokamen` serves Minecraft Java 26.1.2–26.3 (775–777).
+`mc-core` speaks 26.3. The edge translates older sessions one step at a time
+using endpoint caches from `content import`
+([ADR 0015](decisions/0015-multiversion-protocol-translation.md)).
+
+[ADR 0013](decisions/0013-core-model-v2.md): entity workers read immutable
+snapshots and emit intents. The tick owner validates and merges them. World,
+player and plugin effects recover together. The edge can reconcile delivery to
+a newer snapshot, never accept client prediction as authority.
+
+## EVERYTHING IS A VECTOR
+
+[Decision K9](../DECISIONS.md#core-model) applies to the whole data path,
+not just numeric loops. Design new work and changes to existing paths this way:
+
+1. **Gather** bounded batches from the owning tables. Borrow columns, retain
+   stable identities and original order, and mask absent, inactive or invalid
+   lanes. Reuse scratch space. A lone command runs immediately as one lane;
+   never wait for a full batch or allocate a vector just to wrap a value.
+2. **Compute** on explicit inputs. Group shared reads by locality. Compact
+   surviving lanes with their keys; mask the tail. A kernel returns decisions
+   or deltas, not world mutations. Name what would cross a CPU/GPU boundary
+   and when it must be available. The contract does not require a GPU.
+3. **Apply** in the original semantic order, not completion order. Keep
+   authority, RNG consumption, transactions, notifications and WAL with
+   their current owner. If an earlier action changes a dependency (including
+   an absent item or a newly opened route), resolve the later action against
+   the current state under its original rules. Never silently drop an action
+   or charge twice. Keep dependent steps serial where ordering requires it.
+
+For example, players can share item-position columns and candidate masks.
+Two players may select the same last item. Only the inventory owner can
+decide who receives it, what remains and which changes survive restart.
+
+Check empty, partial and contested batches against the same player-visible
+outcomes. For speed claims count completed work, including AI decisions,
+and measure gather, compute, transfers, scatter, revalidation and backlog
+drain together. Report latency through application, not just kernel time.
 
 ## Composition
 
-- `crates/mc-edge`: CLI, configuration, connections, authentication, packet
-  decode and per-viewer presentation; it does not own gameplay state.
-- `crates/mc-core`: native tick, gameplay, intents/merge, journal and checkpoint.
-  `crates/mc-block-ticks` owns the serializable scheduled-block-tick checkpoint
-  and WAL image values; queue validation, scheduling and execution stay in
-  `mc-core`.
-  `crates/mc-blueprint` owns the mob species/blueprint data contract: movement
-  classes, goals, sensors, parameters, capabilities and vanilla tables; it names
-  no core type and the core executes that data during its entity phase.
-  `crates/mc-entity-motion` owns the bounded locomotion, collision and facing
-  kernel. The core entity phase still admits and commits entity moves.
-  `crates/mc-books` owns bounded book-content validation and replacement-stack
-  encoding. It depends only on `mc-data` and `mc-nbt`; `mc-core` retains player
-  session, inventory custody and authoritative publication in tick book actions.
-  `crates/mc-command-args` owns the dependency-free command coordinate value,
-  parser and shared command error vocabulary. Command resolution, dispatch,
-  session checks and authoritative execution stay in `mc-core`.
-  `crates/mc-command-feedback` owns neutral literal/translated command component
-  construction and translation-key classification. It depends only on `mc-nbt`;
-  `mc-core` retains command parsing, session checks and player delivery.
-  `crates/mc-command-snbt` owns the bounded SNBT value and prefix reader shared
-  by command grammars. It depends only on `mc-nbt`; command-specific parsing,
-  session checks and authoritative execution stay in `mc-core`.
-  `crates/mc-command-nbt-path` owns NBT path parsing, selection and mutation,
-  command result projection and SNBT feedback. It depends only on `mc-nbt` and
-  `mc-command-snbt`; session checks and authoritative execution stay in `mc-core`.
-  `crates/mc-villager` owns the serializable villager value types: kind,
-  profession, activity, trade offers and gossip, together with trade-offer
-  validation and pricing; runtime tick state and other owner-thread behaviour
-  stay in `mc-core`.
-  `crates/mc-target-grid` owns the non-authoritative nearest-target spatial
-  index and its linear-scan equivalence fence. It borrows ordered entity target
-  tables but names no tick state; `mc-core` builds and consumes it per tick.
-  `crates/mc-item-perf` owns the dependency-free per-item diagnostic counters,
-  sharded timing and phase-log formatting. Item motion, entity views and natural
-  despawn call it directly; item gameplay and tick ordering stay in `mc-core`.
-  Its historical `mc-core` test namespace remains only as a test-only module.
-  Domain crates below it own rules that name no core type: `mc-inventory`
-  (player inventory, menus, crafting and station rules) and `mc-survival`
-  (health, hunger, air, fall, damage reduction, experience and player melee);
-  core holds their state in its players, drives it from the tick and persists
-  it. The split plan is
-  [ADR 0021](decisions/0021-build-time-and-crate-split.md#d124d128-crate-cuts-hub-value-types-down-then-domain-crates).
-- `crates/mc-world-conversion`: offline Anvil import/export, native census and
-  probes; `crates/mc-world-tools`: stopped-world pregeneration, prune/compact
-  and generation-contract upgrades. Both are above `mc-core`; the edge routes
-  operator commands to them. Neither is a core dependency, even for tests.
-  Native codecs and recovery stay with the core's `native_checkpoint` owner.
-  Live and offline generation share `mc-chunk-loader`'s immutable source and worker
-  pool, not a callback into a shared tick state.
-- `crates/mc-protocol`, `mc-data`, `mc-world`, `mc-physics` and `mc-worldgen`:
-  protocol, content and shared world/physics implementation. `mc-nbt` is the
-  shared NBT codec; `mc-domain` holds protocol-independent gameplay
-  value types (no transport, persistence or runtime dependency);
-  `mc-melee-range` is vanilla melee-reach geometry, dependency-free so the
-  server and the replay scanner judge contact with the same code.
-- `mc-plugin-host` and `mc-script`: isolated component execution and bounded
-  admission; `mc-loader` owns the Loader wire contract.
-- `mc-vanilla`: vanilla-jar process control and registry capture for content
-  import and the harness; `mc-test-harness`: wire-probe, replay validation and
-  other differential test tools; `xtask`: code-health and generated navigation.
-- `workspace-features`: compile-time third-party feature unification for the
-  server build and core tests ([ADR 0021](decisions/0021-build-time-and-crate-split.md)).
-  Only mc-edge's normal dependencies and mc-core's dev dependencies activate it;
-  standalone lower crates remain independent. It owns no runtime state and
-  depends on no Krasnokamen crate.
+Paths under `crates/`. The edge owns CLI, config, connections, authentication,
+decoding and viewer presentation. Core owns gameplay state, session checks,
+scheduling, admission, dispatch, execution, custody, tick order, commits,
+publication, WAL, native codecs and checkpoints. Extracted rules and values
+do not transfer those responsibilities
+([split plan](decisions/0021-build-time-and-crate-split.md#d124d128-crate-cuts-hub-value-types-down-then-domain-crates)).
 
-Inputs enter native authority; entity workers read immutable snapshots and
-emit intents, the owner merges them, and the edge projects the result. World,
-player and plugin effects share a native recovery boundary. The edge may
-reconcile world delivery to a newer snapshot; it cannot make client prediction
-authoritative.
+| Leaf | Responsibility |
+|---|---|
+| `mc-block-ticks` | Scheduled block tick checkpoint/WAL images, not queue validation |
+| `mc-blueprint` | Species, movement classes, goals, sensors, parameters, capabilities and vanilla tables |
+| `mc-entity-motion` | Bounded locomotion, collision and facing, not move admission |
+| `mc-villager` | Serializable kinds, professions, activities, offers and gossip; offer validation and pricing |
+| `mc-target-grid` | Non-authoritative nearest-target index over borrowed ordered tables; rebuilt per tick, checked against linear scan |
+| `mc-item-perf` | Counters, sharded timing and phase logs for item motion, entity views and natural despawn; old core namespace only for tests |
+| `mc-inventory`, `mc-survival` | Player inventory, menus, crafting and stations; health, hunger, air, falls, damage reduction, experience and melee |
+| `mc-books` | Bounded book validation and replacement-stack encoding (`mc-data`, `mc-nbt`) |
+| `mc-command-args` | Dependency-free coordinates, parsing and shared errors |
+| `mc-command-feedback` | Literal/translated components and translation-key classification (`mc-nbt`) |
+| `mc-command-snbt` | Bounded shared value and prefix reader (`mc-nbt`) |
+| `mc-command-nbt-path` | Path parsing, selection, mutation, result projection and feedback (`mc-nbt`, `mc-command-snbt`) |
+
+- **Offline, above core:** edge routes Anvil import/export, native census and
+  probes to `mc-world-conversion`; pregeneration, prune/compact and generation
+  upgrades to `mc-world-tools`. Neither is a core dependency, even in tests.
+  `native_checkpoint` retains recovery. Offline and live generation share
+  `mc-chunk-loader`'s immutable source and worker pool, not tick callbacks.
+- **Shared:** `mc-protocol`, `mc-data`, `mc-world`, `mc-physics`, `mc-worldgen`,
+  `mc-nbt` provide codecs, content and world logic. `mc-domain` values have no
+  transport, persistence or runtime dependency. Server and replay scanner share
+  dependency-free vanilla reach geometry in `mc-melee-range`.
+- **Extensions:** `mc-plugin-host` and `mc-script` isolate component execution
+  and bound admission; `mc-loader` owns the wire contract.
+- **Tooling:** `mc-vanilla` controls vanilla processes and registry capture
+  for import and tests; `mc-test-harness` owns wire probes, replay validation
+  and differentials; `xtask` owns code-health and generated navigation.
+- **Build only:** `workspace-features` unifies third-party features for
+  `mc-edge` normal and `mc-core` dev dependencies only. No runtime state,
+  Krasnokamen dependencies or coupling of standalone leaves
+  ([ADR 0021](decisions/0021-build-time-and-crate-split.md)).
 
 ## Find the contract
 
+- [Vector execution: experiments, ownership, cost diagnostics and plugin budgets](architecture/vector-execution.md)
 - [Runtime and thread boundaries](architecture/runtime.md)
 - [State ownership](architecture/state-ownership.md)
 - [Mutation routes](architecture/mutations.md)

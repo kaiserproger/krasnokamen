@@ -1,49 +1,120 @@
 # Settlements
 
-A settlement is a village the server builds up and runs by itself. A planner lays out and builds houses, workshops, storage, mines and camps from real materials; villagers take building, mining and lumber jobs, keep their work across nights, can be recruited as soldiers, and trade through the settlement economy. Players claim and manage a settlement through server-driven dialogs, with no client mod.
-
-Settlements are native to the core (`mc-core`), not a plugin, and tick with the world. The rule that makes them predictable: nothing is free. Blocks, tools, food and equipment come from real storage and real inventories, and settlement work happens only in loaded, simulated chunks. Module paths, persistence and the plugin boundary are in [settlement architecture](architecture/settlements.md).
+Manage a village without a client mod. Villagers build, mine, cut wood, trade
+and serve as soldiers. Jobs persist overnight. Physical work needs loaded,
+simulated chunks and real materials, tools, food and equipment. Settlements
+tick in `mc-core`, not a plugin ([architecture](architecture/settlements.md)).
 
 ## Quick start
 
-1. Join. The server announces `/settlement guide`, an in-game tutorial; `/help settlement` lists the subcommands.
-2. Generated vanilla villages become ownerless settlements when their meeting bell loads. Stand inside the village and run `/settlement claim`, or press **Claim charter** («Принять грамоту») in `/settlement` and confirm on the review page. The first claim saves your UUID as owner; nobody else can claim it afterwards. Until claimed, an autonomous settlement refuses all management, even from operators. See [villages and jobs](settlements/jobs.md#autonomous-villages).
-3. To found your own, run `/settlement create <name> [radius]` (radius 1 to 256, default 48).
-4. **First, storage:** a newly founded town can receive its own free empty chest if there is a safe spot beside the centre and your lifetime chest-grant count is below the number of towns you currently own, including this one. A second concurrent town can therefore receive a chest; removing and refounding a town does not renew grants. Founding without a safe spot spends no grant. Stock the chest, or place and certify your own storage. Console-owned settlements receive none. Generated villages also have a saved bootstrap container. In **Storage**, Shift-click your own stacks to deposit materials. See [construction](settlements/construction.md#planning-and-streets).
-5. To certify your own building, stand inside a room, open **Buildings → Certify**, choose its type and press **Check here** («Проверить здесь»). The server finds the floor, walls and roof; every requirement shows ✔/✘, a found/required count and a short repair instruction for each ✘. Fix the crosses, check again, then **Certify**. There are no corner marks, coordinate fields or height slider. Alternatively, order blueprint buildings with `/settlement build <blueprint>` or **Construction**. See [construction](settlements/construction.md#blueprint-files).
-6. Founding or claiming automatically binds eligible unbound villagers already inside the settlement's radius. For later unbound arrivals, use `/settlement bind <name>` next to one. Open **Residents**, choose a resident, then choose an eligible workplace. Assignment records the native job; it does not mean the resident has arrived there. See [jobs](settlements/jobs.md#allocating-jobs).
+1. Start with `/settlement guide` or `/help settlement`.
+2. **Claim or found.** [Generated villages](settlements/jobs.md#autonomous-villages)
+   become ownerless when the bell loads. Inside one, run `/settlement claim` or
+   confirm **Claim charter** («Принять грамоту») in `/settlement`. First claim
+   saves your UUID and blocks other claims. Or run `/settlement create <name> [radius]`
+   (1–256, default 48) for immediate creation. To earn a charter from scratch,
+   [buy a plot and escort your first resident](#found-a-village-with-a-colonist).
+3. **Stock storage.** Generated villages have a saved bootstrap container.
+   A town founded with `/settlement create` gets an empty chest near the center if safe and your
+   lifetime grants are below your current town count (including this town).
+   A second simultaneous town can qualify; refounding does not reset grants.
+   No safe spot spends no grant; console towns get none. Alternatively certify
+   storage. Shift-click stacks in **Storage** to deposit.
+4. **Build.** Inside a room choose **Buildings → Certify**, its type and
+   **Check here** («Проверить здесь»). The server finds bounds, floor, walls and
+   roof without marks, coordinates or height inputs. Follow the ✔/✘ counts and
+   repair tips, recheck and **Certify**. For [blueprints](settlements/construction.md#blueprint-files)
+   use **Construction** or `/settlement build <blueprint>`.
+5. **Assign jobs.** Instant creation or claiming binds eligible unbound villagers in
+   range. Use `/settlement bind <name>` beside a later arrival. In **Residents**
+   choose a villager and eligible workplace. [Assignment](settlements/jobs.md#allocating-jobs)
+   records the job, not arrival.
 
-`/settlement layout` prints the street plan of the settlement you stand in.
-
-From 10 residents a settlement walls itself in: its Builders lay a cobblestone wall 25 blocks from the bell on every side, a gatehouse with an oak door where each of the four main roads crosses it, and a well on a plaza corner. Stock cobblestone (about 630) and four oak doors in storage; nothing needs ordering. See [perimeter, gates and well](settlements/construction.md#perimeter-gates-and-well).
+`/settlement layout` prints the local [street plan](settlements/construction.md#planning-and-streets).
+At 10 residents, stock about 630 cobblestone and four oak doors. Builders
+automatically add [walls, gates and a well](settlements/construction.md#perimeter-gates-and-well)
+25 blocks from the bell for the wall, with gatehouses at the four main roads
+and the well on a plaza corner.
 
 ## Population and migration
 
-Free roofed beds, food in storage, vacant jobs and safe, developed towns attract
-residents. Once per game day, a simulated settlement can receive adults from the
-outside world or exchange a whole household with a more attractive settlement.
-Newcomers join without a household; ordinary breeding can form their first family.
-A resident without a family who has a child with a member of a family of three or
-more starts a new family with that partner and the child, so towns keep the small
-families that can found outposts.
+Free roofed beds, food, jobs, safety and development attract residents. Once
+per game day a simulated town can receive outside adults or exchange a household
+with a more attractive town. Newcomers have no household. Breeding can start one:
+an unaffiliated parent, a partner from a family of three or more and their child
+form a new family, keeping small families available to found outposts.
 
-Residents walk in physically. Nearby reachable moves change membership first;
-longer moves walk to the simulated edge, travel offscreen with their identities
-and possessions preserved, and re-enter when the destination is simulated.
-The simulated edge may be inside a large settlement radius. A resident who leaves
-for the outside world must carry no items or equipment.
+Nearby reachable moves change membership first. Longer moves walk to the
+simulation edge (possibly inside town), travel offscreen with identities and
+possessions intact and walk back in when the destination is simulated. Leaving
+for the outside world requires empty inventory and equipment.
 
-Homeless arrivals approach a free certified house using normal routes and bed
-claims, without teleporting or interrupting useful work. Blocked routes back off
-rather than searching every tick. `/settlement info [name]` shows attractiveness,
-its inputs, the last migration decision and households in transit. Online owners
-receive one chat line per arrival, departure or cancellation.
+Homeless arrivals seek free certified housing through normal routes and bed
+claims without teleporting or interrupting work. Blocked routes back off.
+`/settlement info [name]` shows attractiveness, inputs, last decision and
+traveling households. Online owners see arrivals, departures and cancellations in chat.
+
+## Found a village with a colonist
+
+You need no other village. Use `/settlement charter` in the Overworld to see
+your current step. The plot and the village are different: the plot reserves
+a name and land but cannot issue orders or employ workers.
+
+**Choose a person first.** Sneak and right-click a free adult resident.
+Offer eight plain emeralds to travel as a colonist or to carry supplies.
+A refusal costs nothing. After acceptance the same person follows you;
+ordinary right-click still trades. You can have one contract at a time.
+
+- **Colonist:** buy the plot and register the house as in steps 1–2 below,
+  then escort the colonist there. Do not hire or pay a second time. Before
+  the village actually forms, dismiss the colonist in person or with
+  `/settlement charter cancel`. Even after inspection, this ends the contract
+  without refund and keeps the plot and any registered house.
+- **Supply porter:** choose **Hire supply porter** («Нанять носильщиком»).
+  Select a hotbar stack, sneak and right-click the porter, then choose **Hand
+  over stack** («Передать стопку»). The porter carries one stack. Collect it
+  in person or [send it to a soldier](settlements/army.md#supply-delivery)
+  at no extra charge. The contract and cargo survive a restart. Unload before
+  dismissal; the hiring fee is not refunded.
+
+**Or start with land:**
+
+1. Stand on free land and use `/settlement charter buy Oak`. The radius is 24
+   blocks. One pending plot per player; the fee is 16 plain emeralds. Before
+   hiring, `/settlement charter cancel` releases the plot without a refund.
+2. Build a house entirely inside the plot with a door, roof and bed. Stand
+   where the colonist should arrive and use `/settlement charter house`.
+3. Approach an independent adult outside the house, within eight blocks of
+   you. Use `/settlement charter hire [UUID]` to offer eight emeralds. With no
+   free adult on the plot, stand there and use `/settlement charter outside`
+   to offer 16 instead. Acceptance is 50%. A refusal costs nothing; repeating
+   the same offer within the same game minute does not reroll the decision.
+4. Escort the colonist. Keep the path loaded and clear. If the house is
+   damaged, repair it and run `/settlement charter house` again without paying
+   twice. The village starts when the colonist arrives at a valid house.
+   The plot, payments and journey survive a restart. If the colonist dies,
+   the plot remains yours but you need to hire another resident.
 
 ## Permissions
 
 - Anyone can found a settlement and read lists, info, layout, certificates and dialogs.
-- Only the owner or an operator can change an owned settlement. The check repeats on every dialog click.
-- `relocate` needs the owner of both settlements, or an operator.
+- The founder can invite an online player from the roster or with
+  `/settlement invite Oak Alex member`. Replace `member` with `manager` (the
+  default) or `co-owner`. Only the founder grants or revokes co-ownership.
+- Use `/settlement menu mine` to find your villages and invitations, even
+  inside another village. Accept or decline on the dashboard or use
+  `/settlement accept Oak` or `/settlement decline Oak`. Rights start on
+  acceptance, follow your player identity across reconnects and apply only
+  in Oak. To give up a role, use `/settlement leave Oak`.
+- Members can contribute their own unreserved items to storage but cannot
+  withdraw stock or direct work. Managers can also withdraw, rename the
+  village, direct construction and command soldiers. Co-owners can also
+  invite or revoke managers and members. No role grants operator privileges
+  or allows spending someone else's personal stock or dissolving the village.
+- The founder can use `/settlement demote Oak Alex` to make an active manager
+  or co-owner a member. `/settlement revoke Oak Alex` cancels the invitation
+  or access immediately, including in open menus.
+- `relocate` requires management rights in both settlements.
 - `transit depart` and `transit list` are restricted to operators (level 2+) and the console, including their readbacks.
 - Autonomous settlements refuse ordinary player management until claimed; operator transit commands are a separate custody-control path.
 
@@ -51,19 +122,35 @@ The full command table with who can run each command is in [dialogs and commands
 
 ## Menus
 
-Right-click a settlement's anchor bell to open the compact hub; other bells only ring. The hub opens the graphical management dashboard, army and paged help. `/settlement` or `/settlement menu [main|buildings|map|certify|residents|storage|production|army|projects|settings]` remains available for the settlement around you, otherwise the one you own. Labels follow the client language: Russian for `ru*` locales, English for the rest. **Back** returns to the screen that opened the current one, across both chest menus and dialogs.
+Right-click the anchor bell for the dashboard, army and paged help; other bells
+only ring. `/settlement` or `/settlement menu [main|mine|buildings|map|certify|residents|storage|production|army|projects|settings]`
+selects the local settlement, otherwise yours or a village that invited you. `ru*` clients see Russian;
+others see English. **Back** restores the previous screen, list or map viewport.
 
-- **Dashboard:** item icons lead to the map, buildings, construction, residents, resources and production. Read-only visitors can inspect; management repeats native ownership/operator and player-mode checks at the action.
-- **Map:** pan, zoom and overview controls stay with the map; the legend has its own page. Click a coloured cell to inspect its building, street or construction site. Overlaps open a paged chooser containing every feature, not only the tooltip summary. Back from a building restores the map viewport or building-list context that opened it.
-- **Buildings:** a certificate-level review is separate from ordering actual blueprint construction. Review the requested target before confirming. Neither certification nor recording an assignment claims that physical work has happened.
-- **Certification:** House, Barracks and Tower need one enclosed room at head height; doors (even open doors) separate rooms and their beds/stations. Storage and work areas use that room when available, or discover an open area around nearby matching containers/workstations. Wall and Gate always use their bounded line/frame discovery, even if you stand inside another room. A missing roof remains a checklist failure; missing relevant blocks, unloaded terrain, conflicting certificates and exceeded limits receive a refusal. Rechecking the same building preserves its certificate id. [Position-based bounds](settlements/construction.md#position-based-bounds) gives the search limits.
-- **Projects:** the construction card shows the native project phase, worker and work-unit counter when a native snapshot is available. Missing-material icons retain the full required count even when an icon's stack overlay is capped; select one for its explanation and storage link. Unavailable native status or cause is labelled unknown, not replaced with an invented completion or shortage.
-- **Residents:** the census, individual cards and household pages use native residents, jobs and household membership. A home certificate is a claim on its native bounds, not a counted bed or inferred family. Eligible workplace choices use the existing assignment path.
-- **Resources and storage:** resource cards distinguish total, reserved and free stock without merging component-distinct stacks. Incomplete storage reads are marked unavailable/partial. Real transfers use the existing fenced storage commit, not a displayed estimate.
-- **Production:** inspect the native recipe, alternative/tagged inputs, output, per-craft duration, quantity and worker/automatic binding before confirmation. Existing job pause/resume/cancel operations retain their native authority.
-- **Help:** the fief checklist explains only state the domain currently exposes. Unavailable feudal systems are not presented as working civil features.
+- **Dashboard:** visitors can inspect icons. Management rechecks authority and player mode.
+- **Map:** pan, zoom or return to overview. Open the separate legend or click a
+  cell for buildings, streets and sites. Overlaps list every feature across pages.
+- **Buildings:** certificate changes do not order physical construction.
+  Confirm the target level and queue intent. Review again if either changes,
+  not just because simulation progressed.
+- **Certification:** House, Barracks and Tower need an enclosed head-height room.
+  Even open doors separate beds and stations. Storage and work areas can use
+  nearby matching blocks in the open. Wall and Gate always use line/frame
+  searches. Missing roofs fail inspection; missing relevant blocks, unloaded
+  terrain, conflicts or exceeded [bounds](settlements/construction.md#position-based-bounds)
+  refuse discovery. Rechecking preserves the certificate ID.
+- **Projects:** inspect phase, worker and work units. Select a shortage for its
+  cause and storage link. Counts remain exact even when icon overlays cap them.
+- **Residents:** inspect jobs and households or assign eligible workplaces.
+  Home certificates claim bounds, not a bed or family.
+- **Resources and storage:** compare total, reserved and free stock by distinct
+  stack components. Partial reads are marked; actual transfers recheck storage.
+- **Production:** review recipe, alternate/tag inputs, output, duration per craft,
+  quantity and worker or automation. Pause, resume and cancel retain permission checks.
+- **Help:** the fief checklist shows only available civil state.
 
-Cards are snapshots: refresh or reopen to observe later work. Construction confirmations recheck the reviewed target level and queued-order intent; background simulation progress alone does not invalidate them. A changed target or queue must be reviewed again. Existing commands and their permissions remain described in [dialogs and commands](settlements/menus.md).
+Refresh or reopen cards for new snapshots. Missing data means unknown, not zero
+or completion. See [dialogs and commands](settlements/menus.md).
 
 ## Reference pages
 

@@ -1,23 +1,18 @@
 # Adding a vanilla gameplay feature
 
-Start with [architecture](../ARCHITECTURE.md), the native owner and
-[DoD](../DEFINITION_OF_DONE.md). Establish intended vanilla behavior from the
-appropriate local oracle; never infer packet IDs/layouts from memory.
-This route is not parity evidence; [historical wording](README.md) remains in Git.
+Find the [native owner](../ARCHITECTURE.md) and [acceptance criteria](../DEFINITION_OF_DONE.md).
+Use a local vanilla oracle, never memory, for behavior and packet IDs/layouts.
 
 ## Open transitions
 
-[STATUS](../STATUS.md#open-transitions) owns decided transitions: replacement,
-evidence and deletion boundary. Check the touched area's row—including tools
-and harness—before editing.
+Read [STATUS](../STATUS.md#open-transitions) first, including tools and harness.
+Each transition names its replacement, evidence and deletion boundary.
 
-- Fixes and changes required on supported surfaces are always allowed, even on
-  an old side; 26.1.2 support is a standing contract, not a transition.
-- No new feature/mechanism on the old side: advance the transition or add no
-  old caller/case/copy. Do not open another transition there until finishing,
-  dropping or obtaining the owner's decision.
-- Opening a transition adds its STATUS row in the same change; finishing
-  deletes old code/config/tests/docs and the row together.
+- Maintain supported behavior on either side. 26.1.2 support is permanent.
+- Add no features, mechanisms, callers, cases or copies to the old side.
+  Finish or drop that transition, or get an owner decision, before opening another there.
+- Add the STATUS row when starting. Remove old code, config, tests, docs and
+  the row together when done.
 
 ### Mechanisms, not code
 
@@ -31,24 +26,18 @@ shared code into callers and remove unused parts, regardless of sunk cost.
 
 ## New features are modules
 
-Owner 2026-11-16 (`receipts/Stage3/OWNER-RULE-MODULAR-NEW-FEATURES-20261116.md`):
-new features are modules now; fixes stay with their owner. Existing-code
-cycle-cut moves follow [ADR 0021](../decisions/0021-build-time-and-crate-split.md)
-byte-exactly: before the 21 November announcement only after current release
-tasks close, otherwise afterwards (owner 2026-11-17).
+Fixes stay with their owner. Extract existing code byte-exactly along
+[ADR 0021](../decisions/0021-build-time-and-crate-split.md).
+For a new feature, name these boundaries in review:
 
 | Boundary | Requirement |
 |---|---|
 | Placement | Coherent module under domain host, e.g. `crates/mc-core/src/settlements/migration.rs`; directory + `mod.rs` when needed. Without core-internal dependencies, use a separate crate below core |
 | Ownership | State, tick systems, sibling `*_tests.rs` and feature-row codec inside; persist via host's existing path |
+| Dataflow | [EVERYTHING IS A VECTOR](../ARCHITECTURE.md#everything-is-a-vector): name bounded input columns, masks, keyed outputs, CPU/GPU compute boundary and the owner of ordered effects |
 | Interface | Few named functions/small trait; may use existing `TickState`, entities, settlement records; no ad-hoc `pub(crate)` reach-ins |
 | Registration | One host-owned point (module declaration plus one tick call/state field), not scattered edits in `tick.rs`/`registry.rs`. This limits conflicts; host→feature→TickState→host is still a cycle |
-| Cycle ratchet | `crates/xtask/src/code_health/ratchet.rs` counts top-level modules in the largest SCC, not individual edges or submodule cycles; rejects above ceiling. Most core top-level modules share one SCC. Use a domain submodule or top-level module that nothing in the SCC refers to. A new node joins only when paths exist in both directions; submodule references can still pull other top-level nodes in. Inferred/type-method-resolved references are invisible to the checker |
-
-Review checklist: name module+host, internal state/systems/tests, exported
-interface and single registration point; `python3 -m tools.harness run code-health`
-largest-cycle count must not increase
-([ratchet](../decisions/0021-build-time-and-crate-split.md#cycle-ratchet-implemented-2026-11-07)).
+| Cycle ratchet | `python3 -m tools.harness run code-health` must not grow the largest strongly connected component (SCC). `crates/xtask/src/code_health/ratchet.rs` counts top-level modules, not edges or submodule cycles. Most core modules share one SCC. A node joins on paths both ways; submodule references can pull in another node. Inferred and method-resolved references escape the [check](../decisions/0021-build-time-and-crate-split.md#cycle-ratchet-implemented-2026-11-07). |
 
 ## New dependencies and components
 
@@ -95,18 +84,16 @@ WAL images. Trace real owner/commit/recovery boundaries
 
 ## Regression and acceptance
 
-1. Focused behavioral regression through real tick/`PlayerInput`, resulting state
-   **and corrections**, with rejection/staleness/custody where relevant. Fix-only
-   reversal must fail; record observed fail-first, not a gate. Compilation failure
-   or a helper asserting itself is not behavioral reproduction.
-2. Substantial tests go in sibling `*_tests.rs` via existing registration.
-   Durable changes need restart/recovery; wire boundaries need decode/codec tests.
-   Name tests' non-client scope; use [L0–L2](../../CONTRIBUTING.md#validation)
-   under the [owner-host runner](heavy-commands-and-memory.md).
-3. Player-visible changes need the exact [actual-client scenario](real-client-gates.md).
-   New/changed gates need feature-absent/broken negative controls. Prepared-only,
-   TCP, unit and server observation are not graphical acceptance; failed owner
-   cases stay blocked until the same or stricter client scenario passes.
-4. Report commands, evidence and remaining oracle/storage/client gaps. Use DoD
-   `draft` (default if evidence missing), `stabilization`, `release-ready`;
-   claim no more than observed.
+- Drive real ticks/`PlayerInput`. Assert state and corrections, including
+  rejection, staleness and custody where relevant. A fix-only reversal must
+  fail on behavior, not compilation or a self-check. Record fail-first if seen.
+- Register substantial tests in sibling `*_tests.rs`. Cover restart/recovery
+  for durable changes and codecs/decoding for wire changes. State non-client
+  scope. Follow [L0–L2](../../CONTRIBUTING.md#validation) and the [runner](heavy-commands-and-memory.md).
+- Use [independent feature acceptance](../DEFINITION_OF_DONE.md#feature-acceptance).
+  Player-visible work needs the [actual client](real-client-gates.md);
+  failed owner cases need the same or a stricter scenario. Preparation, TCP,
+  units and server observations cannot prove graphics. Break the feature to
+  check new or changed gates.
+- Report commands, evidence, oracle/storage/client gaps and quality:
+  `draft` if uncertain, `stabilization` or `release-ready`.

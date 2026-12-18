@@ -60,19 +60,14 @@ benchmark below cannot.
   executables, and the runner rejects mismatched hashes; use the manifest
   accompanying each run, not a hash from an earlier build.
 
-The current owner host (AMD Ryzen 7 7700, 8 cores / 16 threads, 90 GiB) has not
-measured these profiles; numbers from it are not comparable with the table.
-
 ## Profiles and conditions
 
-All four use seed **42**, the ordinary generated Overworld (not flat, synthetic,
-or Earth WorldPlan), native storage and tick WAL, offline local authentication,
-no plugins, clear weather, easy difficulty, daylight enabled and
-`randomTickSpeed=3`. Natural spawning is disabled by public preparation commands;
-pre-existing natural entities are not silently deleted from the count. Every
-receipt records their actual types/counts before and after the run. All entity
-AI, health, movement and collision remain enabled: no `NoAI`, invulnerability,
-refills or reduced AI cadence.
+Use seed **42**, ordinary generated Overworld (not flat, synthetic or Earth
+WorldPlan), native storage and tick WAL, local offline auth, no plugins, clear
+weather, easy difficulty, daylight and `randomTickSpeed=3`. Disable natural
+spawning by public preparation commands; record existing natural types/counts
+before and after. Keep normal AI cadence, health, movement and collision; no
+`NoAI`, invulnerability or refills.
 
 | Profile | Protocol clients | Named fixture entities | Server view / simulation distance | Activity |
 |---|---:|---|---:|---|
@@ -82,35 +77,26 @@ refills or reduced AI cadence.
 | `native-100` | 100 | 100,000 mixed mobs; no fixture villagers | 6 / 6 | Creative observers distributed across roofed pens; movement at 20 offered slots/s, dig/place at 2/s and chat at 1/s per client |
 | `villager-heavy` | 100 | Same 100,000 mixed mobs **plus** 20,000 villagers | 6 / 6 | Same activity, distributed across mob and villager pens; real beds and composters |
 
-The mixed cohort is **12,500 each** of cow, sheep, pig, chicken, zombie, skeleton,
-spider and creeper. Those eight kinds and the heavy-profile villagers carry
-`PersistenceRequired:1b` and a named fixture marker. Villagers are additional to
-100,000 mobs, not included in that total. Saved-world checks compare typed cohort
-UUIDs before and after; death/loss is a failed run, never hidden by replacement.
-Natural entities outside the marker are listed separately in the receipts.
+**Cohort:** 12,500 each of cow, sheep, pig, chicken, zombie, skeleton, spider
+and creeper. Villagers are additional. Mark both groups with `PersistenceRequired:1b`
+and a fixture name. Compare typed UUIDs in saved worlds before/after. Death or
+loss fails even with replacement. List unmarked natural entities separately.
 
-The heavy fixture is shared with the PGO experiment: public `/fill`, `/setblock`
-and `/summon` commands create species-separated, roofed pens, up to 1,024 entities
-per pen. Adjacent same-row mob pens share observer anchors; each villager has a
-bed and composter in the bounded village pens. This is an operator-authored dense
-stress scene, **not** 20,000 independent, naturally generated productive villagers.
-Fixture creation uses distance 8; measured restarts use the distances above.
+**Heavy fixture (also PGO):** use `/fill`, `/setblock` and `/summon` at distance
+8; restart at the table distances. Roofed single-species pens hold ≤1,024 each.
+Adjacent mob pens in one row share observer anchors. Each penned villager has
+a bed and composter. This measures density, not 20,000 naturally generated
+productive villagers.
 
-Spider pens have three blocks of interior headroom (floor top Y=64, roof Y=67);
-the other mixed-mob pens retain their Y=71 roofs. Spiders still take ordinary
-damage after detaching from a wall, so taller pens permit damaging free falls.
-Climb contact also resets retained fall distance in the native movement path:
-ceiling bounces must not accumulate separate short drops into false damage.
-The lower physical ceiling bounds a single unassisted drop without changing AI,
-health or damage rules. The recipe hash changes the fixture-cache key, so old
-tall-pen fixtures are not reused.
+**Spider pens:** floor top Y=64, roof Y=67 (other mixed mobs Y=71). Three-block
+headroom bounds a single fall after detachment without changing damage or AI.
+Climb contact resets fall distance so ceiling bounces cannot accumulate false
+damage. The recipe hash excludes old tall pens from cache reuse.
 
-Explorers use the existing bot's received-terrain collision checks. They may
-turn when terrain is missing/unwalkable or the height change is too large;
-`--explore` disables the ordinary 200-tick turn, not collision. Read
-`chunk_boundaries_crossed`, route-refusal and movement counters in the receipt.
-It is not flying, teleport spam, or a promise that every client advances
-indefinitely through terrain. Login includes operator-assisted safe landing.
+**Exploration:** operator-assisted landing, then walking with received-terrain
+collision checks. `--explore` disables the 200-tick turn, not turns on missing,
+unwalkable or steep terrain. Read `chunk_boundaries_crossed`, refusals and
+movement; no flight, repeated teleports or guaranteed progress.
 
 ### Noncanonical resident-scale variants
 
@@ -181,28 +167,21 @@ writes fail; requested work never substitutes for observed work.
 
 ### Windows and metric definitions
 
-- A fresh server process opens the prepared world. Fixture generation and all
-  client login/setup are **outside** the measured interval.
-  After dashboard readiness the collector waits for the first pushed exact-tick
-  sample before starting warmup; an empty or invalid stream still fails closed.
-- After all requested clients are ready: **30 seconds of active warmup**, then
-  **120 seconds measured**, using the same offered workload in both intervals.
-  Idle uses the same wall durations without bots. Changing either duration
-  creates a different profile and is recorded in the receipt.
-- **MSPT p50/p95/p99/max** use nearest-rank percentiles of every exact source
-  `wall_us` sample whose `wall_start_unix_ns` lies in the half-open measured
-  interval. This is active core-iteration wall time, excluding pacing sleep;
-  dashboard rolling percentiles are not substituted.
-- **TPS** is completed source iterations starting in that interval divided by
-  its **full 120 seconds**, not the span from first to last observed sample.
-  A missing/reset/overwritten tick stream invalidates the result.
-- **RSS steady** is the median sampled server process RSS during measurement.
-  **RSS peak** is Linux `VmHWM`, the server-process lifetime peak observed during
-  measurement (therefore including restart/login/warmup, not the separate fixture
-  builder or later offline snapshot reader). Bot RSS is recorded separately,
-  never added to a number labelled server RSS. Samples follow exact-tick stream
-  notifications, approximately once per 20 ticks; they are not a continuous RSS
-  trace or a cgroup/page-cache measurement.
+- A fresh server opens the prepared world. Exclude generation, login and setup.
+  Wait for all clients, dashboard readiness and the first pushed exact tick.
+  Missing, invalid, reset or overwritten streams invalidate the result.
+- **30 s active warmup, 120 s measured**, same offered workload throughout.
+  Idle keeps both durations without bots. Record any duration change as a
+  different profile.
+- **MSPT p50/p95/p99/max:** nearest-rank over every source `wall_us` with
+  `wall_start_unix_ns` in `[start, end)`. Active iteration only: no pacing
+  sleep or rolling dashboard substitutes.
+- **TPS:** completed source iterations starting in that interval / **120 s**,
+  never first-to-last sample span.
+- **Server RSS:** steady = median during measurement; peak = Linux `VmHWM`
+  observed then (lifetime including restart/login/warmup, excluding separate
+  builder and offline reader). Sample on stream notifications (~20 ticks apart);
+  not continuous or cgroup/page-cache usage. Report bot RSS separately.
 - Each run checks the live player count, successful complete bot schedule,
   movement, clean server/bot exits and saved fixture identities. A low TPS value
   is reported, not converted into a capacity pass or discarded.
@@ -322,26 +301,21 @@ Neither Mojang bytes nor prepared worlds are shipped in Git.
 
 ### Build once and retain provenance
 
-Use immutable `pin-release` artifacts for both the server and protocol bots,
-from the same source tree. The runner checks their manifests, binary names and
-hashes, and rejects pins from different trees. On the owner host it also requires
-the canonical pin store and exact manifest paths. Build outside measurement:
+Build server and bots from one tree **outside all measurement windows**.
+On the owner host set `WORK` to the shared work root. Main's `pin-release`
+uses the memory runner and retains source and binary provenance:
 
 ```sh
 ROOT="$(pwd -P)"
-eval "$(/run/media/kaiserroman/games/solaris-work/solaris/tools/dev/pin-release "$ROOT" --no-incremental)"
-eval "$(/run/media/kaiserroman/games/solaris-work/solaris/tools/dev/pin-release "$ROOT" --bots --no-incremental)"
+eval "$("$WORK/solaris/tools/dev/pin-release" "$ROOT" --no-incremental)"
+eval "$("$WORK/solaris/tools/dev/pin-release" "$ROOT" --bots --no-incremental)"
 ```
 
-`pin-release` builds through the owner-host memory runner and retains source and
-binary provenance. Pass `--no-incremental` (as above): the default incremental pin
-has more codegen units and the profile runner refuses it for measurements. Do not compile during somebody else's measurement window.
-
-The pinning commands above are owner-host tools. On another Linux host, copy
-each pin directory with its original `manifest.json` unchanged and pass the
-relocated binary paths below. The manifest retains the producer's absolute
-path; outside the owner host, the matching filename and SHA-256 bind it to
-the copied binary without requiring the producer's filesystem layout.
+Require immutable matching manifests, names and SHA-256s. Default incremental
+pins have more codegen units and are refused. The owner host requires exact
+manifest paths in the canonical pin store. Elsewhere on Linux, copy each pin
+directory with `manifest.json` unchanged and supply relocated paths. Filename
+and SHA-256 bind the copy; the manifest keeps the producer's absolute path.
 
 ### One command per profile
 
@@ -369,36 +343,25 @@ is server logical CPUs `0-7`, bots `8-11`; override `--server-cpus` and
 `--bot-cpus` for a different topology and report the new mapping. Logical CPU
 IDs are not a count of physical cores.
 
-Default output is a unique `.analysis/validation/<UTC>-profile-<name>-<pid>/`.
-`--out` can choose a **new** absolute directory; existing receipts are never
-overwritten. `--fixture-cache` selects the shared pristine cache. A cache hit
-copies the world, verifies its content hash and re-reads the named entity cohort;
-binary hashes identify both its producer and current consumer. Use
-`--prepare-only` outside the quiet window to populate it first. A `prepared`
-receipt is **not** a measurement. The PGO cache is reusable only when the recipe,
-content and fixture parameters match exactly; instrumented PGO timings are never
-published as these release measurements.
-Public input-echo fences during preparation share the bot's total
-`--prepare-seconds` readiness deadline rather than a separate per-batch timeout.
-Regional fixture clients use open-loop readiness to complete their setup before
-Ready; no Run event is issued and their required schedule is never started.
-The setup client executes fixture commands before selecting its landing, retaining
-received chunk states and updates so the landing uses the final received support
-and clearance rather than terrain that the fixture later replaced.
-After setup commands, the operator requests a viewer-world fence. The edge
-waits until the post-request snapshot has no owed block or chunk repairs and
-queues the response behind those world frames; the bot processes them before
-selecting its landing. The separate chat echo fences input order only.
-Scale-pen spawn centers are inset from the walls for the widest cohort body
-(the 1.4-block spider), including at full 1,024-resident grid capacity.
-The bot continues processing packets and replying to heartbeats while waiting
-for a slow `save-all flush` to complete; measured open-loop demand is unchanged.
-
-For a lifecycle-only check outside an exclusive window, add `--smoke`: the same
-full population runs for 2 seconds warmup and 5 seconds observation. Its status
-is `smoke`, with `publication_evidence=false`; even a successful smoke is not
-an approved performance measurement. Use the ordinary memory-capped lane, not
-`-x -p`.
+- **Output:** `.analysis/validation/<UTC>-profile-<name>-<pid>/` or a **new**
+  absolute `--out`. Never overwrite receipts.
+- **Cache:** populate `--fixture-cache` with `--prepare-only` outside the quiet
+  window. A hit copies the pristine world, verifies its hash and rereads the
+  named cohort. Record producer and consumer binary hashes. Reuse PGO fixtures
+  only with identical recipe, content and parameters. Neither `prepared` nor
+  instrumented PGO timings qualify as release measurements.
+- **Setup:** input echoes share the total `--prepare-seconds` budget. Regional
+  clients finish setup before Ready; no Run event or schedule. After fixture
+  commands, request a viewer-world fence. The edge waits for a post-request
+  snapshot with no pending block/chunk repairs and replies behind those frames.
+  The bot processes received chunks and updates before choosing support and
+  clearance for landing. Chat echo proves input order only.
+- **Pens:** inset spawn centers for the widest body (1.4-block spider), even at
+  1,024 residents. Process packets and answer heartbeats during `save-all flush`;
+  measured open-loop demand stays unchanged.
+- **Lifecycle only:** `--smoke` uses the full population for 2 s warmup and 5 s
+  observation (`smoke`, `publication_evidence=false`). Use ordinary capped
+  admission outside exclusive windows, not `-x -p`.
 
 ### Evidence retained by each invocation
 

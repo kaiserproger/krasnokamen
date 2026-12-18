@@ -1,8 +1,7 @@
 # Long decision records
 
-The decision table is [DECISIONS.md](../../DECISIONS.md): one row per choice
-with its reason, grouped by area. This folder holds only the records whose
-design needs more than a row; each is linked from its row.
+[DECISIONS.md](../../DECISIONS.md) owns choices and reasons. These records
+expand the linked rows.
 
 | Record | Rows |
 | --- | --- |
@@ -19,16 +18,13 @@ design needs more than a row; each is linked from its row.
 | [0023](0023-offscreen-settlement-simulation.md) off-screen settlement simulation | R3 |
 | [0024](0024-engine-and-gameplay-packages.md) engine and gameplay packages | X2 |
 
-Retired records (0003–0009, 0011, 0012, 0014) are in Git history, for example
-`git show 973e6e60e:docs/decisions/0012-earth-worldplan-and-native-overlay.md`;
-their binding content is in the table. 0001 and 0002 were folded into
-[rows C1 and C2](../../DECISIONS.md#content-and-protocol): surviving code
-comments citing "ADR 0001" or "ADR 0002" refer to those rows, respectively.
+Older references: ADR 0001/0002 mean [C1/C2](../../DECISIONS.md#content-and-protocol).
+Rows retain binding parts of retired 0003–0009, 0011, 0012, 0014; e.g.
+`git show 973e6e60e:docs/decisions/0012-earth-worldplan-and-native-overlay.md`.
 
-A change to authority, threading, waiting, persistence ordering or module
-policy updates the row and, where one exists, the record in the same change.
-A record keeps its decision and binding rules; implementation detail lives in
-the code and the [architecture pages](../ARCHITECTURE.md#find-the-contract).
-A new external crate, toolchain, language or runtime, persistent format,
-daemon or service, or required prerequisite binary needs a row first:
-[new dependencies and components](../development/adding-a-feature.md#new-dependencies-and-components).
+For changes to authority, threading, waiting, persistence order or module policy,
+update the row and any record together. Keep binding rules here, implementation
+in code and [architecture](../ARCHITECTURE.md#find-the-contract). Add a row
+**before** any new external crate, toolchain, language, runtime, persistent
+format, daemon, service or prerequisite binary
+([dependency rules](../development/adding-a-feature.md#new-dependencies-and-components)).

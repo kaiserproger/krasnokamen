@@ -8,46 +8,37 @@ and persistent sensor subscriptions remain proposals.
 
 ## Context
 
-ADR 0013 ("Mob blueprints") says a mob type is a blueprint: movement class, goals,
-sensors and parameters. It also says there is "no per-type code path a plugin type
-cannot use". The core did not fully meet that. Blueprints were `'static` Rust
-tables, and many shared behaviours were decided by comparing type names or type
-ids (`is_enderman()`, `Some(type_id) == *X_TYPE`, `matches!(name, "minecraft:…")`).
-Shared behaviours should be composable by plugins without tying them to a
-vanilla type; unique mechanics and presentation layouts remain separate.
+ADR 0013 requires "no per-type code path a plugin type cannot use". Static
+tables and type checks (`is_enderman()`, name/ID comparisons) prevented plugins
+from composing shared behavior independently of vanilla identity.
 
 ## Decision
 
 ### Capability model
 
-`MobBlueprint` (`crates/mc-blueprint/src/lib.rs`) is owned data
-(`name: String`, `goals: Vec<Goal>`). It holds:
+`MobBlueprint` (`crates/mc-blueprint/src/lib.rs`) owns `name: String` and:
 
-- **movement class**: `Walker | Swimmer | Flyer | Amphibious | Stationary`. *Flies*
-  is `movement = Flyer`: three-dimensional steering with no gravity. It is not a
-  separate flag.
-- **goals**: the existing `GoalKind`s with priorities.
-- **sensors**: `sight_range`, `attack_reach`.
-- **params**: `max_health`, `speed`, `attack_damage`, plus the new `armor` and
-  `knockback_resistance`.
-- **`capabilities: Capabilities`**: shared behaviours. Exactly one generic system
-  runs each one for every blueprint that sets it.
+- Movement: `Walker | Swimmer | Flyer | Amphibious | Stationary`. `Flyer` means
+  3D steering without gravity, not a second flag.
+- Prioritized `GoalKind`s (`goals: Vec<Goal>`); sensors `sight_range`, `attack_reach`.
+- Parameters `max_health`, `speed`, `attack_damage`, `armor`, `knockback_resistance`.
+- `capabilities: Capabilities`: one generic executor per shared behavior.
 
-Shared family behaviour belongs in capabilities or parameters, not a type check.
-Unique boss and special mechanics remain type-specific. Presentation, NBT and
-wire layouts may be keyed by vanilla type; non-mob entity-kind dispatch is not
-mob behaviour. These distinctions do not turn unique mechanics into capabilities.
+Use parameters or capabilities for family behavior. Unique boss/special rules,
+presentation, NBT and wire layouts may depend on type. Non-mob kind dispatch
+is separate.
 
 | Capability | Executor | Vanilla users (built-in table) |
 | --- | --- | --- |
 | `burns_in_daylight` | `natural_spawn` sun ignition | zombie, zombie_villager, skeleton, stray, bogged, parched, phantom |
 | `dark_aggro_only` | `tick::read_row` local-light acquisition gate; recent player retaliation bypasses it | spider, cave_spider |
+| `melee_contact` | Resolve contact against the two body boxes and the held item’s reach instead of a fixed attack radius. `spider_attack` also supplies this rule. | zombie, zombie_villager, husk, drowned |
 | `resists_magic` | native damage merge: 85% reduction for magic, poison and thorns | witch |
 | `hurt_by_water` | `contact_hazards::hurt_by_water` (1 drowning damage per tick in water or rain) | enderman (vanilla also blaze, snow_golem, strider; see below) |
 | `fall_damage_immune` | `mob_fall::after_move` | 18 types of `#minecraft:fall_damage_immune` |
 | `climbs_walls` | `entity_motion::step` (0.2 blocks per tick) | spider, cave_spider |
 | `avoids_armadillos` | native motion decision, `armadillo::flee_target` | spider, cave_spider; only unrolled armadillos deter them |
-| `inverted_healing` | potion payloads (instant health/damage swap) | 14 undead |
+| `inverted_healing` | potion payloads (instant health/damage swap) | undead, including parched |
 | `aquatic` (`Fish`/`Squid`/`Dolphin`/`Other`) | `entity_motion::step` | cod, salmon, tropical_fish, pufferfish, tadpole; squid, glow_squid; dolphin |
 | `explodes {power, fuse_ticks, griefing}` | `hostile::swell` (the `Swell` goal) | creeper (3.0, 30, true) |
 | params `armor` / `knockback_resistance` | `entity_loot::restore` | zombie family 2.0; iron_golem 1.0, hoglin/zoglin 0.6, ravager 0.75 |
@@ -59,6 +50,7 @@ mob behaviour. These distinctions do not turn unique mechanics into capabilities
 | `ageable`, `milkable` | entity life, golden dandelion, capture/replay | original ageable list; cow and goat |
 | `equipment`, `equipment_pickup`, `prefers_gold_equipment`, `prefers_trident` | equipment initialization and pickup | original loadout families, with RNG draw order retained |
 | `poison_melee`, `poison_arrows`, `hurt_by_snowballs`, `ignores_wind_charges` | melee/ranged/projectile payloads | cave spider, bogged, blaze, breeze |
+| `parched_bow`, `immune_to_weakness` | Longer bow recovery and Weakness I arrows; admission of incoming Weakness is independent of the bow. | parched |
 | `size_profile`, `splits_on_death` | entity loot | slime and magma cube; size metadata requires their presentation layout |
 | `slime_spawn_rules`, `ignores_nether_spawn_light` | natural spawning | slime; magma cube and ghast |
 | `hunts_villagers`, `hunts_monsters`, `hunts_living`, `ignored_by_monster_hunters`, `ignored_by_living_hunters`, `guard_hostile` | target tables and villager defense | villager hunters: zombie, zombie villager and husk; golem, zoglin and original guards' hostile list |
@@ -163,65 +155,42 @@ Data-defined blueprints get `spawn_weight = 0`: no natural spawning.
 
 ### Data sources
 
-- **Built-in vanilla:** Rust (`vanilla_blueprints` plus `vanilla_capabilities`) is
-  the default registry. It is not loaded from files.
-- **External:** JSON in the `MobBlueprintDef` shape. The repository already uses
-  JSON for content: settlement blueprints in `assets/blueprints/*.json`, and the
-  plugin startup contribution's work recipes and block tools as JSON strings.
-  `MobBlueprintDef::from_json` plus `CoreRegistry::register_blueprint` is the only
-  admission path.
-- **Layer 2 plugins:** `krasnokamen:plugin@0.9.0` adds
-  `mob-blueprints: option<list<string>>` to `startup-contribution`. The host bounds
-  each package to 64 JSON strings of at most 16 KiB. Core requires every id's
-  namespace to equal the defining plugin id, sorts the complete deployment by id,
-  and admits it before opening a world. `world_identity` pins the effective
-  definitions and custom keys; changed or removed definitions refuse reopening.
-  The field is omitted when empty, retaining identity bytes for vanilla worlds.
-  Native capture/replay stores the custom id; Anvil export writes `presents_as`
-  and retains the custom name in `krasnokamen:MobBlueprint`. Anvil remains a vanilla
-  interchange format, not the native custom-behavior restart path.
-- **Operator data directory:** proposed separately, not part of plugin loading.
-  It would use the same validator and deterministic startup ordering.
+- Built-ins: `vanilla_blueprints` and `vanilla_capabilities` Rust tables.
+- External: JSON, as for `assets/blueprints/*.json`, work recipes and block
+  tools. Only `MobBlueprintDef::from_json` → `CoreRegistry::register_blueprint`.
+- Layer 2: `krasnokamen:plugin@0.9.0` `startup-contribution` field
+  `mob-blueprints: option<list<string>>`, ≤64 strings/package, ≤16 KiB each.
+  Require plugin ID namespace. Sort full deployment by ID and admit before
+  opening world. `world_identity` pins effective definitions and keys; reject
+  changes/removals. Omit empty field to preserve vanilla identity bytes.
+- Native capture/replay keeps custom ID. Anvil writes `presents_as` and custom
+  `krasnokamen:MobBlueprint` for interchange, not native restart behavior.
+- Proposed operator directory would reuse validation and startup order.
 
 ### Cost accounting
 
-Native capabilities are **not free and not sandboxed**. They run in the core tick
-on core CPU, and plugin guest fuel does not meter them. A badly tuned definition
-slows the whole tick, not only its own mobs. Fuel limits guest instructions inside
-one plugin callback; it does not protect the tick. A data-defined mob costs the
-same as a vanilla mob with the same goals and capabilities, because no new
-executor exists. The bounds above cap the cost per mob and per blast. The blast
-entity pass in `explosion::hurt_entities` is O(entities in the world) per blast,
-the same as for vanilla creepers today. The fuse floor and population limits
-bound it.
+Guest fuel bounds callbacks, **not** native tick work. Equivalent mobs use the
+same executor and cost. Per-mob/blast bounds matter: `explosion::hurt_entities`
+scans all world entities per blast, also for vanilla creepers.
 
-Data-defined types never spawn naturally (weight 0). Plugin `SpawnEntity` uses
-the existing command bounds and the `MAX_SPAWN_ENTITY_TYPES` allow-list (32).
-Native admission additionally limits each defining plugin namespace to 1024 live
-custom mobs across dimensions, regardless of the requesting plugin. Dead rows
-release credit. Splitting mobs reserve their maximum descendants: admission
-reserves 16 for an initial size-4 splitter, and existing splitters cost size².
-At most four half-sized children replace a parent, so splitting cannot exceed the
-live bound. This is conservative admission, not guest fuel or a claim that every
-allowed population meets the tick budget. The owner allows revising this
-namespace budget after measurements, keeping the shared-tick protection (D45,
-2026-11-19); the constant stays until then.
+- No natural spawns. `SpawnEntity` retains command bounds and
+  `MAX_SPAWN_ENTITY_TYPES` allow-list (32).
+- Cap live custom mobs at 1,024 per **defining** plugin namespace across all
+  dimensions, regardless of requester. Death releases credit. Reserve size²
+  for splitters (16 initially at size 4): at most four half-sized children
+  cannot exceed the reservation.
+- This protects the shared tick, not a budget guarantee. D45 (2026-11-19)
+  permits revision after measurement; retain the cap until then.
 
 ### Layer 3 sketch (not implemented)
 
-Layer 3 lets an addon add custom capability logic in Wasm. The design:
-
-- Capability callbacks are event-driven and batched. Examples: "mob hurt", "target
-  acquired", "fuse ended", or a capped interval tick. One batched callback per
-  plugin per tick covers all its mobs; there is never one call per mob.
-- The guest returns intents through the existing plugin → command → intent
-  admission path. It never mutates mobs directly.
-- `PluginLimits` bounds guest cost (`fuel_per_call`, `epoch_ticks_per_call`, guest
-  memory). Host cost is accounted separately: batch size (`events_per_batch`),
-  answer bytes (`hostcall_bytes`) and the intents admitted per callback
-  (`commands_per_call`).
-- Throttling: an owner that exceeds its budget gets fewer events per tick (skipped
-  intervals) instead of stalling the tick. Native capabilities keep running.
+- Batch events (hurt, acquisition, fuse, capped interval) once per plugin per
+  tick, never per mob. Return intents via existing plugin → command → intent
+  admission, never direct mutation.
+- `PluginLimits` bounds guest fuel, epoch and memory (`fuel_per_call`,
+  `epoch_ticks_per_call`). Separately bound host events, bytes and intents
+  (`events_per_batch`, `hostcall_bytes`, `commands_per_call`).
+- Skip intervals for over-budget owners rather than stalling native work.
 
 ### Sensors: batched broad-phase, goal-based retention
 

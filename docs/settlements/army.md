@@ -1,18 +1,19 @@
 # Army
 
-Native resident soldiers defend their settlement under player orders.
-
-See [construction](construction.md) for barracks, [menus](menus.md) for dialogs, and [jobs](jobs.md) for residents and work.
+See [barracks](construction.md), [menus](menus.md) and [resident jobs](jobs.md).
 
 ## Recruitment and equipment
 
-A certified barracks provides 2, 4, or 6 recruit slots at level 1, 2, or 3 respectively. A recruit is an existing idle adult resident with no profession or job site; residents reserved for production or caravans are ineligible. Recruits start on patrol.
+- Certified barracks L1/L2/L3 provide 2/4/6 slots. Recruit idle adult residents
+  without profession, job site or production/caravan reservation. They start on patrol.
+- Unowned towns require an active anchor chunk and share one recruitment
+  attempt per 100 ticks. Owned towns recruit manually; dismissal lasts until
+  explicit recruitment. Recruitment and combat never load inactive chunks.
+- Empty slots receive the highest-ranked available sword or axe and armor
+  atomically from storage. Existing gear stays. Empty stock does not prevent
+  recruitment. Armor affects damage but vanilla villagers do not display it.
 
-Unowned settlements attempt automatic recruitment only when their anchor chunk is active: at most one attempt per 100 ticks across all unowned settlements. Owned settlements recruit explicitly through the Army dialog or command, so a dismissed soldier stays dismissed until recruited again. Recruitment and combat do not load inactive chunks.
-
-Recruitment fills empty equipment slots from settlement storage, selecting the highest-ranked available sword or axe and armor for each slot. Existing equipment is retained. Gear is real stock, transferred atomically; a recruit can still be enlisted if no suitable gear is available. Armor affects damage, though the vanilla villager renderer does not show it.
-
-The native startup catalog defines these military items; catalog presence does not mean the recruitment selector equips every item. Soldiers use native melee attacks.
+Soldiers use native melee. Catalog entries below do not guarantee selection.
 
 | Catalog item | Profile |
 | --- | --- |
@@ -25,7 +26,8 @@ The native startup catalog defines these military items; catalog presence does n
 
 ## Commands and orders
 
-Commands target the settlement at the player's position. Army mutations require owner or operator permission. The Army dialog also offers recruitment, dismissal, and individual or group orders.
+Use the Army dialog or local commands. The founder, accepted co-owners and
+managers, and operators can issue army orders.
 
 ```text
 /settlement army list
@@ -41,6 +43,24 @@ Commands target the settlement at the player's position. Army mutations require 
 
 Follow, Guard and Patrol target nearby hostile mobs within the settlement radius. Orders persist across restart.
 
+## Supply delivery
+
+[Hire a porter and load one stack](../SETTLEMENTS_GUIDE.md#found-a-village-with-a-colonist).
+To dispatch your own porter you must be the founder, an accepted co-owner
+or a manager. Operator access alone does not grant that right. Select a
+soldier in **Army** and choose **Send supplies**. The porter walks
+to the soldier, even if the soldier changes posts or you log out. Keep the
+route active and clear. A porter remains a civilian and returns to you after
+handoff. Dispatch costs nothing extra.
+
+Use **Recall porter** on the same soldier's page to bring back the stack.
+A **Return** order, dismissal of the soldier or loss of management rights
+also cancels the trip. If the soldier cannot fit the entire stack, the porter
+keeps it. Check the destination with `/settlement charter`.
+
 ## Dismissal and relocation
 
-Dismissal returns equipped items to settlement storage atomically. It fails if there is insufficient storage space or equipment cannot be accessed, leaving the soldier and equipment in place. Dismiss soldiers before unbinding them or relocating their household; relocation checks enlisted family members across dimensions. If reconciliation discovers a foreign-settlement soldier during a household move, it clears enlistment without deleting the equipment. Removing a settlement clears its soldiers' membership and orders but leaves equipment on their bodies.
+Dismiss before unbinding or relocating a household (checked across dimensions).
+Gear returns to storage atomically; inaccessible gear or insufficient space
+leaves everything unchanged. Relocation clears foreign enlistment without
+deleting gear. Removing a settlement clears membership and orders, not worn gear.

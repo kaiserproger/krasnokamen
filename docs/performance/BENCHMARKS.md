@@ -1,14 +1,13 @@
 # Benchmarks: weak hardware, core scaling, worldgen, VPS
 
-Measurements describe a workload, binary and host, not a performance guarantee,
-capacity promise or vanilla-parity result.
-Every published number comes from one documented command, a release build and
-a fixed seed, with `result.json`, `result.md` and a hardware record.
-`tools/bench` selects matrix cells; it delegates server/fixture/bot lifecycle to
-[`tools.coreperf.profiles`](PROFILES.md) and generation to `world pregenerate`.
-[PROFILES owns exact-tick TPS/MSPT and RSS definitions](PROFILES.md#windows-and-metric-definitions);
-[measurement policy](../development/performance-windows-and-profiling.md) owns
-quiet windows, lanes and comparison rules.
+Publish only fixed-seed release measurements with command, hardware,
+`result.json` and `result.md`. Results apply to that workload, binary and host;
+they guarantee neither capacity nor vanilla parity.
+
+`tools/bench` selects cells; [`tools.coreperf.profiles`](PROFILES.md) runs
+fixtures, server and bots; `world pregenerate` generates chunks. See
+[TPS/MSPT and RSS](PROFILES.md#windows-and-metric-definitions) and
+[measurement policy](../development/performance-windows-and-profiling.md).
 
 ## CPU counts are logical CPUs
 
@@ -33,20 +32,16 @@ directory with `--vanilla-data-dir`, `$KRASNOKAMEN_VANILLA_DATA_DIR`, or
 CPU-ms/chunk. Use the `performance` governor for comparisons
 (`cpupower frequency-set -g performance`); its actual value is recorded.
 
-[Build and pin server and bots once](PROFILES.md#build-once-and-retain-provenance),
-outside measurement. The bench never builds: same-tree nonincremental
-`pin-release` manifests are required; bare binaries, incremental pins and
-handwritten receipts refuse. Binary kind/target, source commit and dirty state
-come from manifests, not the current checkout. Commands use
-`$KRASNOKAMEN_SERVER_BINARY`/`$KRASNOKAMEN_BOTS_BINARY`, or explicit
+[Pin both binaries before measurement](PROFILES.md#build-once-and-retain-provenance).
+The bench never builds. Require same-tree nonincremental `pin-release` manifests
+(kind/target, commit and dirty state), not bare binaries or handwritten receipts.
+Supply `$KRASNOKAMEN_SERVER_BINARY`/`$KRASNOKAMEN_BOTS_BINARY` or
 `--server-bin`/`--bots-bin`.
 
-On the shared host use Main's absolute `tools/dev/mem-run.sh -x -m 6G` for
-measurement, within the policy's authorized windows; the lane serializes itself,
-without separate GO. Pass `--slice solaris-heavy.slice` so nested limited scopes
-count there. Results use a new `.analysis/bench/<UTC>-<command>-<pid>/`
-(`--out` overrides; never overwrite): `result.json`, `result.md`, and full
-profile receipts under `runs/`.
+Shared host: use Main's absolute `tools/dev/mem-run.sh -x -m 6G` in authorized
+windows (serialized, no separate GO). Pass `--slice solaris-heavy.slice` for
+nested scopes. Keep results and `runs/` receipts in a new
+`.analysis/bench/<UTC>-<command>-<pid>/` or `--out` directory. Never overwrite.
 
 ## `weak-hw`: the "$6 VPS" shape
 
@@ -64,19 +59,17 @@ python3 -m tools.bench weak-hw --cpu-mode physical --cores 2
 | `--worldgen-radius` | 256 blocks; 0 skips |
 | `--prepare-memory` | `8G` for preparation, not the limited server |
 
-The server runs with `taskset` and `systemd-run --scope -p MemoryMax=…
--p MemorySwapMax=0`, execed in place to preserve PID/RSS sampling. Worker counts
-follow affinity. Bots and preparation are outside the server cap; fixtures use
-the whole CPU pool once, then each cell copies the pristine `--fixture-cache`.
-The 100-bot/100,000-mob `native-100` can exceed 4G: OOM is failure, not omitted.
-
-Each profile reports TPS, MSPT p50/p99/max, server RSS steady/peak and
-**resident chunks/s**, a dashboard proxy including reloads, not generation.
-The separate fresh-world generation line uses seed 42 around (0,0), the same
-CPU/RAM limits, and generated chunks divided by time from first generation
-progress to completion: world opening excluded, light bake/store writes included.
-`explore-3` changes only the player count from `explore-20`; label both workloads,
-never report their difference as an optimization.
+- `taskset` and `systemd-run --scope -p MemoryMax=… -p MemorySwapMax=0` exec
+  the server in place for PID/RSS sampling. Worker count follows affinity.
+  Bots and preparation are outside that cap. Prepare once on all CPUs; each
+  cell copies pristine `--fixture-cache`. Record OOM as failure (`native-100`
+  with 100 bots and 100,000 mobs can exceed 4G).
+- Report TPS, MSPT p50/p99/max, server RSS steady/peak and **resident chunks/s**
+  (includes reloads). For generation, use a separate fresh seed-42 world at
+  (0,0) under the same limits. Divide generated chunks by time from first
+  progress to completion, including lighting and writes but not world opening.
+- `explore-3` changes only `explore-20`'s player count. Label both; their
+  difference is not an optimization.
 
 Optional **usable-view time:** set `KRASNOKAMEN_CLIENT_BINARY` to a pinned native
 client with the [verified content environment](../development/real-client-gates.md#prerequisites).
@@ -173,12 +166,11 @@ MSPT. Remote SMT topology is not probed: each vCPU is treated as a core, so remo
 
 ## Player-capacity ladder
 
-`tools.coreperf.capacity_ladder` uses ordinary release server/protocol bots and a
-fresh generated world per rung, not prepared fixtures. It reuses
-[catalog-load](../development/catalog-load.md) session/config/login machinery.
-It reports exact dashboard `/load-metrics` ticks, phase means, thread CPU,
-network, checkpoint cost, memory and optional diagnostic perf; pass/fail means
-only the stated operator thresholds.
+`tools.coreperf.capacity_ladder` uses [catalog-load](../development/catalog-load.md)
+sessions/config/login, a release server, protocol bots and a fresh world per
+rung. Report exact `/load-metrics` ticks, phase means, thread CPU, network,
+checkpoint cost, memory and optional diagnostic perf. Verdicts apply only to
+the stated operator thresholds.
 
 ```sh
 # Nonincremental, non-PGO release pins first; --out must be new.
@@ -229,17 +221,16 @@ Output: `<out>/summary.json`, `<out>/rung-N/result.json`, raw samples/logs.
 No capacity number is published: a capacity claim needs a fresh ladder run on
 the build being discussed, with lane, envelope and binaries recorded.
 
-**How the bots account for work.** Assisted bots land only on received
-walkable full-height support and check their received ground again before
-Ready; missing ground fails readiness. For an edit offer a bot inspects four
-candidate directions; it never replays missed slots or counts packet writes as
-completed edits. Final open-loop reports carry per-bot `edit_windows` (offered,
-admitted, `writes_completed`, observed `completed`, dropped) and
-`edit_unavailable` (dead or respawning, edits disabled, not creative, no
-eligible candidate, cell already pending); capacity and late drops are counted
-apart. Completion means a matching received block update, not exclusive
-attribution or a full-chunk readback; movement has no completion oracle. Read
-each bot as well as the totals: aggregate throughput can hide a starved client.
+**Bot accounting.** Require received walkable full-height support at assisted
+landing and again before Ready. Check four edit directions; never replay missed
+slots. Read each bot's report, not just totals (which can hide starvation):
+
+- `edit_windows`: offered, admitted, `writes_completed`, observed `completed`,
+  dropped. Separate capacity and late drops.
+- `edit_unavailable`: dead/respawning, edits disabled, not creative, no
+  eligible candidate or cell already pending.
+- Only matching received block updates count as completion, not writes.
+  No exclusive attribution, full-chunk readback or movement completion oracle.
 
 The lane isolates CPUs, not L3, memory bandwidth or the shared disk: record host
 load at the start and end of every rung. A single run carries no variance

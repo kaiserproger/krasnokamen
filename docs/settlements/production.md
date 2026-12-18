@@ -1,39 +1,56 @@
 # Production and economy
 
-Settlement production uses residents, workstations and real inventories to make and deliver goods.
-See [menus](menus.md), [construction and workshops](construction.md), and [jobs](jobs.md).
+See [menus](menus.md), [workshops](construction.md) and [jobs](jobs.md).
 
 ## Production orders
 
-Open **Production orders** from the settlement menu and select **New order**. Choose a crafting table inside a certified workshop, a recipe, quantity and a free resident. The order list shows progress and, for unfinished jobs, **Pause**, **Resume** and **Cancel** controls. The resident uses ingredients in their carry and equipment and fetches missing inputs from settlement storage. Fetching requires physical reach; the resident must return to the workstation to craft.
+1. Open **Production orders → New order**. Select a crafting table in a
+   certified workshop, recipe, quantity and free resident. The list shows
+   progress and **Pause**, **Resume**, **Cancel** for unfinished jobs.
+2. Leave **Craft missing ingredients** unchecked for a single supplied job.
+   Workers use carry and equipment, physically fetch missing inputs from
+   storage and return to the station to craft.
+3. Enable it to recursively plan shortfalls against carry, equipment and
+   unreserved stock (count double chests once). Prefer recipe IDs starting
+   with the product name over by-products. Reworking one's input does not
+   produce it. Planning neither moves nor reserves items; later loss can stall work.
 
-The resident choices are recomputed when each order dialog opens. A refused plan
-reserves no resident; finishing temporary street work can make its former Builder
-eligible in the next dialog. Separate refused orders need not default to the same
-resident. For an admitted chain, the job readback's worker UUID identifies the
-selected resident (display names are not unique), and all steps use that resident.
+Each dialog refreshes worker choices. Refusals reserve nobody; former street
+Builders may become eligible. Use worker UUID, not a nonunique name, to identify
+the selected resident across all admitted steps.
 
-**Craft missing ingredients** is unchecked by default; without it the order is one plain job whose inputs must already be in the resident's carry or in town storage. The planner compares the required ingredients with the resident's carry and equipment and unreserved town storage, counting a double chest once. It recursively plans recipes for shortfalls, preferring a recipe whose ID starts with its product's name over a by-product recipe; recipes that rework their own input are not producers. Planning neither moves nor reserves stock, so stock lost before a step runs can still leave it waiting for input.
+Intermediate jobs (`ui-1-1`, `ui-1-2`) precede the final `ui-1`. Each shows
+`waiting for {job}` until its predecessor finishes. Intermediate outputs
+feed later steps; surplus can be stored and fetched. Cancelling any step,
+even completed, cancels unfinished steps but keeps receipts.
 
-The order is admitted as a chain for one resident: intermediate jobs such as `ui-1-1` and `ui-1-2`, then the final job `ui-1`. Each waits for its predecessor, shown as `waiting for {job}`. Intermediate outputs remain available for the next step; if carry needs space, surplus can be stored and fetched later. Cancelling any chain step, including a finished step, cancels its unfinished steps; completed receipts remain.
-
-Planning refuses unknown recipes, missing raw materials, cycles, a required tool the resident does not hold, unavailable stations, oversized plans and reused order IDs. It reports a reason and admits no partial chain. A missing material can produce a cycle refusal, for example when hay and wheat depend on one another without enough starting stock.
+Unknown recipes, missing raw materials or held tools, cycles (e.g. hay/wheat
+without stock), unavailable stations, oversized plans and reused IDs refuse
+the entire plan with a reason.
 
 ## Delivery and carry protection
 
-A standalone or final chain job records a component-exact delivery obligation for each portion's authored outputs, not recipe remainders such as returned buckets. It must store that portion before crafting the next. Intermediate jobs do not create this output obligation. Before an obligation exists, the worker may store surplus carry to make space.
+- Standalone and final jobs owe each portion's exact authored output components,
+  not remainders such as buckets. Deliver before crafting again. Intermediate
+  jobs have no such debt. Before debt, workers may store surplus to free space.
+- Only committed transfers pay, and only for units moved. Keep pre-existing
+  matching units, food, tools and other cargo. Never drop goods. No capacity:
+  `no output storage`; unreachable: `awaiting output storage reach`. A stand
+  alone proves no route.
+- Protect next-portion inputs from deposit, eating, sharing and bread conversion.
+  Surplus stays available. Pause releases ordinary inputs, not worker ownership
+  or owed output. Protect the entire mixed matching pool until delivery.
+- Even on pause, defer pickups, crop/net-seed harvest and autonomous baking
+  that would add to owed output. Other items remain eligible. Unexplained
+  loss, substitution or gain yields `delivery cargo changed; cancel required`.
+  Cancellation releases protection but leaves unpaid debt, without refund or fulfillment.
 
-The delivery transfer selects only owed outputs, leaving pre-existing matching units and unrelated food, tools and cargo in carry. Partial store commits pay only the quantity actually moved. If no storage can accept output, the job waits with `no output storage`; an unreachable storage approach can leave it at `awaiting output storage reach`. A standing cell is not proof of a route. Items are not dropped to satisfy delivery.
-
-Active jobs protect the carried inputs needed for the next portion from ordinary deposit, eating, sharing and autonomous bread conversion; surplus remains available. Manual pause releases ordinary input protection, but not outstanding output protection or worker ownership. When output shares components with existing carry, the whole mixed pool is protected until delivery, while the pre-existing count is retained.
-
-Matching ground-item pickup, crop or net-seed harvesting, and autonomous bread conversion are deferred while they would add to an owed output pool, including during pause. Unrelated items and crops remain eligible. If an owed pool suffers unexplained loss, substitution or gain, the job waits with `delivery cargo changed; cancel required`; adding items cannot fabricate fulfillment. Cancellation stops delivery, releases protection and leaves unpaid debt visible; it does not refund or fulfill it.
-
-Production `done` and `completed` count crafting, not delivery. A job remains unfinished while its delivery is pending; only committed storage transfers pay its obligation. Navigation to supply is derived again after restart; see [settlement architecture](../architecture/settlements.md) for persistence.
+`done` and `completed` count crafts. Pending delivery keeps a job unfinished.
+Restart recomputes supply navigation ([persistence](../architecture/settlements.md)).
 
 ## Production commands
 
-The following use `/settlement production <name>` as the prefix. `status` is public; the other operations, including readbacks, require the owner or an operator. Coordinates are single comma-separated `x,y,z` tokens.
+The following use `/settlement production <name>` as the prefix. `status` is public; the other operations, including readbacks, require management rights. Coordinates are single comma-separated `x,y,z` tokens.
 
 ```text
 /settlement production <name> status
@@ -43,11 +60,16 @@ The following use `/settlement production <name>` as the prefix. `status` is pub
 /settlement production <name> cancel <job>
 ```
 
-`start` admits a single job. The worker must be bound to the settlement; the live station must match the recipe and lie inside the building, with a valid adjacent stand. The building token can identify a native production building or a district certificate; a matching district certificate takes precedence. Use `/settlement building list` for native buildings.
+`start` admits one bound worker at a matching live station inside the building
+with a valid adjacent stand. District certificates take precedence over native
+production buildings (`/settlement building list`).
 
-A job whose worker dies or no longer exists pauses as `missing worker` and passes, with every unfinished step of its order, to the bound resident nearest its stand who can work and holds no other unfinished job. `resume` on a held job does the same. Output still owed from the dead worker's carry is not replaced: its delivery reports the changed cargo and needs a cancel. With no free resident the job stays paused until one is.
+Death or disappearance pauses as `missing worker`. Reassign all unfinished
+steps to the nearest eligible bound resident to the stand without unfinished
+jobs; otherwise stay paused. `resume` on a held job does the same. Lost owed
+cargo is not replaced: cancel on changed cargo.
 
-The core command handler also recognizes these operations, but the Minecraft client command tree does **not** advertise their literals; do not assume they are available through the vanilla client command interface:
+Core also handles these commands, **not advertised** in the vanilla client tree:
 
 ```text
 /settlement production <name> order <job> <worker-UUID> <recipe> <count> <building> <station-x,y,z> <stand-at-x,y,z>
@@ -80,7 +102,7 @@ These are the recipes defined in the startup settlement recipe catalog; all use 
 
 ## Economy domains and worker ownership
 
-Each domain uses `/settlement <domain> <name> <action> ...`. `status` is public; other actions require the owner or an operator. `/help settlement <domain> <name>` shows the advertised action syntax.
+Each domain uses `/settlement <domain> <name> <action> ...`. `status` is public; other actions require management rights. `/help settlement <domain> <name>` shows the advertised action syntax. Delegated managers cannot use a player inventory or act on a contract that draws on one.
 
 | Domain | Actions | Purpose |
 | --- | --- | --- |

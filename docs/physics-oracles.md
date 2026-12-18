@@ -1,19 +1,14 @@
 # Physics oracles (wire captures)
 
-`wire-probe` (`crates/mc-test-harness/src/bin/wire_probe.rs`) logs in offline,
-walks Handshake → Login → Configuration → Play and writes every clientbound
-frame, so the same scripted scenario can be captured from a vanilla server and
-from Krasnokamen and compared packet by packet. Captures are local evidence:
-keep them under `.analysis/physics-oracles/` (gitignored) and never commit them.
-Packet ids and layouts follow [decision C2](../DECISIONS.md#content-and-protocol)
-and [protocol changes](development/protocol-changes.md).
+`wire-probe` (`crates/mc-test-harness/src/bin/wire_probe.rs`) records offline
+Handshake → Login → Configuration → Play. Compare the same script frame by
+frame; never commit captures (`.analysis/physics-oracles/`). For layouts see
+[C2](../DECISIONS.md#content-and-protocol) and [protocol changes](development/protocol-changes.md).
 
 ## Servers
 
-The probe speaks the canonical protocol (`mc_protocol::PROTOCOL_VERSION`, 777 =
-26.3), so the oracle is a vanilla 26.3 server jar (Java 25) in its own
-`.analysis/` directory, offline mode, the probe's player opped (the vanilla
-setup uses ordinary commands):
+Run vanilla 26.3 (Java 25, `mc_protocol::PROTOCOL_VERSION` 777) locally in
+isolation, offline with the probe player opped for setup commands:
 
 ```sh
 mkdir -p .analysis/vanilla-physics-server .analysis/physics-oracles
@@ -21,11 +16,9 @@ printf 'eula=true\n' > .analysis/vanilla-physics-server/eula.txt
 (cd .analysis/vanilla-physics-server && java -Xms1G -Xmx1G -jar ../server.jar --nogui)
 ```
 
-Krasnokamen runs from a
-[`pin-release`](development/real-client-gates.md#1-build-the-release-server-and-the-native-client)
-binary or a debug build with `--config example.toml` (offline; set
-`[data].vanilla_data_dir` if the content cache is not discovered) on another
-port. Use the same deterministic setup on both and never commit their worlds.
+Use another port for Krasnokamen: [pin-release](development/real-client-gates.md#1-build-the-release-server-and-the-native-client)
+or debug `--config example.toml` (offline). Set `[data].vanilla_data_dir` if
+needed. Match fixtures and never commit either world.
 
 ## Running a capture
 
@@ -89,13 +82,9 @@ are part of the oracle: cite them with the clientbound frames they explain.
 
 ## Reading a comparison
 
-- Label each compared signal `exact` (must match), `tolerance` (explicit bound on
-  timing or position) or `deferred` (captured, not asserted).
-- A local vanilla world can surface unrelated persisted entities around the
-  summoned target; only the target's ids are oracle signals.
-- A player-water capture is a wire-level correction probe: matching absence of
-  post-input `SetEntityMotion` or extra `SynchronizePlayerPosition` means the
-  server accepted the window, not that a client renders the same swimming. Change
-  gameplay code from it only with a real-client gate or a runtime-side assertion.
-- A committed test that relies on a capture cites the capture path or the `javap`
-  class that established the packet; the capture itself stays local.
+- Mark signals `exact`, `tolerance` (give timing/position bounds) or `deferred`
+  (captured only). Ignore unrelated persisted entities; track target IDs.
+- No post-input `SetEntityMotion` or extra `SynchronizePlayerPosition` in water
+  means the server accepted that window, not that swimming looks the same.
+  Require a real-client gate or runtime assertion before changing gameplay.
+- Tests cite the local capture path or `javap` class, not captured bytes.

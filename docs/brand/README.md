@@ -7,18 +7,15 @@
   </picture>
 </p>
 
-Krasnokamen is an engine for large Minecraft-compatible simulations. This page
-holds its logo files, colours, type and naming rules. Every asset here is
-original art drawn for the project: no Mojang textures, no Minecraft imagery.
+Krasnokamen is an engine for large Minecraft-compatible simulations.
+All art is original: no Mojang textures or Minecraft imagery.
 
 ## Name
 
 - Write **Krasnokamen**: one word, capital K, the rest lower case. Not
   "KrasnoKamen", "Krasno Kamen", "Krasnokamen Engine" or "KK".
-- Meaning: from Russian «красный камень», "red stone". The mark sets a red
-  stone, drawn as a pixel texture that glows like redstone under shader light,
-  into a pixel K. It is drawn for the project, never copied from a Mojang
-  texture, and never shows torches, wires or circuits.
+- From Russian «красный камень», "red stone". A glowing pixel stone sits in
+  a K, without torches, wires or circuits.
 - English pronunciation: **kras-NO-ka-men**.
 - Components keep the name in front: Krasnokamen Client, Krasnokamen Loader,
   Krasnokamen Default Plugins.
@@ -69,25 +66,17 @@ In a GitHub README, let the reader's theme pick the variant:
 
 ## Mark and wordmark
 
-The mark is a 32 × 32 pixel picture: the K of the wordmark, drawn in grey
-stone, with a red stone set into its heart where the arm and the leg meet the
-stem. The stone is a 16 × 16 texture, the size of a block texture: eight
-facets lit from the top left, light ridges where a facet meets a darker one,
-a dark outline on the shadow side and six glowing specks. A red bloom around
-the stone and each speck, and red light spilling onto the grey K, give it the
-look of an emissive block under shaders. The wordmark is a set of chiselled
-capitals: square stems, and every curve cut into straight 45° facets (the O is
-an octagon). In the logo the wordmark sits centred below the mark.
+The 32 × 32 grey K holds a 16 × 16 red stone where its strokes meet. Eight
+facets catch top-left light, with pale ridges, a dark shadow edge and six
+glowing specks. Bloom spills onto the K. Centered below it, the capitals have
+square stems and straight 45° facets (octagonal O).
 
-- Clear space: keep free space of at least a quarter of the logo's width on
-  every side.
-- Minimum size: the logo at 160 px wide; the mark alone at 32 px. Below 64 px use
-  the icon PNGs, which are drawn at exact pixel sizes. Where you choose the size
-  of the mark, prefer whole multiples of 32 px.
-- Do not recolour, outline, rotate, stretch, shadow or animate the mark or the
-  wordmark, smooth or blur its pixels, add more glow, rearrange the logo, place
-  it on a busy picture, or combine it with Minecraft or Mojang logos and
-  textures.
+- Leave at least one quarter of the logo width clear on each side.
+- Minimum widths: logo 160 px, mark 32 px. Prefer multiples of 32 px for the
+  mark. Below 64 px use the exact-size icon PNGs.
+- Never recolour, outline, rotate, stretch, shadow, animate, smooth, blur,
+  add glow or rearrange. Avoid busy backgrounds and combinations with
+  Minecraft or Mojang logos or textures.
 
 ## Colour
 
@@ -115,11 +104,8 @@ and surfaces.
 | Stone 800 | `#2F2C2A` | Raised dark surfaces |
 | Stone 900 | `#1D1B1A` | Wordmark on light, dark backgrounds, icon tile |
 
-The grey K uses Stone 300, Stone 500 and Stone 700 with in-between tones for its
-bevel and grain; near the stone those pixels are tinted towards red by the
-stone's light. On dark backgrounds (the `-on-dark` files, the icon and the
-social preview) the glow is stronger; on light backgrounds it is softer, so it
-does not muddy the page.
+The K uses Stone 300/500/700, intermediate bevel and grain tones and a red
+tint near the stone. Glow is stronger on dark variants, icon and social preview.
 
 ## Type
 

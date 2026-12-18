@@ -1,11 +1,9 @@
 # Executable matrix adapters
 
-This is an extension of the canonical harness, **not a second runner or DSL**.
-`python3 -m tools.harness run protocol-matrix` uses the shared process lifecycle,
-receipt writer and release-binary option. Java/native profiles use the same
-`matrix_execution.run_subject(MatrixContext)` primitive with their own real
-client factories. YAML selects a subject/context; it never contains Python,
-shell fragments or arbitrary executable steps.
+`python3 -m tools.harness run protocol-matrix` uses the harness lifecycle,
+release binary and receipts. Java/native use the same
+`matrix_execution.run_subject(MatrixContext)` with real client factories.
+YAML selects subject and context only. No code, shell steps or separate runner.
 
 ## Domain contract
 
@@ -13,45 +11,37 @@ shell fragments or arbitrary executable steps.
 `ADAPTERS = {"domain.subject": Adapter(setup, act, oracle)}`. Import `Adapter`,
 `Check`, `MatrixContext`, `MissingCapability` from `..matrix_api`.
 
-- `setup(ctx)` builds finite, observable fixtures. It must not override the
-  selected mode, dimension, difficulty or operator level.
-- `act(ctx)` sends ordinary client input. Call **`ctx.boundary()` exactly once**
-  after the first acknowledged state-changing input and before completing the
-  action. This lets the shared driver apply disconnect/reconnect, save/restart,
-  direct SIGKILL, backup or pause at a real semantic boundary. The call is a no-op
-  for normal/steady contexts. A nonsteady adapter that omits it is blocked.
-- `oracle(ctx)` returns a nonempty `list[Check(name, passed: bool, detail)]`.
-  Every required observation must be present. All checks must pass; a packet
-  write, fixture console echo, elapsed timeout or missing observation is not a
-  successful oracle. Generic login/lifecycle probes never cover subject rows.
-- `ctx.state` is adapter-owned per-run state. `ctx.row`, `ctx.factors`,
-  `ctx.clients`, `ctx.server`, `ctx.artifact_dir` are supplied by the driver.
-- `ctx.wait_until(predicate, description=..., timeout_seconds=30)` takes a
-  **zero-argument predicate** and waits on received packet/state notifications.
-  Never sleep, retry-mint fixtures or busy-poll. Server-only waits use server
-  console/log event fences instead.
+- `setup(ctx)`: finite observable fixtures. Preserve mode, dimension,
+  difficulty and operator level.
+- `act(ctx)`: ordinary client input. Call **`ctx.boundary()` exactly once**
+  after the first acknowledged mutation, before finishing the action. The
+  driver applies disconnect/reconnect, save/restart, direct SIGKILL, backup
+  or pause there. Steady contexts do nothing; omission blocks nonsteady ones.
+- `oracle(ctx)`: return nonempty `list[Check(name, passed: bool, detail)]`.
+  Require every observation and passing check. Packet writes, fixture echoes,
+  timeouts and generic login/lifecycle checks cannot prove subjects.
+- Own `ctx.state` per run. The driver supplies `ctx.row`, `ctx.factors`,
+  `ctx.clients`, `ctx.server`, `ctx.artifact_dir`.
+- `ctx.wait_until(predicate, description=..., timeout_seconds=30)` uses a
+  **zero-argument predicate** and received packet/state notifications. Use
+  console/log events for server-only waits. No sleeps, fixture retries or polling.
 
 See `block_place.py` for the concrete finite-stock placement example.
 
 ## Observations and verbs
 
-The exact client/server method signatures are in `matrix_api.py`. Inventory
-`slot` numbers use **window-0 protocol slots**: hotbar 36..44, main 9..35,
-armor 5..8, offhand 45. A menu's sparse `slots` use that menu's protocol indexes;
-`slot_count` gives full capacity. Menu contents already include the player
-inventory suffix, so do not add both to a conservation total. Item IDs are
-namespaced registry strings. Unknown components/fields remain unavailable,
-not empty/default data. Drivers may expose richer received observations.
+See `matrix_api.py` for signatures.
 
-Optional domain verbs must use `getattr` with a callable check and raise
-`MissingCapability("client:<verb>")` if absent. Missing rich snapshot fields
-raise `MissingCapability("snapshot:<field>")`. Never swallow those errors or
-manufacture a passing fallback. Packet writes do not claim action completion;
-the domain waits for its received-state oracle.
-The protocol driver's held-item use waits for its submitted admission ACK and
-then for a fresh `SetTime` before counting the requested hold ticks. The
-periodic clock observed before admission may be stale; neither the ACK nor
-elapsed time proves the item action succeeded.
+- Window-0 protocol `slot`: hotbar 36..44, main 9..35, armor 5..8, offhand 45.
+  Sparse menu `slots` use menu protocol indices; `slot_count` is capacity.
+  Count the player suffix once. Use namespaced item IDs. Unknown fields and
+  components stay unavailable, not empty.
+- Check optional verbs with `getattr` and `callable`. Raise
+  `MissingCapability("client:<verb>")` or `MissingCapability("snapshot:<field>")`
+  for absent verbs or observations. Never swallow or fabricate a fallback.
+- Protocol held-item use waits for its admission ACK and a fresh `SetTime`
+  before counting hold ticks. Earlier clocks may be stale. Require the received
+  result; neither elapsed time nor ACK proves success.
 
 `server.command(text)` / `query(text)` return exact fresh console feedback,
 fenced by a read-only scoreboard query whose unique holder name stays out of
@@ -81,19 +71,17 @@ native store. World directories, plugin copies, access files and logs are per
 artifact. Restart logs append; they are never truncated.
 
 `kill9_restart(mutation_tick_bounds=(before_give, after_received_ack))` records
-inclusive dashboard tick bounds for a mutation. After SIGKILL has exited, before
-starting the successor, it copies the complete stopped world and current log to
-`crashes/<unique-id>/` and writes `proof.json` there. Copy failure refuses restart.
-Use the retained native checkpoint plus framed, CRC-validated player WAL
-post-images to decide custody, not merely `published_prefix_before_kill`: that
-field is a maximum batch filename/checkpoint tick, sampled after process exit,
-not a payload/contiguity check or proof that the mutation's tick was published.
-Later checkpoints can prune the working journal; the crash copy stays unchanged.
+inclusive dashboard bounds. After SIGKILL exits, copy the stopped world and
+current log to `crashes/<unique-id>/` and write `proof.json` before restart.
+Copy failure blocks restart. Keep this copy unchanged despite later pruning.
 
-For a cut meant to prove survival after publication, fence on the mutation's
-durable record before the kill. A mid-action cut instead proves consistent
-recovery within the [documented WAL-tail boundary](../../../docs/architecture/persistence.md);
-it does not require the survival of an unpublished input.
+Determine custody from the checkpoint and framed CRC-validated player WAL
+post-images. `published_prefix_before_kill` is only the maximum batch
+filename/checkpoint tick sampled **after exit**; it proves neither contiguity,
+payload nor publication. To prove survival after publication, witness the durable
+mutation before killing. A mid-action cut checks consistency within the
+[WAL-tail boundary](../../../docs/architecture/persistence.md), not survival
+of unpublished input.
 
 ## Canonical invocation and evidence
 
@@ -101,94 +89,77 @@ Use the [matrix invocation](../../../docs/AGENT_TOOLING.md#bot-scenario-matrix)
 on the exact candidate. For a ledger row select its frozen matrix and stable
 `--matrix-id`; supply the matching `--plugins-dir` for a plugin-profile row.
 
-`--subject block_place.full_block` is an explicit supplemental adapter probe
-(default ordinary survival/overworld/non-op/one player), **not** a matrix row
-receipt and must not be entered in the matrix ledger. `--capability <name>`
-likewise exercises a named primitive, never a matrix subject by substitution.
+`--subject block_place.full_block` probes an adapter (default survival,
+Overworld, non-op, one player). `--capability <name>` probes a primitive.
+Neither is a matrix row or ledger result.
 
-`result.json` is the canonical receipt; `protocol-result.json`, server.log and
-wire JSONL provide detailed evidence even when an adapter raises. Append ledger
-lines only from finished receipts, with full server SHA, exact stable matrix ID,
-absolute run directory and real pass/fail/blocked status. Append via
-[`matrix_specs/gen_matrix.py`](../matrix_specs/gen_matrix.py) `--record-file`,
-which validates and locks the ledger. Missing capabilities are blocked, not
-skipped/pass; a registered cell is not an executed one.
-Native matrix client startup that reports a missing content file is recorded as
-blocked, not as an executed scenario failure. Other client exits remain failures.
-An unoverridden native-matrix run uses the checked-in frozen matrix and writes
-its ledger and run root under its own receipt directory. Set
-`KRASNOKAMEN_SERVER_BINARY` and `KRASNOKAMEN_MATRIX_PLUGINS_DIR` for this mode.
-Each exercised row publishes `details.verdicts["26.3.<scenario id>"]`, while
-`blocked_rows` and `failed_rows` distinguish declared transport blockers from
-other incomplete outcomes. A false or absent verdict is not a pass.
-Native action intervals require a live server, a clean server log and contiguous
-raw `/load-metrics` samples with every owner tick below 50 ms. Missing, skipped
-or overwritten samples are blocked, not passed; the receipt retains the ticks.
-Clean restart, SIGKILL/WAL replay and configuration-driven restart use a
-per-process tick-owner stream in addition to `/load-metrics`. The harness drains
-the FIFO through outgoing process exit, matches the last HTTP sample, and
-checks every later tick for a matching start and duration below 50 ms. A lost
-sample, overflow or SIGKILL during an unfinished tick blocks the row. The
-receipt retains the raw stream, terminal tick and intervening durations; the
-replacement process opens a fresh segment.
-Health evidence never replaces the row's gameplay oracle.
+- Canonical `result.json`; keep `protocol-result.json`, `server.log` and wire
+  JSONL even on exceptions. Append finished receipts via
+  [`matrix_specs/gen_matrix.py`](../matrix_specs/gen_matrix.py) `--record-file`
+  (validation and lock). Include full server SHA, stable ID, absolute run
+  directory and actual pass/fail/blocked status. Missing capabilities block;
+  registration is not execution.
+- Native defaults: checked-in frozen matrix, receipt-local ledger and run root.
+  Set `KRASNOKAMEN_SERVER_BINARY` and `KRASNOKAMEN_MATRIX_PLUGINS_DIR`.
+  Missing content at client startup blocks; other client exits remain failures.
+  Check `details.verdicts["26.3.<scenario id>"]` for each exercised row;
+  missing/false never passes. `blocked_rows` and `failed_rows` separate
+  declared transport blockers from other incomplete outcomes.
+- During native actions require live server, clean log and contiguous raw
+  `/load-metrics`, every owner tick **below 50 ms**. Retain ticks. Missing,
+  skipped or overwritten samples block.
+- For clean, SIGKILL/WAL and config restarts, also drain the per-process
+  tick-owner FIFO through exit. Match the last HTTP sample; require a matching
+  start and duration below 50 ms for every later tick. Loss, overflow or
+  SIGKILL mid-tick blocks. Keep raw stream, terminal tick and intervening
+  durations. Start a fresh segment per successor. Health never replaces gameplay.
 
 ## Readiness, JSON state and plugin lanes
 
-Before world fixture writes use
+Before fixture writes call
 `ctx.server.ensure_loaded(((min_x,min_y,min_z),(max_x,max_y,max_z)))`.
-It marks the region forced, then uses the driver's **received chunk packets**
-as a residency fence. Protocol binds `ensure_loaded_callback` to the real
-client observer and, when needed, fixture-teleports through the region before
-returning to the original position. Java/native bind an equivalent real-client
-signal or raise `MissingCapability("server:chunk_loaded_signal")`. A
-`forceload add` feedback line alone is not this fence. Current protocol
-`snapshot.loaded_chunks` and `wait_for_chunk(position)` expose only actual
-current-dimension received chunks; unload/respawn invalidates them.
-Java visits each requested chunk as a spectator before its loaded-block observation,
-then restores the actor's position, rotation and game mode, including on a failed
-chunk observation. This is fixture preparation, before the domain action or reconnect;
-server forceload alone cannot publish a distant fixture to a client still at spawn.
+Force-load alone is insufficient; require **received chunks**.
 
-`ctx.state` and every `Check.detail` must be JSON values (dict/list/string/
-number/bool/null); no `Check` objects, callbacks, Paths, bytes, clients or sets.
-The shared executor validates this contract and fails before receipt writing.
-Store a path as `str(path)` and checks as plain dictionaries, not objects.
+- Protocol binds `ensure_loaded_callback` to the observer, teleporting through
+  the region and back if needed. `snapshot.loaded_chunks` and
+  `wait_for_chunk(position)` track current-dimension packets only; unload
+  and respawn invalidate them.
+- Java/native need equivalent real-client evidence or
+  `MissingCapability("server:chunk_loaded_signal")`. Before action or reconnect,
+  Java visits each requested chunk as spectator, observes loaded blocks and
+  restores position, rotation and mode even on failure.
 
-Default package selection is the complete supplied live set. A row may declare
-`exclude_plugins: [graves]`; a domain may use
-`Adapter(setup, act, oracle, exclude_plugins=("graves",))`; a supplemental probe
-may use `--exclude-plugin graves`. Selection uses actual `plugin.toml` **IDs**
-(computer's ID is `krasnokamen`), not guessed directory names. Unknown exclusions
-fail. Shared `matrix_execution.copy_plugins` makes a private copy and returns
-effective IDs. Profiles record enabled/excluded IDs, expose
-`ctx.state["enabled_plugins"]` and `ctx.server.enabled_plugins`, and ledger notes
-must preserve that lane identity. Vanilla death and full-set graves custody are
-distinct lanes; never describe one as the other.
+`ctx.state` and `Check.detail` must be JSON (dict/list/string/number/bool/null).
+Use `str(path)` and plain check dictionaries. Objects, callbacks, Paths, bytes,
+clients and sets fail before receipt writing.
 
-For plugin-sensitive matrix rows, the ID's `@vanilla`/`@live` suffix and
-`context.plugin_profile` instead select the exact package set from
-`matrix.ledger_contract.plugin_profiles[subject]`. Shared
-`select_plugin_profile(row, contract, adapter_exclusions=(), requested_exclusions=())`
-returns `(excluded_ids, expected_fingerprint)`. Exact profiles override adapter
-defaults, so `@live` cannot silently inherit an adapter's graves exclusion.
-Contradictory explicit exclusions fail. Canonical protocol receipts include
-`plugin_set`, computed over the private deployed manifest and entry-WASM bytes
-by `plugin_set_fingerprint(path)` and checked against the authoritative profile.
-The ledger requires that field for profile-suffixed IDs, including blocked
-attempts; package selection/fingerprinting precedes an unsupported adapter error.
+**Package selection**
 
-**Re-pin package bytes, not scenario IDs.** Use the tracked generator to
-compute `@live` (full set) and `@vanilla` (the set without the subject's
-excluded packages) fingerprints. Verify the old fingerprints against the
-previous manifest/entry bytes. Regenerate from an isolated checkout; a
-package-only change must leave `wave1_id_set_sha256` unchanged, with new
-matching `matrix.yaml` profile fingerprints and `MATRIX_FREEZE.json` YAML hash.
-If the generator refuses due to unrelated ID drift, investigate the added
-and removed IDs and their generator inputs. A command lost in a merge is a
-regression, not a reason to `--refreeze`; use it only for an explicitly
-approved ID-set change. Record old/new package hashes and executed row
-receipts, separating protocol, Java and native evidence.
+1. Default to the whole supplied live set. Exclude via row
+   `exclude_plugins: [graves]`, `Adapter(setup, act, oracle, exclude_plugins=("graves",))`
+   or supplemental `--exclude-plugin graves`. Use `plugin.toml` IDs (computer:
+   `krasnokamen`); reject unknown IDs.
+2. For plugin-sensitive rows, `@vanilla`/`@live` and `context.plugin_profile`
+   select `matrix.ledger_contract.plugin_profiles[subject]`.
+   `select_plugin_profile(row, contract, adapter_exclusions=(), requested_exclusions=())`
+   returns `(excluded_ids, expected_fingerprint)`. Exact profiles override
+   adapter defaults and reject contradictory explicit exclusions.
+3. `matrix_execution.copy_plugins` copies privately and returns effective IDs.
+   Record enabled/excluded IDs in receipts and ledger notes; expose
+   `ctx.state["enabled_plugins"]` and `ctx.server.enabled_plugins`. Vanilla
+   death and full-set graves custody are different lanes.
+4. Before adapter refusal, compute `plugin_set_fingerprint(path)` over deployed
+   manifests and entry WASM. Check against the profile. Canonical protocol
+   receipts include `plugin_set`; suffixed IDs require it even when blocked.
+
+**Re-pin bytes, not IDs.** Verify previous fingerprints against original
+manifest/entry bytes. Regenerate in isolation with the tracked generator:
+`@live` full, `@vanilla` minus subject exclusions. Package-only changes update
+`matrix.yaml` fingerprints and `MATRIX_FREEZE.json` YAML hash, never
+`wave1_id_set_sha256`. Investigate added/removed IDs and generator inputs.
+A command lost during merge is a regression; `--refreeze` requires explicit
+ID-set approval. Record old/new hashes and separate protocol, Java and native
+row receipts.
 
 `server.reconfigure(overrides, plugins_dir=None)` applies explicit scalar core
 TOML section fixtures and restarts the same world. Adapters disconnect clients
@@ -242,23 +213,18 @@ ctx.concurrently(own_actions, target="own")
 ctx.concurrently(shared_actions, target="shared")
 ```
 
-Each action is `(client, verb_name, kwargs)`. The driver hook receives
-`same_tick=False` by default: release is coordinated and each exact consumed
-input must be identified, but ordinary concurrent actors may cross core ticks.
-The two explicit same-tick dupe origins and `triple:multiplayer_x_same_block`
-instead require `same_tick=True` on both batches. A singleton batch without
-`target` may fence an ordinary exact input; it does not cover multiplayer.
-Ordinary N2 rows instead have one actor and an independent observer. Their
-domain oracle must check the observer's received result; they do not require
-the observer to mutate its own or the shared target.
-
-Only actual driver receipts for every distinct scenario actor register these
-targets; setting a public state flag cannot satisfy `run_subject`. A passing
-oracle on such a row without both batches is blocked as `concurrent_subject_actors`. Proven
-product failures remain failures rather than being hidden by incomplete actor
-coverage. Composite dupe/same-block adapters also need their origin-specific
-oracle and `state["composite_origin_verified"] = row["origin"]`; concurrency
-alone is not proof of item conservation, world success, or observer agreement.
+- Actions are `(client, verb_name, kwargs)`. Coordinate release and identify
+  each consumed input. Default `same_tick=False` permits different core ticks.
+  The two same-tick dupe origins and `triple:multiplayer_x_same_block` require
+  `same_tick=True` for **both** batches. An untargeted singleton may fence
+  one input, never multiplayer.
+- Require driver receipts for every distinct actor in both batches, not state
+  flags. Otherwise block an apparent pass as `concurrent_subject_actors`;
+  retain proven failures. Composite dupe/same-block cases also need an origin
+  oracle and `state["composite_origin_verified"] = row["origin"]`. Concurrency
+  alone proves neither custody, world changes nor observer agreement.
+- Ordinary N2 needs one actor and an independent observer's received result;
+  the observer need not mutate either target.
 
 The Java live-grave `destroy_during_interaction` lane submits a container click
 and an instant block break (vanilla's start-destroy input alone) in one

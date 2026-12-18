@@ -1,17 +1,12 @@
 # Plugins
 
-Krasnokamen plugins are WebAssembly components implementing `krasnokamen:plugin@0.9.0`,
-not Bukkit/Paper, Forge or Fabric JARs: those do not run here, and there is no
-runtime compatibility layer. The server loads components; it does not compile their
-source. Vanilla clients can use server-only plugins.
+Deploy compiled WebAssembly components for `krasnokamen:plugin@0.9.0`, not
+source or Bukkit/Paper, Forge or Fabric JARs. Server-only plugins work on vanilla.
+The pre-1.0 WIT may require rebuilding every plugin; match the server checkout.
 
-Before you start: the plugin API is pre-1.0. A change to its WIT can require
-rebuilding every plugin, so build against the checkout matching your server.
-Each plugin runs in its own sandbox with only the capabilities its manifest
-declares, and its callbacks run one at a time
-([callback limits and backlog](plugins/OPERATIONS.md#callback-limits-and-backlog)).
-Callbacks run outside the world tick; native owners validate requested changes
-against current state when applied, so a request can become stale or be refused.
+Each sandbox has only manifest capabilities. [Callbacks](plugins/OPERATIONS.md#callback-limits-and-backlog)
+run serially per plugin, outside the tick. Native owners recheck requests
+against current state; stale changes may be refused.
 
 ## Players and operators
 

@@ -1,16 +1,13 @@
 # Catalog load (`catalog-load`)
 
-Open-loop protocol loads against the ordinary **v2 release server**, driven by a
-separate `player-scale-bots` process. The profile builds no binaries, runs no
-kernel-only benchmark and impersonates no rendered client. It is the current
-public-protocol workload family; the retired `entity-scale` and
-`living-world-scale` results are history, and debug-build numbers are never
-optimized performance evidence.
+`player-scale-bots` drives open-loop public-protocol load against a separate
+**v2 release server**. This is neither a kernel benchmark nor a rendered client.
+`entity-scale` and `living-world-scale` are historical. Debug results cannot
+support optimized performance claims.
 
-`python3 -m tools.harness list` shows the profile; `python3 -m tools.harness
-explain` lists the scenario catalog. Resource admission and exclusive windows:
-[heavy commands](heavy-commands-and-memory.md) and
-[performance windows](performance-windows-and-profiling.md).
+See `python3 -m tools.harness list` (profiles), `python3 -m tools.harness explain`
+(scenarios), [admission](heavy-commands-and-memory.md) and
+[measurement windows](performance-windows-and-profiling.md).
 
 ## Where the scenarios are defined
 
@@ -31,8 +28,7 @@ python3 -m tools.harness run catalog-load -- \
   --clients 10 --smoke --out /absolute/new/catalog-load-smoke
 ```
 
-Use a new output directory; repeat `--scenario` for explicit selections. The
-binaries are explicit and prebuilt: no implicit builds.
+Supply prebuilt binaries and a new output directory. Repeat `--scenario` to select several.
 
 Defaults: 10 clients, seed 42, view distance 4, readiness deadline 30 s and
 **20/10/20 wall seconds** for steady/burst/recovery (`--steady-seconds`,
@@ -43,19 +39,15 @@ receipt records it.
 
 ## What a run measures
 
-- Gameplay starts at a shared ready barrier and a monotonic epoch; the
-  steady/burst/recovery boundaries use the bot's shared schedule epoch, and tick
-  selection keeps only ticks starting in `[start, end)`.
-- Recovery offers zero gameplay: connected readers plus mandatory protocol
-  liveness only, never repair commands.
-- Measured demand never waits on responses. Menu and button bursts use
-  predeclared fixed leads and spacings; missing authoritative pose or reach
-  rejects the offer without retry, refill or extended windows. Reports after the
-  wall schedule ends acquire no new work credit; an interrupted rung keeps its
-  precise failure classification.
-- Receipts separate offered, transport-admitted, skipped/dropped, actually
-  observed server admission/completion, and client-observed work: writing a
-  packet is not completion.
+- After the ready barrier, all bots use one monotonic schedule. Each phase
+  counts ticks starting in `[start, end)`. Recovery keeps readers connected
+  with mandatory liveness only: no gameplay or repairs.
+- Demand never waits for replies. Menu/button bursts use fixed leads and
+  spacing. Missing authoritative pose or reach rejects an offer; no retry,
+  refill, extra time or credit after the schedule. Preserve interrupted-rung
+  failure classifications.
+- Report offered, transport-admitted, skipped/dropped, server-observed
+  admission/completion and client-observed work separately. Sending is not completion.
 - Outcomes: `UNSUPPORTED_MECHANIC`, `INFRA_BLOCKED`, `SETUP_FAILED`,
   `CORRECTNESS_FAIL`, `PERF_FAIL`, `PASS`. Absent required oracle or telemetry
   cannot pass.
@@ -68,19 +60,14 @@ receipt records it.
 
 ## JOIN-01 and `join-ready-assisted`
 
-The `JOIN-01` public-command path uses one declared operator setup client to
-create a bounded safe platform (65-by-65, five-column grass sample verified at
-feet y=64 against actual section-palette cells; advertised heightmaps are not the
-oracle), set spawn and gamerules, then issue `save-all flush`. The received
-`Saved the game` fence precedes clean stop, hash and restart of that same
-isolated world. Exact `JOIN-01` measured clients have no operator permissions
-and no creative/item grants. `join-ready-assisted` retains the older bounded
-preparation, creative landing and dirt grant; its `PASS` cannot close the exact
-catalog case.
+In `JOIN-01` one declared setup operator uses public commands to build a 65×65
+platform, verify grass in five columns at feet y=64 (section palettes, not
+heightmaps), set spawn and gamerules, then `save-all flush`. Wait for `Saved
+the game`, stop cleanly, hash and restart the same isolated world. Measured
+clients get no operator, creative or item grants. `join-ready-assisted` uses
+bounded preparation, creative landing and dirt grants; it cannot close `JOIN-01`.
 
 ## Control and compound scopes
-
-`python3 -m tools.harness list` plus the JSON mapping state current capability.
 
 | ID | Scope |
 |---|---|
@@ -106,22 +93,18 @@ readback, host evidence or ordinary tick/resource telemetry fails closed.
 
 ## `spain-industrial`: assisted chain diagnostic
 
-`--scenario spain-industrial --spain-fixture /absolute/fixture.json` runs an
-assisted chain diagnostic in one live world, admitting bot cohorts of 2, then 2,
-then 4. The last cohort attempts two concurrent actor chains with distinct
-pursuit targets and independently attributed collectors.
+`--scenario spain-industrial --spain-fixture /absolute/fixture.json` admits
+2, 2, then 4 bots in one live world. The last cohort runs two concurrent chains
+with distinct pursuit targets and independently attributed collectors.
 
 - The fixture identifies the staged world, unverified waypoint inputs,
   source/destination containers and two observed villagers, a certified
   building, a workstation and the matching embedded item registry. Provisioned
   stock and workstation are not earned extraction.
-- Each completed cycle requires independent received arrival, conserved
-  chest/player images, matching item pickup, and native carry and production
-  receipts. Visible villager carry baselines are recorded before the drop; the
-  actual item collector must have one, show the exact carry increase and perform
-  the production job. A pursuit target's last received pose is not fresh
-  authoritative state; actor arrival, actual pickup and carry remain separate
-  evidence.
+- Prove arrival from received state, chest/player conservation, matching pickup
+  and native carry and production separately. Record visible villagers' carry
+  before the drop. The actual collector needs that baseline, the exact increase
+  and the production job. A pursuit target's last pose is not fresh authority.
 - Completed custody and subsequent job/carry stage evidence is retained in
   `bread-<stage>-<actor>-evidence.json` even when production validation fails.
 - After all four chains complete, the diagnostic records each collector's native

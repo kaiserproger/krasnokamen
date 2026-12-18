@@ -9,11 +9,10 @@ cutover). The [proof](#proof) has not been run (see
 
 ## Problem
 
-Every checkpoint (1,200 ticks) captures **all** entities on the tick owner.
-`checkpoint_entities` builds an owned `VanillaEntity` (NBT fields) per slot
-(~10 µs each, rayon) and hands the whole image to the writer. `write_entities`
-encodes every record, decodes and compares every stored row, and scans the whole
-`ENTITIES` table to tombstone omitted rows. Cost is O(population).
+Before the cut, every 1,200 ticks `checkpoint_entities` built owned
+`VanillaEntity` NBT for all slots on the tick owner (~10 µs/slot, Rayon).
+`write_entities` encoded every record, decoded/compared every stored row and
+scanned `ENTITIES` for omissions: O(population).
 
 - **Capture transient.** At 262,144 entities: +1,176,381,720 B materialized
   (≈4.5 KB/entity) vs +22,765,216 B streamed. [INFERENCE] At 1M that is
@@ -50,58 +49,38 @@ encodes every record, decodes and compares every stored row, and scans the whole
 | C. Incremental (dirty-set) checkpoints | O(dirty) records + one `u64` scan per slot | ≈4.5 KB × dirty | O(dirty + tombstones) | Medium; needs the custody list below |
 | D. Status quo | O(N), ≈2–3 s | ≈+4.2 GiB | O(N) + scan | Fails 1M in 8 GiB |
 
-A was deferred, not shown impossible: the published `EntityViews` carry only
-the wire view, so encoding from them needs either per-tick publication of all
-cold state (+0.5–0.9 GB steady [INFERENCE]) or copy-on-write on every mutable
-row path. B cannot promise no checkpoint backpressure without a whole-image
-backlog, which costs as much memory as D; its prototype cut capture allocation
-by 98% but ran 22.66×/21.72× slower.
+Defer A: published `EntityViews` lack cold data. Publishing it adds
+0.5–0.9 GB steady [INFERENCE] or requires COW on every mutable path. Reject B:
+98% less capture allocation, but 22.66×/21.72× slower; avoiding waits requires
+D's whole-image memory.
 
-**C.** `ENTITIES` is already a materialized base, updated in place in one
-transaction. The checkpoint writes every row whose persisted projection may
-have changed, plus explicit tombstones, so the DB still holds the full image at
-`c`. Recovery, WAL order and the disk format are unchanged. Idle rows cost
-nothing; when every row is dirty, C costs the same as D.
+Choose C: `ENTITIES` already holds the base. Upsert possibly changed rows and
+explicit tombstones atomically to retain the complete image at `c`. No change
+to recovery, WAL order or format. All-dirty costs as much as D.
 
 ## Decision: C, plus a replay-layout fix
 
-**Dirty rule.** Capture a row at `c` when its persisted projection may differ
-from its stored DB row:
+At `c` use `entity_capture_record` for every projection that may differ:
 
-1. **Store write.** The row had any store write since the last durable (ACKed)
-   checkpoint.
-2. **Tick-relative projection.** Today one field depends on the capture tick:
-   a pending villager `golem_detected_recently` deadline. It is encoded as a ttl
-   relative to the capture tick and decoded against the manifest tick
-   (`villager/persistence.rs`). Skipping the row would extend
-   the deadline after reopen. Such rows are captured every checkpoint while the
-   deadline is pending. The cutover audits every encoder that reads the capture
-   tick.
-3. **Outside owners.** Some fields are owned outside `EntityStore`: raid
-   membership, the ominous item spawner's item and End-fight bodies
-   (`entity_capture_extras`). Rows of those types are always captured, so a
-   field that disappears is rewritten too.
+1. **Store writes:** `changed_tick > durable_tick` (last ACKed checkpoint).
+   Store methods set the slot tick, not a dirty bit. Move it with swap-remove
+   and transfers. Log `(uuid, tick)` before dropping rows.
+2. **Relative time:** pending villager `golem_detected_recently` stores TTL
+   relative to capture and restores against manifest tick (`villager/persistence.rs`).
+   Rewrite every checkpoint while pending or reopen extends the deadline.
+   Audit all encoders reading capture tick.
+3. **External state:** always capture types with raid membership, ominous
+   spawner item or End-fight bodies (`entity_capture_extras`), even on field removal.
 
-**Marks are ticks, not bits.** Each slot carries `changed_tick`, which moves
-with the slot on swap-remove and transfer. Store methods set it themselves.
-Removals append `(uuid, tick)` to a log before the row is dropped. The core
-keeps `durable_tick`, the last ACKed checkpoint.
+**Tombstones:** consider logged UUIDs newer than `durable_tick` and not live
+in any dimension at `c`. Corpses are not live; transfer and rebirth upsert.
+Write tombstones with upserts, skipping UUIDs without stored live rows
+(short-lived items). Retain per-row validation, not a full omission scan.
 
-- **Capture.** At `c`, select slots with `changed_tick > durable_tick`, plus
-  rules 2–3, and build them with the same `entity_capture_record`. Tombstone a
-  logged UUID newer than `durable_tick` only if it is live in no dimension at
-  `c`, so transfers and rebirths become upserts. A corpse (a row on the dying
-  clock) is not live.
-- **Commit.** In the same transaction the writer upserts and writes explicit
-  tombstones. A tombstone with no stored live row is skipped, so short-lived
-  items never reach the DB. The full-table omission scan is deleted; per-row
-  validation stays.
-- **ACK.** A successful ACK of `c` only sets `durable_tick = c` and drops log
-  entries ≤ `c`. Nothing is cleared at capture, so these keep full custody:
-  capture or handoff failure, a failed commit, a lost ACK.
-- **Newer marks are safe.** An ACK can never clear a newer mark. The queued
-  shutdown checkpoint selects everything since `durable_tick`, a superset of the
-  in-flight job, so it is complete whether that job commits or fails.
+**ACK:** only success advances `durable_tick` to `c` and drops log entries
+through `c`. Capture, handoff/commit failure and lost ACK clear nothing. Newer
+marks survive. Queued shutdown captures a superset since `durable_tick`,
+complete whether the in-flight checkpoint commits or fails.
 
 **Custody list (cutover contract, `f96a4d93`).** These paths write persisted
 state without WAL marks. Each must set `changed_tick`:
@@ -132,49 +111,32 @@ the next checkpoint tombstone and publishes `RemoveEntity` in the retirement
 tick's WAL, so checkpoint restart and crash replay agree. Breaking deployed
 wear drops nothing: deployed stands have zero equipment drop chances.
 
-**Reopen seeding.** The WAL fold drops a row, and its UUID, on `RemoveEntity`
-and on `Entity`/`EntityVitals` with `alive = false` (`journal/replay.rs`).
-So the fold must record `(uuid, tick)` before dropping. An
-`Entity` post-image whose UUID differs from the record it replaces (`set_uuid`)
-retires the old UUID the same way. The fold also lists rows that got a tail
-post-image or a non-zero clock projection.
-`advance_replay_clocks` restamps every record's tick, so the tick
-alone cannot identify them.
+**Reopen seeding.** In `journal/replay.rs`, record `(uuid, tick)` before
+`RemoveEntity`, dead `Entity`/`EntityVitals` or a UUID-replacing `Entity`
+post-image retires the old identity. List tail post-images and nonzero clock
+projections separately: `advance_replay_clocks` restamps every row.
 
-Restore seeds `changed_tick` and the removal log from those lists. It inserts
-every other row as not changed (`durable_tick` = manifest tick), not as a
-spawn. The first capture resolves dimension membership. The first checkpoint
-after reopen then covers the tail it prunes.
+Seed marks and removal log from those lists, `durable_tick` from manifest.
+Restore other rows clean, not spawned. First capture resolves dimensions and
+covers the tail it prunes.
 
 ## Reopen memory (the 1M peak)
 
-The compact entity records (`JournalEntry::EntityAppearance` /
-`ProjectileFlight`) keep their base in `JournalScan::fields`
-(`HashMap<EntityId, FieldBaseline>`). The entry is `EntityId` plus an
-`Arc<EntityAppearance>`, the uuid, the type id, two presence bytes and an
-`Option<Box<ProjectileState>>`: 48 B of payload with hashbrown's control byte,
-but the map's capacity is a power of two at 7/8 load, so 100k live bases mean
-131 072 slots (about 6.4 MiB) and 1M mean 2 097 152 (about 98 MiB). `clear`
-keeps the capacity, so that is a high-water mark for the largest tail, and the
-map holds only bodies that emitted a full image in the current tail (the hot
-set, not necessarily every live row). The `Arc` clone copies no appearance
-payload, but it keeps the refcount above one, so the row's next
-`Arc::make_mut` does copy the `EntityAppearance` (equipment, strings, metadata
-vectors); the published `EntityView` snapshots usually share that allocation
-already, so the net addition is one extra copy per appearance write on a
-baselined body. The retained `Box<ProjectileState>` is a real payload copy for
-every baselined projectile (a few hundred bytes each).
+`JournalScan::fields` holds compact `JournalEntry::EntityAppearance` /
+`ProjectileFlight` bases only for full images in the current tail. Each
+`HashMap<EntityId, FieldBaseline>` entry includes ID, `Arc<EntityAppearance>`,
+UUID, type, two presence bytes and `Option<Box<ProjectileState>>` (48 B payload
+plus hashbrown control). Power-of-two capacity at 7/8 load: 100k → 131,072
+slots (~6.4 MiB); 1M → 2,097,152 (~98 MiB). `clear` retains peak capacity.
+Shared appearance defers copying equipment, strings and metadata until
+`Arc::make_mut`; published views usually also share it. Allow one extra copy
+per baselined appearance write and hundreds of bytes per boxed projectile.
 
-`Replay.entities` (`BTreeMap<i32, ReplayEntity>`) holds the whole population
-before `restore` drains it. Every `ReplayEntity` stores these inline:
-
-- `Option<VillagerState>` (2,072 B);
-- `EntityStateImage`'s rare special-mob/bee/allay options;
-- `Option<ProjectileState>`.
-
-Live `ColdRow` already boxes all of them. Box them in replay as well (in-memory
-only; serde unchanged), and reserve the cold columns to the checkpoint's entity
-count.
+Before `restore` drains the population, `Replay.entities` holds a
+`BTreeMap<i32, ReplayEntity>`. Inline `Option<VillagerState>` (2,072 B), rare
+special-mob/bee/allay state and `Option<ProjectileState>` inflated it. Box
+these like live `ColdRow`, reserve columns for checkpoint population and keep
+serde unchanged.
 
 At 262k, boxing saved 613 MiB (≈2.4 KB/entity; [INFERENCE] ≈2.3 GiB at 1M).
 Readiness median, however, rose by 58%, and 4/5 pairs were slower on a shared

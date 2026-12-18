@@ -32,6 +32,6 @@ Verdict: changes. Pending survives unrelated admissions and successful fetch res
 
 ## Final desktop re-review of 7b4c445b1d
 
-Verdict: pass. Actual writer verified from the migrated session JSONL at `host-migration-20261201.s7KWM6/2026-11-22T09-53-40-699Z_01a202ac-fb5b-7569-aa6a-6b0797c3e61a/StorageRouteReviewSol.jsonl`: `openai-codex/gpt-6.2-sol`, `resolvedModelIsFallback=false`, final assistant messages at 2026-12-01T16:36 UTC.
+Verdict: pass. Actual writer verified from the archived session JSONL at `2026-11-22T09-53-40-699Z_01a202ac-fb5b-7569-aa6a-6b0797c3e61a/StorageRouteReviewSol.jsonl`: `openai-codex/gpt-6.2-sol`, `resolvedModelIsFallback=false`, final assistant messages at 2026-12-01T16:36 UTC.
 
 Recovery-only admission no longer consumes Pending; only actual fetch/placement completes it. Pending is bound to the ready incumbent UUID and clears when that builder disappears, is rebound or becomes ineligible. Paused idle, panic exclusion and no-A* behavior remain intact. The runtime-only `work_navigation` field is serde-skipped and zeroed in the WAL image; no serialized format change. Reviewer read the red controls and green 27/27 stall and 90/90 admission receipts but did not rerun tests. Documentation nit: update the row's stale 25/25 wording to 27/27 during closeout.

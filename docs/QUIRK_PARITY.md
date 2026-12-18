@@ -1,14 +1,8 @@
 # Vanilla differential oracle (quirk, farm and gameplay parity)
 
-Krasnokamen must behave like vanilla where players can see it: the quirks they rely
-on (TNT duping, quasi-connectivity, update order), farm output rates, and ordinary
-gameplay (block placement and breaking, containers, smelting, redstone timing,
-entities, state across a restart). This gate proves it against **real Mojang
-vanilla**, not memory or wiki text, and is how differential tests replace unit
-tests (owner D128): a behaviour covered here needs no unit test that restates it.
-
-Real vanilla runs **once per case, at record time**. Every gate run replays
-Krasnokamen against that recording without starting vanilla.
+Compare player-visible behavior, quirks, farm rates and restart state against
+real Mojang vanilla (D128), not memory, wiki text or duplicate unit tests.
+Record each case on two fresh vanilla worlds. Gates replay Krasnokamen only.
 
 ```sh
 # the gate today: the 14 recorded cases (every family except `farm`; needs a built mc-core test binary)
@@ -38,55 +32,38 @@ optional `--trusted-ref REF` (a further lock this tree may only extend).
 | vanilla server | `<work>/tools-cache/minecraft/<version>/server.jar` (the Mojang bundler, SHA-1 from Mojang's version manifest) | `--jar` |
 | corpus | `<work>/oracle-corpus/<version>/` | `--corpus`, `KRASNOKAMEN_ORACLE_CORPUS` |
 
-`<work>` is the owner host's work directory (`KRASNOKAMEN_WORK` elsewhere). Java
-is never taken from `PATH`. Only recording needs Java and the jar; replay needs
-neither. Recording 26.3 worlds also needs the local `data/vanilla` content cache
-(`krasnokamen content import`): 26.3 saves a block in its default state as the
-bare id, and the decoder expands it from that release's `reports/blocks.json`.
-
-Mojang bytes never enter Git. The jar, the recorded worlds and the corpus stay
-outside the repository; the corpus holds observations derived from vanilla runs
-(block states, container totals, entity state), handled like the other derived
-facts of [ADR 0022](decisions/0022-content-without-java.md).
+`<work>` is the work root (`KRASNOKAMEN_WORK` elsewhere). Only recording needs
+the jar and Java (never from `PATH`). For 26.3, `krasnokamen content import`
+supplies local `data/vanilla`: expand bare default-state IDs using that release's
+`reports/blocks.json`. Keep Mojang bytes out of Git and jar, worlds and derived
+corpus outside the repo ([ADR 0022](decisions/0022-content-without-java.md)).
 
 ## Record once, replay always
 
-`record` runs every selected scenario that this tree has not recorded yet on two
-fresh vanilla worlds. Both recordings must accept every command and pass the
-scenario's `vanilla_expect` self-check; recordings that differ in shape (phases,
-cells, trace lengths) are refused. Krasnokamen must match **one complete
-recording**, with the case's tolerances applied to that recording. A block
-cannot match one recording while an entity's position matches only the other,
-even if the positions in the two vanilla recordings are within epsilon of each
-other. When neither matches, the receipt reports differences from the first
-recording. Seeded farm variants are compared as production distributions
-instead: both recordings of every seed are vanilla samples.
+`record` processes selected unrecorded scenarios. Both fresh runs must accept
+all commands, pass `vanilla_expect` and agree on phases, cells and trace lengths.
+Match **one whole recording** within tolerance. Never mix block and entity
+results across samples, even within epsilon. On failure report against the
+first recording. Seeded farms instead compare distributions across both runs
+of every seed.
 
-`replay` (the default command and the profile's gate):
+`replay` (default):
 
-1. verifies the corpus (below); any integrity problem fails before Krasnokamen runs;
-2. requires every scenario file to be recorded with an unchanged scenario hash;
-3. runs the recorded scenarios through Krasnokamen's native tick in-process
-   (`crates/mc-core/src/quirk_parity_tests.rs`, the `#[ignore]`d test the
-   harness drives with `KRASNOKAMEN_QUIRK_SCENARIOS` / `KRASNOKAMEN_QUIRK_RECEIPT`);
-4. compares observable state, never log text, and groups the differences of each
-   independent timeline (each cell of a multi-box scenario) under the **first
-   differing path**, in time order: phases, a phase's per-tick trace before its
-   end snapshot, then blocks, containers, entity counts, entity positions and
-   fields. The group's **mismatch id** is the first 12 hex digits of
-   `sha256("<case id>\n<path>")`, so the same divergence keeps its id across runs.
+1. Verify integrity, recording presence and unchanged scenario hashes first.
+2. Run native tick in-process via the ignored test in
+   `crates/mc-core/src/quirk_parity_tests.rs` (`KRASNOKAMEN_QUIRK_SCENARIOS`,
+   `KRASNOKAMEN_QUIRK_RECEIPT`). Wait for ticks, not sleeps; vanilla uses
+   log events ("Sprint completed", "Saved the game").
+3. Compare state, not logs. Group each independent cell timeline by first
+   differing path: phases in order, per-tick trace before end snapshot, then
+   blocks, containers, entity counts, positions and fields. Mismatch ID =
+   first 12 hex digits of `sha256("<case id>\n<path>")`.
 
-`DIR/receipt.json` lists per case `status` (`pass`, `fail`, `known-divergence`,
-`findings` for fuzz), diffs, `mismatches` (id, path, both values, rows that
-follow from it, `new`/`known`), exact `difference_rows` for replay waivers,
-the corpus integrity summary and every
-Krasnokamen command rejection; the top-level `mismatches` list collects them
-all. `DIR/krasnokamen/` holds the replayed scenario files, the driver's own
-receipt and `krasnokamen.log`. Through the harness the case verdicts and
-mismatch ids are also in `result.json` under `details.quirk_parity`.
-
-Nothing sleeps: vanilla waits on its own log lines ("Sprint completed",
-"Saved the game"), Krasnokamen on tick counts.
+| Output | Contents |
+|---|---|
+| `DIR/receipt.json` | Per-case `status` (`pass`, `fail`, `known-divergence`, fuzz `findings`), diffs, `mismatches` (ID, path, values, dependent rows, `new`/`known`), exact waiver `difference_rows`, integrity and every Krasnokamen rejection. Top-level `mismatches` aggregates cases. |
+| `DIR/krasnokamen/` | Replayed scenarios, driver receipt, `krasnokamen.log` |
+| Harness `result.json` | `details.quirk_parity` verdicts and mismatch IDs |
 
 ## Corpus and cheat guards
 
@@ -99,75 +76,54 @@ Nothing sleeps: vanilla waits on its own log lines ("Sprint completed",
 tools/harness/quirk_parity/corpus-lock.jsonl   (Git) one line per case version this tree replays
 ```
 
-- **Append-only corpus.** Replay fails when a locked case version is missing or
-  its file no longer has the recorded hash, when a manifest line was edited,
-  removed or reordered (hash chain), or when an older version's lock line
-  disappeared. Adding cases is free. A case changes only through `re-record
-  --reason`, which writes a new version, keeps the old version and its lock line,
-  and copies the old manifest to `manifests/`. Cases recorded from another tree
-  are anchored (lock line appended) without re-running vanilla when their
-  scenario hash matches.
-- **Lock history.** `record`, `replay` and `verify` read every line any committed
-  version of `corpus-lock.jsonl` ever held (HEAD and all its ancestors,
-  `git rev-list --full-history`): a line that is gone here fails, so dropping a
-  newer version's line cannot roll a case back, even once the rollback commit is
-  `main` itself. A shallow checkout refuses verification: fetch the complete
-  history first. Every version after a case's first must have been made by
-  `re-record --reason` (its manifest line says so). `--trusted-ref REF` adds that
-  ref's lock lines and lists, in the receipt, the cases re-recorded
-  (`re_recorded_since_trusted`, with the reasons) and added (`added_since_trusted`)
-  since it.
-- **Scenario hash.** Everything both servers execute and the gate compares is in
-  it: setup, phases, boxes, seeds, compare rules, tolerances, self-checks. Changing
-  any of them, a tolerance included, needs a re-record with a stated reason.
-- **Fix and promotion commits** (`ledger promote`, `tools/harness/quirk_parity/guard.py`):
-  for every core fix (commit or `patch:`) the promotion measures the tree it
-  promotes (HEAD plus uncommitted state) against the same tree with the whole fix
-  reversed, test hunks included. A fix that no longer reverses there as a whole is
-  refused ("fix no longer reverses on the candidate; use patch: mode"); no
-  historical commit stands in for the candidate. The index and candidate must
-  not contain uncommitted test edits (including inline and conditionally
-  compiled tests) or changes to Cargo manifests, lockfiles, `build.rs`,
-  `.cargo/`, toolchain pins or nextest config. Those changes would affect both
-  comparison trees and could hide a missing test. Uncommitted production-only
-  patches and other non-test edits are still supported.
-  Test identities are compared in `default` and (when configured) `ci`
-  separately with `cargo nextest list --all-targets` for each touched package
-  on both trees, or for the whole workspace when the fix touches a `Cargo.toml`
-  or any path outside `crates/` (e.g. `.config/nextest.toml`, `Cargo.lock`,
-  `.cargo/`, docs, data). A failed listing is not an empty inventory. A test
-  the baseline lists as runnable that the candidate drops, filters out, or
-  ignores refuses promotion. The check covers those packages on the current
-  platform and Cargo settings; it does not automatically list dependent
-  packages after a package-local fix. A moved test changes its identity.
-  Test-prune commits and test moves are separate, listed and reviewed commits,
-  never a row's fix.
-  A duplicate `(Minecraft version, case, version)` key, a removed lock line,
-  or a new line for a case the baseline already has also refuses promotion.
-  Distinct new cases may be added. The comparison is recorded as `test_guard`
-  in `promote.json`. It checks runnable identities and lock structure, not
-  unchanged assertion meaning or whether new cases add independent coverage.
+- **Append only.** Reject missing or changed locked files, edited, removed or
+  reordered manifest lines and missing historical locks. Add new cases freely;
+  anchor another tree's matching scenario hash by appending its lock line
+  without rerunning vanilla. Changes require `re-record --reason`, a new
+  version and manifest reason. Keep old files, lock lines and a manifest copy
+  in `manifests/`.
+- **Full history.** `record`, `replay` and `verify` require every committed
+  `corpus-lock.jsonl` line from HEAD and ancestors (`git rev-list --full-history`),
+  even after a rollback lands. Refuse shallow clones; fetch full history.
+  `--trusted-ref REF` adds required lines and reports `re_recorded_since_trusted`
+  with reasons and `added_since_trusted`.
+- **Scenario hash.** Covers setup, phases, boxes, seeds, comparison rules,
+  tolerances and self-checks. Changing any requires a reasoned re-record.
 
-The guards' unit suites, each with a negative control (edited or removed case,
-a rolled-back or reason-less newer version, a shallow checkout, a combination
-that matches neither recording, a new or changed waiver row, a renamed or
-ignored test, dirty tests, default and CI nextest filters, a failed listing,
-a fix that no longer reverses, a removed, duplicate or re-recorded lock line):
+**Promotion** (`ledger promote`, `tools/harness/quirk_parity/guard.py`):
+
+1. Compare the actual core candidate (HEAD plus uncommitted state) with that
+   same tree minus the entire fix (commit or `patch:`, including tests).
+   Never substitute a historical tree. If reversal fails use `patch:` mode.
+   Refuse uncommitted changes in index or candidate to tests (inline and
+   conditional included), Cargo manifests, lockfiles, `build.rs`, `.cargo/`,
+   toolchain pins or nextest config. Other non-test edits are allowed.
+2. On both trees run `cargo nextest list --all-targets` separately for `default`
+   and configured `ci`. Cover touched packages; any `Cargo.toml` or path outside
+   `crates/` triggers the whole workspace, including docs/data changes. Reject
+   failed listings or any baseline runnable test missing, filtered or ignored.
+   Identity changes on move. Move/prune only in separate listed, reviewed
+   commits. Scope is current platform and Cargo settings; package-local fixes
+   do not automatically include dependents.
+3. Reject duplicate `(Minecraft version, case, version)` keys, removed locks or
+   new lines for existing baseline cases. Distinct new cases are allowed.
+   `promote.json` records `test_guard`: runnable identities and lock structure,
+   not assertion semantics or independent coverage.
+
+Negative controls cover corpus tampering/rollback, missing reasons, shallow
+history, mixed samples, waiver drift, renamed/ignored or dirty tests, profile
+filters, listing/reversal failures and removed/duplicate/re-recorded locks:
 `python3 -m unittest tools.harness.test_quirk_oracle tools.harness.test_quirk_compare`
-and `tools.harness.test_regressions` (the guard inside `ledger promote`).
+and `tools.harness.test_regressions` for promotion.
 
 ## Known differences
 
-Fix the implementation, never the recording or a tolerance. A difference that is
-intended, or known and not fixed yet, is listed in
-[`known-diffs.json`](../tools/harness/quirk_parity/known-diffs.json) per case:
-the reason (with repro or ledger row) and `rows`, the exact triples
-`[path, vanilla, krasnokamen]` copied from `difference_rows`. Match every row,
-including later rows grouped under the same mismatch id. The id is for
-diagnostics only. Any unlisted row fails, and so does a row that no longer
-occurs as pinned; remove it when the gap closes. Seeded fuzz cases do not support
-waivers; the gate rejects a configured waiver instead of ignoring it. Never
-make Krasnokamen stricter than vanilla to remove a difference.
+Fix behavior, not recordings or tolerances. Never tighten beyond vanilla.
+For intended or unresolved differences, put a reason with repro or ledger row
+in [`known-diffs.json`](../tools/harness/quirk_parity/known-diffs.json) per case.
+Copy **all** exact `[path, vanilla, krasnokamen]` triples from `difference_rows`
+into `rows`, including grouped later rows. IDs are diagnostic only. Unlisted,
+changed or stale rows fail; remove closed gaps. Seeded fuzz rejects waivers.
 
 ## Scenario file (`tools/harness/quirk_parity/scenarios/*.json`)
 
@@ -196,23 +152,20 @@ make Krasnokamen stricter than vanilla to remove a difference.
 }
 ```
 
-Both servers execute the same console command strings. Vanilla: a void superflat
-world, `tick freeze`, `forceload` of every box, exactly N ticks per phase, then
-`save-all flush` and the saved Anvil files are decoded
-(`tools/harness/quirk_parity/anvil.py`: blocks, entities, container items).
-`tick sprint N` runs N + 1 ticks when the tick before it was frozen and N when
-that tick ran (the sprint check reads the previous tick's state), and console
-commands run between ticks, so which applies is timing. The driver sprints N - 1
-and adds one `tick step 1` when the game time shows N - 1; an auto command block
-at the bottom of the first box's column says when the stepped tick ran, since the
-step itself logs nothing. Every phase fails unless `time query gametime`
-advanced by exactly N. A restart phase stops vanilla with
-`stop` (every loaded chunk saved) and reopens the same world; vanilla does not
-persist `tick freeze`, so restart scenarios must have settled before the restart.
-Krasnokamen: the same commands through the console command path, `run_tick` per
-tick, the same snapshot format. A command Krasnokamen rejects but vanilla accepts
-is a failure; fill a container through `setblock` SNBT unless the scenario tests
-commands that follow `setblock` in the same tick (`container-command-same-tick`).
+Run identical console strings. Krasnokamen uses `run_tick` and the same snapshot
+format. Rejection of vanilla-accepted commands fails. Fill via `setblock` SNBT
+unless testing same-tick follow-up commands (`container-command-same-tick`).
+
+Vanilla driver:
+
+1. Void superflat, `tick freeze`, `forceload` every box. For N phase ticks,
+   sprint N−1: `tick sprint N` adds an extra tick after a frozen tick, not a
+   running one, and commands land between ticks. If game time advanced N−1,
+   add `tick step 1`. An auto command block at the bottom of the first box's
+   column signals the otherwise silent step. Require exactly N by `time query gametime`.
+2. `save-all flush`, then decode Anvil blocks, entities and container items
+   (`tools/harness/quirk_parity/anvil.py`). Restart uses `stop` (saves loaded
+   chunks) and reopens the same world; settle beforehand as freeze is not saved.
 
 `rate.direction: "drop"` measures a metric that shrinks (consumption/harvest) as
 baseline minus end value. Metric kinds: `container_items` (all hoppers, chests,

@@ -1,91 +1,61 @@
 # Battles
 
-How a staged faction battle runs inside the native tick: ordering, steering,
-facing, targeting, combat state and factions on the wire. Operator commands are in
-[battle staging](../OPERATING.md#battle-staging-disposable-worlds-only);
-persisted battle state is in
-[persistence](persistence.md#battle-allegiance). Per-module detail lives in the
-module docs under `crates/mc-core/src/battle/`. Gameplay rules move to a package
-under [decision X2](../../DECISIONS.md#plugins-and-the-engine).
+Staged faction battles run on the native tick. See [staging commands](../OPERATING.md#battle-staging-disposable-worlds-only),
+[persistence](persistence.md#battle-allegiance) and `crates/mc-core/src/battle/`.
+Moving rules to packages is [planned](../../DECISIONS.md#plugins-and-the-engine).
 
 ## Order in the tick
 
-Faction battle preparation is ordered owner work before EntityStep admission,
-not another independently scheduled graph node. Its frozen `Frame` feeds
-dense-column/member snapshot, formation decisions, target pairing, steering,
-combat (including archery/cavalry), morale, then native-slot drive projection.
-The formation roster supplies the stable battle-index prefix; unregistered
-faction bodies and horses occupy a derived tail. Targets, classification and
-drive share this index. Slot caches are refreshed before consumers; native
-compaction/removal never gives a cached row authority over another identity.
+Before EntityStep admission the tick owner prepares one frozen `Frame`, not a
+separate graph node. Order: dense columns/member snapshot → formation → target
+pairing → steering → combat (archery/cavalry included) → morale → native-slot
+drive. A stable formation prefix and derived faction-body/horse tail share one
+index for targeting, classification and drive. Refresh slot caches first;
+compaction/removal never transfers identity.
 
-Production kernels consume indexed contexts and columns directly. Stable-ID
-query adapters, explicit withdrawal/interval controls and diagnostic rank
-fields used only by the regression fixtures are compiled only under `cfg(test)`;
-the production battle API does not retain unused compatibility entry points.
-Order transitions remain production-owned: the staged scenario's guarded
-advance/pursue policy uses the same transition side effects as explicit orders.
-An inactive battle clears the lengths of its native-slot projections without
-resizing or filling them against the world's population; missing entries mean
-zero drive/no look, preserving the ordinary world's sparse fast path.
+Production consumes indexed contexts/columns directly. Stable-ID adapters,
+explicit withdrawal/interval controls and fixture rank diagnostics are
+`cfg(test)` only. Guarded advance/pursue uses normal order transition effects.
+Inactive battles clear projection lengths, not population-sized arrays.
+Missing slots mean zero drive and no look.
 
 ## Rest and facing
 
-Workers read slot-indexed drive/look arrays, not ID hash maps. A battle row
-with zero thrust may use the existing rest proof only while grounded, motionless
-and unaffected by impulse/hurt/effects or changed geometry, and only while its
-stored rotation is exactly what the skipped step would write. Since D36 that
-rotation is published once per battle tick by `battle::facing::project`
-(right after `Columns::project`) for every battle row with a target and zero
-drive, and both the rest guard (`early_entity_rest`) and the step
-(`MotionInput::facing`) read that one value: the row rests when it is
-bit-identical to the stored rotation. Standing soldiers keep head and body
-apart: the head turns toward the target only after a 20 degree dead zone on a
-smoothed bearing (15 degrees per tick, landing on the current bearing), pitch
-has its own 8 degree dead zone, and the body replicates the client's
-`BodyRotationControl` (cone 75, aligned after 10 stable ticks over 10), which is
-what the client draws for a standing mob; a hold returns the stored bits, so a
-holding row rests and journals nothing. Riders, head-on-body mobs and a fighter
-whose charge bonus lasts keep the previous whole-body look: their step turns
-them from where the body ends up and their rest keeps the half-quantum guard,
-both as before (the projection publishes only that guard's decision). With
-nothing projected (no target, battle paused or stopped) a head left off its
-body returns with the vanilla head rule in the step. The facing state is
-runtime-only: a restart rebuilds it from the stored rotation. A standing row
-stores no yaw of its own (owner D48 kept the lazy variant of the D36
-comparison): its stored yaw changes only when it really moves or leaves the
-projection, so the wire keeps the yaw the row already had while its head and
-its drawn body turn. A row leaving the projection, also on pause or stop or
-while its chunk is not simulated, hands its drawn body to its step until a
-step took it. Moving rows still use ordinary block collision,
-ordered movement writeback and native intent merge. No position writer or
-second physics path is introduced.
+Workers read slot-indexed drive/look arrays. After `Columns::project`,
+`battle::facing::project` computes one result per targeted zero-drive row
+per battle tick (D36). Both `early_entity_rest` and `MotionInput::facing`
+consume it. Rest also requires grounded, stationary, unchanged geometry,
+no impulse, hurt or effects.
+
+- **Standing:** rest only on bit-identical stored rotation. Head yaw uses a
+  20° dead zone on smoothed bearing, 15°/tick to current bearing; pitch dead
+  zone 8°. Body follows client `BodyRotationControl` (75° cone, align over 10
+  ticks after 10 stable). Holds return stored bits without journaling. D48
+  lazy projection leaves wire yaw unchanged until motion or projection exit;
+  head and drawn body can turn independently.
+- **Riders, head-on-body mobs and active charge bonus:** keep whole-body turn
+  from final position and half-quantum rest guard. Project only that decision.
+- **Exit** (including pause, stop or unsimulated chunk): hand drawn body to
+  step until consumed. Without projection, vanilla head rule returns head to
+  body. Rebuild runtime facing from stored rotation on restart. Use ordinary
+  collision, ordered writeback and native merge, never another position writer.
 
 ## Steering, targeting and combat
 
-Crowd steering reserves half the free gap for each simultaneous neighbour.
-After directional projections and field-boundary clipping, a common bounded
-scale enforces all five neighbour limits together: neither operation may reopen a
-previously closed gap. This uses only the frozen roster and fixed stack storage;
-it does not write another body's position or introduce a collision authority.
-An externally displaced body already outside the ticket retains its bounded
-inward recovery step instead; crowd avoidance must not strand it outside.
-
-Melee targeting retains exact nearest-enemy queries at six blocks. Registered
-archers select a live member of the cached nearest enemy regiment in constant
-work, validating allegiance and actual range before retaining it. Standalone
-native faction units, which have no regiment, use the local spatial oracle.
-Both policies stagger decisions by stable ID over ten ticks; retained targets
-are checked every tick. All output lanes retain their deterministic order.
-Sub-step timers are exposed only with `MC_CORE_PHASE_LOG`; concurrency is not
-enabled merely by introducing columns. A measured kernel exceeding 5 ms is the
-threshold for evaluating indexed parallel sub-steps on the existing worker pool.
-
-Native battle arrows exclude same-faction mobs from the shared swept collision
-snapshot, equivalent to disabling friendly fire for a battle team. Player
-targets, unaffiliated mobs and existing scoreboard checks are unchanged.
-This prevents rear-rank volleys from killing their own archers and triggering
-casualty/panic routs while ammunition remains.
+- **Steering:** reserve half the gap per simultaneous neighbour. After direction
+  projection and field clipping, apply one bounded scale across all five limits
+  so gaps cannot reopen. Use frozen roster and stack storage; never move another
+  body. Preserve bounded inward escape for bodies already outside the ticket.
+- **Targeting:** exact nearest enemy within six blocks for melee. Registered
+  archers select a live member of the cached nearest enemy regiment in constant
+  work; validate side and range. Standalone units use local spatial query.
+  Stagger decisions by stable ID across ten ticks, recheck retained targets
+  every tick. Keep deterministic output order.
+- **Parallelism:** columns alone do not enable it. Use `MC_CORE_PHASE_LOG`;
+  evaluate indexed sub-steps on existing workers only above 5 ms measured kernel cost.
+- **Arrows:** exclude same-faction mobs from shared swept collision so rear
+  volleys cannot rout their own archers. Keep player, unaffiliated mob and
+  scoreboard checks unchanged.
 
 Melee removal odds follow §4.7 of `receipts/BattleVideo/research-combat-behavior.md`
 (owner host, outside Git): the reference
@@ -98,76 +68,52 @@ engaged minute; those rates are not wall-clock TPS or a recorded-video receipt.
 
 ## Counters
 
-Population counters use the same sparse native faction membership owner.
-The hook samples pre-motion; publication refreshes the sample after merge before
-creating immutable `TickTimes.battle`. The extra observer pass is part of tick
-CPU cost, not WAL or checkpoint work. Faction remains native persisted state;
-all battle columns, targets, clocks and counters are restart-local.
+Sample sparse native faction membership before motion, refresh after merge,
+then freeze `TickTimes.battle`. Count observer work as tick CPU, not storage.
+Rebuild derived columns and counters; see [durable decision history](persistence.md#battle-decision-history).
 
 ## Combat state and actions
 
-`battle/combat.rs` owns action timers and finite ammunition, `archery.rs` owns
-regiment volley clocks, and `cavalry.rs` owns charge/refusal timers. Fighters
-and charge state share the formation-aligned dense execution index; a cold
-identity remap preserves actions and ammunition when roster layout changes.
-These are runtime battle state: pause holds their clock; restart restores
-bodies and mount custody, not an in-progress battle. The native projectile
-owner alone moves arrows and resolves hits.
-The shield's raised/lowered pose is different: it is native `appearance.extra`
-metadata, persisted in WAL post-images and checkpoints. The combat runtime
-owns decisions, while the shared changed-only metadata setter owns presentation
-mutation; unchanged guard never copies or republishes appearance. Staging
-pre-raises equipped shields so the first running tick makes no mass pose write.
-The sole kernel tree is `mc-core/src/battle`; `hostile` holds runtime state,
-not another implementation.
+`mc-core/src/battle` owns kernels; `hostile` holds state only. `combat.rs`
+owns timers and finite ammunition, `archery.rs` volleys, `cavalry.rs` charge
+and refusal timers. Pause holds battle time. Remap actions/ammo by identity
+when formation-aligned dense fighter and charge indices change. Only native
+projectile code moves arrows and resolves hits.
 
-Sword/spear/mace cycles last 21/23/25 ticks, with contact at 10/11/12.
-An unparried blow removes about eight times in a thousand on the authored
-deterministic roll; seven removals in ten die on the spot and the rest
-withdraw wounded through the ranks. Any landed blow finishes a wounded man, and
-pursuit removes nearly every landed blow, nine in ten fatally. Front ranks
-surge in section pulses whose fatigue follows the share of the front pulsing;
-outside a pulse a front-rank man still trades blows at the cautious rate with
-an enemy already in weapon reach. Riders and pursuers fight from any rank, and
-fugitives pinned against the battle bounds turn at bay; a fugitive stays where
-it met an edge instead of running on along it into a corner. A regiment worn near
-its pulse floor while in contact erodes until it breaks; one whose enemy broke
-steadies. Film pacing changes lulls, never swing speed. These are simulation
-choices based on
-[Sabin](https://gwern.net/doc/history/2000-sabin.pdf), not measured historical
-per-swing probabilities. Volleys use 220 ticks sustained and 60 arrows per
-archer; about one arrow in seventy finds an armour gap and kills, the rest are
-one-HP hurts.
-An archer with no arrows draws his sword even if the enemy is still at range
-and does not redraw the empty bow. A staged archer regiment holds while any
-fighting member has arrows; wounded or routing archers do not count. Once the
-remaining archers are spent and the regiment has a live enemy formation, it
-advances under the ordinary melee orders. Mixed lines with live, unwounded
-melee fighters do not leave Hold under this rule.
-Each regiment has an absolute staggered phase, including after wavering/rejoin;
-the soldiers within that regiment still draw and release together. The staged
-battle uses sustained cadence; there is no unused opening-burst control.
-Horses refuse steady frontal foot ranks and run out to a flank. A refusal
-holds its chosen exit point even when the combat target changes or goes out
-of reach. The maneuver ends at the exit, on wound or rout, or after 60 ticks
-if blocked. Accepted charge bonus decays over 260 ticks. Once their own foot
-closes, unengaged riders swing round the nearest enemy foot regiment into its
-rear and ride down the fugitives of the nearest broken foot regiment until
-those reach the edge of the field. A rider who fled to the edge rallies there
-and rides back until he
-falls, even when his regiment has broken; foot fugitives stay at bay on the
-edge. A regiment rides these sweeps as
-a block, never toward one shared point: each rider follows the sweep from its
-own file/rank slot. Targets and swings are laid round the regiments' live
-centroids, not their virtual leaders, which march ahead of files lagging on
-relief. Once a rider passes the rear plane, he keeps turning inward on the
-same side until that flank sweep ends or changes enemy. The inward waypoint
-is ahead of the plane, so returning across it must not reopen the outside leg.
-A rider attacking closes on its own place round its target (golden-angle rings
-1.2-3.6 blocks out), so riders that chose the same foe do not pile onto one block.
-The work counters bound visits,
-target checks, reaction checks, strikes, arc iterations and charge decisions;
-they are not a 20-TPS performance measurement.
+Combat decides shield guard; shared changed-only setter updates `appearance.extra`.
+Never copy or republish unchanged guard. Stage raised shields to avoid mass
+writes on first running tick. See [shield recovery](persistence.md#battle-allegiance).
+
+**Melee:** sword/spear/mace cycles 21/23/25 ticks, contact 10/11/12. Deterministic
+unparried removal ~8/1,000, 70% fatal; survivors withdraw wounded. A landed blow
+finishes a wounded fighter. Pursuit removes nearly every hit, 90% fatally.
+These are [Sabin](https://gwern.net/doc/history/2000-sabin.pdf)-inspired rules,
+not historical rates. Film pacing affects lulls, not swing speed.
+
+Front sections pulse; fatigue follows pulsing share. Between pulses trade
+cautiously in reach. Riders/pursuers fight from any rank. Foot fugitives turn
+at bay where they meet the edge, never slide to corners. Near-floor regiments
+in contact erode until break; those whose opponent breaks steady.
+
+**Archery:** sustained 220-tick volleys, 60 arrows/archer. ~1/70 kills through
+armor; others deal one HP. Absolute phases stagger regiments across wavering
+and rejoin; members draw/release together. No opening burst. Spent archers
+switch to sword even at range and never redraw empty bows. Hold while fighting
+archers have ammo (exclude wounded/routing) or any live unwounded melee fighter
+remains. Spent archer regiments advance under melee orders against live formations.
+
+**Cavalry:** refuse steady frontal foot ranks. Keep selected flank exit through
+target/range changes until arrival, wound, rout or 60 ticks blocked. Charge
+bonus decays over 260 ticks. After friendly foot closes, free riders sweep
+behind nearest enemy foot, pursuing nearest broken foot to field edge. Fleeing
+riders rally there and return until killed even if their regiment broke.
+
+Use file/rank offsets about live centroids, not one point or virtual leaders.
+After passing rear plane turn inward on the same side until sweep ends or target
+regiment changes. Crossing back toward the inward waypoint never reopens the
+outside leg. Close on golden-angle rings 1.2–3.6 blocks from target. Counters
+bound visits, target/reaction checks, strikes, arc iterations and charge decisions;
+they do not prove 20 TPS.
 Mounted terrain turns are retained for up to 60 ticks, including while pursuing a
 target or formation slot. A side slide must retain the headroom required by
 steps in its projected direction; otherwise steering weighs another direction
@@ -248,40 +194,27 @@ matching uninterrupted/restarted expiry through actual checkpoint and WAL produc
 
 ## Factions on the wire
 
-A mob's side is its persisted `Body::faction`; a live player's side is his
-`battle live` hold (runtime only, his own faction stays 0). The snapshot
-publishes both: `EntityView::faction` and the derived
-`WorldSnapshot::player_factions` (same `Arc` while the holds are unchanged).
-The edge (`mc-edge/src/faction_teams.rs`) projects them per connection into
-vanilla scoreboard teams `sf <faction>` (mobs by UUID string, players by name;
-nametag never, collision always, red/blue colours) that exist only on the
-client: no core team, no persistence, no gameplay effect. A team leaves when
-the snapshot holds no row and no player of its faction; respawns keep the
-teams and a dimension change syncs them again. Each connection keeps the
-entries it sent (mob UUIDs, player names) as its baseline. Entries whose
-faction ends remain in that team until the whole team is removed; a change
-to another nonzero faction moves the entry by an add. Projection packets
-use only create (0), remove-team (1), and add (3), never remove-entry (4).
-A routed core `/team` add implicitly moves an entry and the edge forgets
-that projected membership without sending a removal. Holds end only by
-`battle reset` or a restart (`spectate` and going offline keep them).
-`battle reset` removes staged rows, but summoned faction rows keep their team.
-An ex-holder keeps the projected team's hidden nameplate and team colour while
-that team survives a reset, until the team leaves.
-Nameplates are always hidden for projected teams, including with hidden HUD;
-options enable friendly fire but not see-friendly-invisibles.
-No `/team` command can name a team
-`sf <n>` (team names are one token); a core team of exactly that name
-(`WorldSnapshot::team_names`) blocks the faction. Because an add moves a
-client's entry and a removal from the wrong team disconnects a vanilla client,
-an entry gets a faction only while it is in no `/team` team
-(`scoreboard::require_no_team`: summon with `UUID`, battle mount, `battle
-live`), and `/team join` refuses battle-faction UUIDs and holders.
+- **Source:** persisted mob `Body::faction` → `EntityView::faction`. Player
+  faction stays 0; `battle live` hold → `WorldSnapshot::player_factions`
+  (reuse `Arc` until changed). Spectating or disconnect does not clear holds.
+  For reset/restart see [battle history](persistence.md#battle-decision-history).
+- **Projection:** `mc-edge/src/faction_teams.rs` sends client-only `sf <faction>`
+  teams per connection: mob UUID strings, player names, red/blue, collision
+  always, nameplates always hidden including hidden HUD, friendly fire on,
+  see-friendly-invisibles off. No core team, persistence or gameplay effect.
+- **Lifetime:** retain through respawn, resync on dimension change, remove team
+  only when no member row or player remains. Reset removes staged rows, not
+  summoned faction rows. Ex-holders retain hidden names and color until team ends.
+- **Membership:** track sent entries. Use create (0), remove-team (1), add (3),
+  never remove-entry (4). Ending faction leaves entry until team removal; add
+  moves it to another nonzero faction. On routed core `/team` add forget
+  projection without removal. Removing from the wrong team disconnects vanilla.
+- **Conflicts:** `/team` names are single tokens, but matching `WorldSnapshot::team_names`
+  blocks projection. `scoreboard::require_no_team` gates UUID summon, battle
+  mount and `battle live`; `/team join` rejects faction UUIDs and holders.
 
-Allegiance is defined once by `battle::faction::relation`: two nonzero equal
-factions are Same, two nonzero different factions are Enemy, and either zero
-is Neutral. Melee selection uses Enemy, friendly support uses Same, and
-arrows collide with everything except Same. Separately, `battle_row(faction)`
-marks native roster/AI ownership (currently nonzero). Ordinary AI suppression,
-battle columns, sparse roster indexing and battle arrow lifetime use this
-marker, not an enemy predicate. Neither changes the persisted faction format.
+`battle::faction::relation`: either zero → Neutral; otherwise equal → Same,
+different → Enemy. Melee selects Enemy, support Same, arrows exclude Same.
+`battle_row(faction)` separately marks native roster/AI (currently nonzero)
+for AI suppression, columns, sparse roster and arrow lifetime. Neither changes
+persisted format.

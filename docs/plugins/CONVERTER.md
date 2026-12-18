@@ -11,25 +11,19 @@
 | NeoForge mod JAR (`META-INF/neoforge.mods.toml`) | Metadata and bytecode inventory | **Not implemented.** |
 | Fabric mod JAR (`fabric.mod.json`) | Metadata (entrypoints) and bytecode inventory | **Not implemented.** |
 
-For every input, Mixins and access transformers are never applied, client-only
-code is never converted, and nothing runs mod code at inspection time. A
-converted package is unproven until you have exercised it; none of these paths
-is CraftBukkit, Spigot, Paper, Forge or Fabric compatibility in general.
+No Mixins, access transformers or client-only conversion. Inspection never
+runs mod code. Exercise each converted package; no general platform compatibility.
 
 ### How the converter works
 
-`tools/bukkit/convert.py` is an **explicit offline converter**, not a JVM server
-backend. It takes an ordinary Bukkit/Spigot plugin JAR, reads `plugin.yml` and
-annotated handlers without executing plugin classes, compiles reachable Java
-bytecode with TeaVM 0.10, and links it with a Rust SDK adapter into a normal WIT
-component. Deploy only the resulting `plugin.toml` and `plugin.wasm` using the
-[package directory layout](OPERATIONS.md#operator-deployment). The ordinary server build and runtime do not require
-Java, Maven, TeaVM, Binaryen, or an additional Cargo feature. Nothing loads JARs
-automatically; native plugins and core gameplay remain unchanged.
+`tools/bukkit/convert.py` reads `plugin.yml` and annotated handlers offline
+without executing plugin classes. TeaVM 0.10 compiles reachable Java bytecode;
+a Rust SDK adapter links it into a WIT component. [Deploy](OPERATIONS.md#operator-deployment)
+only `plugin.toml` and `plugin.wasm`.
 
-This is a small API compatibility slice, **not CraftBukkit, Spigot or Paper
-compatibility in general**. There is no CraftServer/NMS implementation, embedded
-JVM, Java agent, or second Wasmtime backend.
+No JAR auto-loading, CraftServer/NMS, embedded JVM, Java agent or alternate
+Wasmtime backend. Server build and runtime need no converter tools (Java,
+Maven, TeaVM, Binaryen) or extra Cargo feature.
 
 ### Bukkit/Spigot plugin JARs
 
@@ -51,22 +45,15 @@ Supported surface:
   block coordinates and `getType`, and block-material enum constants generated
   from the deployment's vanilla `reports/blocks.json`.
 
-The break mapping is deliberately narrower than Bukkit: a player-authored
-**non-air to air** cell in a native `before-build` batch creates an event.
-It also covers non-mining removals represented that way; it does not distinguish
-the action cause. A cancellation rejects the **whole native batch**, including
-paired cells. Placements and non-player actors do not create a break event.
-There are no XP/drop controls or world mutation methods. The precommit snapshot
-has UUID/session but no player name: asking for that name throws. Logging or
-messaging inside the hook traps rather than leaking effects from a rejected
-build. Native admission, frozen authorization and the native tick still decide
-whether an allowed operation commits.
+`before-build` maps **player-authored non-air → air** cells, including non-mining
+removals, not placements or non-player actions. Cancellation rejects the **whole
+batch**, including paired cells. No cause, XP/drop control or world mutation.
+The snapshot has UUID/session only: requesting the name throws. Logging or
+messaging traps. Native admission, frozen authorization and tick checks still apply.
 
-Use the exact same block report for conversion and deployment. The output
-`conversion.json` records SHA-256 of the input JAR and report for the operator;
-the runtime cannot authenticate that report against native state. Reconvert
-after changing the vanilla cache. Unknown/custom state IDs fail closed, but a
-different registry reusing an existing ID cannot be detected by this subset.
+Use the **same** block report for conversion and deployment; reconvert on
+cache changes. `conversion.json` records JAR and report SHA-256. Unknown/custom
+state IDs fail, but runtime cannot authenticate the report or detect reused IDs.
 
 Unsupported: dependencies/soft dependencies, aliases, permission metadata,
 configuration/resources, scheduler/threads, networking/filesystem, reflection,
@@ -88,44 +75,33 @@ python3 tools/bukkit/convert.py --inspect-mod \
   --jar /path/to/mod.jar --output /path/to/inspection
 ```
 
-This offline command writes `mod-inspection.json` and `mod-references.tsv`. The
-report identifies loader metadata, declared dependencies, entrypoints, access
-transformers and Mixin configurations; the TSV inventories direct method and
-field instructions, dynamic call sites and their direct bootstrap method handles,
-Forge/NeoForge `@Mod` entrypoints and annotated event handlers. A handler
-annotation does not prove registration. The inventory includes client and
-unreachable classes; it does not resolve nested dynamic constants, reflection,
-dynamic class loading or embedded JARs. No mod classes are run.
+Requires Python 3.11+ and locally cached Maven/ASM dependencies; no downloads.
 
-For `call` and `field` TSV rows the columns are record type, target owner,
-target name and descriptor, caller class, caller method and descriptor, JVM
-opcode, method interface-target flag (false for fields), and count within that
-caller. Dynamic and handler rows identify their caller directly; they are static
-evidence, not a runtime trace.
+- `mod-inspection.json`: loader, dependencies, entrypoints, access transformers
+  and Mixin declarations.
+- `mod-references.tsv`: direct method/field instructions, dynamic sites and
+  direct bootstrap handles, Forge/NeoForge `@Mod` entrypoints and annotated
+  handlers. `call`/`field` columns: type, target owner/name/descriptor, caller
+  class/method/descriptor, JVM opcode, interface-target flag (false for fields),
+  per-caller count. Dynamic and handler rows name the caller.
 
-Inspection **does not convert mods** or apply Mixins and does not establish
-compatibility, source-version support or equivalent behavior. Declared Mixins
-are reported, not silently treated as supported. Inspection requires Python 3.11+
-and the existing Maven/ASM dependencies cached locally; it does not download them.
+Includes client and unreachable classes. Excludes nested dynamic constants,
+reflection, dynamic loading and embedded JAR resolution. Static references
+prove neither registration, execution, source compatibility nor conversion.
 
 ### Converting a Forge mod (`--convert-mod`)
 
-`--convert-mod` uses the same offline TeaVM compiler, Rust adapter, WIT component
-encoder and normal plugin host as the Bukkit path; it does not install Forge or
-start a JVM in the server. Supply the same build inputs and target blocks report
-as below, replacing the plugin JAR and adding `--convert-mod`. Conversion first
-builds the same bytecode inventory as `--inspect-mod`, bound to the JAR's SHA-256.
+Use the build inputs and blocks report below with the mod JAR and `--convert-mod`.
+The same TeaVM/adapter/encoder path first inventories bytecode as in
+`--inspect-mod`, bound to JAR SHA-256. No Forge runtime.
 
-The only supported Forge slice is **one** statically registered, public static,
-`NORMAL` priority, `receiveCanceled = false` `BlockEvent.BreakEvent` handler,
-annotated directly on a public `@Mod.EventBusSubscriber` for the Forge bus on
-`Dist.DEDICATED_SERVER` (or both distributions). The callback may read block
-position coordinates, inspect or set cancellation, and use primitive or string
-mod fields and static helpers. Only player-authored non-air-to-air changes are
-mapped, and a cancellation rejects the whole native build batch. The generated
-package declares the `before-build` hook and no commands or events. This is not
-a general Forge API, Forge event-bus ordering, or cross-version compatibility
-claim.
+Only **one** public static `BlockEvent.BreakEvent` handler, `NORMAL`,
+`receiveCanceled = false`, annotated directly on a public
+`@Mod.EventBusSubscriber` for the Forge bus on `Dist.DEDICATED_SERVER` or both
+distributions. It can read block coordinates, inspect/set cancellation and
+use primitive/string fields and static helpers. The native player break and
+whole-batch cancellation rules above apply. Output declares only `before-build`,
+no events or commands. No bus-ordering or cross-version guarantee.
 
 Conversion is refused (not partially applied) for: a JAR that is not a Forge
 mod with exactly one mod identity; a mod version that is missing or an unresolved

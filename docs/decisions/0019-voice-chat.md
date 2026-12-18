@@ -4,23 +4,15 @@ Status: accepted design; draft implementation (native relay + Simple Voice Chat 
 
 ## Decision
 
-Native Krasnokamen clients capture the microphone (push-to-talk), encode 20 ms mono
-48 kHz Opus packets (~24 kbps) and send them to the server on the Play custom
-payload channel `krasnokamen:voice`. `mc-edge` (`voice.rs` pure relay, `voice_service.rs`
-delivery) forwards each packet to the *listening* native clients that are in the
-same dimension and within `range_blocks` (default 48, eye to eye) of the
-speaker, excluding the speaker, attaching the speaker's uuid and position.
-Receivers decode and play it spatialized. The server never decodes audio, holds
-no audio state and persists nothing. Vanilla and non-native clients never see
-the channel (no VOICE_STATE, no relay). Core authority is untouched: the only
-inputs are poses already published by the native tick; relay runs on the
-connection read task and a tick subscriber, never on the tick.
+Push-to-talk native clients send 20 ms mono 48 kHz Opus (~24 kbps) via Play
+`krasnokamen:voice`. `mc-edge` (`voice.rs` relay, `voice_service.rs` delivery)
+adds speaker UUID and published pose; listeners spatialize locally. No native
+channel or VOICE_STATE for vanilla or other clients. Run on the connection
+reader and tick subscriber, never the tick. No server audio state or persistence.
 
-Rejected for the native channel: a separate UDP voice port (second NAT/firewall
-surface; Play TCP latency is adequate for a draft). Simple Voice Chat
-compatibility (below) does need UDP because that is the mod's transport.
-Rejected: server-side mixing/decoding (CPU, no need),
-trusting client-claimed positions (the server uses published poses only).
+Reject native UDP (extra NAT/firewall surface; draft TCP latency adequate),
+server decoding/mixing (CPU) and claimed client positions (use published poses).
+Only the optional Simple Voice Chat bridge needs UDP for mod compatibility.
 
 ## Wire (protocol 1)
 
@@ -44,28 +36,21 @@ Server -> client (native clients only):
 
 ## Relay rules and limits
 
-- Listener set: registered, `LISTEN(1)`, has a published pose (alive), same
-  dimension index as the speaker, squared eye distance <= `range_blocks`^2, and
-  not the speaker. A speaker without a pose (dead/not yet published) is dropped.
-- Per-connection token buckets (speaker side): 60 packets/s, burst 20 packets;
-  64 KiB/s, burst 16 KiB (each packet charged opus length + 6). Overload drops
-  the packet; it is never punished beyond that. The general play packet limiter
-  (`[anti_cheat]`) also still applies to the custom-payload packet id.
-- Delivery is best effort on the listener's reliable queue: a packet is dropped
-  when that queue is less than half free, so audio can never starve control
-  packets or retire a connection. One encoding serves all listeners of a packet.
-- `[voice] enabled = true`, `range_blocks = 48` (1..=1024).
+- `[voice] enabled = true`, `range_blocks = 48` (1..=1024). Both parties need
+  live published poses in the same dimension. Require registered `LISTEN(1)`,
+  exclude self, compare squared eye distance ≤ range².
+- Per speaker: 60 packets/s burst 20, 64 KiB/s burst 16 KiB, charge Opus bytes
+  + 6. Drop overflow without further penalty. General `[anti_cheat]` Play
+  packet limiter still applies.
+- Encode once, deliver best effort. Drop when listener reliable queue is less
+  than half free; audio cannot starve control or disconnect listeners.
 
 ## Simple Voice Chat compatibility
 
-SVC players (Fabric/NeoForge mod `henkelmax/simple-voice-chat`, compatibility
-version 20, wire read from its source: `net/SecretPacket`, `voice/common/*Packet`,
-`NetworkMessage`, `Secret`) and native players hear and talk to each other. The
-server speaks SVC's *server* side in `svc.rs` (pure wire/crypto) and
-`svc_service.rs` (glue); routing stays in `voice.rs`'s relay. Proximity audio
-requires the same dimension, published poses and `range_blocks`, with no self-delivery.
-Opus is forwarded byte for byte; there is no transcoding (both are 48 kHz mono
-20 ms Opus; SVC codec VOIP, MTU 1275).
+Bridge native and Fabric/NeoForge `henkelmax/simple-voice-chat` protocol 20
+(`net/SecretPacket`, `voice/common/*Packet`, `NetworkMessage`, `Secret`).
+`svc.rs` owns wire/crypto, `svc_service.rs` integration. Reuse `voice.rs`
+proximity rules. Forward Opus unchanged (SVC VOIP, MTU 1275).
 
 - Play plugin channels: on join the server sends `minecraft:register` listing the
   serverbound `voicechat:*` channels. `voicechat:request_secret` (client version

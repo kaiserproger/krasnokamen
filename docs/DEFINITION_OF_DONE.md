@@ -1,10 +1,8 @@
 # Definition of done
 
-The process contract for calling work done in Krasnokamen. It does not slow
-draft implementation; it stops draft work from being reported as release
-quality. Validation levels and receipts: [agent tooling](AGENT_TOOLING.md);
-bug closure: [ledger contract](bugs/README.md); breaker acceptance:
-[QA protocol](QA_AGENT_PROTOCOL.md).
+Use a [quality label](#quality-labels) and the [evidence matrix](#evidence-matrix)
+for every closeout. See [validation and receipts](AGENT_TOOLING.md),
+[bug closure](bugs/README.md) and [breaker acceptance](QA_AGENT_PROTOCOL.md).
 
 ## Finite announcement acceptance
 
@@ -39,49 +37,38 @@ target date does not turn a failed criterion into a pass.
 | A11 | Persisted native battle regiments/formations/orders/targets/holds/phase/live-player roles recover and battle continues automatically after SIGKILL, with no reset/setup command. | Existing native/WAL regression with **fix-reverted negative control**, independent persistence review, actual Horizon-client SIGKILL continuation **≥3 repeats** on the corrected candidate; ADR and operating guide updated. | BattleResume; `BattleResume/`, `SpectateFix/`. |
 | A12 | CONTRIBUTING and outside-AI guidance work without owner-host internals: build, L0/L1/L2, PR, licence/Mojang-byte rules. **24 existing first-entry issues** (within approved 20–30), labelled and containing context/files/acceptance/verification. | Fresh clean clone/user follows docs to **green L1 + sample draft PR**; breaker reads **all 24 drafts**, references refreshed to freeze pin. Main publication authorized **20 November only after those checks**, not now. | ContribReady + Main; `ContribReady/`, `ContribReady/issues/`, `Stage3/`. |
 
-**Queue admission.** Report and file every noticed defect. Only a reproducible
-safety failure (crash, data loss, duplication or access bypass), a broken
-ordinary advertised path, or a concrete dependency of a frozen row
-automatically blocks this announcement. Name the row and causal dependency.
-Other findings stay in the visible work queue under the
-[bug queue and progress rule](development/agent-fleet.md#bug-queue-and-progress-reports);
-they are not automatically release blockers. The owner may explicitly add
-scope. Preserve negative evidence and deferred debt; never erase a failure by
-renaming it or narrowing its assertion.
+**Blockers.** Report and file every defect. Only reproducible safety failures
+(crash, data loss, duplication, access bypass), broken ordinary advertised
+paths and concrete dependencies of frozen rows automatically block this
+announcement. Name the row and cause. The owner can add scope. Keep other
+findings and deferred debt [visible](development/agent-fleet.md#bug-queue-and-progress-reports);
+preserve failures, names and assertions.
 
-**Closure and stop.** All frozen rows need their required same-candidate
-evidence; the blocking set must be empty, including no known release-blocking
-crash/data loss/dupe/access bypass or broken ordinary advertised path. Require
-final integrated `correctness`, scoped real-client proof, independent
-[breaker acceptance](QA_AGENT_PROTOCOL.md), **two release reviewers**, and
-honest documented limits under the existing
-[release procedure](development/release-and-tags.md). Reuse evidence only for
-the same candidate, inputs, environment and scope.
+**Closure.** Require all frozen rows on one candidate, zero blockers, final
+integrated `correctness`, scoped real-client proof, independent
+[breaker acceptance](QA_AGENT_PROTOCOL.md), **two release reviewers** and
+documented limits under the [release procedure](development/release-and-tags.md).
+Reuse proof only for identical candidate, inputs, environment and scope.
 
-Then set `release-ready`, stop/park automated development and send **one owner
-decision packet** for tag/announcement. Do not reopen broad audits, refactors,
-optional mechanics, benchmarks or the historical ledger automatically.
-Publication still requires owner authorization. If a criterion cannot be met,
-report its exact missing proof/blocker and the owner decision required; do not
-silently cut scope, reset the date or retry indefinitely. Apply the
-Constitution's same-premise check before a third fix after two failed fixes.
+**Stop.** Mark `release-ready`, park automated development and send **one owner
+decision packet** for tag/announcement. Publication needs owner authorization.
+Do not automatically restart audits, refactors, optional mechanics, benchmarks
+or historical ledger work. If blocked, report the exact missing proof and
+owner decision needed. Never cut scope, move the date or retry indefinitely.
+After two failed fixes, check their shared premise before a third.
 
 ## Quality labels
 
-Every plan, closeout and final response carries one label; when in doubt,
-`draft`.
+Use one label in each plan, closeout and final response. Default to `draft`.
 
-- `draft`: the implementation exists and the required Cargo baseline is green
-  or explicitly degraded; vanilla parity, client behaviour and performance are
-  not fully proven. Drafts may land partial systems and scaffolding, must list
-  their stabilization debt, and may not move tags, claim replacement readiness
-  or erase oracle/client gaps from docs.
-- `stabilization`: the slice is being hardened: known gaps are tracked,
-  oracle/client/performance evidence is being added, regressions are fixed
-  before new breadth. After several drafts, schedule one.
-- `release-ready`: the [stabilization criteria](#stabilization-criteria) hold
-  for the scoped mechanics. Never for broad systems with only unit or focused
-  harness coverage.
+- `draft`: implementation exists; Cargo baseline green or explicitly degraded.
+  Partial systems and scaffolding may land. List debt, including missing parity,
+  client or performance proof. No tag moves, replacement claims or hiding gaps.
+- `stabilization`: track gaps, add oracle/client/performance evidence and fix
+  regressions before expanding scope. Schedule after several drafts.
+- `release-ready`: scoped mechanics meet the
+  [stabilization criteria](#stabilization-criteria). Unit or focused harness
+  checks alone cannot establish broad readiness.
 
 ## Preflight
 
@@ -121,12 +108,10 @@ Every closeout, drafts included:
 | Dependencies | new or changed dependencies, the `Cargo.lock` reason, licence/security audit, or `not run` |
 | Known gaps | each deferred behaviour, as draft debt or accepted non-goal |
 
-Never write "all green" unless every required row is green or the exceptions
-stand next to the claim. Oracle or focused tests that skip for missing local
-artifacts record degraded coverage; a silent skip counts only for draft unit
-scaffolding. A failed owner or manual scenario stays `blocked` until the same or
-a stricter real-client scenario passes; green Cargo or harness gates never
-downgrade a failed client observation.
+List exceptions beside any "all green" claim. Skips for missing local inputs
+mean degraded coverage; silent skips count only for draft scaffolding. A failed
+owner/manual scenario stays `blocked` until the same or a stricter real-client
+scenario passes. Other green gates cannot clear it.
 
 ## Vanilla parity target
 
@@ -149,25 +134,26 @@ owner-accepted behaviour, not the current implementation
 
 ## Feature acceptance
 
-Owner D60, 2026-11-19 (`receipts/Stage3/OWNER-DECISIONS-20261117-1000.md`):
+Owner D60, amended 2026-12-14. Choose proof by the outcome, not by the
+number of checks.
 
-- **Independent acceptance test.** A feature's acceptance test is written by a
-  different agent than its implementer, from the owner decision text or
-  minecraft.wiki, without seeing the implementation. That agent never edits the
-  implementation. A failing acceptance test goes back to the implementer; only
-  its author changes it, from the same source.
-- **One live run per feature.** A feature is accepted by one live run: a real
-  server with a real client or bot, playing the scenario from the owner
-  decision. It replaces piles of unit tests. Unit tests stay for regressions of
-  real bugs and for checks against an oracle (vanilla, the old implementation,
-  a real run).
-- **No duplicate acceptance.** Before adding a check, name the observable
-  outcome and the regression an existing check would miss. Prefer extending
-  that scenario or reusing the recorded vanilla case when the same observation
-  would catch it. A reviewer checks that the observation comes from the system,
-  that a plausible wrong result would fail, and that no original assertion
-  was removed or weakened. Test names, test counts and assertion counts alone
-  cannot establish any of those properties.
+- **Independent test.** A different agent writes it from the owner decision or
+  minecraft.wiki without seeing or editing the implementation. Return failures
+  to the implementer. Only the test author changes the test, from the same source.
+- **Game test by default.** The implementer runs the smallest scenario that
+  exercises real inputs, ticks and consumers. For example, open a chest twice
+  with two players and check what an observer receives. Calling only the
+  counter helper does not prove delivery. A passing game test is enough for
+  the server behavior it demonstrates; do not automatically repeat it live.
+- **Escalate for missing evidence only.** Check rendering, actual playback or
+  client input on a real client; recovery through an actual restart and replay;
+  TPS under comparable load. Preserve explicit owner checks, failed field
+  scenarios and required promotion and release gates. A game test alone is
+  [Tested, not verified vanilla parity](../DECISIONS.md#evidence).
+- **No duplicates.** Name the observable outcome and what existing checks miss.
+  Prefer extending the scenario or reusing a recorded vanilla case. A reviewer
+  checks that the observation comes from the system, a plausible wrong result
+  would fail and no assertion was removed or weakened. Names and counts cannot prove this.
 
 ## Stabilization criteria
 
@@ -190,17 +176,14 @@ A stabilization milestone, and any `release-ready` claim, is done only when:
   worldgen, storage, networking, entities, physics, lighting or chunk streaming
   changed.
 
-**Client evidence** comes from the harness, which runs the actual client under an
-MCP-controlled agent and ties join/rejoin, movement, block edits, inventory and
+**Client proof:** tie MCP-driven join/rejoin, movement, block edits, inventory,
 containers, combat, death/respawn, save/restart and screenshots or structured
 observations to the server run ([profiles](AGENT_TOOLING.md#profiles-and-scenarios),
-[procedure and traps](development/real-client-gates.md)). Manual PrismLauncher
-play is owner-run. Headless mocks and protocol bots are harness evidence, not
-client evidence.
+[procedure](development/real-client-gates.md)). Only the owner runs manual
+PrismLauncher play. Mocks and protocol bots are not client evidence.
 
-**Performance and multithreading** work is done only with both speed and
-correctness: baseline and new measurement of the relevant metric (chunk latency,
-TPS, tick time, lock wait, queue depth, memory); a reproducible workload; no
-client-visible regression under load; for concurrent code, documented ownership
-boundaries and how blocking disk/network/worldgen work stays off the tick path.
-Faster with weaker correctness remains `draft`.
+**Performance:** compare before/after chunk latency, TPS, tick time, lock wait,
+queue depth or memory as relevant on a reproducible workload. Require no
+client-visible regression under load. Document concurrent ownership and how
+blocking disk/network/worldgen work stays off the tick path. Faster but less
+correct is `draft`.

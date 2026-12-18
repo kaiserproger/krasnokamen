@@ -1,42 +1,36 @@
 # Horizon `horizon:lod` acceptance (owner D64)
 
-Two harness profiles accept the third far-terrain service (Horizon's own
-`horizon:lod` channel, protocol VERSION 1, next to the native LOD and Distant
-Horizons services). They were written from the owner decision, Horizon's
-source at the pin (`bd431b38`, MIT: `crates/horizon-client/src/lod_net.rs`,
-`lod_net/client.rs`, `net.rs`, `docs/graphics.md`, `docs/hosting.md`) and this
-repository's harness, by an agent that never saw the implementation (owner
-D60). Packet layouts come from that source, never from memory; the byte
-layouts are pinned in `tools/harness/test_horizon_lod_wire.py`.
+Two profiles cover Horizon's `horizon:lod` v1, separate from native LOD and
+Distant Horizons. An independent author (D60, no implementation access) used
+the owner decision, Main's amendments, this harness and Horizon `bd431b38`
+(MIT: `crates/horizon-client/src/lod_net.rs`, `lod_net/client.rs`, `net.rs`,
+`docs/graphics.md`, `docs/hosting.md`). `tools/harness/test_horizon_lod_wire.py`
+pins byte layouts from that source.
 
-Contract they assume (from the owner decision and Main's amendments):
-
-- `[horizon_lod]` in the server TOML: `enabled` (default false) and
-  `distance_chunks`, validated; with the section absent or `enabled = false`
-  the server sends no Offer. Enabled, the server logs one startup WARN that
-  names Horizon and the seed (far tiles help recover the world seed).
-- Our server brand stays as today. Enabled, the Offer (`horizon:lod`, version
-  1, distance = `distance_chunks`, 8 in flight, 64 tiles/s) goes in the
-  configuration phase to every connection; tiles go to any connection that
-  sends valid Requests. A vanilla-like client that ignores the unknown payload
-  stays connected.
-- Tiles come from STORED chunks only; never-generated columns are not drawn
-  (empty columns or a refusal, never invented terrain). Both profiles therefore
-  pregenerate the world with `krasnokamen world pregenerate` first.
+- Validate `[horizon_lod].distance_chunks`. Absent section or `enabled = false`
+  (default): no Offer. Enabled: one startup WARN naming Horizon and the seed;
+  tiles can reveal the world seed.
+- Keep the server brand. Offer every connection v1 during configuration
+  (`distance_chunks`, 8 in flight, 64 tiles/s). Serve valid Requests; clients
+  ignoring the payload stay connected.
+- Both profiles run `krasnokamen world pregenerate` first. Only stored chunks
+  supply terrain. Refuse never-generated columns or return them empty.
 
 ## Profile `horizon-lod` (protocol level, no client)
 
+For both profiles export `WORK` (absolute shared work root) and
+`KRASNOKAMEN_SERVER_BINARY` (pinned release executable).
+
 ```sh
-tools/dev/mem-run.sh -m 6G env KRASNOKAMEN_SERVER_BINARY=<release pin> \
+"$WORK/solaris/tools/dev/mem-run.sh" -m 6G \
   python3 -m tools.harness run horizon-lod
 # options after `--`: --seed 42 --distance-chunks 16 --view-distance 4 --pregenerate-radius 176
 ```
 
-A Horizon-like client (`tools/harness/horizon_lod_wire.py`: protocol 777,
-brand `vanilla`, ClientInformation, Horizon's reply checks, at most 8 requests
-in flight) against real servers on one pregenerated world. Every check runs and
-is listed in `result.json` under `client_evidence.horizon_lod.checks`; the
-profile fails when any fails. Expected PASS evidence:
+`tools/harness/horizon_lod_wire.py` emulates Horizon (777, brand `vanilla`,
+ClientInformation, Horizon reply checks, ≤8 in flight) against real servers on
+one pregenerated world. Require every `result.json` check under
+`client_evidence.horizon_lod.checks`:
 
 | check | meaning |
 |---|---|
@@ -59,31 +53,27 @@ profile fails when any fails. Expected PASS evidence:
 | `off-absent_*`, `off-explicit_*` | with the section absent and with `enabled = false`: no seed WARN, no Offer, a request gets no reply before the next KeepAlive |
 | `on_server_clean_exit` | the ON server stops with exit 0 |
 
-Negative control (today's main, tree `6b21e15b4`): the checks fail on the
-missing service. See "Recorded negative control" below.
-
 ## Profile `horizon-lod-live` (real Horizon client)
 
+Take the scene slot before heavy admission:
+
 ```sh
-tools/dev/mem-run.sh -m 12G env KRASNOKAMEN_SERVER_BINARY=<release pin> \
-  KRASNOKAMEN_HORIZON_CLIENT=/run/media/kaiserroman/games/solaris-work/targets/horizon-lod-kit/horizon-client \
-  KRASNOKAMEN_HORIZON_CTL=/run/media/kaiserroman/games/solaris-work/targets/horizon-lod-kit/horizon-ctl \
-  KRASNOKAMEN_HORIZON_RESOURCES=/run/media/kaiserroman/games/solaris-work/targets/hzbattleprep-hz/.local/horizon-client/26.3 \
+"$WORK/solaris/tools/dev/scene-slot.sh" "$WORK/solaris/tools/dev/mem-run.sh" -m 12G env \
+  KRASNOKAMEN_HORIZON_CLIENT="$WORK/targets/horizon-lod-kit/horizon-client" \
+  KRASNOKAMEN_HORIZON_CTL="$WORK/targets/horizon-lod-kit/horizon-ctl" \
+  KRASNOKAMEN_HORIZON_RESOURCES="$WORK/targets/hzbattleprep-hz/.local/horizon-client/26.3" \
   python3 -m tools.harness run horizon-lod-live
 # `-- --only off` records the control session only and always ends failed (never a pass);
 # other options: --seed --view-distance 4 --lod-distance 64
 #   --pregenerate-radius 400 --min-quad-ratio 5.0 --min-changed-fraction 0.30
 ```
 
-The kit's `horizon-client` is the pin's build (`manifest.json`, sha256
-`ac184266…`) with the read-only agent-control extension; it runs offscreen under
-the harness's own Xvfb, never on a person's desktop (owner D56). Horizon joins
-with render distance 4 and LOD Distance 64, once per mode, each with a clean game
-folder (`server-terrain/` and BlueMap would otherwise carry far terrain over;
-`blueMapAutoDetect:false`), the same seed, the same pregenerated world, and the
-same pose: spectator, noon, clear weather, clouds off, 120 blocks above the spawn
-column (absolute, because the world remembers the player between the runs),
-looking 20 degrees down.
+Use the pinned `horizon-client` (`manifest.json`, SHA-256 `ac184266…`,
+read-only agent control) offscreen on private Weston/Xwayland, never the desktop (D56).
+Join once per mode with clean game folders and `blueMapAutoDetect:false` to
+avoid cached terrain. Match seed, pregenerated world, render/LOD distances
+4/64 and spectator pose: noon, clear, no clouds, 20° down, absolute position
+120 blocks above spawn (the world remembers the player).
 
 - **OFF control** (no `[horizon_lod]`): `lod.source == "server-terrain"` (the
   client only has what the server sent). This is the baseline. Recorded with the

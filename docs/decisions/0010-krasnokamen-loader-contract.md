@@ -9,133 +9,85 @@ Neither runs guest code on the client.
 
 ## Problem
 
-Rich plugins need client-side blocks, items, screens, assets, and interactions.
-Implementing separate server contracts for Fabric, NeoForge, and Forge would
-let their security, version, and cache rules drift. Treating a plugin artifact
-as trusted merely because the server supplied it would also give server content
-implicit access to the client.
+Blocks, items, screens, assets and interactions need shared security, version
+and cache rules across Fabric, NeoForge and Forge. A server-supplied artifact
+must not implicitly gain client access.
 
 ## Decision
 
-Use one versioned JSON descriptor and acknowledgement protocol across all three
-loaders. Plugin discovery owns the source manifest and rejects the server at
-startup unless every bundle has:
+Use one versioned JSON descriptor and ACK protocol across platforms.
 
-- a bounded plugin-local id and version;
-- a relative canonical artifact path;
-- an exact lowercase SHA-256 and declared byte size;
-- one or more supported loaders and content kinds;
-- explicit permissions matching every content kind; and
-- a cache identity derived from plugin id, bundle id, version, and SHA-256.
+1. Plugin discovery rejects startup unless each bundle has bounded plugin-local
+   ID/version, canonical relative artifact path, exact lowercase SHA-256 and
+   byte size, supported loaders and kinds, explicit matching permissions and a
+   cache identity from plugin ID, bundle ID, version and SHA-256.
+2. With no client content, send no Loader payload and require no mod. Otherwise
+   send `krasnokamen:loader/manifest` (wire 3) in deterministic plugin order
+   during Configuration.
+3. Explicitly request missing identities. Serve only matching validated bytes.
+   Each chunk carries identity, contiguous offset and final marker. Stage on
+   the destination filesystem, verify size and SHA-256, publish atomically.
+   Never accept partial or stale same-version content. Register only permissions
+   granted for this server/content.
+4. Before normal finish ACK require `krasnokamen:loader/ack` with matching
+   protocol, supported platform, bounded Loader version, all required permissions
+   and exact cache identities.
 
-The server aggregates descriptors in deterministic plugin order. During the
-Minecraft Configuration state it sends Loader protocol 3 on
-`krasnokamen:loader/manifest`. Before accepting the normal finish acknowledgement,
-it requires `krasnokamen:loader/ack` with the same protocol, a supported platform,
-a bounded loader version, every required permission, and every exact cache
-identity. When no plugin declares client content, Krasnokamen sends no loader
-payload and does not require a modded client.
-
-The Java `loader-core` module owns the matching codec and validation. Fabric,
-NeoForge, and Forge adapters supply only platform identity, loader version,
-granted permissions, and cached identities. Platform networking and lifecycle
-code must call this shared core rather than reinterpret the plugin manifest.
-
-The Java/Gradle workspace lives in the sibling `krasnokamen-loader` repository;
-core keeps the server-side protocol and the cross-repository harness scenarios
-(`KRASNOKAMEN_LOADER_ROOT` selects another checkout). A core production build
-needs neither Java nor a Loader checkout.
-
-Downloaded bytes remain untrusted. A missing exact identity is requested
-explicitly; the server may answer only with the matching validated plugin
-artifact. Transfer chunks carry the exact cache identity, contiguous byte
-offset, and final marker. The client writes them to staging in the destination
-filesystem, verifies size and SHA-256, and atomically publishes the declared
-identity. Registration may use only permissions the user granted for that
-server/content. A failed check cannot fall back to partially loaded content or
-a stale same-version artifact.
+Java `loader-core` owns matching codec and validation. Adapters provide platform,
+version, grants and cached identities via shared core, not manifest policy.
+Sibling `krasnokamen-loader` owns Java/Gradle (`KRASNOKAMEN_LOADER_ROOT` selects
+checkout). Core keeps server protocol and cross-repo scenarios. Production
+core build requires neither Java nor Loader checkout.
 
 ## Current staged boundary
 
-The runtime validates plugin descriptors, sends the server manifest, validates
-the acknowledgement, and uses the shared Java core plus
-three platform adapters. Fabric, NeoForge, and Forge register manifest,
-request, artifact, and acknowledgement payloads during Configuration through
-their native 26.1.2 networking APIs. Missing bundles are streamed in bounded
-chunks, verified, and atomically published before the shared core emits the
-acknowledgement. Before any request or staging, the shared core resolves an
-allow/deny decision keyed by normalized server address and the exact requested
-permission set. An unknown decision opens a Minecraft confirmation screen on
-all three platforms and is atomically persisted under the Loader cache. Denial
-disconnects without downloading or acknowledging. The active Loader exchange
-uses a bounded two-minute read timeout so the user can answer; ordinary
-pre-Play reads retain the ten-second timeout. Each network connection owns its
-transfer controller and generation: an inactive connection cannot persist a
-late prompt answer, and its artifact packets cannot reach a newer connection's
-staging session.
+**Configuration.** All three adapters register manifest, request, artifact and
+ACK via native 26.1.2 APIs. Before requesting or staging bounded chunks, shared
+core checks normalized server address plus exact permissions. Prompt for unknown
+decisions and persist atomically in Loader cache. Denial disconnects without
+download or ACK. Allow two minutes for active exchange, otherwise ten seconds
+pre-Play. Per-connection controller/generation prevents inactive answers being
+saved or stale artifacts reaching new staging.
 
-After every exact cache file passes verification, the shared core requires the
-first ZIP entry to be a closed `krasnokamen-client.json` schema. The current
-activation accepts owner-namespaced views, items, blocks, sounds and declared
-asset bytes. It rejects unknown fields and archive entries, verifies each
-asset's exact size and SHA-256, and bounds the combined immutable registry. Fabric,
-NeoForge, and Forge publish that registry before acknowledgement and retain it
-into Play. Denied, malformed, unverified, or not-yet-supported content cannot
-activate. Disconnect clears the process registry, preventing content from one
-server from leaking into a later vanilla connection.
+After exact cache verification require closed `krasnokamen-client.json` as
+first ZIP entry. Accept owner-namespaced views, items, blocks, sounds and declared
+assets only. Reject unknown fields/entries and denied, unsupported or unverified
+content. Verify asset size and SHA-256. Bound and publish one immutable registry
+before ACK, retain into Play and clear on disconnect, including before vanilla.
 
-The Configuration outcome carries the exact Loader acknowledgement into the
-same Play session. A plugin's typed view open/present/close requests cross the
-`ScriptBoundary`; the native authority checks the plugin, original session,
-activated `views` content and `present_views` permission before delivery. The
-server assigns each opened view an instance id and revision. An `open_view`
-travels on `krasnokamen:loader/view`; updates and actions must match the live
-instance and revision. Each adapter captures the originating connection before
-queueing client-thread work and discards work for a superseded connection.
-Within one revision, the action sequence starts at one and must increase;
-duplicate or earlier sequences do not deliver a second plugin event. A CAS
-presentation starts a new revision and resets its sequence on both sides.
-The server checks session, owner, live revision, action and field policy before
-classifying a submission as a replay.
+**Views.** Bind exact ACK to the same Play session. For typed view open/present/close
+via `ScriptBoundary`, native checks plugin, original session, activated `views`
+and `present_views`. Server assigns instance and revision to `open_view` on
+`krasnokamen:loader/view`. Require both live on updates/actions. Adapters bind
+queued client work to the originating connection and drop superseded work.
+Validate session, owner, revision, action and fields before replay classification.
+Action sequences start at one and increase per revision. Never redeliver older
+or duplicate events. CAS presentation advances revision and resets both ends.
 
-Core adds the native `krasnokamen-settlements` bundle only to a manifest that is
-already required by a plugin bundle; it never turns a vanilla or native-client
-configuration into a Loader-required session. Its declared
-`krasnokamen-settlements:overview` request is not a second settlement UI: after
-the normal manifest owner/content/permission admission, native authority opens
-the same server-driven dialog as `/settlement menu`.
+Add native `krasnokamen-settlements` only when a plugin already requires a
+manifest. After normal checks `krasnokamen-settlements:overview` opens the
+same native dialog as `/settlement menu`, not a second UI. No extra Loader
+requirement for vanilla/native sessions.
 
-The `world_marker` placement slice binds a same-bundle, size-bounded
-`world_previews` archive entry to a declared marker ID. Shared Loader activation
-rejects an undeclared preview reference; the platform-common screen draws only
-the verified preview's quarter-turn schematic and labels, not an editable world
-or a client-authored blueprint. A component begins a native selection context
-for its opened view, exact player and action; the native owner returns the
-selection token. The component may present that token with the corresponding
-marker rotation, but the server admits a later placement action only for its
-live view/revision, token, session, range and declared action. The first-party
-palisade-gate archive is generated from its authored blueprint, with all four
-rotations checked against the server catalog and staged block placements. Its
-prepare request supplies the expected catalog blueprint SHA-256; the storage
-owner refuses a changed catalog with `stale-revision` before reserving a
-structure. A rejected or superseded selection does not authorize placement.
+**Placement.** Bind `world_marker` IDs to bounded same-bundle `world_previews`.
+Reject undeclared references. Render verified quarter-turn schematics and
+labels only, never editable worlds or client blueprints. Native selection binds
+opened view, player and action; present the returned token with matching
+rotation. Require live view/revision, token, session, range and declared action;
+reject superseded selections. Check all four authored palisade-gate rotations
+against catalog and staged placements. Prepare includes expected blueprint
+SHA-256; storage rejects drift as `stale-revision` before reservation.
 
-`loader-platform-common` owns one modal presenter and a multi-owner non-modal
-HUD registry. Adapters register native payload and HUD-layer hooks, not separate
-presentation policies. The activated screen declaration supplies the modal
-caption; the Open message supplies its initial model. Updating or closing a
-HUD names one exact instance and never opens, replaces or closes a modal.
-Widgetless HUDs render nothing and may carry only declared input bindings.
-Activation/logout drops every view, held binding and action sink.
+**Presentation.** `loader-platform-common` owns one modal and multi-owner HUDs;
+adapters supply payload/HUD hooks. Caption comes from activated declaration,
+initial model from Open. HUD update/close targets one instance, never a modal.
+Widgetless HUDs render nothing and may only bind declared input. Activation
+and logout drop views, held bindings and action sinks.
 
-Verified asset entries are exposed through one shared in-memory Minecraft
-client pack, keyed by their exact `assets/<namespace>/<path>` archive
-locations. Fabric registers the transient repository source through a narrow
-accessor because vanilla does not expose source insertion there; NeoForge and
-Forge use their public repository hook. Loader acknowledgement waits until the
-Minecraft resource reload returns the exact bytes from that pack. The mount is
-owned by the Configuration origin and is removed by that connection's close
-notification, so stale disconnect work cannot clear a newer mount.
+**Assets.** Mount verified `assets/<namespace>/<path>` in one in-memory pack.
+Fabric needs a narrow source-insertion accessor; NeoForge/Forge use public
+hooks. ACK only after Minecraft reload returns exact bytes. Only the originating
+Configuration connection's close may unmount its pack, never a newer one.
 
 The sound slice adds at most 64 owner-namespaced `sounds` definitions (`id`)
 under `play_sounds`. Each resolves only a same-bundle hash-verified mono
@@ -198,96 +150,51 @@ owners enforce delivery and cleanup. MCP named-key batches are validated on
 the client thread before any input mutation; press and respawn release through
 `finally` after execution begins.
 
-The item-presentation slice adds up to 128 owner-namespaced item declarations.
-Each declaration names one known vanilla base item and derives its client model
-identifier from its own id. Activation requires the exact verified
-`assets/<namespace>/items/<path>.json` definition, `items` content, and
-`register_items` permission. A screen may reference an item from the same
-bundle. After the resource pack reload, all three adapters build the same local
-vanilla `ItemStack`, apply Minecraft 26.1.2's `ITEM_MODEL` and `CUSTOM_NAME`
-components, and display it through the standard item widget. This does not
-mutate the frozen vanilla item registry. That local item declaration remains a
-presentation path; the block-specific server grant is defined below.
-Player-driven use of generic Loader item declarations remains outside the
-implemented boundary.
+**Items.** Up to 128 owner-namespaced declarations, each with known vanilla
+base and model derived from its ID. Require `items`, `register_items` and
+verified `assets/<namespace>/items/<path>.json`. After reload, all three
+adapters render same-bundle items with a local 26.1.2 `ItemStack`, `ITEM_MODEL`,
+`CUSTOM_NAME` and standard widget. No registry mutation or generic player use.
 
-Guest-backed custom items are a narrower server-authoritative path than generic
-Loader presentation. At configure, a component contributes bounded item facts
-and an optional one-ingredient recipe. The server requires the matching verified
-owner item declaration and `register_items` permission before binding; it
-refuses invalid definitions and a changed or removed catalog for an existing
-world. Each stack persists its owner identity in `minecraft:item_model`; the
-known vanilla base item is only a wire carrier. Native stack, recipe, equipment,
-combat and wear decisions use the registered owner facts rather than that
-carrier. This does not add dynamic entries to the vanilla item registry or
-authorize player use of unrelated presentation-only declarations.
+Guest-backed items instead contribute bounded facts and an optional single-
+ingredient recipe at configure. Require matching verified owner declaration
+and `register_items`; reject invalid definitions or changed/removed world
+catalogs. Persist owner via `minecraft:item_model`. Native stack, recipe,
+equipment, combat and wear use registered facts, not the vanilla wire carrier.
 
-The block-presentation slice accepts up to eight owner-namespaced block
-declarations with bounded names and owner model ids. Activation requires
-`blocks`, `register_blocks`, and the exact verified
-`assets/<namespace>/models/<path>.json`. Every platform pre-registers the same
-bounded carrier set (`krasnokamen_loader:loader_block` through
-`krasnokamen_loader:loader_block_7`) before registry freeze. After the verified
-pack mounts, owner block ids are sorted and mapped by index to those blockstate
-and item definitions. A Loader screen renders the corresponding custom block
-through the standard block item without substituting a vanilla block or
-performing late registry mutation. The client resolves every carrier's exact
-runtime default-state id and sends the explicit owner-id-to-state
-`carrier_block_state_ids` map in its acknowledgement. Krasnokamen independently
-reads all owned block ids from the already size/SHA-verified plugin artifacts
-and accepts the ACK only when its identities match exactly and its carrier
-state ids are usable and distinct. The resulting mapping remains scoped to the
-acknowledged connection. Krasnokamen registers every owner identity as a full,
-opaque, non-emitting state after the frozen vanilla range in its canonical
-server block and light tables before opening the world. Those states persist
-by owner name through the normal world format; client runtime ids never enter
-storage. Block updates and chunk palettes project each canonical state to that
-exact session's acknowledged carrier id.
-Projected chunk frames bypass the cross-session prepared-frame cache, so one
-client's runtime id cannot leak to another.
+**Block presentation stage.** The negotiated mapping below describes this
+stage only. Do not combine it with the server-owned carrier contract in
+[ADR 0018](0018-in-game-computer.md#monitor-block-carrier-backed-custom-block),
+which rejects non-empty `carrier_block_state_ids`.
 
-The same exact owner may call the WIT command
-`grant-loader-block-item(request, session, block, count)` for a
-player whose current Play session acknowledged that block carrier. Krasnokamen
-represents the item canonically as the known vanilla `minecraft:paper` protocol
-id plus the verified block name and its deterministic
-`minecraft:item_model = krasnokamen_loader:loader_block[_N]` component. The session
-owner merges it under the existing inventory transaction gate, persists the
-updated canonical inventory before publishing it, rejects a full inventory
-without mutation, and returns the required targeted `loader-item-grant-result`
-with the exact semantic outcome. The vanilla item registry and client runtime ids
-remain out of persistence.
-
-For `UseItemOn`, Krasnokamen recognizes only a non-empty `minecraft:paper` stack
-with one exact bounded carrier item-model component in the current live session
-that acknowledged that owner block. It resolves that specific model to its
-canonical server state and then uses the ordinary
-survival placement transaction unchanged: the exact expected hand stack,
-game mode, loaded target and mutation tokens are revalidated under the player
-persistence lock; the conditional world edit commits before one item is
-persisted as consumed and before block/inventory publication. A missing ACK,
-closed session, wrong base item, wrong model, stale hand, or rejected placement
-does not mutate inventory or world state.
-
-Survival breaking resolves a Loader drop only when the broken canonical state
-matches one exact live acknowledged session projection. The ordinary loot
-planner is replaced for that root state with the same canonical named
-`minecraft:paper` plus that owner's carrier item-model stack. The
-existing authoritative item entity owns the drop: its component-bearing stack
-is published to clients, persisted in the vanilla entity `Item` compound,
-preserved across partial claims, and credited by the existing simulation-owner
-pickup transaction. Loader blocks do not bypass world-item lifetime, pickup,
-or player persistence authority.
+- Up to eight owner-namespaced blocks, bounded names and owner models. Require
+  `blocks`, `register_blocks` and verified `assets/<namespace>/models/<path>.json`.
+  Pre-register `krasnokamen_loader:loader_block` through `krasnokamen_loader:loader_block_7`
+  on every platform before freeze. After pack mount, map sorted owner IDs by
+  index to blockstate and item definitions. Screens render the standard block
+  item without vanilla substitution or late mutation.
+- Client ACK maps owner IDs to runtime default-state IDs. Server independently
+  reads verified artifacts and requires exact identities and distinct usable
+  states. Scope mapping to that connection. Before world open register full,
+  opaque, non-emitting canonical states after vanilla in block/light tables.
+  Persist owner names only. Project updates and palettes to acknowledged IDs;
+  bypass cross-session frame cache.
+- `grant-loader-block-item(request, session, block, count)` requires exact owner
+  and current acknowledged Play session. Store canonical `minecraft:paper`,
+  verified name and deterministic `minecraft:item_model = krasnokamen_loader:loader_block[_N]`.
+  Use inventory transaction gate, persist before publication, reject full
+  inventory unchanged and target `loader-item-grant-result` with actual outcome.
+- `UseItemOn` requires live ACK and nonempty paper with one exact bounded
+  carrier component. Resolve canonical state. Under player persistence lock
+  recheck expected hand, mode, loaded target and mutation tokens. Commit
+  conditional world edit, persist one consumed item, then publish block and
+  inventory. Any mismatch or refusal leaves both unchanged.
+- Survival breaking replaces root loot only on exact live projection match.
+  Drop the same named paper/model via normal item entity lifetime, publication,
+  `Item` compound persistence, partial claims and authoritative pickup credit.
 
 ## Consequences
 
-- Plugin authors describe one bundle instead of maintaining three server
-  schemas.
-- Vanilla clients remain compatible with servers whose plugins declare no
-  client content.
-- A rich-content server fails closed instead of silently substituting vanilla
-  blocks or inventory GUIs.
-- Cache reuse is content-addressed; display-version reuse cannot substitute
-  different bytes.
-- Platform code remains necessary for transport and content registration, but
-  it cannot weaken the shared trust contract.
+One schema keeps vanilla play available without client content. Rich servers
+fail closed; neither display versions nor platform-specific transport and
+registration may weaken trust checks or substitute vanilla blocks/menus.

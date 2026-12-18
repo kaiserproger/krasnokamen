@@ -1,16 +1,14 @@
 # Krasnokamen documentation
 
-Krasnokamen 1.0.0-rc.5 "Pauline" is the current release candidate for
-Krasnokamen 1.0, for Minecraft Java 26.3; 26.1.2 and 26.2 clients join through
-the translation chain ([operating guide](OPERATING.md)). Start with the
-[project README](../README.md) for installation and a source quick start and
-[project status](STATUS.md) for priorities, open transitions and known gaps.
+[Install or build](../README.md) · [Status, gaps and priorities](STATUS.md) ·
+[Java 26.1.2–26.3 compatibility](OPERATING.md#client-protocol-compatibility)
+(canonical 26.3). Current prerelease: **1.0.0-rc.5 "Pauline"**.
 
 ## Running and extending Krasnokamen
 
 - [Operating guide](OPERATING.md): configuration, content, console, backups and world conversion.
 - [Migration from vanilla or Paper](MIGRATION.md): configuration mapping, offline import, preservation limits, rollback.
-- [Settlements player guide](SETTLEMENTS_GUIDE.md): `/settlement guide`, villager jobs, membership; per-domain pages under [settlements/](settlements/OWNER_DECISIONS.md).
+- [Settlements](SETTLEMENTS_GUIDE.md): `/settlement guide`, jobs, membership and domain guides.
 - [Server-driven dialogs](DIALOGS.md): the `show_dialog` UI API and where clicks arrive.
 - [Plugins](PLUGINS.md): Wasmtime package deployment and authoring.
 - [Krasnokamen Loader](KRASNOKAMEN_LOADER.md): optional client adapters and client bundles.
@@ -23,6 +21,7 @@ the translation chain ([operating guide](OPERATING.md)). Start with the
   [state ownership](architecture/state-ownership.md), [mutation paths](architecture/mutations.md),
   [persistence](architecture/persistence.md), [residency](architecture/residency.md),
   [settlements](architecture/settlements.md), [battles](architecture/battles.md).
+- [Vector execution](architecture/vector-execution.md): measuring useful work, finding the writer, code-health and SDK budgets.
 - [Decisions](../DECISIONS.md): one row per choice with its reason; long records in [decisions/](decisions/README.md).
 - Source-derived navigation: [crate graph](generated/crate-graph.md),
   [contract index](generated/contract-index.md), [scenario index](generated/scenario-index.md).
@@ -30,11 +29,9 @@ the translation chain ([operating guide](OPERATING.md)). Start with the
 
 ## Development and validation
 
-- [Contributing](../CONTRIBUTING.md) (prerequisites, build, L0–L2, where tests go,
-  pull requests) and the [agent entry file](../AGENTS.md).
-- [Development playbooks](development/README.md): feature and protocol work, the
-  owner-host runner, worktrees and integration, real-client gates, releases,
-  test server, client QA, reviews.
+- [Contributing](../CONTRIBUTING.md): build, L0–L2, tests and pull requests. [Agent entry](../AGENTS.md).
+- [Playbooks](development/README.md): features, protocol, runner, worktrees,
+  integration, client gates, releases, test server, QA and reviews.
 - [Agent tooling and harness](AGENT_TOOLING.md): profiles, evidence boundaries,
   receipts, code-health ratchets, resource bounds.
 - [Owner rules](RULES.md) and [pitfalls](PITFALLS.md) (every agent reads both),
@@ -48,6 +45,5 @@ the translation chain ([operating guide](OPERATING.md)). Start with the
   [real-client regression manifests](real-client-regression/README.md),
   [worldgen evidence](evidence/worldgen-diff/README.md).
 
-Superseded designs are summarized in the
-[archive](archive/ARCHIVE.md); their full text and all older documentation
-remain in Git history. Local agent state lives in ignored `.analysis/`.
+[Archive](archive/ARCHIVE.md): superseded designs; full text in Git history.
+Local agent state stays in ignored `.analysis/`.

@@ -1,45 +1,77 @@
 # Settlement screens and commands
 
-This page explains the settlement screens and their chat commands.
-
-Next: [construction](construction.md), [jobs](jobs.md), [production](production.md), and [army](army.md).
+[Commands](#commands) · [Construction](construction.md) · [Jobs](jobs.md) ·
+[Production](production.md) · [Army](army.md)
 
 ## Open and permissions
 
-Right-click the settlement's anchor bell to open its compact management hub; the bell also rings. Other bells only ring. Alternatively, use `/settlement` or `/settlement menu [main|buildings|map|certify|residents|storage|production|army|projects|settings]`. The command selects the nearest settlement containing you, or one you own if none contains you. Icon lists and storage use 9×6 chest menus; forms, reviews, help and the map use [server-driven dialogs](../DIALOGS.md).
+Right-click the anchor bell to ring it and open the hub. Other bells only ring.
+`/settlement` or `/settlement menu [main|buildings|map|certify|residents|storage|production|army|projects|settings]`
+chooses the nearest settlement containing you, then one you own, then one that invited you.
+Lists and storage use 9×6 chest menus; forms, reviews, help and map use
+[dialogs](../DIALOGS.md).
 
-Anyone can view; only the owner or an operator can manage a claimed settlement. Permissions are rechecked on each click. An autonomous settlement must first be claimed while standing inside its radius, even for an operator to manage it.
+Anyone may inspect. Every click checks current rights in that village.
+Use the roster to invite, revoke or demote a player under the
+[role rules](../SETTLEMENTS_GUIDE.md#permissions). Select **My villages**
+to choose a different village or view invitations.
+The invited player accepts on the dashboard. Up to 64 invitations and grants fit in each village.
+Claim autonomous towns from inside first, even as operator.
 
-The client locale selects the language: `ru*` uses Russian; all other locales use English. Materials use the client's translated item names, workshops use localized profession labels, and authored settlement names stay unchanged. Labels below are English.
-Blueprint names in construction lists, project cards and map labels come from one Russian/English table, including all Spanish variants. Unknown blueprint names use a localized “Unknown blueprint” label, never a raw identifier; identifiers remain internal action targets.
+`ru*` locales use Russian, others English. Materials use client translations;
+workshops use localized professions. Lists, cards and maps share localized
+blueprints including Spanish variants. Unknowns show “Unknown blueprint”,
+not internal IDs. Authored town names stay unchanged.
 
 ## Main
 
-The hub opens **Management** (the icon dashboard), **Next step**, **Army**, and paged **Help**. The dashboard leads to buildings, construction, residents, resources, storage and production. A settlement without storage points directs **Next step** to storage certification. Unclaimed settlements offer a claim review before management.
+The hub offers **Management**, **Next step**, **Army** and paged **Help**.
+Management opens buildings, construction, residents, resources, storage and
+production. Without storage, Next step leads to certification. Unclaimed towns
+offer claim review first.
 
-**Back** returns to the screen that actually opened the current one, including chest↔dialog transitions and the map viewport. Paging and refresh replace the current view instead of adding navigation steps. History is connection-local, capped at 16 previous screens and cleared on disconnect or when switching settlements. Dialogs restore the last displayed snapshot; actions revalidate current authority and state, and chest views reread live world state.
+**Back** restores the opener, even across chest/dialog boundaries and map
+viewports. Refresh and paging replace the view. History holds 16 previous
+screens per connection and clears on disconnect or settlement change.
+Dialogs restore snapshots; actions recheck live state and authority. Chests reread the world.
 
 ## Map
 
-Open **Map** from the dashboard, a building card, or `/settlement menu map`. The 13×13 grid is north-up; its scale gives the square of blocks represented by each cell. Pan, zoom and overview controls stay on the map. Green marks territory, dark grey marks outside, orange marks active construction sites and magenta marks you when visible. Certified buildings have type-specific colours. **Legend** opens a separate page.
+Open **Map** from dashboard, building card or `/settlement menu map`.
+Pan, zoom or return to overview on a north-up 13×13 grid. Scale gives blocks
+per square. **Refresh** redraws; **Buildings** opens the list; **Legend** is separate.
 
-The street plan is drawn under buildings: grey **Road (paved)**, pale **Road (planned)** and light blue **Lamp (planned)**. Hover for details; building hovers include type, number, level and corners. Click a building for its icon card, a construction site for status, or a street feature for its details. Overlapping cells open a paged chooser retaining every feature, not just the hover summary.
-
-The map is a snapshot: **Refresh** redraws it. **Buildings** opens the building list; **Back** restores the actual previous screen. Back from a building card restores the map viewport that opened it.
+- Green: territory; dark grey: outside; orange: active site; magenta: you if
+  visible. Buildings use type colors. Underneath, grey means paved road,
+  pale means planned road and light blue means planned lamp.
+- Hover buildings for type, number, level and corners. Click for a card,
+  site status or street details. Overlaps list every feature in a paged
+  chooser, even if the hover is shorter. **Back** restores the opener.
 
 ## Buildings
 
-Buildings are a paged chest list with type filters and an icon card for each certificate. Empty lists explain how to order new construction or certify your own building. A card shows level requirements, workplaces and staffing. Certificate checking is separate from ordering physical blueprint construction; managers review the target before confirming either action. Free workplaces open resident selection, missing workstations are marked, and storage buildings link to **Storage**.
+Filter the paged certificate list. Empty lists explain construction and
+certification. Cards show levels, requirements, workplaces, missing stations
+and staffing. Free slots open resident selection; stores link to **Storage**.
+Review certification and physical construction separately before confirming.
 
-**Certify new building** opens a building-type selector. Stand inside and press **Check here** («Проверить здесь»): the server discovers the room and displays every localized requirement, ✔/✘ and found/required count, with a short repair instruction beside each ✘. Fix it and check again; **Certify** appears when ready. There are no corner marks, coordinate fields, walking links or height slider. Open storage/work areas use nearby matching containers/workstations; stand beside a wall or the door of a gate to discover those. Success offers residents/jobs and the next certificate level. See [construction](construction.md) for the rules.
+**Certify new building:** choose a type, stand inside and press **Check here**
+(«Проверить здесь»). Open work/storage areas use nearby stations/containers.
+Stand beside walls or gate doors. No marks, coordinates, walking links or
+height slider. Each requirement shows ✔/✘, counts and repair tips. Fix,
+recheck and **Certify** when ready. Success links to residents/jobs and the
+next level. See [construction](construction.md).
 
 ## Residents & jobs
 
-The resident chest list has filters and individual cards with profession, workplace and home claims. Home/work links explicitly open those locations on the map. Choose a resident's workplace action to select a certified workplace; a free workplace on a building card opens the resident chooser. See [jobs](jobs.md) for work behavior.
+Filter residents. Cards show profession, workplace and home claims. Open either
+location on the map or select a certified workplace. A free building slot also
+opens the resident chooser. See [jobs](jobs.md).
 
 ## Storage
 
-**Storage** shows combined founding and certified storage as item icons, with stored and reserved amounts. Managers move real items:
+**Storage** shows combined founding and certified storage as item icons, with stored and reserved amounts. Members may deposit their own unreserved items. Only players with management
+rights may withdraw. Transfers move real items:
 
 - Left-click an item to take up to a stack onto an empty cursor; right-click takes half, rounded up. Shift-click sends up to a stack to your inventory.
 - Shift-click your own stack to deposit it, or click the storage grid with a held stack; right-click deposits one item.
@@ -48,9 +80,11 @@ The resident chest list has filters and individual cards with profession, workpl
 
 ## Assign residents
 
-Choose a resident icon and an eligible certified workplace with a free live workstation, or choose a free workplace first and then a resident. Assignment records the native job claim; it does not claim that the resident has already arrived.
-
-Assignment is refused for children, nitwits, soldiers, builders outside builder huts, residents busy with a production order, or a traded resident changing craft. It is also refused if the resident already works there, the building has no jobs, no free place has a live workstation, or the resident or building no longer exists. Dismiss soldiers on the [Army](army.md) screen first; traded residents can move to the same craft.
+Select resident and free live certified workstation in either order. This
+records a job, not arrival. Refuse missing records, duplicate assignments,
+buildings without vacancies or jobs, children, nitwits, soldiers, builders
+outside builder huts, production workers and traded residents changing craft.
+Dismiss soldiers via [Army](army.md) first. Traded residents can move within their craft.
 
 ## Production orders
 
@@ -59,10 +93,19 @@ View and manage orders from **Production orders**; see [production](production.m
 ## Army
 
 Manage the roster and orders from **Army**; see [army](army.md).
+With a loaded porter, select a soldier in `/settlement menu army` to
+**Send supplies** («Отправить припасы») or **Recall porter** («Отозвать
+носильщика»). Check the [delivery](army.md#supply-delivery) with
+`/settlement charter`.
 
 ## Construction
 
-View active projects and pending orders, or select an authored blueprint from **Construction**. The material estimate shows translated item names and the amount physically in storage. A successful order response names up to three missing materials with quantities and counts any remaining kinds; its single **Storage** / **Status** / **Back** action row stays reachable at 720p. **Status** retains the full translated deficit list; recipe-funded orders show no shortage. Reviews of a new blueprint never display another pending order's bill. Stock your founding chest if one was granted, or certify your own storage; no order creates free materials. See [owner build requests](construction.md#owner-build-requests).
+Inspect projects and orders or choose a blueprint. Estimates use translated
+items and actual stock. New reviews never show another order's bill.
+Success lists up to three shortages with quantities and counts remaining kinds.
+**Storage** / **Status** / **Back** fit one row at 720p. Status shows the full
+translated deficit; recipe-funded orders show none. Stock the founding chest
+or certify storage; [orders](construction.md#owner-build-requests) create no supplies.
 
 ### Construction text contract (D8)
 
@@ -97,35 +140,32 @@ Storage L1 · Building
 Builder: <resident name or unbound>
 ```
 
-The phase is the live preparation/build phase, not a constant; progress is the
-structure ledger's completed/total cells. Each pending order has one line:
-`Pending #<index>: <display name> L<level> · <reason>`, with indices 1..count.
-Material icons remain below the project and order lists. Queued orders retain their item/count shortage details in the review and status dialogs, with client-translated item components. English command diagnostics retain their existing spelling; the management UI localizes the waiting categories.
-The map gives each active site a hover naming its phase, blueprint, level and
-corners; overlapping map cells retain all site descriptions. The map body holds
-only the grid, so navigation stays reachable at 720p; **Legend** lists every
-site as its phase, `Construction: <display name> L<level>` and
-`<x> <y> <z> .. <x> <y> <z>`.
-Clicking an active site opens only that project's native facts, identified by its
-stable structure handle. An overlapping cell first offers each site separately.
-Back restores the exact map viewport or chooser that opened the selected facts;
-a removed site reports changed state and never selects a neighbour.
-The Construction chest has one icon per active site (click for that site's facts)
-and one icon per pending order (click to review cancelling that exact indexed intent).
-Back from a site's facts restores the actual chest page. The explicit Status
-and clock controls still open the complete settlement-wide status; a separate map
-icon opens the map. Material icons remain paged below the lists. A visitor can
-inspect but cannot cancel.
+Use live preparation/build phase and ledger completed/total cells. List
+`Pending #<index>: <display name> L<level> · <reason>` for indices 1..count.
+Review and status retain translated shortage items and counts. Localize
+waiting categories, not English command diagnostics.
+
+- **Map:** keep only the grid above navigation at 720p. Hover shows phase,
+  blueprint, level and corners for every site. **Legend** lists each phase,
+  `Construction: <display name> L<level>` and `<x> <y> <z> .. <x> <y> <z>`.
+  Offer overlaps separately. A click resolves only that site's stable handle;
+  report removal, never substitute a neighbor.
+- **Construction chest:** one icon per active site for its facts and one per
+  pending order to review cancellation of that indexed intent. Visitors may
+  inspect, not cancel. Status and clock show all projects; map has its own
+  icon. Page materials below the lists. Back restores the exact chest page,
+  chooser or viewport.
 
 The [`village-owner-order-qa` gate](acceptance-gates.md#owner-order) observes this contract in a real client.
 
 ## Settings
 
-**Settings** shows the name, radius and revision. The owner or an operator can enter a new name and select **Rename**.
+**Settings** shows the name, radius and revision. With management rights you can
+**Rename** the village and review a proposed [expansion](construction.md#natural-zones-and-radius).
 
 ## Commands
 
-Names contain 1–64 ASCII letters, digits, `_` or `-`. For management commands below, owner/operator means the owner of the claimed settlement or an operator; an autonomous settlement must first be claimed. Operator-only transit commands are a separate custody-control path. Additional action-specific requirements still apply.
+Names contain 1–64 ASCII letters, digits, `_` or `-`. Management rights belong to the owner, accepted managers and operators. An autonomous settlement must first be claimed. Operator-only transit commands are a separate custody-control path. Additional action-specific requirements still apply.
 
 | Command | Purpose | Who can run |
 |---|---|---|
@@ -133,26 +173,33 @@ Names contain 1–64 ASCII letters, digits, `_` or `-`. For management commands 
 | `/help settlement` | Command help. | Anyone |
 | `/settlement create <name> [radius]` | Found at your position; radius 1–256 blocks, default 48. | Any authenticated player |
 | `/settlement claim` | Claim the autonomous settlement containing you. | Any player standing inside it |
+| `/settlement charter` | [Buy land, check the house and hire a colonist](../SETTLEMENTS_GUIDE.md#found-a-village-with-a-colonist); show progress. | Living non-spectator in the Overworld |
+| `/settlement invite <name> <player> [role]` | Invite an online player as `manager` (default), `member` or `co-owner`. | Founder; co-owners may invite managers and members |
+| `/settlement menu mine` | Browse your villages and pending invitations. | Anyone |
+| `/settlement accept <name>` or `decline <name>` | Answer an invitation. | Invited player |
+| `/settlement leave <name>` | Give up your accepted role. | Role holder |
+| `/settlement demote <name> <player>` | Make a manager or co-owner a member. | Founder |
+| `/settlement revoke <name> <player>` | Withdraw one invitation or grant by name or UUID. | Founder; co-owners may revoke managers and members |
 | `/settlement list` | List settlement names. | Anyone |
 | `/settlement info [name]` | Settlement details, migration attractiveness/components, last decision and inbound/outbound transit; without a name, selects the first record. | Anyone |
 | `/settlement layout` | Show the street plan of the settlement containing you. | Anyone |
-| `/settlement rename <name> <new-name>` | Rename. | Owner/operator |
-| `/settlement remove <name>` | Dissolve and release membership. | Owner/operator |
-| `/settlement bind <name> [villager-uuid]` | Bind a resident. | Owner/operator of the target settlement |
-| `/settlement unbind [villager-uuid]` | Release a resident. | Owner/operator of the resident's settlement |
-| `/settlement relocate <source> <household> <destination>` | Move a household; housing claims are reacquired. | Owner of both settlements or operator |
+| `/settlement rename <name> <new-name>` | Rename. | Management rights |
+| `/settlement remove <name>` | Dissolve and release membership. | Owner or operator |
+| `/settlement bind <name> [villager-uuid]` | Bind a resident. | Management rights of the target settlement |
+| `/settlement unbind [villager-uuid]` | Release a resident. | Management rights of the resident's settlement |
+| `/settlement relocate <source> <household> <destination>` | Move a household; housing claims are reacquired. | Management rights in both settlements |
 | `/settlement transit depart <source> <household> <destination>` | Put the household in durable transit from its current position; members must be together and free of construction/economic reservations. Arrival waits for the destination's simulated edge. | Operator (level 2+) or console |
 | `/settlement transit list` | Read this dimension's transit records, member counts, status and departure/arrival game times. | Operator (level 2+) or console |
-| `/settlement` or `/settlement menu [page]` | Open the screens above. | Anyone; mutations require owner/operator |
+| `/settlement` or `/settlement menu [page]` | Open the screens above. | Anyone; mutations require the rights described above |
 | `/settlement building list` | List certificates in the settlement containing you. | Anyone |
-| `/settlement building certify <kind>` | Discover and certify the building/work area at your position. | Owner/operator |
+| `/settlement building certify <kind>` | Discover and certify the building/work area at your position. | Management rights |
 | `/settlement building certify <kind> <x1> <y1> <z1> <x2> <y2> <z2>` | Explicit-bounds administration/fixture tool, absent from non-operator completion and the in-game guide. | Operator (level 2+) only |
-| `/settlement building upgrade <id>` | Upgrade a certificate. | Owner/operator |
-| `/settlement build <blueprint>` or `/settlement build upgrade <id>` | Request construction or a native-built upgrade in the settlement containing you. | Owner/operator |
-| `/settlement build cancel [index]` | Cancel the pending order at the one-based index (default: head). | Owner/operator |
+| `/settlement building upgrade <id>` | Upgrade a certificate. | Management rights |
+| `/settlement build <blueprint>` or `/settlement build upgrade <id>` | Request construction or a native-built upgrade in the settlement containing you. | Management rights |
+| `/settlement build cancel [index]` | Cancel the pending order at the one-based index (default: head). | Management rights |
 | `/settlement army list` | List soldiers in the settlement containing you. | Anyone |
-| `/settlement army recruit`, `/settlement army dismiss <uuid>`, `/settlement army order <all\|uuid> <follow\|guard\|patrol\|return>` | Manage soldiers. | Owner/operator |
+| `/settlement army recruit`, `/settlement army dismiss <uuid>`, `/settlement army order <all\|uuid> <follow\|guard\|patrol\|return>` | Manage soldiers. | Management rights |
 | `/settlement production <name> status`, `/settlement commerce <name> status`, `/settlement payroll <name> status`, `/settlement caravan <name> status` | Read economy status. | Anyone |
-| `/settlement production\|commerce\|payroll\|caravan <name> <operation> ...` | Other economy operations; see [production and economy](production.md). | Owner/operator, including production readbacks other than `status` |
+| `/settlement production\|commerce\|payroll\|caravan <name> <operation> ...` | Other economy operations; see [production and economy](production.md). | Management rights, including production readbacks other than `status`; managers cannot act on player inventories or agreements using them |
 
 Without a UUID, `bind` and `unbind` select the nearest living eligible villager within 8 blocks. Supplying a native UUID selects that entity explicitly instead of using the proximity search.

@@ -1,19 +1,36 @@
 # Container matrix adapters
 
-`containers.py` registers all 33 `containers.*` subjects from `scenarios/subjects2.py:6-40`. It uses the shared `Adapter` / `MatrixContext.boundary()` interface; there is no separate runner or action DSL. The 268 container rows in the current matrix select these adapters; 79 select the protocol driver. Registration is not evidence that those rows pass.
+`containers.py` uses the [shared adapter contract](README.md) for all 33
+`containers.*` subjects (`scenarios/subjects2.py:6-40`): 268 rows, 79 protocol.
+Registration is not execution.
 
 ## Fixture and oracle contract
 
-- Fixtures occupy x/z 26..40, y 75..86, outside basic-economy's automatic shop zone. Setup uses the server facade's dimension-scoped console commands and never changes selected game mode, permission, dimension, or difficulty.
-- Before modifying terrain, setup forceloads the four fixture chunks, teleports into the area, and requires `wait_for_chunk(position)` receipts for all four corners. The initial live double-chest row exposed `Position is not loaded`; no mutation is retried or treated as successful.
-- Counts are finite. Commands are followed by received-state observations. Menu slot indices are protocol indices, and the player suffix is counted only once. Missing `menu`, inventory, components, properties, or capacity raises `MissingCapability`; it never becomes an empty/default passing state.
-- The adapter calls the shared boundary once while its menu/action is live. After reconnect, block/entity menus are reopened and transient station inputs are restored **from the player's returned finite inventory**, not re-granted. Server lifecycle, permission fixtures, restart/backup proof and network injection remain shared harness responsibilities.
-- Spectators retain their selected mode and receive read-only custody checks. Creative XP/lapis expectations differ from survival/adventure; setup does not force survival.
-- Timing uses received state or dashboard simulation tick progression. No wall-clock sleeps synchronize actions.
-- Each `Check` records expected/actual, vanilla version `26.1.2`, and a subject-specific Minecraft Wiki source URL. Plugin shop behavior cites its local contract instead of claiming vanilla parity.
-- Ordinary container deposits additionally issue `data get block 32 80 32 Items[0].count 1`; unknown command blocks as `data_get_block`. It requires Main's rebuilt binary containing DataCommands, not the original Hotfix binary.
-- Direct spectator/lectern block interactions require a real integer submission token and received `block_ack_sequence >= token`; Java/native without that surface block explicitly. Generic revision changes never stand in for admission.
-- Personal crafting also checks window zero and offhand round-trip. Table crafting removes/restores a recipe input to check result recomputation. Cooking checks decreasing fuel and advancing progress properties. Enchanting checks all three offer bounds and same-seed reopening. Grindstone checks two-tool repair. Beacon checks effect expiry outside the tier-four radius.
+- Use x/z 26..40, y 75..86, outside basic-economy's automatic shop zone.
+  Use dimension-scoped console setup; preserve mode, permission, dimension
+  and difficulty. Spectators get read-only custody checks. Creative XP/lapis
+  expectations differ from survival/adventure.
+- Before terrain writes, forceload all four chunks, teleport and require
+  `wait_for_chunk(position)` at all corners. Never retry or credit a failed
+  mutation. Observe received state after commands. Use received events or
+  dashboard simulation ticks, not sleeps.
+- Use finite stock and protocol indices. Count the player suffix once.
+  Missing menu, inventory, components, properties or capacity raises
+  `MissingCapability`, never a default.
+- Call `MatrixContext.boundary()` once during the live menu/action. Reopen
+  block/entity menus after reconnect. Restore transient inputs **from returned
+  player inventory**, never grants. The harness owns lifecycle, permissions,
+  restart/backup proof and network injection.
+- Record expected/actual, vanilla `26.1.2` and subject-specific Minecraft Wiki
+  URL per `Check`; cite the local contract instead for plugin shops.
+- Deposits also issue `data get block 32 80 32 Items[0].count 1`. Require
+  DataCommands, not the original Hotfix pin; unknown blocks as `data_get_block`.
+  Direct spectator/lectern input requires an integer token and received
+  `block_ack_sequence >= token`. Block Java/native without it; no revision proxy.
+- Check window zero/offhand round-trip, table recomputation on input removal
+  and restoration, falling fuel and rising cook progress, all three enchantment
+  offer bounds and same-seed reopen, two-tool grindstone repair and beacon
+  effect expiry beyond tier-four radius.
 
 ## Additional observation capabilities
 
@@ -30,17 +47,23 @@ The code uses canonical optional verbs: `close_container`, `open_inventory`, `re
 
 Numeric menu property layouts are grounded in the inspected release source: `inventory/furnace.rs:51-59`, `brewing.rs:27-28`, `inventory/stations.rs:72-76,91-92`, and `crafter.rs:512-523`. These are decoding facts, not product behavior oracles. Expected behavior comes from the separately cited vanilla sources.
 
-Pinned 26.1.2 data facts were also read under `/run/media/kaiserroman/games/solaris-work/solaris/data/vanilla/data/minecraft/recipe/`: `chest.json` (3×3 ring of eight planks), `oak_planks.json` (four planks per log), `iron_ingot_from_smelting_iron_ore.json` (200 ticks, 0.7 XP), `cooked_beef_from_smoking.json` (100 ticks, 0.35 XP), `stone_slab_from_stone_stonecutting.json` (two slabs), and `netherite_chestplate_smithing.json` (template + diamond chestplate + netherite material).
+Pinned 26.1.2 recipes in `data/vanilla/data/minecraft/recipe/`:
+`chest.json` (3×3 ring of eight planks), `oak_planks.json` (four per log),
+`iron_ingot_from_smelting_iron_ore.json` (200 ticks, 0.7 XP),
+`cooked_beef_from_smoking.json` (100 ticks, 0.35 XP),
+`stone_slab_from_stone_stonecutting.json` (two slabs) and
+`netherite_chestplate_smithing.json` (template + diamond chestplate + netherite material).
 
 The `two_players_same_slot_same_tick` and `break_container_while_open` origins add actions beyond context factors. Until coordinated collision/destruction receipts exist, they explicitly block as `same_tick_admission_fence` and `container_break_while_open_custody`. They must never inherit a passing ordinary transfer check.
 
 ## Oracle completeness inventory
 
-The counts below use **subjects**, not matrix rows. Before this continuation the clause audit found 15 complete base-subject adapters and 18 real-but-partial adapters. There were no spec-only subjects and no registration-only stubs.
-
-After filling clauses supported by the existing interface: **0 spec only, 0 registered stubs, 30 complete base-subject adapters, 3 real-but-partial adapters**. “Complete” describes action/oracle implementation, not availability of its driver fields, product correctness, or coverage of all context combinations. Shared `d4cba654` requires own-target and shared-target all-actor batches for N8 and explicit concurrent triples; these domain batches await the actual hook. Ordinary N2 is actor plus received observer evidence. Explicit same-tick/destruction origins remain guarded.
-
-`CLAUSE_GAPS` enumerates all three partial subjects and the exact capability blocking their remaining clauses:
+**Subjects, not rows:** the audit went from 15 complete / 18 partial to
+30 complete / 3 partial, with no spec-only subjects or stubs. Complete means
+implemented actions and oracles, not available fields, product correctness or
+all contexts. Shared `d4cba654` requires own/shared all-actor batches for N8
+and explicit concurrent triples; block until the hook exists. Ordinary N2
+requires received observer evidence. Partial clauses (`CLAUSE_GAPS`):
 
 | Subjects | Remaining clause | Capability |
 | --- | --- | --- |
@@ -65,10 +88,15 @@ Mount cargo now deposits a finite 16-stone stack in cargo slot 2, checks retenti
 
 ## Known product gaps and verification
 
-Source-confirmed missing mount/lectern menus and the live-reproduced crafting-table first-click closure are documented in `/run/media/kaiserroman/games/solaris-work/scenarios/domains/containers-bugs.md`. They are failures to implement expected vanilla behavior, not successful skips. A missing client observation can block a run before it reaches a product gap; report those separately.
+`<work>/scenarios/domains/containers-bugs.md` records missing mount/lectern
+menus (source) and crafting-table closure on first click (live). These are
+product failures. Report missing observations that block reaching them separately.
 
-Focused contract tests: `python3 -B -m unittest tools.harness.test_matrix_containers`. These check subject registration, missing-field fail-closed behavior, exact numeric feedback parsing, sparse capacity, custody counting and boundary enforcement. They do not exercise a server or establish matrix coverage. No Rust crate is touched, so Cargo/clippy is not applicable.
-
-Canonical live command follows the shared `README.md`, using `--subject containers.chest` for supplemental probes or `--matrix-id <exact id>` for a matrix row, `--port 26400 --dashboard-port 26401`, and the release binary. Only finished canonical receipts may enter the ledger; supplemental probes must not be recorded as matrix coverage.
+`python3 -B -m unittest tools.harness.test_matrix_containers` checks registration,
+missing fields, numeric feedback, sparse capacity, custody and boundaries,
+not live coverage. Follow the [canonical command](README.md#canonical-invocation-and-evidence)
+with the release binary and `--port 26400 --dashboard-port 26401`. Only finished
+`--matrix-id <exact id>` receipts enter the ledger. `--subject containers.chest`
+is supplemental.
 
 On release SHA `7e7ba95853ca0bdf34ec1cd23c6a6143ba03916da7c664898e95a04727f3f299`, the exact double-chest disconnect row passed five checks (90 slots, deposit 16, reopen other half preserves 16, withdrawal empties storage, total 16); receipt `20261024T034035-protocol-matrix-g_5632sk`. The crafting-table disconnect row failed before disconnect when the first inventory click closed the table; receipt `20261024T034129-protocol-matrix-p7v6hg0q`. Both used the complete ten-plugin set and shared `mem-run.sh -m 3G` admission. Neither result establishes coverage of the other matrix rows.

@@ -1,8 +1,6 @@
 # Operating Krasnokamen
 
-The server binary is `krasnokamen` (`mc-edge` over the native `mc-core`;
-release packaging may name it `krasnokamen`). This guide is the operator reference
-for the current runtime. Each procedure has one owner page:
+Current binary: `krasnokamen` (`mc-edge` over `mc-core`). Related references:
 
 | Topic | Owner |
 |---|---|
@@ -28,26 +26,20 @@ Contents:
 krasnokamen --config server.toml
 ```
 
-`--config` defaults to `server.toml`. `--no-console` disables stdin commands
-(use it for services). Unknown config sections and keys warn and are ignored: a
-warning is not proof that a legacy setting took effect. There is no `--check`
-mode; startup validates the real deployment (content, world, plugins) and
-refuses to serve when any part is invalid. Tracing goes to stderr (filter with
-`RUST_LOG`); command feedback goes to stdout.
+`--config` defaults to `server.toml`. For services, `--no-console` disables
+stdin. Unknown keys and sections warn and are ignored. No `--check`: startup
+validates content, world and plugins before serving. Traces go to stderr
+(`RUST_LOG`), command replies to stdout.
 
-Offline subcommands (`content`, `world`, `backup`, `restore`) run without
-starting the server and are described below. Those that open a world take its
-exclusive lease and refuse a running world.
+`content`, `world`, `backup` and `restore` run offline. Commands opening a
+world take an exclusive lease and refuse live worlds.
 
 ### Vanilla content cache
 
-Krasnokamen does not distribute Minecraft data. Derive a cache from your licensed
-server bundles with JDK 25 (`JAVA`/`JAVAC` may select it). A cache joins two
-releases: the **26.3** bundle supplies every protocol identity (block states,
-items, entities, the per-state light/mining/explosion/map-colour reports and
-the exact registry data the client receives); the **26.1.2** bundle supplies
-the gameplay data pack (worldgen, loot, recipes, advancements, tags,
-structures), whose JSON grammar Krasnokamen's loaders read.
+Use licensed server bundles and JDK 25 (`JAVA`/`JAVAC` overrides); no Minecraft
+data ships here. **26.3** supplies protocol identities, client registries and
+per-state light, mining, explosion and map-colour reports. **26.1.2** supplies
+the supported gameplay JSON: worldgen, loot, recipes, advancements, tags and structures.
 
 ```sh
 krasnokamen content import --version 26.3 --download --cache /path/to/cache
@@ -57,20 +49,16 @@ krasnokamen content import --from /path/to/26.3/server.jar \
 krasnokamen content verify --cache /path/to/cache
 ```
 
-`--version` selects canonical `26.3`; the command also installs 26.1.2 and
-26.2 endpoint caches and both adjacent mapping snapshots. A bundle you do not
-supply is downloaded (verifying size and SHA-1); `--download` cannot be combined
-with `--from` or `--gameplay-from`. Registry capture launches disposable vanilla
-worlds solely for Configuration; it never touches your gameplay world.
-The cache also holds 26.3 English language data for console and RCON feedback;
-reimport a cache that lacks `assets/minecraft/lang/en_us.json`.
-
-Each cache and step snapshot is staged, validated and published atomically;
-failure preserves that artifact's previous copy. Import fails if any required
-version cannot be installed. `verify` is offline and checks canonical gameplay
-content, not the whole deployment. First start with no cache runs this same
-window-wide importer before opening a world or listener. Existing caches are
-reused offline; a broken existing canonical cache fails with an import instruction.
+- `--version` selects canonical 26.3. Import also installs both older endpoints
+  and adjacent mappings. Missing bundles download with size/SHA-1 checks.
+  Do not combine `--download` with `--from` or `--gameplay-from`.
+- Registry capture uses disposable vanilla worlds for Configuration only.
+  Reimport if 26.3 console/RCON English `assets/minecraft/lang/en_us.json` is missing.
+- Each cache or step publishes atomically after validation. A failed artifact
+  keeps its old copy; any required failure fails import. Offline `verify`
+  checks canonical gameplay content only.
+- First start without a cache imports before opening a world or listener.
+  Existing caches are reused offline. A broken canonical cache requires reimport.
 
 Selection order: `[data].vanilla_data_dir`, `KRASNOKAMEN_CONTENT_CACHE`,
 `$XDG_DATA_HOME/krasnokamen/content/26.3` (otherwise
@@ -118,26 +106,20 @@ This is protocol compatibility, not identical rendering or mechanics.
 
 ## Small hardware
 
-Treat CPU and RAM budgets as measured workload envelopes, not minimum-hardware
-guarantees. [The weak-hardware benchmark](performance/BENCHMARKS.md#weak-hw-the-6-vps-shape)
-keeps dedicated-server budgets separate from the combined singleplayer budget:
-server CPU affinity and its memory cap do not include the graphical client.
-`explore-3` means three exploring players, not the twenty-player workload under
-a different name.
+[Weak-hardware measurements](performance/BENCHMARKS.md#weak-hw-the-6-vps-shape)
+are workload-specific, not minimum requirements. Dedicated CPU and memory limits
+exclude the graphical client; singleplayer includes it. `explore-3` means three
+exploring players, not twenty.
 
-The 8 GiB shape also needs the one queue between the simulation and the network
-layer bounded, because the tick never waits for a slow edge:
-`[data] outbox_queue_bytes` (256 MiB by default) caps the queued reliable
-backlog and warns once per crossing at 8 MiB, naming the queued bytes. A batch
-that no longer fits under the cap, or a backlog that consumes no batch for 10 s,
-stops the server fail-closed (no publish, no checkpoint); connections are kicked
-with the halt reason where possible, the process exits after the journal's final
-flush (an OS watchdog ends it 60 s after the halt if the edge is wedged), and the
-next start replays the retained WAL
-([persistence](architecture/persistence.md#hazards-and-defense-layers)). Read the
-warning's byte count before raising the cap. The dashboard's `reliable_drops`
-counts something else: frames dropped by one connection's own reliable queue,
-which is where an individual slow client shows up.
+**Reliable tick → network queue:** `[data] outbox_queue_bytes` defaults to
+256 MiB. Inspect the byte count in the warning (once per 8 MiB crossing)
+before raising it. Dashboard `reliable_drops` tracks individual connection
+queues instead.
+
+The tick never waits. If a batch cannot fit or none drains for 10 s, halt
+without publishing or checkpointing. Kick clients with the reason where
+possible, flush the journal and exit. A wedged edge triggers a 60 s OS watchdog.
+Restart [replays retained WAL](architecture/persistence.md#hazards-and-defense-layers).
 
 ### Singleplayer with software Vulkan
 
@@ -231,61 +213,80 @@ bearer_token = ""
 allow_remote = false
 ```
 
-A missing section takes the built-in defaults, which differ from the starter
-file: loopback TCP 25565, world `world`, seed 0, view distance 8, simulation
-distance 6, 20 players and **offline authentication**. Use explicit values.
-Relative world, content and plugin paths resolve against the process working
-directory, not the TOML directory; access-list files such as `ops.json` live
-beside the selected config. The old `[admin]`, `[simulation]`, `[autoscale]`,
-`[chunk_pipeline]`, worldgen-mode and per-package grant/roster/reload settings
-are not supported; the key list in `crates/mc-edge/src/config.rs` is the
-authority when in doubt.
+Missing sections use **built-in defaults**, not starter values: loopback TCP
+25565, `world`, seed 0, view 8, simulation 6, 20 players, **offline auth**.
+Set values explicitly. World, content and plugin paths are relative to the
+process working directory. Access lists live beside the TOML.
 
-The config file can hold secrets: `proxy.secret` (Velocity forwarding),
-`msmp.bearer_token`, `dashboard.metrics_bearer_token` and `rcon.password`. The
-edge's debug formatting prints them redacted, and on Unix startup warns when the
-file carries any of them and has a group or other permission bit set. Keep it
-readable by the service user alone:
+`crates/mc-edge/src/config.rs` lists supported keys. No `[admin]`, `[simulation]`,
+`[autoscale]`, `[chunk_pipeline]`, worldgen-mode or per-package grants/roster/reload.
+
+**Restrict the TOML to the service user.** Debug output redacts `proxy.secret`,
+`msmp.bearer_token`, `dashboard.metrics_bearer_token` and `rcon.password`.
+On Unix, any group/other permission bit with these secrets warns at startup:
 
 ```sh
 chown krasnokamen: server.toml
 chmod 600 server.toml
 ```
 
-Behavior worth knowing:
+- `view_distance`: live minimum of client request and server cap, floor two
+  chunks. Residency combines views, simulation radius and margin. Tickets and
+  dirty pins can retain extra unsent chunks.
+- `[network] chunks_per_tick_per_player`: 1–64, default 16 chunk packets per
+  published tick. Client batch acknowledgements may lower it. Raise with spare
+  CPU/bandwidth for faster loading; lower to smooth simultaneous joins.
+- `pause_when_empty_seconds` (`pause-when-empty-seconds`): after this long
+  empty, checkpoint once and pause simulation including weather, daylight,
+  mobs, random ticks and redstone. Network, console and saves continue. First
+  join resumes; ≤0 disables.
+- Native singleplayer `krasnokamen_pause on|off`: menu pause requires a
+  level-four operator alone online. Join or disconnect resumes. Unlike
+  `/tick freeze`, world tick numbers stop.
+- `spawn_protection`: square radius around Overworld spawn (default 16).
+  Operators bypass; zero or empty `ops.json` disables.
+- `[server].overworld_monster_cap`: base limit for naturally appearing
+  Overworld monsters, 1–70 (default 70). The shared limit is the base times
+  the number of eligible active chunks divided by 289, rounded down. At 48,
+  six chunks allow none, seven allow one and a full 17×17 area allows 48.
+  Overlapping areas count once. Each nearby player also has the base limit.
+  Lowering it does not remove existing mobs or change normal despawning.
+  Other mob categories, other dimensions, commands and spawners are unchanged.
+- `[mob_griefing]` can only narrow `mobGriefing`. Disabling blast block damage
+  retains entity damage and client events. These switches are not gamerules.
+- `/gamerule randomTickSpeed` (`random_tick_speed`): `0..2147483647` draws per
+  eligible active section per simulated tick. WAL/checkpoints preserve the
+  exact value. Zero stops random ticks; high rates can stall the server.
+- `worldgen_gpu = true` requires `--features gpu` and hardware; otherwise
+  startup logs the reason and uses CPU.
 
-- `view_distance` is the server's upper bound; each connection uses the smaller
-  of its requested distance and this limit (minimum two chunks) and changes it
-  live when the player changes render distance. Residency is the union of
-  player views, the simulation radius and a margin; tickets and dirty-chunk
-  pins keep extra chunks loaded without sending them.
-- `[network] chunks_per_tick_per_player` (default `16`, range 1–64) caps the
-  chunk packets sent to one player per published tick. The client's own
-  acknowledged rate (vanilla chunk batches) lowers it further. Raise it for
-  faster world loading when the server has spare CPU and bandwidth; lower it
-  to smooth bandwidth for many joining players.
-- `pause_when_empty_seconds` (vanilla's `pause-when-empty-seconds`): with no
-  player online for that long the world stops advancing (mobs, random ticks,
-  redstone, weather, daylight) while network, console and saves keep working.
-  Entering the pause performs one checkpoint; the first join resumes ticking.
-  Zero or negative never pauses.
-- The native singleplayer client pauses the world while its menu is open with
-  `krasnokamen_pause on|off`. These need an online level-four operator and exactly
-  one online player; a join or that operator's disconnect resumes the world.
-  This differs from `/tick freeze` (below): world tick numbers do not advance.
-- `spawn_protection` (default 16) protects a square of that radius around the
-  Overworld world spawn from block edits by non-operators. It is inactive while
-  `ops.json` is empty; `0` disables it.
-- `[mob_griefing]` switches narrow the vanilla `mobGriefing` gamerule, which
-  stays the master gate: a disabled blast still hurts entities and emits its
-  client event, it only stops removing blocks. They are config, not gamerules.
-- `/gamerule randomTickSpeed` (canonical `random_tick_speed`) accepts the vanilla
-  range `0..2147483647`. Checkpoints and WAL recovery preserve the requested
-  value without clamping. Each eligible active section draws that many cells
-  per simulated tick: high rates can stall ticks, and support is not a TPS
-  guarantee. Use `0` to stop random ticks.
-- `worldgen_gpu = true` needs a build with `--features gpu` and a hardware
-  adapter; otherwise startup logs why and the CPU generates.
+### Finite liquids
+
+The local candidate runs [finite water](../DECISIONS.md#residency-and-simulation)
+throughout a **new** world. Do not use it to open a previous store. See the
+[storage boundary](architecture/persistence.md#finite-liquids).
+
+- In Survival a bucket transfers 1,000 litres. A pour needs room for all of
+  it; a scoop needs that much accessible water. A thin flow is not a full
+  bucket. Both `water_source_conversion` and `lava_source_conversion` stay
+  false; enabling either rule is refused, including by its legacy name.
+- A paced tick can process more pending liquid updates when recent ticks
+  have time to spare. Worlds share the extra time. Slow ticks cut the extra
+  work first. Paused steps and tick sprints use the base allowance. Pending
+  updates keep their deadlines and order, but a transfer can happen sooner
+  under light load. Large backlogs can still grow.
+- Plant kelp in a full cell. An existing tip can grow into flowing or falling
+  water, naturally or with bone meal. The segment holds exactly that water
+  until broken; it cannot also supply a bucket or irrigate soil.
+- Rain draws from the atmosphere. Roofs catch it before the ground does.
+  Evaporation returns water as vapour after 1,200 simulation steps. Irrigation
+  spends water. Outside simulation, flow, irrigation and evaporation pause;
+  a registered catchment receives its paid rain once on return. The rates
+  and starting atmospheric reserve are provisional.
+- From the console or as an operator (level 2 or higher), use `/hydro` for
+  the dimension balance and work queue or `/hydro x y z` to inspect a cell
+  without loading it. Amounts ending in `_q` use 48 units per litre. Visible
+  block levels alone omit fractions below a layer.
 
 ### Test-only settlement acceleration
 
@@ -299,70 +300,42 @@ whatever `RUST_LOG` filters:
 test_acceleration gathering_yield=1 construction_speed=1 birth_chance=1 migration_rate=1
 ```
 
-`gathering_yield` multiplies raw crop, seed, mining and lumber outputs, not
-crafting recipes. The complete output must still fit physical carry.
-`construction_speed` multiplies canonical one-cell advances per work
-admission; each cell still checks reach, materials and executor admission.
-An admission never both fetches stock and advances construction. Fractional
-output/work units use deterministic rounding (integer part plus a draw for
-the fraction), so positive values below one are supported.
-`birth_chance` divides native courtship duration and parent cooldown, rounded
-up to at least one tick; food, spare beds, household pairing and child
-maturation remain unchanged. All-one values retain normal gameplay.
-`migration_rate` configures the separately implemented migration policy; it
-does not create migrants by itself.
+- `gathering_yield`: scales crops, seeds, mining and lumber, not crafting.
+  Full output must fit carry.
+- `construction_speed`: scales one-cell advances per admission. Every cell
+  checks reach, materials and admission. Fetching and advancing stay separate.
+- Both round deterministically: whole units plus a draw for the fraction,
+  including values below one.
+- `birth_chance`: divides courtship and parent cooldown, rounded up to at least
+  one tick. No change to food, beds, pairing or maturation.
+- `migration_rate`: configures migration policy; does not create migrants.
 
-Disclose the four values with every accelerated result. Such runs are not
-normal-rate acceptance: use all `1.0` values and extend the observation period
-for genuine culture-spread acceptance.
+Report all four with accelerated results. **Not normal-rate acceptance.**
+For culture-spread acceptance set all to `1.0` and extend observation.
 
 ### Network bind and port
 
-Clients connect to `network.bind_address:port`. `127.0.0.1` is local-only;
-`0.0.0.0` listens on all IPv4 interfaces. Configure the firewall/NAT for the TCP
-port independently: authentication does not change listener exposure. Offline
-identities can be impersonated, operator names included; restrict offline
-servers to trusted players or a correctly authenticated network boundary
-(`auth.online_mode = true`, or a Velocity proxy).
+`network.bind_address:port`: `127.0.0.1` is local; `0.0.0.0` listens on all
+IPv4 interfaces. Configure TCP firewall/NAT separately. **Offline names,
+including operators, can be impersonated.** Use trusted players only, or
+authenticate with `auth.online_mode = true` or Velocity.
 
-Startup logs a warning when that exposure has no identity check at all: offline
-mode, a non-loopback bind, `proxy.mode = "none"` and no plugin login gate
-(`auth.require_plugin_login`, or an auth-capable plugin package, which turns the
-gate on by itself). It is a warning, not a refusal — LAN offline play is
-supported — and it names the bind address it found.
+Offline non-loopback with `proxy.mode = "none"` and no plugin login gate
+(`auth.require_plugin_login` or an auth-capable package) warns with the bind
+address. It does **not** prevent startup.
 
-Connection admission:
+| Admission control | Behavior |
+|---|---|
+| `connection_throttle_ms`, `max_connections_per_ip` | Minimum gap and concurrent limit per address; both default `0` (off). Refuse before handshake. |
+| `max_pre_play_connections` | Global until Play. `0` derives `max_players * 2 + 64`. Excess closes before handshake; `cap`/`live` logged at most once/s. Bounds memory across many addresses (up to 1 MiB decoded input per socket), not total time. |
+| `max_pre_play_connections_per_ip` | Direct socket IP only; default `8`, `0` off. Raise for shared NAT/load tests. Ignored behind Velocity. Established players do not count toward either pre-Play cap. |
+| Listener failure | Skip aborted/reset pending connections. Descriptor or socket buffer exhaustion with open sessions warns and pauses admission until one ends. Without sessions, or for other errors, stop the server. |
 
-- `connection_throttle_ms` (minimum gap between accepted connections from one
-  address) and `max_connections_per_ip` (concurrent cap), both default `0`
-  (off); a refused connection closes before the handshake.
-- `max_pre_play_connections` bounds pre-play connections (handshake, Status and
-  Login, before the session reaches Play) server-wide, because the per-address
-  limits cannot stop a flood from many addresses: an IPv6 client controls a whole
-  /64 in practice, and one pre-play socket may hold up to 1 MiB of decoded input.
-  `0` derives `max_players * 2 + 64` from `[server] max_players`; a Play session
-  releases its slot, so the cap counts only peers still connecting. A connection
-  over it is closed before its handshake, and the log names `cap` and `live` at
-  most once per second. Tradeoff: the cap bounds memory, not time. It is not one
-  global deadline, and each stage has its own: handshake, Status and Login share
-  a 30-second total, every pre-play packet read also has a 10-second deadline, so
-  Configuration (whose reads happen after that total) is bounded per read only;
-  the phase is capped at 96 packets and 512 KiB of decoded input, the wait for the
-  core to confirm Join adds 10 seconds, and the join burst's writes are bounded by
-  a 5-second stall fence. A deliberately slow client can therefore hold a slot for
-  minutes; the cap keeps that to bounded memory per socket, and it never refuses
-  an established player.
-- Independently, `max_pre_play_connections_per_ip` (default `8`, `0` off) caps
-  concurrent pre-play connections per socket IP for direct clients (Play sessions
-  do not count). Raise it when many clients join from one address (load tests,
-  NAT). It is ignored in Velocity mode, where the proxy owns connection control.
-- When accepting exhausts file descriptors or socket buffers while sessions are
-  open, the listener logs a warning and pauses admission until a session ends;
-  the same failure with no open session, or any other listener error, stops the
-  server. One aborted or reset pending connection is skipped.
-- Handshake, Status and Login share one 30-second deadline. In Play the server
-  sends a keepalive every 15 seconds and closes after 30 seconds without the
-  matching echo.
+Handshake, Status and Login share 30 s. Every pre-Play packet read has 10 s.
+Configuration is outside the shared deadline: ≤96 packets and 512 KiB decoded,
+then 10 s for core Join and a 5 s join-write stall limit. A slow client can
+hold a slot for minutes. In Play, keepalives run every 15 s; a missing matching
+echo disconnects after 30 s.
 
 #### Velocity proxies and transfers
 
@@ -374,15 +347,12 @@ mode = "velocity"  # or "none"
 secret = "..."     # the proxy's forwarding.secret
 ```
 
-With `mode = "velocity"` the listener trusts only Velocity modern forwarding
-(`velocity:player_info`, one answer verified by HMAC-SHA256 against `secret`)
-and adopts the forwarded UUID, name, skin and client address, so access lists,
-`/ban-ip` and the dashboard see the real address. A direct client, wrong secret,
-mismatched name or unknown forwarding version is disconnected during Login.
-`auth.online_mode` must be `false` (the proxy authenticates; the config refuses
-to load otherwise) and `secret` must be non-empty. The handshake hostname is not
-an identity source: bind the listener to a private interface and expose only the
-proxy.
+Use `auth.online_mode = false` and a nonempty `secret` or configuration fails.
+Velocity authenticates. **Bind privately; expose only the proxy.** The hostname
+is not identity. Modern forwarding verifies one `velocity:player_info` answer
+by HMAC-SHA256 and adopts UUID, name, skin and real address for access lists,
+`/ban-ip` and dashboard. Direct joins, wrong secrets, name mismatches and
+unknown versions disconnect during Login.
 
 `/transfer <hostname> [port] [players]` (level 3) sends the vanilla Transfer
 packet (default port 25565). Incoming transfers are refused with
@@ -416,24 +386,17 @@ in vanilla, and chunks next to an unloaded chunk are not hidden on that side.
 
 ### Far terrain (LOD)
 
-`[lod]` answers tile requests from the **native Krasnokamen client** only (vanilla
-clients never see it). A tile is 16×16 column samples spaced 2 to 64 blocks.
-Stored chunks answer with their top surface block (one with collision or
-holding water or lava, as vanilla's `MOTION_BLOCKING`; flowers, grass and thin
-snow are skipped) as of the last stored image (later edits are not shown);
-never-generated columns answer with the generator's
-cave-free router surface, sampled on the server, so far terrain costs server CPU
-in proportion to the never-generated area players look at. Requests beyond
-`max_distance`, above `max_inflight_tiles` per connection or not fitting the
-connection's queue are dropped (the client asks again); `workers` bounds the CPU
-spent.
+`[lod]` serves **native clients only**. Tiles contain 16×16 samples spaced
+2–64 blocks. Stored columns use last saved `MOTION_BLOCKING`-style tops
+(collision, water or lava; skip flowers, grass and thin snow). Later edits
+are invisible. Unstored columns use the server's cave-free router; cost grows
+with fresh area. `workers` limits CPU. Drop requests beyond `max_distance`,
+`max_inflight_tiles` per connection or queue capacity; clients retry.
 
-`share_terrain_keys = true` sends each native client the compiled far-terrain
-program so it can generate unstored terrain on its GPU. The program contains
-neither the level nor the positional seed, but the noise octaves derive from the
-positional seed through a non-cryptographic generator that can be inverted;
-neither step was shown infeasible. **Treat enabling it as publishing the world
-seed to every native player.**
+**Treat `share_terrain_keys = true` as publishing the world seed.** Clients
+receive a compiled program for GPU generation of unstored terrain. Neither
+seed is sent directly, but positional-seed noise uses a reversible,
+non-cryptographic generator. Seed recovery has not been ruled out.
 
 ### Horizon far terrain
 
@@ -451,34 +414,22 @@ layers and water depth are unavailable. Lighting is a fixed presentation value.
 
 ### Distant Horizons
 
-`[distant_horizons]` enables an independent Java Play custom-payload service on
-`distant_horizons:msg` (DH network protocol **16** only; `radius_chunks`
-accepted range 1–128, in chunks). It is separate from native `[lod]`, and
-enabling it never shares terrain keys. The initial endpoint is MC 26.1.2 +
-DH 3.3.3; MC 26.2 / DH 3.3.3 and MC 26.3 / DH 3.3.4 need the corresponding
-Minecraft presentation profile; protocol-16 agreement alone is not a client
-compatibility pass. Client acceptance status is in
-[STATUS.md](STATUS.md#feature-areas).
+`[distant_horizons]` serves Java Play `distant_horizons:msg` protocol **16**,
+`radius_chunks` 1–128. Separate from native `[lod]`; non-DH clients receive
+no such service. Initial endpoint: 26.1.2/DH 3.3.3. 26.2/DH 3.3.3 and
+26.3/DH 3.3.4 need matching presentation profiles. Wire agreement is not
+[client acceptance](STATUS.md#feature-areas).
 
-Terrain is sampled off-tick, without simulation residency or native writes, from
-the latest committed chunks (resident, then committed-but-unflushed edits, then
-the stored native image); the server never sends the seed, the density program or
-seed-derived noise tables, and the same anti-xray policy as vanilla
-presentation applies. Requests use the authoritative player position, dimension
-and world border. Per player: 2 requests per second, 2 outstanding sections,
-4 MiB pending DTO budget, 500 KB/s; globally 8 pending sections, a 64 MiB
-encoded cache, 2000 KB/s, on the shared `[lod]` worker lane (never a second
-pool). Coverage that was genuinely never stored is generated on that worker
-through the normal load-or-generate path (so pregenerating avoids the cost);
-corrupt stored coverage fails closed with an error and is never replaced by
-generated terrain or air. Live edits are pushed to negotiated clients through a bounded
-dirty queue (8192 leaves) that alternates with ordinary requests so building
-cannot starve initial sync.
-
-Rollout: stop the world, pregenerate the initial radius with
-[`world pregenerate`](#offline-chunk-pregeneration) (block units, plus boundary
-and light halo), then start the server; blobs build lazily from native data.
-Clients without DH get no LOD service and ordinary play is unaffected.
+- Stop and [pregenerate](#offline-chunk-pregeneration) the initial radius in
+  blocks plus boundary/light halo. Start normally; blobs build on demand.
+- The shared `[lod]` worker samples resident, committed unflushed, then stored
+  chunks off-tick without residency or native writes. Generate never-stored
+  coverage normally. Corrupt data fails; never substitute generated terrain or air.
+- Use authoritative position, dimension, border and vanilla anti-xray.
+  Send no seed, density program, noise tables or terrain keys.
+- Per player: 2 requests/s, 2 outstanding sections, 4 MiB pending DTOs,
+  500 KB/s. Global: 8 pending sections, 64 MiB encoded cache, 2000 KB/s.
+  Alternate dirty edits (8192 leaves) with requests to preserve initial sync.
 
 Known client limitation: DH 3.3.3 may not propagate material-only block swaps
 (unchanged geometry) to parent LODs, so the live-edit gate changes geometry and
@@ -490,23 +441,18 @@ its prerequisites, pinned artifacts and evidence rules are in
 
 ### RCON and UDP Query
 
-Both are disabled by default. `[rcon] enabled = true` requires a non-empty
-`password`; `bind_address` defaults to loopback, independent of the game
-listener, and `port` to `25575`. RCON sends its password and full level-four
-commands **unencrypted**: use a trusted network or an SSH tunnel, never an
-exposed Internet listener. `--no-console` disables stdin only, not an enabled
-RCON. Authenticated commands take the same admin route as stdin, serialized
-with it and with other RCON clients, and replies carry command feedback. The
-console-only `backup` reports admission immediately and logs its result;
-plugin-deferred feedback is not a synchronous completion receipt. Request
-bodies are bounded to 4096 bytes, replies are split into 4096-byte frames, at
-most 16 clients are active and stalled reads/writes time out after 30 seconds.
+Both default off. Bind failures refuse startup.
 
-`[query] enabled = true` starts GameSpy4 UDP Query on `network.bind_address`
-(`query.port`, default 25565, separate from TCP). Basic stat reports MOTD, map,
-player counts and game address; full stat adds the version and **the player
-roster**, cached for five seconds. Challenges are session-bound and expire in 60
-seconds; requests are bounded to 128 per second. Bind failures refuse startup.
+- `[rcon] enabled = true`: nonempty `password`, independent `bind_address`
+  (loopback), `port` 25575. **Plaintext password and level-four commands:**
+  trusted network or SSH tunnel only, never public. `--no-console` disables
+  stdin, not RCON. Commands serialize with stdin and other clients. Console-only
+  `backup` reports admission and logs completion; deferred plugin feedback is
+  not a receipt. Requests and reply frames ≤4096 bytes; 16 clients, 30 s I/O stall.
+- `[query] enabled = true`: GameSpy4 UDP on `network.bind_address`, `query.port`
+  25565, separate from TCP. Basic: MOTD, map, counts and address. Full adds
+  version and **player roster**, cached 5 s. Session challenges expire in 60 s;
+  128 requests/s.
 
 ### Server-offered vanilla resource packs
 
@@ -545,50 +491,36 @@ not a proof of rendered assets, and is independent of Loader bundle negotiation.
 
 ### Importing `server.properties`
 
-TOML remains the canonical configuration. At startup Krasnokamen reads
-`server.properties` beside the selected `--config` TOML when present; select
-another file with `[properties] file = "migration/server.properties"` (relative
-to the TOML; an explicitly selected missing file is an error). The file is never
-rewritten and is not a second live authority: **explicit TOML leaf → imported
-supported property → Krasnokamen default**. The reader follows Java `Properties`
-rules (comments, `=`/`:`/whitespace separators, continuations, `\uXXXX`, Latin-1
-bytes, last duplicate wins). Every unsupported key warns by name without printing
-its value; invalid supported values fail startup.
+**Explicit TOML leaf → supported property → built-in default.** Startup reads
+but never rewrites `server.properties` beside `--config`. Override with
+`[properties] file = "migration/server.properties"` relative to TOML; an
+explicit missing file fails. Java `Properties` rules apply: Latin-1, comments,
+`=`/`:`/whitespace, continuations, `\uXXXX`, last duplicate wins.
+Unsupported keys warn by name only; invalid supported values fail startup.
 
-The full key-by-key mapping, including the keys that are ignored or mean
-something different here, is the
-[`server.properties` mapping](MIGRATION.md#serverproperties-mapping). An empty
-`server-ip` means `0.0.0.0`. Non-numeric seeds use Java's UTF-16 string hash; an
-empty seed keeps Krasnokamen's default rather than a random one. Importing
-`level-name` does **not** import Anvil data: convert the stopped world
-explicitly ([MIGRATION.md](MIGRATION.md)). The vanilla `gamemode` property has
-no TOML key: new players join in the world's default game mode (a converted
-world's `level.dat` `GameType`, changed by `/defaultgamemode`).
+Check the [mapping](MIGRATION.md#serverproperties-mapping). Empty `server-ip`
+means `0.0.0.0`. Text seeds use Java UTF-16 hashing; empty uses the default,
+not randomness. `level-name` does not import Anvil: [convert offline](MIGRATION.md).
+`gamemode` has no TOML key. New players use world default (`level.dat` `GameType`
+after conversion, changed by `/defaultgamemode`).
 
 ## Administration
 
 ### Server console and access control
 
-Stdin lines, with or without a leading `/`, run at operator level four. The
-console has no player entity or inventory: relative coordinates and nearest
-selectors originate at world spawn, and executor-dependent commands need an
-explicit player or selector. Translatable feedback renders in English on stdout
-and RCON. Useful console commands: `help`, `list`, `op`, `deop`, `save-all`,
-`backup` (see [hot backup](#hot-backup-of-a-running-server)) and `stop`.
-`stop` and SIGINT/SIGTERM request a normal shutdown with a final durable
-checkpoint. A second SIGINT/SIGTERM while that shutdown runs — including during
-the final checkpoint, which can take minutes on a large dirty set — logs one line
-and exits with status `130` without the final checkpoint. That is safe but not
-free: the WAL is crash-consistent, so the next start replays its retained tail and
-rolls back only acknowledged work newer than the last durable batch, exactly as
-after a power loss. Use it when a stop seems stuck; otherwise let the first signal
-finish.
+Stdin runs at level four, with or without `/`. No player or inventory:
+relative coordinates and nearest selectors use world spawn. Name an executor
+where needed. English feedback goes to stdout and RCON. Try `help`, `list`,
+`op`, `deop`, `save-all`, [hot `backup`](#hot-backup-of-a-running-server) and `stop`.
 
-Operators come from the vanilla `ops.json` beside the config. Access lists are
-vanilla files beside the config: `ops.json`, `banned-players.json`,
-`banned-ips.json` (temporary rows carry the vanilla `expires` stamp) and
-`whitelist.json`, plus Krasnokamen's own `muted-players.json`. Existing vanilla
-files can be dropped in unchanged.
+**Shutdown:** `stop` or SIGINT/SIGTERM requests a final durable checkpoint.
+Allow minutes for large dirty sets. A second signal during shutdown logs and
+exits `130` without that checkpoint. Use only for a stuck stop: restart replays
+the retained WAL and may roll back acknowledged work beyond the last durable batch.
+
+Beside the TOML, use vanilla `ops.json`, `banned-players.json`, `banned-ips.json`
+(temporary bans use `expires`) and `whitelist.json` unchanged, plus native
+`muted-players.json`.
 
 - `/whitelist on|off|add|remove|list|reload` and `/banlist players|ips` need
   level 3. Enforcement persists in `whitelist.enabled` (`true`/`false`) beside
@@ -650,21 +582,11 @@ authenticated reverse proxy; `allow_remote` is required for non-loopback binds.
 
 ### Datapacks and command blocks
 
-Krasnokamen loads **directory and ZIP** packs from `<world_dir>/datapacks/` at
-startup. Each needs `pack.mcmeta` with a `pack` object. Packs are ordered by
-directory name and the lexically later resource wins. Symlinks, ZIP entries
-that escape the archive and unimplemented resource kinds fail startup with an
-explicit error rather than falling back to built-in content. Worldgen the native
-generators cannot apply (`dimension` and `dimension_type` resources, worldgen
-domains, structure types and `tags/worldgen` kinds outside the experimental list
-below, Moog piece-count rules) refuses the whole pack, other content included: the error
-names the pack and every unsupported entry (the first eight and a count of the
-rest). A selected pack holding any refuses startup and `/reload`; a new one is
-skipped and named. A pack whose worldgen is all supported loads with its other
-content. A pack the saved
-selection names that is gone from disk at startup is dropped from the selection
-with a warning, like vanilla; a corrupt or unknown saved selection refuses to open
-the world rather than guessing.
+Load directories or ZIPs from `<world_dir>/datapacks/`. Require root
+`pack.mcmeta` with a `pack` object. ZIP limit: 16 MiB, 16384 entries.
+Default order is by directory name; later resources win. Symlinks, escaping
+ZIP paths and unsupported kinds invalidate the whole pack. No partial loads.
+Selection determines whether this blocks startup (below).
 
 Supported resources (singular 26.1.2 directory names):
 
@@ -687,82 +609,62 @@ Supported resources (singular 26.1.2 directory names):
   Biome tags merge by pack priority with `replace` and required/optional nested
   references. The selected tree overlays vanilla at its actual priority.
 
-Level-2 commands: `/function <id|#tag>`, `/schedule function <id|#tag> <time>
-[append|replace]`, `/schedule clear <id|#tag>`, `/reload` and
-`/datapack list [available|enabled]`, `/datapack enable <pack> [first|last|before
-<pack>|after <pack>]`, `/datapack disable <pack>`. `/datapack create <id>
-<description>` (level 4) writes an empty directory pack (`pack.mcmeta` with the
-description as a JSON text component, plus `data/`); the pack starts disabled.
-`list` scans the pack folder on a worker thread, so a pack added or removed on
-disk shows at once without `/reload`; each entry is a clickable, shift-click
-insertable chat link whose hover shows the pack title and description
-(`file/<name>` packs are labelled as world packs). Schedule times use ticks
-or `t`/`s`/`d`; zero or negative delays are rejected. Schedules survive restart.
-`/reload`, `enable` and `disable` compile off the tick thread. They swap
-functions and tags at a tick boundary and also **install the changed recipes,
-block loot and predicates**: the registry is rebuilt from the world's start
-content plus the enabled packs, every world adopts it, and each client receives
-the new recipe list and its recipe book again. Open crafting outputs are
-recomputed from the new catalog without changing their inputs or cursor.
-A candidate with load errors, or
-with a recipe the server cannot encode, is refused whole and the old packs, selection
-and registry are kept. The enabled/disabled selection is saved with the world,
-so a restart restores the saved choice before any spawn search, generator or
-WAL replay chunk read. New packs are discovered at startup and `/reload`,
-but never as a side effect of enabling another pack. At startup and on `/reload` a
-new pack that cannot be read or loaded (a corrupt ZIP, a missing or truncated
-`pack.mcmeta`, a bad file, an unsupported resource, a `filter` that does not parse)
-is skipped with a warning naming the pack and the file and stays unselected, so it
-is no worldgen input. At startup the same holds for a new pack whose worldgen inputs
-cannot be prepared or validated (for example worldgen without the vanilla content
-cache) or whose identity the replay baseline fence refuses. On `/reload` a new pack
-that would change worldgen is skipped with "restart the server to apply the
-selected inputs"; it stays new, so the next start offers it again. The rest
-applies, and a new pack, including one that a live `enable` refused, can stop
-neither a start nor a reload. This deliberately differs from
-vanilla, which enables a new pack and refuses to start when it fails to load (it
-offers `--safeMode`); Krasnokamen has no safe mode. A pack the saved selection
-already holds that no longer loads still refuses startup and `/reload` (old state
-kept), naming the pack and resource: its bytes are the world's selected generation
-inputs. A missing pack is de-selected with a warning; no partial invalid subset is
-reported enabled. Non-pack entries (README/stray files) are warned and ignored.
-Every warning goes to the server log; a pack that stays skipped is named again by
-every `/reload`, and the operator's chat shows the first three and a count of the
-rest. `/datapack list` keeps a selected pack whose files broke while it runs (its
-hover holds the error), and `/datapack disable` of a pack on disk that is not
-selected (skipped, or seen by a refused reload) answers "not enabled" as vanilla
-does for a pack the repository has.
+**Level 2:**
 
-**Worldgen changes apply on restart, not hot reload.** Startup records diagnostic
-SHA-256 of effective inputs. Adding, updating or removing a worldgen pack or
-changing effective priority/cache logs old/new identities and changed source
-names, then continues: saved chunks retain their existing terrain, new chunks
-generate using the newly selected inputs. Fresh worlds and pregeneration record
-the identity in their first checkpoint. Existing worlds without it adopt in
-memory and persist on the next normal positive-tick checkpoint; a crash before
-that repeats adoption. A changed identity invalidates the terrain epoch.
-Unsupported worldgen resources refuse the whole pack, naming every such path,
-including Moog `msl_pieces_spawn_counts` and `msl_pieces_spawn_counts_additions`
-rules; enabling a pack never silently drops those generation constraints.
+- `/function <id|#tag>`, `/schedule function <id|#tag> <time> [append|replace]`,
+  `/schedule clear <id|#tag>`. Delays must be positive (ticks or `t`/`s`/`d`).
+  Schedules persist. Schedules and load/tick tags use the Overworld source;
+  invoked functions keep the source dimension.
+- `/reload`, `/datapack list [available|enabled]`, `/datapack enable <pack> [first|last|before <pack>|after <pack>]`,
+  `/datapack disable <pack>`. `list` scans disk on a worker without reload.
+  Links are clickable and Shift-click insertable. Hover shows title/description
+  or a broken selected pack's error. `file/<name>` denotes world packs.
+  Disabling an unselected on-disk pack returns "not enabled".
 
-If a pack is removed, its saved structure starts are retained unchanged and are
-inactive for generation/locate. Loading such a chunk logs one warning per missing
-structure ID, naming its likely pack; restoring the pack reactivates its starts.
-No world scan or deletion is performed.
+**Level 4:** `/datapack create <id> <description>` writes a disabled directory
+with `data/` and `pack.mcmeta` (JSON text description).
 
-`/datapack enable` or `disable` that would change worldgen, and a `/reload` whose
-selected packs' worldgen changed, refuse atomically while running, retaining old
-packs/selection/catalogs; immutable generators are not advertised as updated. A new
-worldgen pack found by `/reload` is skipped instead (above). Gameplay-only changes and identical worldgen reloads are
-supported. Vanilla-only worlds need no packs or staged copy. Private staging is
-bounded and deleted after eager compilation; the shared cache is never modified. A pack's
-`pack.mcmeta` `filter` (`block` entries with optional `namespace` and `path`
-patterns) hides matching lower resources, including builtin vanilla. A `/datapack enable`, `disable` or
-`reload` issued while another pack job is still compiling is refused with
-"Datapack reload already in progress" (vanilla would apply it at once; the
-selection changes only when the compile finishes, and a rare back-to-back
-command is not worth a queue). Schedules and load/tick tags run from the overworld source; functions
-keep the source dimension they were invoked from.
+**Selection and reload:**
+
+- Restore saved selection before spawn search, generation or replay chunk
+  reads. Unknown/corrupt selection refuses open. Missing files for a whole
+  pack drop that pack with a warning. An existing **selected** pack that
+  no longer loads blocks startup and `/reload`; name the pack and resource.
+- Discover new packs on startup and `/reload`, never by enabling another.
+  Skip and warn on stray files and invalid **new** packs (including corrupt
+  ZIP, bad metadata/filter, unsupported resources, failed worldgen preparation
+  or replay baseline mismatch). Even a refused live enable cannot make an
+  unselected pack block startup. No vanilla `--safeMode`.
+- Log all warnings, naming skipped packs again on each reload. Chat shows
+  the first three and a count of the rest.
+- Compile off-tick. Concurrent `enable`, `disable` or `reload` returns
+  "Datapack reload already in progress". Reject a failed candidate or unencodable
+  recipe atomically, retaining old packs, selection and registry.
+- At a tick boundary swap functions and tags and rebuild recipes, block loot
+  and predicates from startup content plus enabled packs. Update every world,
+  resend recipe lists/books and recompute open crafting outputs without
+  changing inputs or cursor. `pack.mcmeta` `filter` entries under `block`
+  use optional `namespace` and `path` patterns to hide lower resources,
+  including vanilla. Private staging is bounded and removed after compilation;
+  vanilla alone needs none. Never modify the shared cache.
+
+**Worldgen changes require restart.** Live `enable`/`disable` or selected
+pack `/reload` changing worldgen fail atomically. Gameplay-only and identical
+worldgen reloads work. On `/reload`, skip new worldgen changes with "restart
+the server to apply the selected inputs"; reconsider at startup.
+
+Reject `dimension`, `dimension_type`, unlisted worldgen domains, structure
+types and `tags/worldgen` kinds, including Moog `msl_pieces_spawn_counts` and
+`msl_pieces_spawn_counts_additions`. Report the pack, first eight offending
+paths and remaining count (`DATAPACK-WORLDGEN-OVERRIDES`).
+
+Startup records effective input SHA-256. Pack, priority or cache changes log
+old/new identities and sources, invalidate the terrain epoch and affect
+**new chunks only**. Fresh worlds and pregeneration persist identity at first
+checkpoint. Older worlds without it adopt in memory until the next positive-tick
+checkpoint; a crash repeats adoption. Removed structures retain saved starts,
+inactive for generation and locate. Loading logs once per missing ID with likely
+pack. Restoring it reactivates starts; no scan or deletion.
 
 `/debug start|stop|function <id|#tag>` (level 3) follow vanilla: `start` and `stop`
 report the elapsed seconds, ticks and ticks per second; `function` runs the
@@ -780,10 +682,7 @@ source is sent, not text that commands deliver to players (`/tellraw`, `/say`,
 `block_state_property` (both read the candidate's location) are evaluated.
 `match_tool` is accepted at load, but a selector has no tool to test, so it
 sees nothing. A pack carrying any other condition, or a field these do not
-read, is refused at load. ZIP packs
-(`<pack>.zip` with `pack.mcmeta` at its root, at most 16 MiB and 16384 entries) load like
-directory packs. Datapack worldgen overrides beyond the experimental jigsaw inputs
-refuse the pack (see above; tracked as `DATAPACK-WORLDGEN-OVERRIDES`).
+read, is refused at load.
 
 Execution is bounded: each root command or function invocation gets its own
 `minecraft:max_command_sequence_length` budget shared by nested functions and
@@ -959,44 +858,30 @@ keeps existing history queryable until it expires.
 
 ### Plugins
 
-`[plugins] directory = "plugins"` selects the package directory; omit it to run
-without component packages. Package layout, manifest, capabilities, Loader
-requirements, deployment rules and diagnostics are owned by
-[PLUGINS.md](PLUGINS.md); the first-party packages live in
-[krasnokamen-default-plugins](https://github.com/kaiserproger/krasnokamen-default-plugins).
-Operator-visible facts: a configured directory that does not exist is created
-empty and logged; a malformed package, duplicate id or command root, or failed
-startup refuses the whole server start; deploying an auth-capable package locks
-every new session until the package unlocks it, whatever `require_plugin_login`
-says. Production builds do not need sibling plugin source or compile guests at
-startup. Death-grave custody can be verified offline with
-[`world probe`](#probing-a-stopped-world).
+`[plugins] directory = "plugins"` selects packages; omit to run without them.
+Missing directories are created empty and logged. Malformed packages,
+duplicate IDs/roots or failed initialization stop startup. Any `auth` package
+locks new sessions until unlocked, regardless of `require_plugin_login`.
+No sibling source or runtime compilation required. See [deployment and Loader](PLUGINS.md),
+[first-party packages](https://github.com/kaiserproger/krasnokamen-default-plugins)
+and [offline grave checks](#probing-a-stopped-world).
 
 ## World operations and backup
 
 ### Changing the binary
 
-Native formats have no compatibility read path and no downgrade path
-([decision W4](../DECISIONS.md#persistence)): a binary refuses saved state it
-cannot read before it publishes anything, and never converts it silently.
+**Never downgrade a written world.** Incompatible state refuses publication
+([W4](../DECISIONS.md#persistence)). Older binaries may refuse a tail or silently
+drop fields, including cow, pig, chicken and zombie-nautilus variants on checkpoint.
 
-1. Back up the whole world directory (`backup`) and keep the backup with the
-   binary that wrote it.
-2. Stop cleanly: `save-all flush`, then `stop`, and wait for the final
-   checkpoint (the console prints its tick). Most format fences only bite on an
-   unclean WAL tail.
-3. Start the new binary on a copy first. A refusal names what it cannot read:
-   restore the matching backup with the matching binary instead of editing
-   files. Never delete, rename or move journal files to get past a refusal. A
-   journal batch at or below a published checkpoint is never replayed, so
-   leaving it is harmless, and the refusal is what keeps a tail out of a world
-   it does not belong to.
+1. `backup` the entire world; retain its matching binary.
+2. Run `save-all flush`, then `stop`. Wait for the final checkpoint tick on
+   console. Many format fences affect only unclean tails.
+3. Try the new binary on a copy. On refusal restore the matching backup and
+   binary. **Never edit, delete, rename or move journal files to bypass a
+   refusal.** Covered batches at or below the checkpoint are replay-inert.
 
-Never open a world with an older binary than the one that last wrote it:
-manifests and WAL records are forward-only, and an older reader refuses the
-tail or drops newer fields (an older binary that checkpoints a loaded chunk
-loses cow, pig, chicken and zombie-nautilus variants silently). The only
-conversions are named stopped-world commands:
+The only native conversion paths are explicit stopped-world commands:
 [`world upgrade-worldgen`](#native-worlds-and-anvil-interchange) and
 [`world upgrade-game-clock`](architecture/persistence.md#explicit-conversion-of-legacy-frozen-clocks).
 
@@ -1005,11 +890,12 @@ Fences this build enforces, and what to do:
 | Saved state | This build | Do |
 |---|---|---|
 | A store from RC5 or older (header without `store_uuid`) | refuses direct open | Rehearse the [RC5 export/import procedure](MIGRATION.md#a-world-from-solaris-100-rc5-or-older) on a stopped copy. Exports with legacy simulation clocks still refuse import; Anvil does not preserve native-only state. Keep the original until the imported world is checked in play. |
-| **Upgrading a world** whose WAL tail is in frame format 1 or 2, over a compatible store (the "batch format … predates" error) | reads the checkpoint, refuses the tail | With the old binary and the same content cache and packs: `save-all flush`, `stop`. The checkpoint tick must be at least the last batch tick (`ls journal/batch-*-*.bin`, second number); repeat until it is, then start this build. |
+| Older native schema, earlier manifest, `fluid_ticks` 1–2 or WAL frame 1–4 | The finite-liquid build requires native schema 4, manifest 3, `fluid_ticks` 3 and WAL 5, even on an empty initial checkpoint. This also excludes earlier finite-liquid development worlds. | Keep the original binary, packs, journal and backup together. A clean stop, checkpoint or worldgen revision change does **not** convert a world. No in-place conversion is supported. |
 | The old scalar `rider` in a WAL tail, or `krasnokamen:Rider` in a checkpoint | refuses both, the checkpoint key even after a clean stop | Stop cleanly before deploying and test opening a copy first. |
 | **Structure ledger format**: a structure ledger stored as one image (the "single-image format of older binaries" error) | refuses it | A world that never wrote a structure, survey or worksite upgrades in place; any other stays on the old binary or is reset (an Anvil export drops settlements too). |
 | Battle history written after the first battle tick, before the fight-loop clock | refuses it | With the old binary: `battle reset`, wait one tick, `save-all flush`; or restore a backup saved without a battle. |
 | A world saved without `KrasnokamenWorldgenInputs`, with an unclean WAL | refuses: "missing immutable baseline" | Start the previous binary once and stop it cleanly (its final checkpoint stores the chunks), then upgrade. |
+| Pending paid charters and delegated management rights | Old villages start with no delegates or pending claims. | Older binaries do not understand the new records. Restore the matching pre-upgrade backup with the old binary. |
 | Settlement rows with `founding` (written by this build) | — | Older binaries refuse them: roll back the binary together with its pre-upgrade backup ([daughter founding](architecture/settlements.md#native-daughter-founding)). |
 
 The worldgen identity is written only by a checkpoint, so a crash after changing
@@ -1024,28 +910,22 @@ same way: start the previous binary and stop it cleanly.
 
 ### Native worlds and Anvil interchange
 
-Serving persists a native database (`native/state.redb`) and the tick WAL, not
-Anvil region files. Player, world and plugin effects recover at the same tick
-boundary; an acknowledged operation is not an fsync guarantee, so an unflushed
-tail may roll back consistently after a crash. Corrupt or incompatible saved
-state fails closed. Keep the same seed, content cache and deployment
-configuration, back up before changing binaries or world identity, and never
-bypass identity validation by hand-editing saved metadata. Anvil is a
-compatibility format, not a live fallback or dual-write store.
+Live saves use `native/state.redb` and tick WAL, never Anvil or dual writes.
+Player, world and plugin effects recover together. Corrupt/incompatible state
+fails closed. Preserve seed, cache and deployment; back up before identity or
+binary changes. Never edit metadata to bypass checks.
 
-What a crash can lose beyond the last checkpoint comes from two windows. First,
-a tick is shown to clients once its journal batch is queued, before the batch is
-published (written, fsynced and renamed into place): up to 128 queued batches
-behind the one the journal thread is handling, plus up to 1024 batches the owner
-holds while a generated baseline waits behind an in-flight checkpoint commit
-(1152 items in all, about 57.6 s at 20 TPS for payload-free batches; payload bytes stay under 256 MiB
-of estimated payload). Any crash, SIGKILL included, can lose every batch not yet
-published: the queued and held ones, and any ticks in the frame currently
-being written. On clean stop, consecutive queued idle ticks can share a
-frame; no new ticks are admitted during this drain. Second, the journal
-directory is fsynced every `journal_fsync_every_batches` covered ticks (10
-by default), so power loss can also drop up to that many published ticks.
-A clean stop flushes both.
+**What a crash can lose:** acknowledgement is not fsync. Clean stop flushes
+both windows.
+
+1. Clients may see queued ticks before publication (write, fsync, rename).
+   Any crash, including SIGKILL, can lose the in-flight frame plus up to 128
+   queued batches and 1024 held behind checkpoint work for generated baselines.
+   That backlog is 1152 items (~57.6 s at 20 TPS for empty batches), bounded
+   to 256 MiB estimated payload. Clean stop admits no ticks during drain;
+   consecutive idle ticks may share a frame.
+2. Power loss can also lose published ticks between directory fsyncs
+   (`journal_fsync_every_batches`, default 10 covered ticks).
 
 Convert only stopped worlds; the destination must not exist, the source is left
 unchanged and a receipt is written:
@@ -1139,30 +1019,23 @@ krasnokamen --config server.toml world prune --keep-radius 4096
 krasnokamen --config server.toml world prune --keep-radius 2048 --center=-1024,2048 --max-inhabited-ticks 600
 ```
 
-`world prune` forgets overworld chunks outside `--keep-radius` blocks of
-`--center` (default the world spawn) whose baseline the Krasnokamen generator created
-and that still equal it: no edited block, no persistent entity row, no side-state
-difference, and an inhabited clock of at most `--max-inhabited-ticks` (default
-`0`). Everything else is kept, including every chunk imported from Anvil (the
-generator cannot recreate it) and every chunk stored before generator provenance
-was recorded (such worlds prune nothing; the report counts them as "kept not
-generator-made"). A pruned chunk is generated afresh with the current generator
-when next visited, so after `upgrade-worldgen` that is new terrain. The command
-first opens and closes the world once to fold the crash journal tail into the
-store, then compacts and prints the file size before and after. `--dry-run`
-prunes and compacts nothing, but that first open and close still happens, like
-a server start and clean stop: it replays a crash journal tail, writes a
-checkpoint and removes the journal batches the checkpoint covers, even on a
-cleanly stopped world. Copy a crash image you want to keep as evidence before
-running prune on it. If that stop did not finish its final checkpoint — the log
-reports a refused checkpoint or a core process panic — prune refuses with
-`the last shutdown did not checkpoint the published journal tail` and names the
-tick range, because a chunk changed only in that tail would be judged untouched
-and regenerated. Nothing is pruned and the journal is kept, so it replays on the
-next start. Another start and stop alone does not fix a persistent cause: clear
-the checkpoint error logged above, start the server and stop it until the stop
-logs `checkpoint committed`, then rerun prune. The Nether and the End are not
-pruned.
+`world prune` removes only Overworld chunks outside `--keep-radius` blocks
+of `--center` (default spawn) that match their native generated baseline:
+no edits, persistent entities or side-state changes, and inhabited ticks
+≤`--max-inhabited-ticks` (default `0`). Keep Anvil imports and chunks without
+generator provenance ("kept not generator-made"). Revisit regenerates with
+the current generator, so `upgrade-worldgen` can change terrain. Nether and
+End are untouched.
+
+**Even `--dry-run` writes a checkpoint.** Copy crash evidence first. The initial
+open/close replays a crash tail, checkpoints and removes covered batches even
+on a clean world. Dry run skips only pruning and compaction. Normal runs compact
+and report before/after size.
+
+A refused checkpoint or panic can leave edits only in the tail. Prune then
+refuses with `the last shutdown did not checkpoint the published journal tail`
+and the affected ticks. Nothing is pruned; the journal remains for replay.
+Fix the logged cause and start/stop until `checkpoint committed` before retrying.
 
 Pruning itself never stops the server. A batch it cannot remove (read-only or
 EIO journal directory, changed permissions) is warned once per checkpoint with
@@ -1201,60 +1074,45 @@ Pass the world's serving config with `--config` when its content cache or plugin
 deployment differs from the defaults. Backup and restore read an existing config
 for verification and reject a malformed one. Only an absent config uses defaults.
 
-A backup holds the native database, WAL/journal and other world files with a
-versioned SHA-256 manifest (lease files excluded). A `journal/` directory
-belongs to the store it was written with: every batch carries that store's id,
-the branch of that copy of the store and the block-palette digest, and startup
-refuses a foreign tail by name instead of replaying it into the wrong world.
-Move or copy a world directory only as a whole — `native/`, `journal/` and
-`checkpoint.marker` together, as `backup` and `restore` do — and never swap one
-of them between directories. The bindings catch many swaps but not all: a
-`native/state.redb` taken from another copy of the same world at the same or a
-later checkpoint tick (two copies restored from one backup, say) carries the same
-store id and passes the marker check, and the journal left beside it may then
-replay its own branch's tail onto the other copy's store without an error (a
-checkpoint inside one of its batches can still be refused by tick range; do not
-rely on that).
-Every `restore` starts a branch of its own: the copy keeps the world's store id,
-gets a random 64-bit branch in its `checkpoint.marker` (never the root or the
-backup's own; two restores collide only with probability 2^-64), and its copied
-tail is moved onto that branch. Two copies restored from one backup, or a copy
-and the world it came from, therefore refuse each other's journals; a plain
-filesystem copy of a world or backup directory is not a restore and stays on the
-branch it was copied from, so restore every copy you intend to run next to the
-original. Restore runs on Linux and macOS only and refuses on Windows: run it on
-a Linux or macOS host and move the finished world directory whole. Restore verifies the full
-inventory and hashes before writing; the target must be empty or absent,
-separate from the backup, not a mount point and not named `*.restore-staging`.
-The copy is built in `<target>.restore-staging` beside the target and renamed
-over it only once it is complete and synced. The server, the offline world tools
-and `backup` refuse a `*.restore-staging` directory by its name, even when it
-holds a complete copy with a valid marker; never rename it into place by hand.
-An interrupted restore leaves the target as it was (or the finished world) and
-the staging directory, which the next restore refuses until you delete it. A
-target without `checkpoint.marker` after an interrupted restore is not a
-restored copy, partial or otherwise: starting the server on an absent or empty
-target creates a new, empty world, so run the restore again first. A refused
-restore removes its staging directory, and the target only if
-it created the target and the target is still empty. `backup` refuses a restored
-copy whose `journal/` directory is missing, and `restore` refuses a backup of
-one, with or without a content cache: its WAL tail is lost, and restoring it
-would start the copy from an empty journal. Missing, changed or extra files, incompatible
-manifests and symlinks are refused. Retain the TOML, plugin artifacts and access
-lists separately; backups are never pruned automatically. Before reporting
-success, `backup` restores the copy it just wrote into its own directory and
-runs ordinary recovery and WAL replay over it (a copy redb would repair is
-repaired on a scratch copy, never in the backup); a copy that does not replay is
-withdrawn, and a host without a content cache prints the final status as
-`complete but NOT verified` instead of implying a check that did not run. A hot
-copy of a running store always needs that redb repair, so verification places
-the scratch copy in the destination directory's parent — outside the backup it
-is checking and on the same filesystem as the backup, not in a system temporary
-directory on another volume — and verifies to the highest published WAL tick.
-Peak space during a hot backup is therefore the finished copy plus one database;
-the scratch `.verify-<pid>-<n>` directory is removed after the store closes, a
-failed removal is logged, and a process crash during verification can leave one
-behind to delete by hand.
+A versioned SHA-256 manifest covers the native database, WAL and world files,
+not leases. Save TOML, plugin artifacts and access lists separately. Backups
+are never automatically pruned.
+
+**Move only whole worlds.** Keep `native/`, `journal/` and `checkpoint.marker`
+together. Batches bind store ID, branch and block-palette digest. Foreign tails
+fail, but swapping `native/state.redb` from another copy at the same or later
+checkpoint may pass marker checks and replay the wrong branch. A tick-range
+refusal is not guaranteed.
+
+**Restore:**
+
+1. Use Linux or macOS. Windows refuses restore; move the completed world whole.
+   Choose an empty or absent target separate from backup, not a mount point
+   or `*.restore-staging`.
+2. Restore verifies full inventory and hashes before writing. Missing, changed
+   or extra files, symlinks and incompatible manifests fail. A restored copy
+   missing `journal/` cannot be backed up or restored, even without a content
+   cache: the WAL tail is lost.
+3. Each restore retains store ID, creates a random 64-bit branch in
+   `checkpoint.marker` (neither root nor backup branch; collision probability
+   2^-64) and moves the copied tail to it. Restores reject each other's journals.
+   Filesystem copies keep their branch; restore each copy run beside the original.
+4. Restore builds and syncs `<target>.restore-staging` beside the target,
+   then renames it into place. Server, offline tools and backup refuse that
+   suffix even with a valid marker. **Never rename staging by hand.**
+5. Interruption leaves the prior target or completed world and may leave
+   staging. Remove abandoned staging before retrying. Without `checkpoint.marker`
+   restore again first: starting on an absent/empty target creates a new world.
+   A refused restore cleans its staging and only a still-empty target it created.
+
+**Verification:** `backup` restores privately and runs ordinary recovery and WAL
+replay. Repair redb on scratch only, never in the backup. Failed replay withdraws
+the copy. Without a content cache, `complete but NOT verified` means no replay proof.
+
+Hot copies require redb repair and verification through the highest published
+WAL tick. Allow the finished backup **plus one database**. Scratch
+`.verify-<pid>-<n>` lives in the destination's parent on the same filesystem.
+Cleanup follows store close; failures log, crashes may leave scratch for manual cleanup.
 
 Database copies read through the file handle holding the lease, including on
 Windows; they do not release the lock or reopen `state.redb` to copy it.
@@ -1272,27 +1130,30 @@ in-game players; refused while `backup_dir` is unset or `--no-console` is used):
 backup_dir = "/srv/krasnokamen/backups"
 ```
 
-The server forces a native checkpoint, then its single database writer copies
-`native/state.redb` and the tick-WAL batches appended since into
-`backup_dir/backup-<UTC>-tick<N>/` with the same manifest as the offline command.
-`N` is the last tick the copy recovers; players keep playing and no tick pauses,
-but the next periodic checkpoint and generated-chunk saves wait until the copy
-finishes (WAL appends continue and dirty state stays resident). The copy is
-assembled in a hidden `.backup-<UTC>.partial` directory and renamed only after
-the manifest is durable, so a failed backup leaves nothing behind. Restore with
-`krasnokamen restore --from <backup> --world-dir <new>`: opening replays the WAL
-to tick `N`, exactly as crash recovery does. Pointing `world_dir` at a plain copy
-of the backup directory also opens it, but that copy keeps the backup's branch
-(see above). It covers world state only.
+After a forced checkpoint, the single writer copies `native/state.redb` and
+subsequent WAL batches with the offline manifest. A hidden `.backup-<UTC>.partial`
+becomes `backup_dir/backup-<UTC>-tick<N>/` only after manifest durability.
+Play and WAL appends continue; periodic checkpoints and generated-chunk saves
+wait, retaining dirty state in memory.
+
+`krasnokamen restore --from <backup> --world-dir <new>` recovers world state
+through tick `N` on open. A plain copy as `world_dir` keeps the backup branch.
 
 ## Observability
 
 ### Dashboard and metrics
 
-The dashboard is off by default, read-only and unauthenticated. It serves JSON at
+The dashboard is off by default. With profiling disabled it only reports
+observations. It serves JSON at
 `/stats`, `/tps` (rolling TPS plus p50/p95/p99 MSPT), `/profile` and
 `/load-metrics`, JSON lines at `/telemetry.jsonl`, and a Prometheus text scrape
 at `/metrics`.
+
+Rolling TPS counts ticks per active second over the last 1,200 publications.
+The dashboard and profiler exclude time spent in an empty-world or singleplayer
+pause, including when a single console command wakes the server. The grace period
+before a pause and delays during active play still count. Uptime and raw sample
+timestamps include pauses.
 
 ```toml
 [dashboard]
@@ -1307,42 +1168,133 @@ The scrape includes TPS, tick p50/p95/p99, the latest per-phase timings, online
 players, loaded chunks, entity count, resident memory, network bytes, reliable
 drops, input drops, skipped pump ticks and the journal prune counters. A token
 protects only `/metrics`: keep the loopback bind or put the JSON endpoints
-behind an authenticated reverse proxy. A non-loopback address needs
-`allow_remote = true`; otherwise the dashboard does
-not start and a warning is logged. Operators at level 2 can run `/tps` and
-`/mspt` in game; both report the same rolling window and are observation only.
+behind an authenticated reverse proxy. Use a numeric loopback address:
+the HTTP listener refuses a remote bind even with `allow_remote = true`.
+Operators at level 2 can run `/tps` and `/mspt` in game; both report
+the same rolling window and are observation only.
 
-Input drops (`network.input_drops` in `/stats`,
-`krasnokamen_network_input_drops_total` in `/metrics`) count player inputs the
-bounded core input queue refused because it was full: the input is gone, the
-server corrects the client, and players see rubber-banding. The count is read
-from the core when a payload is built, so it is current without waiting for a
-pump sample, and the core also logs one rate-limited warning (at most every ten
-seconds) with the running total. A non-zero, growing count at a given population
-means the queue no longer holds one tick of arrivals there; its depth is not an
-operator knob (the core's fixed 4096 slots plus one slot per configured
-`max_players`).
+#### Operator profiler
 
-Abnormal connection ends (`network.close_causes` in `/stats`, a cause-to-count
-object, and `krasnokamen_network_close_causes_total{cause="…"}` in `/metrics`)
-count each session's end once, by cause: a reliable-queue overflow
-(`reliable-queue-full`, `route-changes-reliable-full`,
-`command-reliable-full`, `disconnect-reliable-full`, `roster-reliable-full`,
-`screen-control-reliable-full`), a socket write failure
-(`reliable-write-failed`, `world-write-failed`, `keepalive-write-failed`,
-`dh-write-failed`), a keepalive fault (`keepalive-timeout`,
-`keepalive-invalid-reply`) or a protocol/edge fault (a decode or administrative
-stage). A normal end counts nothing: a client EOF (`read-frame`), the writer's
-queues closing under it (`pump-closed`), the play loop dropping its keepalive
-sender on cancel (`keepalive-closed`), a core-ordered kick (`core-disconnect`),
-or the lifecycle's own removal (`removed`). A routing site that finds a
-connection's reliable queue already released (`TrySendError::Closed`) treats that
-as the session ending on its own: it leaves the routing view without a close cause
-and without a reliable-drop count, and the registry entry is cleaned up when the
-session's owner finishes. A growing total is therefore a delivery or socket
-problem rather than ordinary turnover. The map is read from the registry when a
-payload is built, like the input drops, and is never on the tick path; a runner
-receipt quotes the delta between two samples.
+Set `profiler_token` in `[dashboard]` to a separate random secret (printable
+ASCII without spaces). Protect the config with `chmod 600`. Restart, open
+`http://127.0.0.1:8080/profiler` locally and enter that token. Do not put it
+in a URL. An absent, empty, invalid or reused scrape token leaves profiling
+off. The viewer does not upload data. Disconnect clears its local view; it
+does not stop a recording shared with other operators.
+
+Start from the viewer, console or, at operator level 4, in game:
+
+```text
+/tps profiler start [seconds] [min_tick_ms]
+/tps profiler status
+/tps profiler stop
+```
+
+Start with an empty duration to record until **Stop**. No recording starts
+on its own. An explicit duration of 1–60 seconds selects a short timer.
+One operator recording is shared by all viewers. During a manual recording,
+open the latest cumulative report after the first 30 seconds. Each new report
+covers the time since Start; **do not add reports together**. Stop and wait
+for **Ready** and a successful save before shutting the server down.
+
+The server archives each completed snapshot and final report as a private
+`profile-*.json.zst` file under `[dashboard] profiler_dir` (default
+`<world_dir>/profiles`). Use a dedicated directory, mode 0700 on Unix,
+without symlinks. Relative paths start at the server working directory.
+The server does not delete archives. Move files offline before the directory
+reaches 1 GiB or 16,384 files. A failed write, including on Stop or timer
+expiry, ends the capture as **Failed**, not **Ready**. Retrieve the in-memory
+report with `GET /profiler/report` before restarting or starting another capture.
+On restart only the last successfully archived report is loaded, not the
+recording itself. An interrupted snapshot (`complete: false`) omits work
+after that checkpoint. Decompress earlier reports with `zstd -d`.
+
+Health is a rolling observation, not an average over just the selected
+interval. Cgroup CPU is per logical core and includes descendants. Missing
+measurements are not zero.
+
+- **CPU samples** (Linux x86-64 GNU): a 99 Hz process CPU timer samples
+  native stacks. Do not combine with another user of `SIGPROF` or
+  `ITIMER_PROF`. Symbols, blocked signals and optimizations affect coverage;
+  the number of lost signals is unknown. Symbol resolution can use substantial
+  memory. Samples are not invocation counts. Normal snapshots keep the timer
+  armed. Under collector pressure `cpu_gap_us` reports a conservative total
+  for rearming; tick wall time continues through this interval.
+  **Depth limit** counts retained samples that reached the native stack
+  limit or lost inline frames to the depth cap. **Shortened names** counts
+  retained samples with abbreviated symbols, not missing frames. These
+  counts can overlap. Numbered markers distinguish names within one report.
+  **Excluded** includes samples omitted to fit the report (`excluded_budget`)
+  and those over the symbol or thread limit (`excluded_resolution`). A hot
+  path appearing later can displace a colder one. Its earlier excluded
+  samples stay excluded. Compare retained weight, exclusions and missing
+  frames together; this still cannot count undelivered signals.
+- **Wall spans**: complete tick-thread intervals, including waits. Set
+  `min_tick_ms` (0–60000, default 0) to exclude faster ticks from this view
+  only. Calls count measured section entries, not every Rust function.
+  Child time is included in **Total**, excluded from **Self**. Worker stacks
+  are not part of this tree. Check the retained and dropped counts.
+- Select a thread or search by name. Click a frame to zoom; use **Back** to
+  return. Switch between the flame graph, call tree and flat costs. One source
+  can be unavailable while the other reports data.
+
+For automation use `Authorization: Bearer` with the profiler token for
+`GET /profiler/status`, `GET /profiler/report`, `POST /profiler/start`
+(optionally `?min_tick_ms=50` or `?seconds=15&min_tick_ms=50`) and
+`POST /profiler/stop`. Status includes `report_ms`, `saved` and `archive_error`.
+`/profile` remains the existing JSON snapshot.
+
+The HTTP report and the decompressed archive use the same JSON. New CPU
+reports carry their own name tables. For example, this synthetic `cpu`
+excerpt records two different paths ending in the same function:
+
+```json
+{
+  "encoding": "indexed-v1",
+  "threads": ["tick"],
+  "frames": ["run", "move", "check"],
+  "rows": [
+    {"thread": 0, "stack": [0, 1, 2], "weight": 7, "calls": 7},
+    {"thread": 0, "stack": [0, 2], "weight": 3, "calls": 3}
+  ]
+}
+```
+
+Look up `thread` in `threads` and each stack entry in `frames`, starting
+at zero and reading from root to leaf. Here `tick: run → move → check`
+has seven samples; `tick: run → check` has three. Before comparing reports,
+decode each with **its own tables** and match by thread name and full path.
+The next snapshot can assign different numbers. Older CPU reports without
+`encoding` and all wall reports use names directly. Use the current viewer
+to open indexed reports.
+
+`excluded_budget` sums `excluded_frames`, `excluded_threads` and
+`excluded_bytes`. Each sample counts against the first limit reached, in
+that order. The CPU section has a 4 MiB budget, the whole report 8 MiB.
+Repeated names usually save space; unique names still need dictionary
+entries. Older reports may lack the breakdown. `lost: null` means unknown.
+
+#### Dashboard counters
+
+Read these counters at payload time, not on the tick path. Compare deltas:
+
+- **Input drops** (`/stats` `network.input_drops`, `/metrics`
+  `krasnokamen_network_input_drops_total`): the fixed core queue (4096 +
+  `max_players`) refused inputs. Players see corrections/rubber-banding.
+  Growth means a tick's arrivals no longer fit. No tuning knob. Warnings
+  include totals at most every 10 s.
+- **Abnormal ends** (`network.close_causes`,
+  `krasnokamen_network_close_causes_total{cause="…"}`): count once per session.
+  Causes include reliable overflow (`reliable-queue-full`,
+  `route-changes-reliable-full`, `command-reliable-full`, `disconnect-reliable-full`,
+  `roster-reliable-full`, `screen-control-reliable-full`), socket writes
+  (`reliable-write-failed`, `world-write-failed`, `keepalive-write-failed`,
+  `dh-write-failed`), keepalive (`keepalive-timeout`, `keepalive-invalid-reply`)
+  and protocol/edge errors (decode or administration).
+- **Not counted:** EOF `read-frame`, `pump-closed`, `keepalive-closed`,
+  `core-disconnect`, `removed`. An already released reliable queue
+  (`TrySendError::Closed`) leaves routing without a cause or drop; the session
+  owner cleans up its registry entry.
 
 `/telemetry.jsonl?after_tick=N` (same `wait` and `min_samples` as
 `/load-metrics`) returns one JSON object per retained core tick: the
@@ -1383,15 +1335,10 @@ A tick missing from the stream was skipped or overwritten, never filled in.
 
 ### Recorder connections
 
-`[recorder] players` lists login names that join as stream recorders: a
-camera client that records the server stream for offline replay (the battle
-video pipeline). Recorder mode is granted only to a listed name connecting
-directly (no proxy) from a loopback address. With offline-mode auth (the
-default) any client can claim a listed name, so this gate is the trust
-boundary; `[recorder] allow_remote = true` grants it from any address or
-through a proxy and should be set only on a trusted network. A listed name
-from elsewhere joins as an ordinary player, with a warning in the log. For
-recorder connections only:
+`[recorder] players` lists camera login names for offline stream replay.
+Default: direct loopback only, no proxy. Elsewhere a listed name joins normally
+with a warning. **Offline clients can claim any name.** Enable `[recorder] allow_remote = true`
+only on trusted networks: it allows any address or proxy. For recorders only:
 
 - the view distance is the server's `view_distance`, whatever the client asks;
 - every entity type vanilla sends is tracked to that distance, instead of
@@ -1417,8 +1364,11 @@ longest-waiting units first; far units update less often but are not dropped.
 
 `[server] input_log = true` (default off) writes, per executed tick, the inputs
 that tick consumed to `<world_dir>/input-log/<start_tick>-<unix_ms>.jsonl`:
-player inputs, synthetic leaves, debug spawns and remote chunk tickets as JSON
-lines. A dedicated writer thread behind a bounded queue never blocks the tick; a
+player inputs, synthetic leaves, debug spawns, remote chunk tickets and any
+additional liquid allowance as JSON lines. A grant alone creates a tick record.
+The optional `flow_extra` array lists extra search visits in Overworld, Nether,
+End order. Missing grants mean base service, not a new timing decision.
+A dedicated writer thread behind a bounded queue never blocks the tick; a
 stalled disk drops records and leaves a `Gap` marker, and a crash can lose the
 unflushed tail. The log contains what players sent, so **treat it as sensitive**:
 `login`/`register`/`changepassword` commands and all text of a session the login

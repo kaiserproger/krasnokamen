@@ -1,9 +1,7 @@
 # Install Krasnokamen Loader on a client
 
-Krasnokamen Loader is an optional **client-side** mod for Krasnokamen plugins that ship
-verified UI (screens/HUD), assets, sounds, items, blocks, or UI/keyboard
-interactions. It is not needed when every selected server plugin is
-`server_only`.
+This **client mod** loads verified plugin screens, HUDs, assets, sounds, items,
+blocks and interactions. `server_only` plugins need no Loader.
 
 ## Current target
 
@@ -14,24 +12,18 @@ interactions. It is not needed when every selected server plugin is
 | Loader wire protocol | **3**, with client artifact index **schema 2** |
 | Server plugin API | WASM component API `krasnokamen:plugin@0.9.0` only |
 
-These values are read from the `krasnokamen-loader` repository (`gradle.properties`,
-its README). Its Git history and release version are independent of core: a
-server tag is not a Loader revision, and the alpha protocol and bundle contracts
-can change between revisions (there is no protocol-1/2 compatibility path;
-schema-1 bundles and the removed UI/interaction content kinds fail closed). The
-plugin API version does not change the wire protocol or artifact schema.
+These pins come from `krasnokamen-loader` (`gradle.properties` and README), not
+a server tag. Its releases are independent. API, wire and schema versions are
+separate; alpha contracts may change. Wire 1/2, schema 1 and removed
+UI/interaction kinds are rejected.
 
-This documented Loader target is **26.1.2**. The server's supported window
-includes 26.1.2, 26.2 and canonical 26.3; content import installs their endpoint
-caches and adjacent translation steps automatically. A missing endpoint cache
-disables that release, not other available clients. See
-[client protocol compatibility](OPERATING.md#client-protocol-compatibility).
-Install the Loader only in a Minecraft 26.1.2 instance; do not use a nearby
-Minecraft version.
+**Install these jars only on 26.1.2.** The [server window](OPERATING.md#client-protocol-compatibility)
+also includes 26.2 and canonical 26.3. Import installs endpoint caches and
+translation steps; a missing endpoint disables only that release.
 
 ## Compatibility matrix
 
-The repository builds and tests against:
+Field-tested versions:
 
 | Client platform | Baseline for 26.1.2 | Krasnokamen jar |
 | --- | --- | --- |
@@ -39,10 +31,9 @@ The repository builds and tests against:
 | NeoForge | NeoForge `26.1.2.76` | `loader-neoforge-0.1.0.jar` |
 | Forge | Forge `26.1.2-64.1.0` | `loader-forge-0.1.0.jar` |
 
-The mod metadata requires Minecraft 26.1.2. Fabric also requires Fabric API and
-Fabric Loader 0.19.3 or newer; NeoForge requires 26.1.2.76 or newer within the
-26.1.2 line; Forge requires loader major 64 within the 26.1 line. The exact
-versions above are the field-tested matrix; other builds are not a release claim.
+Metadata requires 26.1.2 and either Fabric API with Loader ≥0.19.3,
+NeoForge ≥26.1.2.76 within 26.1.2, or Forge loader major 64 within 26.1.
+Other builds are not a release claim.
 
 ## Download or build the client jars
 
@@ -62,17 +53,11 @@ mods, not server plugins: never put them in the server's `[plugins].directory`.
 
 ## Install
 
-1. Close Minecraft. Create or select a **26.1.2** instance for exactly one
-   platform (Fabric, NeoForge or Forge) using Java 25; use the baselines above to
-   reproduce a field test. Fabric also needs the Fabric API mod.
-2. Open **that instance's game directory** and its `mods/` folder (create it if
-   needed) and copy the one matching Krasnokamen Loader jar there. Remove any older
-   Krasnokamen Loader jar from the same instance so exactly one remains. Do not
-   unzip it, and do not use the Fabric jar in a NeoForge or Forge profile (or
-   NeoForge's in Forge's: their networking adapters differ although both use TOML
-   metadata).
-3. Start that same instance, connect to the server and review the permission
-   prompt.
+1. Close Minecraft. Select one 26.1.2 platform on Java 25. Add Fabric API for Fabric.
+2. Put exactly one matching, unopened JAR in **that instance's** `mods/`
+   (create it if needed). Remove older Loader JARs. Never mix platforms:
+   even NeoForge and Forge use different networking adapters.
+3. Launch that instance, connect and review permissions.
 
 | Launcher | Where to place the JAR |
 | --- | --- |
@@ -83,31 +68,21 @@ mods, not server plugins: never put them in the server's `[plugins].directory`.
 | CurseForge App | The matching custom profile's folder, `mods/`; do not replace a managed pack's loader. |
 | Other launchers | The launched profile's game directory, not the launcher's application directory or a global `.minecraft`. |
 
-Installing in another instance has no effect. These are manual instructions, not
-graphical validation of every launcher. Loader needs no MCP token or development
-client agent.
+Manual instructions, not launcher QA. No MCP token or development agent required.
 
 ## First connection and permissions
 
-When the server negotiates Loader content, it sends a manifest during the
-Configuration phase. On the first connection for an exact normalized server
-address and requested permission set, Loader opens a confirmation screen:
+During Configuration the server sends a manifest. Consent is keyed by normalized
+server address **and exact permission set**. A change to either prompts again.
 
-- **Allow:** Loader requests missing exact bundle identities, verifies each
-  declared size and SHA-256, publishes them atomically in the cache, activates
-  the permitted content, then completes login.
-- **Deny:** nothing is requested or staged and the connection closes without
-  acknowledgement.
+- **Allow:** fetch missing bundle identities, check size and SHA-256, publish
+  atomically to cache, activate permitted content, then complete login.
+- **Deny:** disconnect without requesting, staging or acknowledging content.
 
-A previous decision is reused only for that address and exact permission set; a
-different address or changed permissions prompt again. The default cache is
-`~/.krasnokamen/loader-cache/` (`permissions.properties` plus content-addressed
-bundle data); `-Dkrasnokamen.loader.cacheDir=/absolute/path` overrides it for an
-isolated profile. Do not copy a permission file between untrusted server
-addresses; cached bytes are still checked against the server manifest before
-activation. The server allows up to two minutes for this confirmation and
-transfer. Loader clears activated registries, HUD state and transient resources
-when the connection closes.
+`~/.krasnokamen/loader-cache/` holds `permissions.properties` and content-addressed
+bundles. Isolate a profile with `-Dkrasnokamen.loader.cacheDir=/absolute/path`.
+Never copy permissions between untrusted addresses. Cached bytes are rechecked;
+disconnect clears active registries, HUD state and transient resources.
 
 What bundles can use: declared keyboard actions leave vanilla movement, menus,
 screenshots and fullscreen handling intact (suppressed in menus and without
@@ -124,29 +99,21 @@ moving sources are not implemented.
 
 ## Required-client behavior
 
-The native settlements bundle is always offered as optional content. A plugin
-bundle defaults to `required = true`; set `required = false` in its
-[`[[client.bundles]]` entry](plugins/CONTRACT.md#package-manifest) to make it
-optional. When every bundle is optional, the server probes for Loader and
-vanilla clients continue without Loader content. If any bundle is required,
-every client must negotiate it and vanilla clients are refused. For a client
-negotiating Loader content, an unsupported platform/version, denied permission, missing
-acknowledgement, invalid bundle, size/hash mismatch or activation failure stops
-login during Configuration. Krasnokamen never silently substitutes vanilla content.
+Plugin bundles default to `required = true`. Set `required = false` in
+[`[[client.bundles]]`](plugins/CONTRACT.md#package-manifest) for optional content.
+The server probes every client. With only optional bundles, vanilla joins without
+them. With any required bundle, a client silent for 10 s after the manifest
+(no hello, request or acknowledgement) is disconnected with a Loader requirement.
 
-Negotiation timing: the server probes every client (required content too). A client
-that sends no Loader hello, request or ack within 10 s of the manifest, such as a
-vanilla client, is disconnected with the Loader message above. A Loader client may
-take up to 120 s in total from manifest to acknowledgement; the server sends a
-Configuration keepalive every 10 s meanwhile so the client's own 30 s read timeout
-does not fire, and closes the connection at the 120 s bound.
+Negotiation has a 120 s total deadline from manifest to acknowledgement.
+Configuration keepalives every 10 s avoid the client's 30 s read timeout.
+Unsupported platforms/versions, denial, missing acknowledgement, invalid bundles,
+size/hash mismatch or activation failure stop login; no vanilla substitution.
 
-Operators find out which packages need Loader from each package's validated
-`[client]` declarations (supported loaders, permissions, artifact identities,
-paths, sizes, hashes) and the actual Configuration negotiation. There is no
-native server `--check` report; startup validates the real component and client
-deployment, and `content verify` covers only the vanilla cache. See
-[plugin deployment](plugins/OPERATIONS.md#operator-deployment).
+Check each package's `[client]` platforms, permissions, artifact identities,
+paths, sizes and hashes, then actual negotiation. Startup validates the deployment;
+there is no `--check`. `content verify` checks only the vanilla cache.
+See [plugin deployment](plugins/OPERATIONS.md#operator-deployment).
 
 ## Troubleshooting
 

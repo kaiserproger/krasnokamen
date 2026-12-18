@@ -1,11 +1,10 @@
 # ATM local carry and graphical structure gate
 
-This is experimental adapted **data**, not NeoForge/modpack compatibility. No
-mod code executes in the server. Keep jars, licences, converted packs, worlds
-and footage local under `targets/`; never stage or redistribute them. Publication
-requires the owner's approval. The permitted local-evaluation licences include
-MIT/Apache/BSD/CC0/CC-BY and LGPL/GPL/MPL, but not NC, ND, AI-use restrictions or
-missing licences. The jar's metadata wins over the metadata-only ATM census.
+Experimental adapted **data only**. No server mod code or NeoForge/modpack
+compatibility claim. Keep jars, licences, converted packs, worlds and footage
+local under `targets/`; never stage or redistribute. Publication requires owner
+approval. Jar metadata overrides the ATM census. Local evaluation permits
+MIT/Apache/BSD/CC0/CC-BY and LGPL/GPL/MPL, not NC, ND, AI restrictions or missing licences.
 
 ## Carry
 
@@ -36,13 +35,11 @@ python3 -m tools.harness.atm_carry \
   --output /absolute/targets/atm/converted
 ```
 
-The output directory must be new. A rerun uses a new directory: it never
-merges stale files from an older conversion into the pack. Conversion runs
-Horizon `check` (1.21.1 recipes/loot/custom worldgen) followed by
-`upgrade-datapack` (remaining 26.3 registry changes, including structure spawn
-counts). `upgrade-datapack` alone is **not** a 1.21.1 converter. SHA mismatches,
-licence mismatches, invalid JSON, wrong source format, lost/unsupported rules,
-dropped processors or missing source data fail with retained receipts.
+Use a new directory per run. Run Horizon `check` (1.21.1 recipes, loot,
+custom worldgen) before `upgrade-datapack` (26.3 registry changes including
+structure spawn counts). The latter alone cannot convert 1.21.1. Retain
+failure receipts for SHA/licence mismatch, invalid JSON/source format,
+missing data, lost or unsupported rules and dropped processors.
 
 Outputs per pack:
 
@@ -58,11 +55,10 @@ Outputs per pack:
 - root `result.json`: manifest consumed by the graphical gate. A successful
   carry is `converted-unproven`, never gameplay acceptance.
 
-The converter does not install client assets, custom block/item registrations
-or execute Java dependencies. The original assets remain in Horizon's carry
-folder for accounting. Unsupported registration requirements reject the
-vanilla-client structure path. NBT versions are preserved by Horizon; the
-receipt does not claim a DataFixer/oracle comparison or full feature fidelity.
+Horizon retains original assets and NBT versions. No client asset install,
+custom block/item registration, Java dependency execution, DataFixer/oracle
+comparison or full-fidelity claim. Unsupported registrations block the
+vanilla-client path.
 
 ### Explicit partial fixtures
 
@@ -76,22 +72,20 @@ LootTable references inside templates remain unchanged. No-loot variants are
 with `generated-only`, without entering its photograph session; the native
 photograph scenario refuses them. Neither status is footage or loot acceptance.
 
-`--crystal-loot` instead creates a separately hashed seven-file fixture: the
-same generation closure plus `mvs:crystal` loot. It does not alter the no-loot
-fixture. Its `container_loot_probe` requires the Horizon gate to find a persisted
-unopened generated barrel with that exact table inside the proven start bounds,
-open it with a real client, and assert a nonempty 27-slot menu containing only
-items permitted by the retained table. Player inventory slots cannot satisfy
-this check. The gate captures the barrel menu and reopens it without item input
-to prove the inventory did not reroll. This is one table's admission/rolling
-proof, not whole-mod loot or RNG fidelity.
-Containers are considered in recorded distance-and-coordinate order; the gate
-tries standable cells without breaking blocks and uses Horizon's clip ray to
-require a visible barrel face within 4.5 blocks of the survival player's eyes.
-Blocked containers are skipped, not treated as loot proof. Only the private,
-short-lived control socket lives outside the durable output directory.
-The native screenshot-only backend refuses this manifest rather than silently
-skipping its required barrel-open evidence.
+`--crystal-loot` separately hashes seven files: crystal generation plus
+`mvs:crystal` loot. The no-loot fixture stays unchanged. `container_loot_probe`
+requires Horizon; the native screenshot-only backend refuses this manifest.
+
+1. Find a persisted unopened barrel with that table inside the proven start.
+   Try standable cells in recorded container distance/coordinate order without
+   breaking blocks. Horizon's clip ray must see a face within 4.5 blocks of
+   survival eye position. Skip blocked barrels, never count them.
+2. Open with a real client. Require a nonempty 27-slot menu with only permitted
+   items, excluding player inventory. Capture and reopen without item input;
+   require unchanged loot. This proves one table's admission/roll, not RNG
+   fidelity or all mod loot.
+
+Only the private short-lived control socket lives outside durable output.
 
 ### Horizon offscreen client
 
@@ -108,7 +102,7 @@ python3 -m tools.harness.atm_horizon \
   --output /absolute/targets/atm/run
 ```
 
-It owns a private Xvfb and runs Horizon `--offscreen` (GPU rendering, not a
+It owns a private Weston and runs Horizon `--offscreen` (GPU rendering, not a
 headless protocol bot). Use `--vanilla-root /absolute/vanilla/26.3` instead of
 `--manifest` to calibrate with a vanilla village; this is explicitly not ATM
 evidence. `--without-packs --candidates /absolute/positive/candidates.json`
@@ -179,7 +173,7 @@ python3 -m tools.harness run scenario native-atm-structures \
   --client native --windowed --timeout-seconds 600
 ```
 
-The harness owns/reaps both server/client sessions and their private Xvfb.
+The harness owns/reaps both server/client sessions and their private Weston.
 Each run uses seed 20261115 and a fresh world. It verifies every converted pack
 hash before copying packs into `<world>/datapacks/` before startup. No fixture
 places a structure or a block. It visits `/locate` candidates with a real
@@ -193,14 +187,12 @@ server's offline `world export-anvil`, and requires:
    client at the saved coordinates;
 4. a completed actual-window GPU screenshot aimed at the generated bounds.
 
-`candidates.json`, `generated-sites.json`, the export/receipt, both sessions'
-logs and `photographs/structure-*-coordinates.json` retain the causal evidence.
-The normal harness `result.json` retains commands, exit codes, pins and errors.
-Inspect the retained PNGs yourself. Sampled palette matches do not prove every
-block, processor, loot table, mob or structure in a mod works. Only selected
-IDs are covered. Exact IDs plus generated starts prevent an unrelated vanilla
-building from satisfying the check. No screenshot means no graphical claim.
-Run at least three fresh repetitions; retain each receipt separately.
+Run **at least three fresh repetitions**, keeping separate receipts. Retain
+`candidates.json`, `generated-sites.json`, export/receipt, both session logs,
+`photographs/structure-*-coordinates.json` and `result.json` (commands, exits,
+pins, errors). Inspect the PNGs yourself; no screenshot, no graphical claim.
+Exact IDs and generated starts exclude unrelated buildings. Samples prove
+neither all blocks nor other structures, processors, loot tables or mobs.
 
 ## Negative control
 

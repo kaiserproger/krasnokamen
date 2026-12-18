@@ -6,47 +6,35 @@ v1 is retired ([decision P8](../../DECISIONS.md#product)). Checked against the c
 one stop order `crates/mc-core/src/core.rs:1828`, edge publish budget
 `crates/mc-edge/src/server/pump.rs:55`.
 
-This record keeps the decision and its binding rules. How each rule is carried
-out lives in the architecture pages: [runtime](../architecture/runtime.md),
-[state ownership](../architecture/state-ownership.md),
-[mutation routes](../architecture/mutations.md),
-[persistence](../architecture/persistence.md),
-[residency](../architecture/residency.md) and
-[settlements](../architecture/settlements.md). Earlier, longer versions with
-per-feature notes are in Git (`git show b24ee531:docs/decisions/0013-core-model-v2.md`,
-319 KB; `git show 973e6e60e:docs/decisions/0013-core-model-v2.md`, 44 KB).
+Implementation: [runtime](../architecture/runtime.md), [state](../architecture/state-ownership.md),
+[mutations](../architecture/mutations.md), [persistence](../architecture/persistence.md),
+[residency](../architecture/residency.md), [settlements](../architecture/settlements.md).
+Earlier feature notes: `git show b24ee531:docs/decisions/0013-core-model-v2.md`,
+`git show 973e6e60e:docs/decisions/0013-core-model-v2.md`.
 
 ## Decision
 
-Use one native authoritative tick and a single cross-domain recovery boundary.
-Parallelize entity work by data, not by spatial ownership. The edge owns
-connections and presentation, never gameplay authority. Published snapshots
-are immutable observations; retaining one does not lock or stall the tick.
+One native tick owns gameplay and cross-domain recovery. Parallelize by data;
+use space for locality, not ownership. The edge owns connections and presentation.
+Retaining an immutable snapshot never locks or stalls the tick.
 
-The design goal is to make the most of one machine, not distribute a world
-across machines, under both crowded and spread loads of roughly 1,000 players
-and hundreds of thousands of mobs. These are targets, not demonstrated capacity.
-Parallelism is by data; space is used for locality. Gameplay is vanilla-like,
-not a promise of exact vanilla sequential entity order.
-Within simulated areas, retain mob goals rather than cutting behaviours by
-activation range; cadence may vary. Plugin mob designs compose generic native
-goals, sensors and parameters, not a distinct per-type tick path.
-[ADR 0016](0016-mob-capabilities.md) separates the implemented capabilities from
-the remaining proposals.
+Target one machine, not a distributed world: ~1,000 players and hundreds of
+thousands of mobs, crowded or spread. This is not proven capacity. Preserve
+vanilla-like behavior, not exact sequential order. Within simulation, vary
+cadence rather than remove goals by range. Plugin mobs compose shared goals,
+sensors and parameters ([implemented vs planned](0016-mob-capabilities.md)).
 
 ## Tick and merge
 
-The tick drains decoded player inputs, admitted plugin operations and ticket
-changes. Parallel entity workers read the prior snapshot, update their own
-next state and emit intents. Each intent's footprint includes every target,
-source and dependent effect. The native merge validates against accumulated
-state in deterministic actor/sequence order; conflicting or stale work is
-refused whole. Merge is serial today. Block, random and scheduled work settles
-under native tick ownership. A tick change set and immutable next snapshot
-then feed persistence and presentation. Not every direct input mutation is an
-entity intent: each path still preserves its complete custody boundary.
-Within a block-update chain, preserve vanilla order. Independent-zone parallel
-execution is a model constraint, not a claim that a general scheduler exists.
+1. Drain decoded inputs, admitted plugin operations and ticket changes.
+2. Entity workers read prior snapshot, write private next state and emit intents
+   covering all sources, targets and dependent effects.
+3. Serial merge checks accumulated state in deterministic actor/sequence order.
+   Reject stale or conflicting work whole. Direct input paths also preserve
+   custody even when not using entity intents.
+4. Settle block, random and scheduled work natively. Preserve vanilla order
+   within chains; independent-zone parallelism does not imply a general scheduler.
+5. Feed the change set and immutable next snapshot to persistence and presentation.
 
 - Random ticks draw the requested `random_tick_speed` count per eligible active
   section; cost scales with that count, there is no fixed per-tick budget.
@@ -81,66 +69,70 @@ writes run on a short-lived worker. Binding rules
   while its event queue is a quarter full, and halts fail closed only when
   unrefusable events overflow it.
 
+### Opt-in operator profiling
+
+Use the dashboard's existing tick and host windows for health. A wall
+breakdown needs actual nested section boundaries on the tick owner, not
+a reconstruction from overlapping `TickTimes`. A CPU flame graph requires
+another source: `perf` may not be available to the service account, and
+frame-pointer captures on ordinary release builds have lost most callers.
+On Linux x86-64 GNU use `pprof`'s process CPU timer and `backtrace`'s symbol
+resolution outside the simulation thread. This avoids adding privileged
+helpers, kernel policy changes, custom signal code or a special build.
+The sampler requires exclusive use of SIGPROF and ITIMER_PROF; it is never
+started by default. Sampling is statistical and cannot account for every
+skipped signal. Instrumented wall time includes waits and uncovered work.
+
+This adds an optional local capture to the existing dashboard, not a
+replacement wire format or another daemon. Keep the `/profile` snapshot
+for existing consumers. The operator owns at most one bounded session,
+one stop signal and one last result, with no durable profile archive,
+player access or automatic upload.
+
 ## Persistence and recovery
 
-Native redb state and the tick WAL are the only serving authority; Anvil is
-explicit offline interchange, not a fallback or dual write. Binding rules
-([persistence](../architecture/persistence.md)):
+[Persistence](../architecture/persistence.md) uses native redb plus tick WAL
+only. Anvil is offline interchange, never dual write or fallback.
 
-- All dimensions and player, world, entity and plugin changes share one
-  checkpoint and replay boundary. Some non-player motion is checkpoint-only.
-- An append acknowledgement is not an fsync guarantee: a crash may roll back an
-  unflushed tail, consistently across domains. No per-tick fsync and no
-  synchronous DB write on the tick.
-- A checkpoint commits only after durable WAL coverage of its tick; only a
-  committed checkpoint permits pruning; a failed WAL write, fsync or rename is
-  fatal and never retried.
-- Corrupt, incomplete, inconsistent or unsupported required state refuses
-  startup instead of losing custody. The one exception is a quarantined chunk,
-  whose bytes are never rewritten: without unsaved state it is skipped; with
-  unsaved state the whole checkpoint is declined and the WAL kept.
-- Our own formats have no compatibility read path and no downgrade path: a
-  world written by a newer schema refuses older binaries and vice versa; restore
-  a matching backup instead. The only conversions are explicit stopped-world
-  commands for a named case (`world upgrade-worldgen`, `world upgrade-game-clock`).
-  Compatibility targets are vanilla protocol and Anvil.
-- Generated chunk baselines become durable before dependent WAL publishes;
-  generators do not hot-swap. World identity fences generator revision, seed and
-  effective worldgen inputs ([decisions G2–G3](../../DECISIONS.md#world-generation)).
-- Explicit shutdown and a plain drop share one stop order; the world lease is
-  released only after the tick and journal owners are joined.
+- One checkpoint/replay boundary across dimensions, players, world, entities
+  and plugins. Some non-player motion is checkpoint-only. Append ACK ≠ fsync:
+  crashes may roll back unflushed tails together. No per-tick fsync or
+  synchronous tick DB writes.
+- Durable WAL coverage → checkpoint commit → prune. Fatal WAL write, fsync or
+  rename errors never retry.
+- Refuse corrupt, incomplete, inconsistent or unsupported required state at
+  startup. Never rewrite quarantined chunks. Skip clean ones; for unsaved state
+  decline the whole checkpoint and retain WAL.
+- Only vanilla protocol and Anvil target compatibility. Reject native schema
+  mismatch in either direction. Restore matching backup or use a named stopped
+  conversion (`world upgrade-worldgen`, `world upgrade-game-clock`).
+- Persist generated baselines before dependent WAL publication. No hot-swap;
+  fence generator revision, seed and effective inputs ([G2–G3](../../DECISIONS.md#world-generation)).
+- Explicit shutdown and drop join tick and journal owners before lease release.
 
 ## Plugin admission
 
-Independently deployed `krasnokamen:plugin@0.9.0` components execute outside the
-tick, one callback at a time. Guests receive owned values and opaque handles,
-not native pointers, locks, slots or world ownership; they never own world state
-or a region. Observing an event is not a commit: a guest submits
-capability-gated commands, and the native owner validates current identities,
-revisions, complete custody and capabilities when applying them. Plugin KV and
-native effects share the tick journal; completion follows append ACK, not
-fsync. Unsupported declarations and invalid packages fail startup.
-See [plugins](../PLUGINS.md) and [settlements](../architecture/settlements.md).
+Independent `krasnokamen:plugin@0.9.0` components run one callback at a time
+off tick. Give owned values and opaque handles, not pointers, locks, slots,
+regions or world authority. At apply, native code checks current identity,
+revision, full custody and capability. KV and effects share WAL; complete on
+append ACK, not fsync. Invalid packages or unsupported declarations block
+startup. See [plugins](../PLUGINS.md) and [settlements](../architecture/settlements.md).
 
 ## Residency and tickets
 
-Residency (storage and legibility) differs from gameplay activation. Player
-view, simulation demand, explicit tickets and dirty checkpoint pins determine
-residency; dirty pins do not by themselves activate gameplay. Active chunks
-must be resident and legible. Durable tickets restore after restart; ephemeral
-pearl tickets do not. Activation clocks and debt have native persisted custody;
-no downtime catch-up is inferred. See [residency](../architecture/residency.md).
+View, simulation, tickets and dirty checkpoint pins drive [residency](../architecture/residency.md).
+Activation requires resident, legible chunks; pins alone do not activate.
+Persist native clocks, debt and durable tickets, not ephemeral pearl tickets.
+No downtime accrual.
 
 ## Scale target and the hot set (owner decision, 2026-11-18)
 
-By default the core is sized for about one million of whatever is hot, in any
-scenario: plugins can make creatures or data hot that vanilla never does. The hot
-set is chosen by access, measured or declared, never by a list of vanilla types.
-Plugin components and entities get the same hot/cold split, pages, ordering,
-residency and collective representation as built-in ones; a plugin keeps its
-state across offload through materialization. A layout or fast path keyed on
-vanilla types or on one workload is rejected in review. The architecture
-committee works out the full design after the freeze.
+Target ~1M hot objects. Use measured or declared access, never vanilla types
+or workload-specific shortcuts. Give plugins the same hot/cold split, pages,
+ordering, residency and collective representation. Preserve state through
+offload and materialization. Reject type/workload-specific layouts in review.
+Full design belongs to the architecture committee after freeze.
 
 ## Far-away simulation and journal policy (owner decision D45, 2026-11-19)
 
@@ -167,14 +159,9 @@ input, not implemented; implementation follows the committee designs after GO.
 
 ## Rejected alternatives
 
-- Mutable spatial regions as the unit of parallel ownership: a crowd collapses
-  onto one owner and cross-region custody complicates correctness.
-- Sequential vanilla entity execution as the sole model: insufficient parallelism.
-- Separate domain journals or per-decision fsync before reply: replace one
-  recovery boundary with inconsistent or blocking decisions.
-- Guest AI on each entity tick or synchronous in-tick plugin calls: a guest
-  can stall gameplay and cost scales with the population.
-- Long-lived v1/v2 dual serving and runtime Anvil fallback: competing authorities
-  undermine the cutover and recovery contract.
+[N1–N5](../../DECISIONS.md#rejected): spatial ownership bottlenecks crowds and
+splits custody; sequential execution limits parallelism; separate journals or
+per-decision fsync break or block recovery; per-entity guest AI or synchronous
+callbacks stall ticks; dual serving and Anvil fallback compete for authority.
 
 [Architecture overview](../ARCHITECTURE.md) · [Decisions index](README.md)

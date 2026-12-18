@@ -12,63 +12,44 @@ The retired v1 regional simulation (0005, 0009) is not a precedent.
 
 ## Problem
 
-Owner decision 2026-11-16: settlements whose chunks are not simulated advance
-abstractly on a coarse deterministic cadence — production and consumption,
-construction progress, births and migration — with an explicit, tested
-reconciliation when they are simulated again. Hard constraints: native store
-plus tick WAL only, fail closed; no invented activity during server downtime;
-no dupes; one native owner per accrual with a mandatory double-count test;
-an explicit decision on block placement in unloaded chunks.
+Owner (2026-11-16): accrue production, consumption, construction, births and
+migration deterministically outside simulation. Require tested reconciliation,
+one native owner and double-count test per accrual, explicit placement policy,
+native store + tick WAL only. Fail closed; no duplication or downtime accrual.
 
 ## What already advances off-screen
 
-Current runtime boundaries (see [settlements](../architecture/settlements.md)):
-*simulated* is `ChunkWorld::is_active`; *resident* is `has_chunk` and is wider.
-Entity rows remain in memory unless native transit takes custody.
+[Runtime](../architecture/settlements.md): simulated = `ChunkWorld::is_active`;
+resident = `has_chunk` (wider). Entities stay in memory unless in transit.
+Freeze and downtime add no periods. See runtime for legacy clock conversion.
 
-- Wages and caravan deadlines use game time. Payroll accrues elapsed periods
-  off-screen and pays through real treasury storage when it is resident;
-  caravan deadlines can expire without moving the carrier.
-- Production outside the station's simulated area accrues bounded deferred
-  portions, including when the chunk is resident. It never changes a worker's
-  carry or physical storage there. An active owner visit reconciles through the
-  ordinary recipe planner and fenced storage commit when all storage is resident.
-  Unaffordable portions or output that cannot fit are dropped in that visit.
-- Daily consumption runs for every settlement, with or without production jobs.
-  One shared game-time watermark charges living body-backed members; unsimulated
-  demand becomes a deferred debit, paid from real food on an active visit.
-- Transit keeps complete native member images while bodies are absent. Due
-  members enter only when their destination is simulated. Migration decisions
-  and resident-death safety observations belong to the runtime policy.
-- Construction, recruitment, births and villager brains still require simulated
-  chunks. No construction labour or birth credit is implemented yet.
-- Freeze and downtime add no elapsed game-time periods. The one-time legacy
-  clock conversion and its removal conditions live in
-  [settlements](../architecture/settlements.md).
-
-The remaining construction/birth work is tracked in
-[open transitions](../STATUS.md#open-transitions).
+- Payroll accrues in game time, pays from resident treasury. Caravan deadlines
+  can expire without movement.
+- Outside station simulation, even resident, defer bounded production without
+  touching carry/storage. Reconcile via recipe planner and fenced storage on
+  active visit when all storage is resident. Drop unaffordable or excess output.
+- Charge living body-backed members daily even without jobs. One game-time
+  watermark; deferred demand consumes real food on active visit.
+- Transit owns absent members' complete images. Require simulated destination
+  for due entry. Runtime policy owns migration and resident-death safety.
+- Construction, recruitment, births and brains still require simulation. Labour
+  and birth credit remain [planned](../STATUS.md#open-transitions).
 
 ## Decisions
 
 ### 1. Clock and cadence
 
-Every off-screen accrual uses game time (`tick_control.game_ticks(tick)`), never
-`world.tick`. Game time stops during downtime and under `/tick freeze`, so
-neither invents activity. An off-screen system runs at its own fixed period at
-a phase derived from the settlement id, only while its subject is not simulated,
-and accounts whole elapsed periods since its persisted watermark. It does no
-work between periods and no catch-up beyond its watermark.
+Use `tick_control.game_ticks(tick)`, not `world.tick`. It stops for downtime
+and `/tick freeze`. For unsimulated subjects run only at the system's fixed
+period and settlement-ID phase. Count whole periods since persisted watermark;
+no work between periods or extra catch-up.
 
 ### 2. One owner per accrual
 
-Each accrual has exactly one persisted counter or watermark (wage `next_due`,
-job progress, a consumption or labour watermark). The on-screen system and its
-off-screen counterpart are two code paths of **one owner module** that advance
-the same counter, selected by one predicate evaluated per period (for example
-"station chunk simulated"). A period consumed by either path is no longer
-available to the other, before or after load, so reconciliation never needs to
-subtract. The owners:
+One persisted counter per accrual (`next_due`, job progress, consumption or
+labour watermark). One owner chooses active or off-screen path once per period
+(e.g. station simulated). Both advance the same counter; no period remains
+available twice across load. Never count wall time or write another owner's counter.
 
 | Accrual | Owner | Off-screen rule |
 |---|---|---|
@@ -80,36 +61,20 @@ subtract. The owners:
 | Births | `households`/birth path | birth credit, materialised on load (slice 5) |
 | Migration | `transit` (slice 1) | durable transit record, below |
 
-The off-screen pass never writes a counter owned by another module and never
-re-derives a period from wall time.
-
-Slice 2 keeps this rule through the one-time legacy conversion: recovery
-converts a store's world-tick clocks once, after the WAL fold and the global
-game clock's restoration. Overdue wages keep their complete owed periods in a
-one-time `legacy_owed` debit owned by `commerce` (not a second counter; `next_due`
-stays the only watermark), caravans get a game-time deadline, recovery never pays
-money and never forgives valid debt, and only inconsistent clocks or overflow
-refuse startup. The rules and the shim's removal condition are in
-[settlements](../architecture/settlements.md).
+Legacy clocks: convert once after WAL fold and restoration of global game time.
+`commerce` keeps whole overdue wage periods as one-time `legacy_owed` debit;
+`next_due` remains sole watermark. Convert caravan deadlines too. Recovery
+neither pays nor forgives valid debt. Refuse inconsistent clocks or overflow.
+[Conversion and removal rules](../architecture/settlements.md).
 
 ### 3. Block and item placement: deferred materialisation on load
 
-No off-screen system writes blocks, block entities or container contents in a
-chunk that is not resident. Off-screen effects are abstract state in the owning
-record (deferred portions, debits, labour or birth credit). On the first active
-owner visit with the required chunks resident, the owner applies them through
-its ordinary physical path: inputs from real storage, outputs in real
-containers, and (for planned slice 4) blocks through the structure executor.
-
-Reasons: writing unloaded chunks would load them (cost scales with every
-unloaded settlement), pin them resident through dirty-chunk eviction refusal,
-and create a second, unobserved block writer next to the construction executor
-and the physical inventory owner. Deferred application keeps one physical writer
-per kind and lets the existing chunk WAL and checkpoint fences cover the result.
-Consequence: off-screen progress is bounded by what the physical world allows
-at load. A deferred effect that cannot be applied (inputs missing, no space)
-applies the affordable part and drops the rest; nothing becomes a backlog that
-outlives one reconciliation.
+Never edit nonresident blocks, block entities or containers. That would load
+and pin every dirty settlement and create competing writers. Keep abstract
+portions, debits or credits in owner records. At the first active visit with
+required chunks resident, use ordinary physical storage and (planned slice 4)
+structure executor under existing WAL/checkpoint fences. Apply affordable
+portions within space and drop the rest in that visit; see labour exception below.
 
 ### 4. Construction progress (planned, not implemented)
 
@@ -121,74 +86,55 @@ materials stays in the project until materials arrive or the project ends.
 
 ### 5. Births (planned, not implemented)
 
-No entity is created off-screen. Off-screen births accrue a bounded birth credit
-for eligible households (free bed, food), evaluated with the existing birth
-predicates on game-time days. On load the credit is realised as ordinary births
-through the existing birth path at the home bed, in one tick. Transit custody is
-not reused for births: it holds the complete records of entities that existed,
-and a UUID that never had a body would have no source for the recovery check or
-the census.
+On game-time days evaluate existing household eligibility (bed, food). Accrue
+bounded credit, never create off-screen entities. On load realize births in
+one tick via the ordinary home-bed path. Transit needs a previously existing
+body for recovery and census, so cannot hold unborn UUIDs.
 
 ### 6. Migration transit (slice 1)
 
-This restates the binding design (`receipts/SpainCulture/IMMIGRATION-DESIGN.md`,
-"Durable transit record") as implemented in `settlements/transit.rs`.
+`settlements/transit.rs` implements `receipts/SpainCulture/IMMIGRATION-DESIGN.md`
+("Durable transit record").
 
-- **Edge.** `edge_point` is the farthest standable surface cell on the bearing
-  that is still entity-simulated, at least 16 blocks from the anchor and
-  independent of the civil radius (owner 21:50). Departure and arrival happen
-  there even when it lies inside the radius.
-- **Departure tick.** Validation first, then in one tick: `households::leave`,
-  capture each member's complete WAL entity image, remove the bodies without the
-  death path, insert one record keyed by the lowest member UUID. The record
-  arrives 10 game ticks per block from the exit to the destination anchor.
-- **Refusals before mutation.** Founding household; a member in another
-  dimension, converting, wandering or smelting; economic reservation or wages
-  owed; construction work (a Builder or a borrowed builder, Main 2026-11-16:
-  `leave` would turn a Builder into a mason or jobless villager, so the stored
-  image would not be the body that left).
-- **Arrival tick.** Due and the destination anchor simulated: restore the same
-  entities at the edge on the reverse bearing, `join`, delete the record, one
-  tick, at most 4 records per tick. Destination unsimulated: `awaiting_entry`.
-  Destination deleted: retarget to the source, else the nearest settlement,
-  else enter unbound at the old destination's edge (accepted deviation: the
-  fallback does not check free beds; the destination policy owns admission).
-  `transit::tick` returns each arrival that joined (`Arrival`: source,
-  destination, household, member UUIDs) to the migration policy in the same
-  tick; it is never persisted.
-- **Entry retries.** If the return bearing has no entry, try the nearest
-  standing foot cell within four horizontal and two vertical blocks of the
-  anchor. If neither exists, or restoration refuses, retain custody and retry
-  after 100 game ticks. The retry deadline is runtime-only and never changes
-  the persisted record or its WAL image; the first refusal logs its reason.
-  At most four entry searches/restores are attempted per tick, including failures.
-- **Resident deaths.** The native damage owner records an actual resident
-  death for the policy's seven-game-day safety window. Successful zombie
-  infection is conversion, not death, and does not enter that window.
-- **Automatic role holders.** Automatic migration also refuses an occupied
-  certified native work point, not only commercial employment. The role must
-  be released before selection or departure; an empty carry is not proof that
-  a mine, lumber camp or workshop no longer needs its assigned worker.
-- **Brain observation boundary.** Allocator → settlement policy → brain; see
-  [migration policy](../architecture/settlements.md#migration-policy-and-physical-return).
-- **Record.** Source, destination and its anchor, departure and arrival game
-  time, bearing, exit, status, the household record `leave` removed, and each
-  member's image in the WAL entity codec. Member images name no settlement or
-  household; the record's household is the unit's only household identity in
-  transit (the villager codec refuses a household without a settlement), and
-  arrival restores it when the unit joins.
-- **Persistence and recovery.** `transit/<uuid>` checkpoint rows and `Transit`
-  tick-WAL images (`deny_unknown_fields`; binaries without the row kind refuse
-  the store, so downgrade means restoring the pre-upgrade backup). At every
-  committed tick each member UUID is in exactly one place, a world entity or one
-  record; recovery, the offline census and `world custody-census` refuse every
-  violation ([transit custody](../architecture/persistence.md#migration-transit-custody)).
-  A member's entity tombstone stays final except for that identity's return
-  from transit (ADR 0020).
-- **Operator commands** (Main option A): `settlement transit depart <settlement>
-  <household> <destination>` (exit = the household's current position, full
-  validation) and `settlement transit list`. Handlers live in `transit.rs`; the
-  parser and command tree belong to the settlement command owner.
+1. **Edge:** `edge_point` = farthest standable simulated surface cell along
+   bearing ≥16 blocks from anchor, independent of civil radius (owner 21:50).
+2. **Refuse before mutation:** founding household; another dimension, conversion,
+   wandering, smelting, economic reservation, owed wages or construction work.
+   Include borrowed builders: `leave` changes builder profession (Main 2026-11-16).
+   Automatic selection/departure also requires release of certified jobs,
+   including mine, lumber camp and workshop; empty carry is insufficient.
+3. **Depart in one tick:** `households::leave`, capture full WAL images, remove
+   bodies without death, insert record keyed by lowest member UUID. Allow 10
+   game ticks per block from exit to destination anchor.
+4. **Enter:** when due and anchor simulated, restore identical entities at
+   reverse-bearing edge, `join` and delete record atomically. Otherwise
+   `awaiting_entry`. If destination disappears, try source, nearest settlement,
+   then unbound at old destination edge. Accepted deviation: fallback omits
+   bed checks; destination policy owns admission.
+5. **Retry:** if no edge, try nearest standing foot cell within four horizontal
+   and two vertical blocks of anchor. If absent or restoration refuses, log
+   first reason, retain custody, retry in 100 game ticks. Deadline runtime-only,
+   never alters record/WAL. Cap attempts at four per tick including failures.
+6. **Observe:** `transit::tick` returns joined `Arrival` (source, destination,
+   household, member UUIDs) to policy that tick only. Native damage records
+   deaths, not successful zombie conversions, for seven-game-day safety.
+   Allocator → policy → brain ([migration](../architecture/settlements.md#migration-policy-and-physical-return)).
+
+**Record:** source, destination and anchor, departure/arrival game time,
+bearing, exit, status, removed household and member WAL images. Only record
+owns household in transit. Member images omit household and settlement (codec
+forbids household alone); restore on join.
+
+**Recovery:** `transit/<uuid>` checkpoint rows, `Transit` WAL images,
+`deny_unknown_fields`. Older binaries refuse unknown kinds; restore pre-upgrade
+backup to downgrade. At each committed tick require exactly one world entity
+or transit record per UUID. Recovery, offline census and `world custody-census`
+reject violations ([custody](../architecture/persistence.md#migration-transit-custody)).
+Only return from transit can reverse that identity's tombstone (0020).
+
+**Commands** (Main A): `settlement transit depart <settlement> <household> <destination>`
+(current position as exit, full validation), `settlement transit list`. Handlers
+in `transit.rs`, parser/tree with settlement commands.
 
 ### 7. Reconciliation tests
 
@@ -212,16 +158,12 @@ record out of the departure tick's WAL (the departure cut turns red).
 
 ### 8. Module boundaries
 
-Each slice is a submodule of `settlements` (or a top-level module nothing in the
-module cycle refers to) with its own state, systems, tests and row codec, a
-narrow interface, and one registration point in `settlements::tick` or the
-settlement command host. Placement does not bound the module cycle: code-health
-attributes a submodule's `crate::`/`super::` references to its top-level host,
-so every slice reports the largest module cycle from `cargo run -p xtask --
-code-health` on the integrated tree and must not grow it (decision K5). The
-[ADR 0017](0017-tick-system-graph.md)
-system graph is not a registration path, and a registration point does not
-break a cycle.
+Each slice owns state, systems, tests and row codec behind a narrow interface.
+Use a `settlements` child or top-level module outside the cycle; register once
+in `settlements::tick` or command host, not [ADR 0017](0017-tick-system-graph.md).
+Registration alone does not cut cycles. Child `crate::`/`super::` refs count
+under host. Report integrated `cargo run -p xtask -- code-health` largest
+module cycle; never increase it (K5).
 
 ## Slices
 
@@ -241,13 +183,7 @@ game-time clock and native reconciliation boundaries.
 
 ## Consequences
 
-- Implemented off-screen production and consumption advance without loading
-  chunks; physical effects reconcile only during active visits with resident
-  storage, bounded by available inputs and output capacity.
-- Job deferred portions and consumption debit/credit share their owner's
-  persisted game-time watermark, settlement WAL image and checkpoint boundary.
-  Idle/retry scheduling is runtime-only and grants no additional accrual.
-- The old resident-but-unsimulated production path is replaced, not retained
-  alongside deferred production. Payroll retains its physical treasury rules.
-- Construction and births remain simulation-gated until slices 4–5 implement
-  their credits; the accepted design is not a claim that those features exist.
+Deferred production replaces resident-but-inactive production. No chunk loads
+for accrual. Portions and daily debit/credit share owner watermarks, settlement
+WAL and checkpoint. Runtime idle/retry schedules add nothing. Treasury rules
+remain physical; planned credits do not enable construction or births today.

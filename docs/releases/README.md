@@ -1,8 +1,7 @@
 # Release notes
 
-Each page is the published note for one tag: what changed and how to upgrade,
-not current configuration reference (see the [operating guide](../OPERATING.md)).
-Newest first; dates are tag commit dates.
+Published changes and upgrades by tag commit date, newest first.
+For current settings see the [operating guide](../OPERATING.md).
 
 | Tag | Date | Notes |
 |---|---|---|

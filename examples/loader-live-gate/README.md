@@ -1,29 +1,18 @@
 # Loader Live-Gate Fixture
 
-**Scope after ADR 0014 Phase 5:** retained component/bundle authoring fixture.
-The old automatic two-owner gate (and its input, sound and screenshot
-expectations) is deleted; this fixture is no longer a default `loader-live`
-path. Loader wire protocol 3 (`LOADER_PROTOCOL_VERSION` in `mc-loader`) is the
-current shared contract.
+**Authoring fixture only (ADR 0014 Phase 5).** The automatic two-owner input,
+sound and screenshot gate was retired. `loader-live` no longer selects this
+fixture by default. It uses production discovery and transfer without changing
+PrismLauncher.
 
-**Deployment: Requires Krasnokamen Loader on client.** A client profile without
-Krasnokamen Loader protocol support is rejected during Configuration with the
-supported loader platforms and required bundle identities.
+**Requires Loader wire 3** (`mc-loader`'s `LOADER_PROTOCOL_VERSION`).
+Incompatible clients are refused in Configuration with platforms and required
+bundle identities. Match host/SDK `krasnokamen:plugin@0.9.0` and deploy Wasmtime
+components via `[plugins].directory`; no runtime selector or Luau fallback.
 
-This is an isolated two-owner plugin and client-bundle input for the Krasnokamen
-Loader. It uses production plugin discovery and artifact transfer and does not
-alter a PrismLauncher instance.
-
-Both owners are the *same* real component: `sdk/rust/examples/hello` built in its
-`loader-live` mode, deployed twice under the two manifests below. The owner is
-the plugin id the host bound to the instance, so the two packages differ by their
-manifest, their client bundle and the ids they own rather than by a second
-program, and a third plugin id fails its instance instead of being served as one
-of the two.
-
-The server supports only Wasmtime components over `krasnokamen:plugin@0.9.0`.
-The current config selects `[plugins].directory`; no runtime selector or Luau
-fallback exists. Build artifacts must match the current host/SDK.
+Deploy `sdk/rust/examples/hello` in `loader-live` mode twice. The host-bound
+plugin ID selects the owner; each has a manifest, bundle and IDs. A third
+ID fails its instance.
 
 ## Contents
 
@@ -36,25 +25,19 @@ fallback exists. Build artifacts must match the current host/SDK.
 - `playable.toml` - the isolated server configuration. Its plugin directory is
   the staged deployment root, which `--prepare` writes (see below).
 
-The tracked archives are reproducible from their inspectable sources:
+Compare regenerated bundles and manifests byte for byte with tracked outputs:
 
 ```sh
 tools/build-loader-live-gate-fixture.sh --check
 ```
 
-`--check` regenerates each bundle and manifest from `client-src/` and compares
-them byte for byte with the tracked outputs; the default mode regenerates them.
-The bundle indexes declare each owner's screens, block, items, models, verified
-tone and key bindings described below.
+After editing templates or `client-src/`, run the builder without arguments
+to refresh ZIPs, hashes and sizes. Indexes define the screens, blocks, items,
+models, tones and bindings below. Screen IDs are opaque owner-qualified keys,
+not a `kind`. Showcases default to modal; HUD and input use `"overlay": true`.
+Only overlays own native `input_bindings`.
 
-Screen ids are opaque, owner-qualified routing keys; the schema has no screen
-`kind`. Showcase screens use the default modal presentation, while HUD and
-input screens declare `"overlay": true`. Native `input_bindings` belong only
-to those overlay screens. After editing the templates, run the builder without
-arguments to refresh both ZIPs and their manifests' artifact hashes and sizes.
-
-Fixture generation requires `ffmpeg` with `libvorbis` for the tones and
-`python3` for the Ogg normalizer:
+Regenerate tones with `ffmpeg` (`libvorbis`) and `python3` (Ogg normalizer):
 
 ```sh
 tools/build-loader-live-gate-fixture.sh --audio
@@ -67,20 +50,17 @@ index pins cannot pass.
 
 ## Preparation
 
-The one piece a source tree cannot carry is the built component, because a
-package's `plugin.wasm` entry must not be committed here:
+Build locally; never commit `plugin.wasm` here:
 
 ```sh
 tools/build-loader-live-gate-fixture.sh --prepare
 ```
 
-`--prepare` verifies the tracked bundles and manifests are current, compiles the
-SDK guest for `wasm32-unknown-unknown`, encodes it into a component exactly as a
-published package is built, and stages complete deployable packages - manifest,
-component, `config.toml` (`mode = "loader-live"`) and verified client bundle -
-under `.analysis/loader-live-gate/plugins`. Nothing untracked is left in
-`examples/`. Preparation does not run a gate or claim gameplay acceptance.
-The current harness never implicitly builds or selects this old fixture.
+`--prepare` verifies tracked bundles and manifests, compiles the guest for
+`wasm32-unknown-unknown`, encodes the component and stages it with manifest,
+`config.toml` (`mode = "loader-live"`) and verified bundle in
+`.analysis/loader-live-gate/plugins`. No untracked output in `examples/`.
+Preparation is not a gate or gameplay evidence.
 
 ## Running a current Loader gate
 
@@ -96,7 +76,7 @@ Use `python3 -m tools.harness explain` for scenario scope and prerequisites, and
 [AGENT_TOOLING](../../docs/AGENT_TOOLING.md). This named smoke is not a
 replacement claim for the retired two-owner input/audio gate. Its actual result
 and visual-review limits must come from its own receipt. The Forge and NeoForge
-Xvfb profiles set `earlyWindowControl=false` in `fml.toml`
+Weston profiles set `earlyWindowControl=false` in `fml.toml`
 (`tools/harness/loader.py`) so Minecraft creates its normal game window instead
 of the failing FML early window; early-window GL features are outside that gate's
 evidence.
@@ -117,15 +97,10 @@ KRASNOKAMEN_CLIENT_MCP_TOKEN="$(openssl rand -hex 32)" \
 python3 -m tools.harness client --platform <fabric|neoforge|forge>
 ```
 
-After accepting the permission prompt, `/loader_ruby` and `/loader_sapphire`
-open owner-specific screens and grant their owner block carriers; placing and
-breaking them exercises the distinct world projection and presentation path.
-Add `hud`, `update`, or `hide` to either command to open the owner's non-modal
-HUD, change its declared text, or remove that exact instance. A HUD is its own
-view instance, separate from the modal: `hud` closes the modal that owner's own
-command opened, and no HUD open, present or close touches a modal or another
-owner's view. Screen-mode requests keep their verified item/block display and
-interaction buttons.
+Review the prompt. After allowing, run `/loader_ruby` and `/loader_sapphire`.
+Inspect the modal's verified item/block display and interaction buttons.
+Place and break each granted carrier to compare world projection and rendering.
+Use the [commands](#commands) to inspect independent HUDs.
 
 ## What each owner declares
 
@@ -166,18 +141,14 @@ The input HUD declares the key bindings the client installs with the view:
 | `key.keyboard.f2` | `f2_press` / `f2_release` | - |
 | `key.keyboard.f11` | `f11_press` / `f11_release` | - |
 
-Each id is the owner's own, prefixed with its plugin id, and the view the owner
-opens on a join carries every press and release action enabled. The fixture
-counts an edge only when the server admits the corresponding view action against
-that live instance, so a run whose client produced no real key edge reports zeros.
+Prefix each ID with the owner's plugin ID. The join view enables every press
+and release. Only server-admitted actions on that live instance count; no
+real key edges means zero.
 
-One HUD open is outstanding per owner and connection. While an open the owner has
-not answered is pending, the fixture keeps only the latest requested model and
-visibility rather than asking for a second instance: the answer applies that
-latest state to the instance and revision the owner returned - presented, or
-closed when the latest request was a hide. A refused open releases the pending
-state and is logged with the owner's own reason instead of being retried
-automatically; the next explicit command asks again.
+Allow one pending HUD open per owner/connection. Keep the latest model and
+visibility; present or close the returned instance at its returned revision.
+On refusal, log the owner's reason and clear pending state. Only an explicit
+command retries.
 
 ## Commands
 
@@ -199,25 +170,15 @@ Each owner answers its own root only:
 | `/loader_<owner> sound_world x y z` | Plays at that world position (Ruby) |
 | `/loader_<owner> sound_foreign_stop` | Asks to stop the *other* owner's tone (Ruby) |
 
-`/loader_ruby input_status` and `/loader_sapphire input_status` report per-player
-G/Space phase counts. `/loader_ruby input_modal` opens a modal on the next
-declared press; `hud` disarms it. `/loader_ruby edge_status` reports Escape, F2
-and F11 counts. These server replies provide ordering barriers for negative input
-assertions, rather than treating a timeout as success.
+Use `/loader_ruby input_status`, `/loader_sapphire input_status` and
+`/loader_ruby edge_status` replies as ordering barriers; timeouts do not prove
+negative input. `hud` disarms `/loader_ruby input_modal` and explicitly closes
+only this owner's modal on this connection. HUD operations never close modals
+implicitly or touch other views. A second `hide` without a HUD stages nothing.
 
-`hud` closes only the modal instance this owner opened on this connection - the
-fixture asks for that close itself, because a HUD never closes a modal - and it
-does not touch the other owner's views. `update` and `hide` address
-the exact HUD instance this connection holds, and a second `hide` with nothing
-held stages no close.
-
-`/loader_ruby sound` and `/loader_sapphire sound` play their personal tones;
-`sound_stop` stops that owner's tone. Ruby also provides `sound_quiet`,
-`sound_pitch`, `sound_world x y z`, and `sound_foreign_stop` (which the server
-refuses, because this package does not own the other owner's sound id). A
-`sound_world` whose three coordinates do not parse is reported as a usage line
-and stages no playback. These fixture commands call the public sound API rather
-than a client test-only playback hook.
+`/loader_ruby sound` and `/loader_sapphire sound` use the public personal sound
+API, not a test hook. `sound_foreign_stop` is refused by ownership.
+Invalid `sound_world` coordinates print usage without playback.
 
 ## Native tests
 

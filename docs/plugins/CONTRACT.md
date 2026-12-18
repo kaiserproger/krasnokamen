@@ -12,46 +12,31 @@ version = "0.1.0"
 api = "0.9.0"
 ```
 
-The optional `entry` names a component file inside the package and defaults to
-`plugin.wasm`. `events`, `capabilities`, `required_features`,
-`player_commands`, `command_permissions`, `permission_provider`, `hooks`,
-`[client]`, and `[worldgen]` are validated package declarations. Unknown fields
-and invalid or duplicate values refuse the package before guest code is
-compiled.
+`entry` is package-local (default `plugin.wasm`). The host validates `events`,
+`capabilities`, `required_features`, `player_commands`, `command_permissions`,
+`permission_provider`, `hooks`, `[client]` and `[worldgen]` before compiling the
+guest. Unknown fields, invalid values or duplicates reject the package.
 
-`required_features` describes authored data core must load. It does not grant
-access. Feature capabilities must also appear in `required_features`. Packages
-declare ordinary capabilities in their manifests; selecting the deployment
-directory is the operator authorization decision.
+Selecting a directory authorizes declared ordinary capabilities.
+`required_features` identifies data to load, not access grants. List feature
+capabilities there too.
 
-Packages without `[client]` bundles are `server_only` and support ordinary
-vanilla clients. Any package that declares client bundles makes the relevant
-deployment `server_and_client`: connecting players need a compatible Krasnokamen
-Loader and must approve the bundle's requested client permissions. Bundle paths,
-hashes, sizes, content kinds, supported loaders, and permissions are validated
-before a player is served content. There is no server-only substitute for a
-package that requires client content. See [`KRASNOKAMEN_LOADER.md`](../KRASNOKAMEN_LOADER.md)
-for player installation.
-
-A bundle may set `required = false` (default `true`) in its `[[client.bundles]]`
-table for content that enriches rather than enables the package, such as a custom
-item texture. When every bundle of a deployment is optional, Configuration sends
-a `krasnokamen:loader/probe` payload (empty) before known-pack negotiation. A Loader
-client answers `krasnokamen:loader/hello` (empty) while handling it, so the hello
-precedes its known-pack reply; the server then runs the normal manifest/artifact/
-ACK negotiation. A client that does not answer (a vanilla client, or a Loader
-build that predates the probe) joins without any Loader content, and its item
-stacks omit non-`minecraft:` `item_model` components so plugin items show as
-their carrier item with their custom name rather than the missing-model cube.
-One required bundle anywhere in the deployment keeps the unchanged behavior:
-every client negotiates and a client without the Loader is refused.
+- No bundles: `server_only`, vanilla clients welcome.
+- Any bundle: `server_and_client`. Validate paths, hashes, sizes, kinds,
+  loaders and permissions before serving. One `[[client.bundles]]` with
+  `required = true` (default) requires every client to negotiate
+  [Loader](../KRASNOKAMEN_LOADER.md) and approve permissions; no substitution.
+- All `required = false`: Configuration sends empty `krasnokamen:loader/probe`
+  before known packs. Loader replies with empty `krasnokamen:loader/hello`
+  before its known-pack response, then negotiates manifest, artifacts and ACK.
+  Silent clients (vanilla or pre-probe Loader) join without Loader content.
+  Their stacks omit non-`minecraft:` `item_model` components so they display
+  the carrier with its custom name, not a missing-model cube.
 
 ## Build, encode, and deploy a Rust guest
 
-The SDK is an API dependency, not a home for product plugins. A guest's source,
-manifest, configuration, and deployed artifact belong to that plugin's own
-repository. Build its `wasm32-unknown-unknown` module, then encode that module
-as a component before placing it in its package:
+Keep source, `plugin.toml`, optional `config.toml` and artifact in the plugin
+repository, not core or the SDK. Build the module, then encode it:
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -62,53 +47,34 @@ cargo run --manifest-path crates/mc-plugin-host/Cargo.toml \
   path/to/plugin.wasm plugins/my-plugin/plugin.wasm
 ```
 
-`plugin-component` validates while encoding; a module that lacks the component
-types cannot become a deployable artifact. The plugin repository owns
-`plugin.toml` and optional `config.toml`; the core repository neither ships nor
-compiles first-party product plugins.
-
-Authors implement `krasnokamen_plugin_sdk::Plugin` (or bindings for the same WIT
-world) and use the WIT and SDK definitions as the API reference. Do not copy
-internal host types into a guest or rely on a host implementation detail.
-
-The contract is `krasnokamen:plugin@0.9.0`, and the manifest's `api` names it. A
-WIT record layout change bumps the version and regenerates host and guest
-bindings; every guest, including the first-party `krasnokamen-default-plugins`
-packages, is then rebuilt and re-encoded. An older component's record layout is
-never a compatible fallback, and there is no shim.
+The encoder rejects missing component types. Implement `krasnokamen_plugin_sdk::Plugin`
+or equivalent WIT bindings; use SDK/WIT definitions, not host internals.
+Manifest `api` selects `krasnokamen:plugin@0.9.0`. A record layout change
+requires a version bump, regenerated host and guest bindings and re-encoding
+every rebuilt guest, including `krasnokamen-default-plugins`. No older-layout shim.
 
 ## Lifecycle and configuration
 
-A component has two startup phases in distinct stores:
+Before opening a world or listener, the host checks discovery, manifests,
+startup contributions, worldgen, client surfaces and command ownership.
+Conflicts fail startup.
 
-1. `configure` receives the package configuration in a short-lived store with
-   no runtime capability. It may return a normalized startup contribution that
-   is validated and fingerprinted into the world contract.
-2. `init` receives the same configuration and initialization context in the
-   component's runtime store. It creates the instance's runtime-local state and
-   may return its opening command batch.
+1. `configure`: short-lived store, package config, no runtime capability.
+   May return a normalized startup contribution.
+2. `init`: fresh runtime store, same config plus initialization context.
+   Recreate local state here; nothing survives `configure`. May return an
+   opening command batch.
 
-State retained during `configure` cannot reach `init`; initialize runtime state
-from the configuration again. The host performs discovery, manifest validation,
-startup contribution validation, and deployment-surface validation before it
-opens a world or binds the listener. A conflicting startup contribution,
-world-generation declaration, client surface, or command ownership refuses
-startup.
-
-`shutdown` is best effort. The host reclaims its own resources whether or not
-it runs, and a trap can skip it, so no durable correctness decision may depend
-on cleanup. Plugin storage remains keyed by plugin identity in the native tick
-WAL/checkpoint. Restart creates fresh component-local state; it is not a guest
-instance migration. The current server does not support SIGHUP deployment reload.
-Retain the same startup/world identity when restarting an existing world.
+`shutdown` is best effort: traps can skip it. The host reclaims resources
+regardless. Never depend on cleanup for durability. Storage is keyed by plugin
+identity in the native tick WAL/checkpoint. Restarts need the same startup/world
+identity but create fresh instances. No SIGHUP reload.
 
 ## Startup contributions
 
-`configure` returns one startup contribution. Only the categories a package
-sets are present, and a contribution with none is refused. Every category is
-immutable, bounded and fingerprinted into the world contract, so the same
-configuration must produce the same contribution. The bounds are documented on
-each record in `crates/mc-script/wit/lifecycle.wit`.
+An explicit contribution must contain at least one category. Each is immutable,
+bounded and fingerprinted into world identity: identical config must give
+identical output. Record limits: `crates/mc-script/wit/lifecycle.wit`.
 
 | Category | What it declares |
 |---|---|
@@ -126,11 +92,18 @@ distribution and is part of the world contract too.
 
 ## Custom items, crafting recipes and block tools
 
-`configure` may declare up to 16 plugin-owned `items` (a vanilla `carrier`
-identity, stack size, optional durability), which need a Loader bundle with
-`register_items` to present their own model/texture. Two further startup
-fields extend them, both immutable, bounded and fingerprinted into the world
-contract (omitted from it when unused):
+Declare up to 16 `items` with vanilla `carrier`, stack size and optional
+durability. Custom models/textures need Loader `register_items`.
+
+The registered model and its declared carrier together identify a custom
+item. The carrier is not a second ingredient ID. A custom item cannot pay
+a vanilla trade, fuel a furnace or supply a brewing stand just because it
+looks like the required vanilla item. Apply the same rule to previews,
+manual transfers, hoppers and consumption. Explicit plugin recipes may
+name the custom ID. A name, decoration or unregistered model does not
+change vanilla identity; a registered model on the wrong carrier is invalid.
+
+Unused extensions do not enter the world contract:
 
 - `crafting-recipes` (at most 32 strings, 64 KiB): vanilla-format
   `minecraft:crafting_shaped` / `crafting_shapeless` recipe JSON. The recipe id is
@@ -151,12 +124,10 @@ contract (omitted from it when unused):
   covers and refuses the deployment when a block, property or value does not
   exist.
 
-The use is one native intent (`IntentKind::BlockTool`) planned beside hoe tilling in
-`use_item_on`: the block replacement, the wear and the grant commit or are refused
-together against the world and inventory they were planned on. Protection zones
-and reach are checked by the same early use gate as block placement; plugin
-before-build hooks do not cover it, like hoes. The `chisel` package in
-`krasnokamen-default-plugins` is the reference user.
+`use_item_on` plans one `IntentKind::BlockTool` beside hoe tilling. Replacement,
+wear and grant commit together against the planned world and inventory, or
+none do. Placement reach and zone checks apply; as for hoes, `before-build`
+does not. Example: `krasnokamen-default-plugins`'s `chisel`.
 
 ## Custom native mobs
 
@@ -190,26 +161,19 @@ gameplay on a vanilla server.
 
 ## Events, commands, and capability boundaries
 
-A manifest subscribes only to the named events it needs and claims only its own
-player-command roots. The host delivers events to one component in order. Each
-callback receives immutable, bounded records and returns a bounded command
-batch; host admission validates every command before native work is scheduled.
-An oversized, malformed, unauthorized, trapped, budget-exceeding, or rejected
-callback does not expose a partial command batch. A command's eventual result
-is delivered as a typed event when the owning native service completes it.
+Subscribe only to needed events and claim only owned command roots. Callbacks
+receive ordered, immutable, bounded records. Validate the entire bounded
+command batch before scheduling: traps, budget overruns, invalid, oversized,
+unauthorized or rejected callbacks expose no partial batch.
 
-Capabilities gate privileged operations such as storage, player queries,
-teleportation, zones, inventory, or world changes. They are not client
-permissions and they do not make a request authoritative. Every native owner
-still checks the live player session, ownership, revisions, input bounds,
-capacity, and its domain invariants before committing work.
+Capabilities cover storage, player queries, teleportation, zones, inventory
+and world changes, not client permissions. Native owners recheck session,
+ownership, revision, bounds, capacity and domain rules before committing.
 
-`command-invoked` carries the player's authoritative dimension alongside the
-position captured at admission. `teleport-player` requires an explicit
-destination dimension and only moves a player already in that dimension;
-otherwise its typed result is `dimension-mismatch` and no teleport occurs. This
-check happens when the request is applied, including after asynchronous storage
-callbacks. Cross-dimension plugin teleports are not supported.
+`command-invoked` captures authoritative position and dimension at admission.
+`teleport-player` must name the player's current dimension **at application**,
+even after asynchronous storage callbacks. Otherwise `dimension-mismatch`
+leaves the player in place. No cross-dimension teleport.
 
 ### Command permission nodes
 
@@ -227,27 +191,23 @@ package:
 permission_provider = true
 ```
 
-The provider is the only instance handed the `publish-command-permissions` host
-import. It replaces the whole grant table with `"<identity> <node>"` rows:
-`identity` is a dashed or compact lower-case UUID, or `*` for the default row
-that applies to a player the table has no explicit row for; a node of `*` grants
-every node. Rows are rebuilt from the provider's own durable state, so the table
-is not persisted by the host. A publication is bounded (8192 entries, 192 bytes
-per entry, 128-byte nodes), all-or-nothing, and refused during a pre-commit hook
-like every other import.
+Only the provider imports `publish-command-permissions`. It rebuilds the entire
+table from its own durable state; the host does not persist it.
 
-Command admission checks the table on the tick thread before an owned root
-receives an event. A denied root answers `You do not have permission to use this
-plugin command.` and never reaches the guest; operator-only roots keep requiring
-operator level 2 first. A second `permission_provider` package, or a node for a
-root the package does not declare, refuses the deployment. In a deployment that
-has never installed a provider, node declarations are inert. Once managed,
-provider retirement clears grants but keeps gated roots denied until an accepted
-provider publishes again; a guest trap never returns the deployment to unmanaged
-admission. The host's component-reload API stages candidate grants separately,
-rejects manifest-only contract changes before guest execution, and installs the
-staged snapshot only on acceptance. Rejected initialization and old-generation
-shutdown cannot publish to the live table.
+- Rows: `"<identity> <node>"`. Identity is a dashed or compact lowercase UUID,
+  or `*` for players without explicit rows. Node `*` grants all.
+- Atomic publication: ≤8192 entries, ≤192 bytes each, nodes ≤128 bytes.
+  No imports during precommit. A second provider or undeclared command root
+  rejects deployment.
+- The tick checks operator level 2 first where required, then grants before
+  dispatch. Denial sends `You do not have permission to use this plugin command.`
+  without calling the guest.
+- Nodes are inert until first managed. Retirement clears grants but keeps
+  gated roots denied until an accepted provider republishes. Traps never
+  restore unmanaged access.
+- The component-reload API stages candidate grants separately, rejects
+  manifest-only contract changes before guest execution and publishes only
+  on acceptance. Failed init and old-generation shutdown cannot publish live.
 
 `client-presentation.view-marker.position` is optional, display-only geometry:
 a resource-identifier dimension plus finite coordinates within the native
@@ -256,10 +216,9 @@ text against the same command staging budget as other model strings. Geometry
 does not query world state, replace selection fields or their context token,
 grant an action, or authorize a physical route or world mutation.
 
-Use stable request and operation identifiers where the WIT operation requires
-them. A successful submission is not confirmation of client rendering or a
-future mutation; inspect the typed completion or refusal event. For durable
-operations, reuse an operation id only for the same intent and payload.
+Use stable IDs as required by WIT; reuse a durable operation ID only for the
+same intent and payload. Submission proves neither rendering nor commit.
+Read the native service's typed completion or refusal event where provided.
 
 Precommit hooks are a separate bounded decision path. Directory-only deployment
 automatically registers manifest `before-build` declarations and rejects

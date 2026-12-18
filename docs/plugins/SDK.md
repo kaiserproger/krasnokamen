@@ -1,11 +1,9 @@
 # Rust plugin SDK reference
 
-[`crates/mc-script/wit`](../../crates/mc-script/wit), world
-`krasnokamen:plugin@0.9.0`, is authoritative; the
-[SDK](../../sdk/rust/krasnokamen-plugin-sdk/src/lib.rs) generates its types.
-This is an API-family map, not a second declaration catalog.
-[Quickstart](QUICKSTART.md) owns the compilable callback/import example;
-[authoring contract](CONTRACT.md) owns manifests, limits and lifecycle.
+The [SDK](../../sdk/rust/krasnokamen-plugin-sdk/src/lib.rs) generates types from
+[WIT](../../crates/mc-script/wit), the authority for `krasnokamen:plugin@0.9.0`.
+See [Quickstart](QUICKSTART.md) for code and [contract](CONTRACT.md) for
+manifests, limits and lifecycle.
 
 ## Available API families
 
@@ -50,10 +48,8 @@ decide; `before-damage` refuses deployment.
 
 ## Sandbox, authority and durability
 
-The WIT world exports lifecycle, events and precommit and imports only host and
-command-permissions functions: typed bounded values, no world, socket, session or
-scheduler handles and no native ownership. Capabilities, batch validation and
-native rechecks are in the [contract](CONTRACT.md#events-commands-and-capability-boundaries);
-plugin state, append-not-fsync replies and operation-id receipts are in
-[operations](OPERATIONS.md#native-server). A request id that is only
-correlation is not a receipt.
+WIT exports lifecycle, events and precommit. Imports are bounded host and
+command-permissions functions, not world, socket, session or scheduler handles.
+See [capabilities and native rechecks](CONTRACT.md#events-commands-and-capability-boundaries)
+and [state, append vs fsync and operation receipts](OPERATIONS.md#native-server).
+Correlation IDs are not receipts.

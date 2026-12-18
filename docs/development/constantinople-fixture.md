@@ -1,12 +1,10 @@
 # Constantinople fixture
 
-A deterministic imported-city functional fixture: population, street walking and
-native save/reopen. It gives **no throughput or performance verdict**. Keep every
-third-party archive, world, census/plan payload and receipt in ignored
-`.analysis/`; never commit map or Mojang bytes. Large scans and the import itself
-take Main's GO; heavy ones run inside `tools/dev/mem-run.sh -m 6G`
-([heavy commands](heavy-commands-and-memory.md)). The map input is a third-party
-map; this repository does not ship it.
+Test population, street walking and native save/reopen in a deterministic
+imported city, **not performance**. Supply the third-party map locally. Keep
+archives, worlds, census/plan data and receipts in ignored `.analysis/`; never
+commit map or Mojang bytes. Large scans and import require Main's GO. Wrap
+heavy work in `tools/dev/mem-run.sh -m 6G` ([rules](heavy-commands-and-memory.md)).
 
 ```sh
 python3 -m tools.coreperf.constantinople census --world CANONICAL_ANVIL_EXPORT \
@@ -23,18 +21,14 @@ python3 -m tools.harness run constantinople -- --plan DIR --world NATIVE_WORLD \
 - `census` scans a stopped native world's `krasnokamen world export-anvil` output
   (`--counts-only` skips per-cell `terrain.json` for large comparison worlds).
 - `krasnokamen --config FILE world census --source STOPPED_NATIVE --receipt OUT.json`
-  counts native entity roots and passengers, villagers, stored chunks,
-  settlements and persisted memberships/households directly. The config's
-  seed/generation identity must match, a journal tail newer than the checkpoint
-  is refused, and receipts lie outside the world.
+  counts native entity roots/passengers, villagers, stored chunks, settlements
+  and persisted memberships/households. For both native commands, match the
+  seed/generation identity, keep receipts outside the stopped world and allow
+  no journal tail newer than the checkpoint.
 - `krasnokamen --config FILE world probe --source STOPPED_NATIVE --receipt OUT.json
-  --block X,Y,Z` (repeatable `--block`) reads one stopped world read-only under
-  the same identity/journal-tail rules and reports each requested cell's stored
-  block state and typed container slots plus every stored player inventory and
-  every stored item entity, so custody and duplication questions are answered
-  from the saved image instead of a live counter.
-  Add `--entity UUID` to report that checkpoint entity's dimension, position, life
-  state and villager age (when applicable) alongside the block reads.
+  --block X,Y,Z` reads saved custody without mutation: state and typed slots per
+  requested block (repeat `--block`), all player inventories and item entities.
+  Add `--entity UUID` for dimension, position, life state and villager age if applicable.
 - `preservation --source STOPPED_IMPORT_INPUT --world CANONICAL_ANVIL_EXPORT
   --output .../preservation.json` compares import input with the stopped native
   export across every dimension (entity/passenger and block-entity counts, stored
@@ -59,10 +53,7 @@ with an empty plugins directory and native console commands:
    event-driven clock endpoint.
 3. Stop cleanly, run the native census, reopen and re-check.
 
-The probe binary (`player-scale-bots` read-only native snapshot mode) never
-connects a player. Each stopped phase verifies every authored villager UUID and
-exact settlement assignment; the reopen census must match the stopped run
-(`--reopen-only` re-checks without repeating create/bind). Native snapshot
-decoding treats `command_storage` as its named NBT compound: rebuild the probe
-after changing native global encodings rather than using an older binary that
-interprets this domain as JSON.
+`player-scale-bots` reads native snapshots without connecting a player. Both
+stopped phases verify every authored villager UUID and assignment; the censuses
+must match. `--reopen-only` skips create/bind. Rebuild the probe after native
+global encoding changes: `command_storage` is a named NBT compound, not JSON.

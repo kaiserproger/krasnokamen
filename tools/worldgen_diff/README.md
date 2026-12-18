@@ -1,15 +1,12 @@
 # Block-level world generation comparison
 
-Compare **saved overworld blocks**, not just density or sampled height, with a
-local stock Minecraft **26.1.2** server. This remains the gameplay oracle for the
-26.3 protocol release, which retains the 26.1.2 gameplay datapack.
+Compare **saved Overworld blocks** with stock Minecraft **26.1.2**: the 26.3
+protocol release retains that gameplay pack.
 
-Prerequisites: Python 3.11+, NumPy, Pillow, Java 25+, a locally obtained Mojang
-26.1.2 server bundle (`server.jar`), an imported content cache (the 26.3 cache
-from `krasnokamen content import --version 26.3 --download`, which carries the
-26.1.2 gameplay pack; see `docs/OPERATING.md`), and a release `krasnokamen` binary.
-Neither this tool nor its reports redistribute the bundle, content cache, or saved
-worlds. Run from the repository root:
+From the repository root use Python 3.11+, NumPy, Pillow, Java 25+, a local
+26.1.2 Mojang `server.jar`, release `krasnokamen` and the 26.3 content cache
+(`krasnokamen content import --version 26.3 --download`; see `docs/OPERATING.md`).
+Never redistribute the bundle, cache or worlds.
 
 ```sh
 tools/dev/mem-run.sh -m 6G \
@@ -20,21 +17,17 @@ tools/dev/mem-run.sh -m 6G \
   --out .analysis/worldgen-diff/run
 ```
 
-The single command generates seeds **0, 81, 497625**, **32×32 chunks per seed**,
-and writes `report.json`, `report.md`, and six PNGs. Each rectangle is centered
-on the **vanilla spawn chunk**, not the origin: seed 81, for example, spawns at
-X −576, Z 432. A cached one-chunk bootstrap obtains each world's spawn before
-the full rectangle is generated. Both implementations compare the same
-absolute coordinates; this does not claim Krasnokamen selects the same spawn.
-Each seed's receipt records the actual spawn and chunk bounds. `--seeds` and
-`--chunks` select a smaller diagnostic run; committed results state their scope.
-
-`--out` must not already exist. Oracle worlds are cached by seed and rectangle
-under `--vanilla-cache` (default `.analysis/worldgen-diff/vanilla-cache`); their
-bundle SHA-256 must match, otherwise use a fresh cache directory. Bundled jars
-are unpacked locally into a content-addressed runtime cache. Krasnokamen always
-pregenerates a new native world and exports it to Anvil. Keep these ignored
-worlds if comparing before/after implementations; do not stage them.
+- Defaults: seeds **0, 81, 497625**, **32×32 chunks each**. Keep `report.json`,
+  `report.md` and six PNGs. `--seeds` and `--chunks` reduce diagnostics only;
+  state the scope of committed results.
+- A cached one-chunk bootstrap centers each rectangle on **vanilla spawn**
+  (seed 81: X −576, Z 432). Receipts record spawn and chunk bounds. Compare
+  equal absolute coordinates, not spawn selection.
+- Use a new `--out`. `--vanilla-cache` (default `.analysis/worldgen-diff/vanilla-cache`)
+  keys worlds by seed and rectangle; use a fresh cache if bundle SHA-256 differs.
+  Bundled jars unpack into a local content-addressed runtime cache. Krasnokamen
+  pregenerates a fresh native world and exports Anvil. Keep ignored worlds for
+  before/after comparison; never stage them.
 
 ## What is measured
 
@@ -55,18 +48,15 @@ worlds if comparing before/after implementations; do not stage them.
   structure pieces, loot, entities, or block-entity contents agree. Block
   comparisons do include placed structure blocks.
 
-Missing chunks or non-FULL vanilla chunks fail the comparison rather than
-quietly increasing agreement by reducing the sample. Anvil packing is decoded
-with padded longs (indices never straddle a 64-bit word), including signed NBT
-longs and negative region coordinates.
+Missing chunks or non-FULL vanilla chunks fail. Decode Anvil as padded longs
+(no cross-word indices), including signed NBT longs and negative region coordinates.
 
-Vanilla is tick-frozen by a datapack load function before world ticks, confirmed by `tick query`,
-then force-loads the requested rectangle. An event-driven console/datapack
-probe waits for all requested chunks to reach FULL before `save-all flush` and
-`stop`. Vanilla also generates a FULL halo outside the rectangle; its requested
-chunks/s therefore is **not raw generator throughput**. Krasnokamen's CLI timings
-include lighting and native storage but exclude reported setup time. Shared
-host timings in the diff report are descriptive, not a controlled A/B benchmark.
+A datapack freezes vanilla before world ticks. Confirm with `tick query`,
+force-load the rectangle, then wait on console/datapack events for every chunk
+to reach FULL before `save-all flush` and `stop`. Vanilla also generates a FULL
+halo, so requested chunks/s is not raw throughput. Krasnokamen CLI timings
+include lighting and storage but exclude reported setup. Shared-host times
+are descriptive, not controlled A/B results.
 
 ## Focused tests
 
@@ -92,13 +82,11 @@ tools/dev/mem-run.sh -m 6G \
   --out .analysis/worldgen-diff/ab
 ```
 
-This runs A,B,A,B,A,B, each generating 36 chunks per seed (0, 81, 497625) on one
-thread, with stage timers compiled only into the test binary. Setup and lighting
-are outside the generation timer. `measurements.json` contains every sample,
-binary SHA-256s, per-seed medians/ranges, chunks/s, and whether the median
-improvement exceeds the larger variant's run-to-run range. Do not claim a
-speedup when that flag is false. These are **contended, shared-lane** numbers,
-not whole-server throughput or quiet-window release claims.
+A,B,A,B,A,B: one thread, 36 chunks per seed (0, 81, 497625), test-only stage
+timers excluding setup and lighting. `measurements.json` records samples,
+binary SHA-256s, per-seed medians/ranges and chunks/s. Claim speedup only if
+the median improvement exceeds the larger run-to-run range (recorded flag).
+These are **contended shared-lane** results, not quiet-window or server throughput.
 
 The climate-column optimization removes repeated evaluation of Y-independent
 noise subgraphs when filling the 3D biome palette. Independence is proven once

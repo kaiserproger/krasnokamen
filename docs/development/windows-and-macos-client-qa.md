@@ -1,9 +1,7 @@
 # Windows and macOS client QA
 
-The QA protocol requires every advertised OS to be attacked
-([QA_AGENT_PROTOCOL.md](../QA_AGENT_PROTOCOL.md), "Every advertised variant").
-On the owner's Linux machine Windows runs in a local VM; macOS has no local
-procedure.
+[Test every advertised OS](../QA_AGENT_PROTOCOL.md#attack-matrix).
+Windows uses a Linux-hosted VM; macOS needs a macOS runner.
 
 ## Windows 11 VM (dockur)
 
@@ -24,33 +22,26 @@ docker create --name krasnokamen-win --dns 1.1.1.1 --dns 8.8.8.8 \
 docker start krasnokamen-win
 ```
 
-- `docker run -d` with the device flags failed silently: create, then start.
-- Without explicit `--dns` the container could not resolve hosts. Host port 3389
-  is taken by GNOME remote desktop, hence RDP on 13389. The owner holds the VM
-  login.
-- Microsoft blocks the automated ISO request from some regions; dockur then
-  falls back to a static link on `software-static.download.prss.microsoft.com`,
-  which works once the owner's proxy covers `microsoft.com` (exact-match proxies
-  also need `www.`, `vlscppe.`, `software-static.download.prss.` and
-  `ov-df.microsoft.com`). Third-party ISO mirrors behind Cloudflare Turnstile are
-  useless for curl. aria2 resumes a partial download after stop/start; the
-  unattended install takes 20-30 minutes.
-- Screen: noVNC at `http://127.0.0.1:8006`, or RDP at `127.0.0.1:13389`. The
-  host's `~/winvm/shared` is `\\host.lan\Data` inside the guest.
-- The VM costs about 8 GB RAM and CPU: stop it when done
-  (`docker stop -t 30 krasnokamen-win`), and before a host reboot. The VM may stay on
-  the root disk (owner exception).
+- Create, then start: `docker run -d` failed silently with these devices.
+  Keep explicit DNS. The owner holds the login.
+- If Microsoft blocks automated ISO download, dockur uses
+  `software-static.download.prss.microsoft.com`. Exact-match proxies need
+  `microsoft.com` plus its `www`, `vlscppe`, `software-static.download.prss`
+  and `ov-df` subdomains. Turnstile mirrors do not work with curl. aria2 resumes
+  after stop/start; installation takes 20–30 minutes.
+- noVNC: `http://127.0.0.1:8006`. RDP: `127.0.0.1:13389` (GNOME uses 3389).
+  `~/winvm/shared` maps to `\\host.lan\Data`.
+- Stop after use and before host reboot: `docker stop -t 30 krasnokamen-win`.
+  The VM uses about 8 GB RAM; root-disk storage is an owner exception.
 
 ## Building the Windows client
 
-The published Windows zip is built by the client repository's release workflow
-on a `windows-latest` runner with the MSVC target (CRT linked statically, with
-its own CRT-dependency checks). That is the supported public path.
+**Public zip:** only the client release workflow (`windows-latest`, MSVC,
+static CRT and CRT-dependency checks).
 
-For a QA build from Linux, cross-build in a client worktree with the GNU target.
-On the owner host it runs through Main's `mem-run.sh` (which owns the compiler
-wrapper), whose release-build policy (`tools/dev/release-build-policy.sh`)
-admits it only with Main's `KRASNOKAMEN_RELEASE_BUILD_ALLOW=1`:
+**Linux QA only:** cross-build in a client worktree. On the owner host use
+Main's `mem-run.sh` and compiler wrapper. `tools/dev/release-build-policy.sh`
+requires Main's explicit `KRASNOKAMEN_RELEASE_BUILD_ALLOW=1`:
 
 ```sh
 rustup target add x86_64-pc-windows-gnu
@@ -86,21 +77,15 @@ Agents never open a headed browser or viewer on the owner's desktop.
 persistent headless-Firefox (Playwright) page; its protocol is in
 [`tools/dev/winqa/RECIPE.md`](../../tools/dev/winqa/RECIPE.md):
 
-- Run it as a named service; send one JSON request line per `id`
-  (`waitconn|shot|click|key|type|quit`) and match the reply by `id` in its
-  output. Never `wait` on the daemon: it never exits.
-- Before any input, `waitconn` until the page has the `noVNC_connected` class.
-  Finding the canvas or seeing no "Connecting/Failed" text is not a connection;
-  an empty page once passed that way (2026-10-24). After `docker restart` the
-  page reconnects: `waitconn` again.
-- Screenshots are 1440x1000 page pixels equal to guest coordinates; click them
-  directly and do not remap through the canvas rectangle again.
-- **The VNC path drops Shift.** Type lowercase only, no `:`, `"`, `_` or other
-  shifted characters; use rooted paths without a drive letter (`\sc`, not
-  `C:\sc`); SMB paths are case-insensitive. Drive dialogs by keyboard
-  (Win+R, type, screenshot-verify, Enter); in the security "Run" prompt use
-  `ArrowLeft` then `Space` (mouse clicks land about 40 px low). `cmd /k` keeps a
-  console open for result screenshots.
+- Use a named service, never `wait` on the daemon. Match JSON request lines
+  (`waitconn|shot|click|key|type|quit`) and replies by `id`.
+- Before input and after `docker restart`, `waitconn` for `noVNC_connected`.
+  Canvas presence or missing error text proves nothing.
+- Click 1440×1000 page pixels directly; they are guest coordinates.
+- **Shift is lost.** Use lowercase, no `:`, `"`, `_` or shifted characters.
+  Use `\sc`, not `C:\sc`; SMB ignores case. For dialogs use Win+R, type,
+  screenshot-verify, Enter. In the security "Run" prompt use `ArrowLeft` then
+  `Space` (clicks land ~40 px low). `cmd /k` keeps results visible.
 
 ## What to check
 

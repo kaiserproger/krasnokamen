@@ -1,24 +1,41 @@
 # Villages and villager jobs
 
-This page explains generated village adoption, resident jobs, and resource workers.
-
-See [construction and certification](construction.md), [production](production.md), [army](army.md), and [menus](menus.md).
+See [construction](construction.md), [production](production.md), [army](army.md)
+and [menus](menus.md).
 
 ## Autonomous villages
 
-- A generated village becomes an ownerless settlement when its worldgen meeting piece and bell load. Its identity comes from the dimension and structure start chunk, not any nearby player-placed bell. Living generated villagers bind as their chunks load; absent or dead villagers do not remove the settlement. Reloading or claiming it does not create a duplicate.
-- Adoption uses a nearby existing chest, or places one empty chest near the bell without consuming an item. The chest contains no fabricated supplies. Construction uses real materials; see [construction](construction.md).
-- Natural mine and lumber-camp candidates need an entrance in an entity-simulated chunk and proven walkable routes both to settlement storage and from an eligible bound adult. Eligible adults include unemployed residents without a job and untraded miners or lumberjacks. Natural mines also need a safe first cut. Route proofs happen on later bounded planner passes; an unreachable candidate is not installed as a job.
-- To claim an ownerless settlement, stand inside its radius and use `/settlement claim` or **Claim charter** in `/settlement`. The first successful claim records the player's UUID; claiming does not replace residents or reset the settlement.
-- Founding or claiming also binds eligible unbound villagers inside the radius at the start of the action. Population growth during binding does not expand that selection. The original entities are retained; villagers belonging to another settlement, dead villagers, wandering traders and converting villagers are left unchanged. Later unbound arrivals can be added with `/settlement bind <name>`.
-- Settlement work depends on loaded, simulated chunks. Unloaded work waits; construction, development, recruitment and battles are not simulated as off-screen catch-up. Keep the village and work routes active.
+- Loading the generated meeting piece and bell creates one ownerless settlement
+  per dimension/start chunk. Player bells do not count. Living generated
+  villagers bind on load. Death, absence, reload or claim never remove or duplicate it.
+- Reuse a nearby chest or place one empty chest near the bell at no item cost.
+  No free supplies.
+- Natural mines and lumber camps need a simulated entrance, routes to storage
+  and from a bound eligible adult (jobless unemployed, or untraded miner or
+  lumberjack). Mines also need a safe first cut. Later bounded passes prove
+  routes before assigning jobs.
+- Inside the radius, use `/settlement claim` or **Claim charter** in `/settlement`.
+  First claim saves the owner's UUID without replacing residents or resetting town.
+- Founding and claiming bind eligible unbound villagers within the **initial**
+  radius. Keep original entities. Exclude dead or converting villagers, traders
+  wandering through and members of other towns. Later use `/settlement bind <name>`.
+- Keep town and routes simulated. Unloaded construction, development,
+  recruitment and battles wait without offscreen catch-up.
 
 ## Allocating jobs
 
-- Jobless adults claim a reachable free workstation at any time of day, as vanilla `AcquirePoi`/`AssignProfessionFromJobSite` do; the search keeps its bounded cadence. Work itself follows the day ticks **2000–8999**, but a claimer walks to its workstation in the Idle period too (vanilla `GoToPotentialJobSite` runs in Idle, Work and Play) and takes the profession on arrival. Nitwits do not work. Unbound villagers can acquire ordinary workstations within 48 blocks; bound residents acquire only free slots in certified production buildings. Certification and upgrades make slots available to the normal allocator.
-- Once a settlement has certified Storage, the allocator prioritizes a reachable certified Farmer slot if no farm slot is claimed. Otherwise reachable lumberjack and miner slots take precedence over other jobs. An unreachable candidate does not permanently block other choices.
-- Bound farmers, shepherds, miners, lumberjacks, builders and soldiers look for slots matching their retained profession. Traded villagers also keep their profession; other eligible adults can retarget. Destroyed or claimed workstations release a job claim, but an unloaded workstation alone does not.
-- A bound resident with an uncertified remembered job releases the claim while retaining profession and offers. Certify a matching building around the workstation to make its slots available.
+- Jobless adults can claim reachable free workstations any time on the bounded
+  `AcquirePoi`/`AssignProfessionFromJobSite` cadence. Walk during Idle too
+  (`GoToPotentialJobSite`: Idle, Work, Play); take the profession on arrival.
+  Work runs on day ticks **2000–8999**. Nitwits never work.
+- Unbound search: ordinary stations within 48 blocks. Bound: free certified
+  production slots, including new and upgraded certificates. With certified
+  Storage and no claimed farm slot, prioritize a reachable Farmer slot.
+  Otherwise prefer lumber and mining. Unreachable options cannot block others forever.
+- Bound farmers, shepherds, miners, lumberjacks, builders, soldiers and traded
+  villagers keep their professions. Others may retarget. Release destroyed or
+  claimed stations, not merely unloaded ones. Release uncertified remembered
+  jobs but keep profession and offers; certify the matching building.
 
 ### Workstations
 
@@ -44,11 +61,22 @@ Builder workshops, mines and lumber camps can use a crafting table or barrel; mi
 
 ## Rest and routes
 
-- At night a bound resident with a roofed home bed can sleep there. Residents claim only roofed beds as homes (and release a home whose roof is removed), so an open-air bed stays free for unbound villagers; a resident without a roofed bed draws no stored rations (see [breeding](breeding.md)). Other resting or idle residents seek an unoccupied roofed standing place near a reachable settlement bed. Panic and soldier duty take priority.
-- As in vanilla, using a bed a villager sleeps in only wakes that villager; it stays up for 100 ticks, so the next use puts the player to bed.
-- Rest takes precedence over hauling and economy travel: workers keep their carried items while going home. Visible hostiles and recent damage can cause panic; hostile sensing checks line of sight.
-- Resident routes and short walks stay in entity-simulated chunks. Villagers can wade through water at their feet, but not head-height water or lava. Water is wadeable only when the row above the feet is dry, so a baby, whose head is in its foot row, cannot walk onto the floor of a pond. Over water two or more blocks deep a villager floats: the surface is a standable route cell (vanilla `setCanFloat`), so a resident swims to the bank and `jumpOutOfFluid` lifts it out. Blocked routes require a usable path.
-- Villagers open every door of the 26.3 tag `#minecraft:mob_interactable_doors` along their routes: all thirteen wooden doors (poplar included) and all eight copper doors, waxed or oxidized; iron doors stay shut to them (Main decision, 2026-11-12: vanilla parity). They close doors they opened after passing, waiting for another villager occupying or approaching the doorway; they also close a door a player left open once they have passed through it (vanilla `InteractWithDoor` remembers every door on the route).
+- Residents sleep in roofed home beds at night. Removing the roof releases the
+  claim. Open-air beds remain available to unbound villagers. No roofed home,
+  no [stored rations](breeding.md). Other resting or idle residents seek free
+  shelter near a reachable bed.
+- Using an occupied villager bed wakes the sleeper for 100 ticks; use again to sleep.
+- Panic and soldier duty outrank rest; rest outranks hauling and economy travel.
+  Workers keep cargo overnight. Visible hostiles (line of sight) or recent
+  damage can trigger panic.
+- Routes and short walks require simulated chunks and usable paths. Wade only
+  with water at feet and a dry row above, never lava or head-deep water.
+  Babies cannot walk on a pond bottom. In water ≥2 blocks deep, route over the
+  surface (`setCanFloat`), swim to shore and `jumpOutOfFluid`.
+- Villagers open 26.3 `#minecraft:mob_interactable_doors`: 13 wooden (including
+  poplar) and eight copper (including waxed/oxidized), never iron (Main,
+  2026-11-12). `InteractWithDoor` remembers even player-opened doors; close
+  after passing unless another villager is approaching or in the doorway.
 
 ## Miners
 
@@ -71,10 +99,16 @@ Miners appear to clients as toolsmiths and lumberjacks as fletchers, with the co
 
 ## Labels and nameplates
 
-Labels are presentation only: they are computed from live state and never saved.
+Live Russian text regardless of client locale; generated labels are never saved.
 
-- **Building labels** hang at a building's entrance and show the home occupancy (`Дом · жильцов n/m`), each workshop with its profession and workers (`Мастерская` or, for farmers, `Ферма`), and at the bell a summary with the settlement name, owner, resident count, working and unemployed residents. An ownerless village shows its autonomous state and the hint `/settlement create <name>`. The owner appears by current player name; if the name is unknown the saved name or UUID is shown. The chat summary shows the same words and counts.
-- Labels are visible within 48 blocks of the viewer once the chunk is loaded.
-- **Villager nameplates** read `Name · profession · activity` (activity: work, rest, meeting, stroll, play, panic, sleep). Children show `ребёнок` instead of a profession until they grow up. Generated plates follow the villager brain and are never saved as name tags; a name tag you apply is kept and shown instead.
-- A resting or idle villager can sit on a nearby roofed bottom stair with room above it. Its physical body stays at a collision-checked position above the stair; the lower seat anchor is presentation only and disappears when the villager leaves or changes activity.
-- Label and nameplate text is Russian regardless of the client language.
+- Within 48 blocks in loaded chunks, entrances show occupancy (`Дом · жильцов n/m`)
+  or workshop profession and workers (`Мастерская`, `Ферма`). Bell and chat
+  summarize town, owner, residents, employed and unemployed. Owner display
+  uses current name, then saved name, then UUID. Autonomous villages show
+  their status and `/settlement create <name>` hint.
+- Nameplates follow the brain: `Name · profession · activity` (work, rest,
+  meeting, stroll, play, panic, sleep). Children show `ребёнок`. Applied
+  name tags persist and override the generated plate.
+- Idle or resting villagers may sit on a nearby roofed bottom stair with
+  headroom. The body stays at a collision-checked position above it; the lower
+  visual seat vanishes on departure or activity change.

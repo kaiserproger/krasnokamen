@@ -1,24 +1,19 @@
 # Mutation routes
 
-How a change travels from input to commit, publication and recovery. The
-governing model is [ADR 0013](../decisions/0013-core-model-v2.md). See
-[state-ownership.md](state-ownership.md) and [runtime.md](runtime.md).
-These routes describe ownership, not a claim that a verification gate was run.
+Ownership, not test results: [ADR 0013](../decisions/0013-core-model-v2.md),
+[state](state-ownership.md), [runtime](runtime.md).
 
 ## Player actions and inventory
 
-1. `mc-edge` decodes a protocol packet and associates it with the authenticated
-   live session. Connection state handles protocol sequencing and delivery only.
-2. The core admits the owned input. `tick/input/` routes session, movement,
-   interaction, combat, inventory and social behavior.
-3. Native gameplay validates the current entity/session, reach, held stack,
-   revisions and affected world/custody state. An intent includes consumed
-   resources and dependent effects in the same footprint.
-4. Deterministic merge applies against accumulated state. A stale or conflicting
-   footprint is refused whole, not partially debited or credited.
-5. One tick change set carries the accepted state and native post-images. The
-   edge projects ordered player outcomes and current world state; predictions
-   are repaired from native authority, never installed as that authority.
+1. `mc-edge` decodes and sequences packets for an authenticated live session.
+2. Core admits owned inputs. `tick/input/` routes sessions, movement,
+   interaction, combat, inventory and social actions.
+3. Validate live entity/session, reach, held stack, revisions, world state and
+   custody. Include consumed resources and dependent effects in one footprint.
+4. Merge deterministically against accumulated state. Reject stale/conflicting
+   footprints whole, without partial debits or credits.
+5. Commit accepted state and post-images together. Edge projects ordered
+   outcomes and current world, repairing predictions, never adopting them.
 
 Menu transitions close or refund window-zero cursor and crafting inputs before
 opening another menu. Block-container clicks refuse and close a menu when its
@@ -31,29 +26,25 @@ Dig and block use check native reach and protection before committing custody.
 
 ## Component operations and build hooks
 
-Components execute on the production Wasmtime worker outside the tick through
-`mc-script`'s bounded value/admission contract. The native core revalidates
-opaque operation/session/generation identities and state fences at apply.
-Plugin KV, native effects and operation receipts share the tick WAL/checkpoint.
-Callbacks follow successful append completion, not an fsync on the reply path.
+Wasmtime processes components outside tick through bounded `mc-script` values.
+Core rechecks opaque operation/session/generation IDs and state at apply. KV,
+effects and receipts share WAL/checkpoint. Callbacks follow successful append,
+not fsync. Unsupported hooks fail startup ([plugins](../PLUGINS.md)).
 
-For `before-build`, the edge obtains a read-only native plan and requests the
-registered handler chain outside the tick. One queue-inclusive 100 ms deadline
-ends at the host answer. A timely approval may await merge, but is consumed
-only once after live source/roster, native state and plugin-KV fences validate.
-Click-time orientation and ray origin stay frozen; current reach, occupancy and
-support still validate. A native-input FIFO fence keeps a preview from
-overtaking earlier movement or hotbar changes. An idle native owner can retire
-metadata fences and answer ready read-only previews on an explicit wake,
-without creating an extra tick or renewing the deadline.
-Refusal repairs prediction without world edits. Unsupported hooks fail startup;
-no guest callback runs on a tick worker. See [PLUGINS.md](../PLUGINS.md).
+`before-build`:
 
-Operation receipts remain durable for the world's lifetime: a late retry returns
-its original outcome and conflicting reuse is refused. Do not evict receipts
-without a durable rule that refuses older identifiers. Required completions
-are bounded and fail closed on exhaustion; observation queues have a separate
-drop-newest policy and counter. See [persistence](persistence.md).
+1. Edge requests a native read-only plan and off-tick handler chain. FIFO
+   orders earlier moves/hotbar changes first. Explicit wake lets an idle owner
+   retire metadata fences and answer ready previews without an extra tick.
+2. The 100 ms deadline includes queueing, ends at host answer and never renews.
+   Timely approval can await merge. Freeze click orientation and ray origin.
+3. Consume once after live source/roster, native state, plugin KV, reach,
+   occupancy and support checks. Refusal repairs prediction without world edits.
+
+Keep receipts for world lifetime: replay original outcomes, refuse conflicting
+reuse. Eviction requires durable refusal of older IDs. Required completions are
+bounded and fail closed; observations count and drop newest separately
+([persistence](persistence.md)).
 
 ## Block entities, leaves and sign decoration
 
@@ -89,21 +80,19 @@ refuse it; lava bucket placement may replace those non-solid blocks instead.
 
 ## Commit, publication and restart
 
-Tick changes become one journaled change set and an immutable published snapshot.
-The edge computes per-viewer fanout on separate workers within queue credit.
-World delivery can reconcile to a newer snapshot; per-player results stay
-ordered and bounded. A packet failure does not undo a committed effect.
+Journal one tick change set and publish its immutable snapshot. Edge workers
+project per viewer within credit. World delivery may reconcile newer snapshots;
+player results stay ordered and bounded. Packet failure never undoes commit.
 
-The journal worker persists tick batches and frozen checkpoints. Recovery uses
-native state plus WAL; a crash may roll back the unflushed tail consistently
-across player/world/plugin domains. There is no independent plugin journal or
-Anvil-serving recovery path. Offline import/export keeps sources unchanged,
-requires new destinations and writes conversion receipts.
+Journal worker writes batches and frozen checkpoints. Recover from native state
+plus WAL; unflushed player/world/plugin tails can roll back together. No plugin
+journal or Anvil fallback. Offline conversion preserves sources, requires new
+destinations and emits receipts.
 
 ## Harness lifecycle
 
 `python3 -m tools.harness run PROFILE` validates the registered profile and its
-prerequisites, owns server/client/Xvfb lifecycle where needed, and records
+prerequisites, owns server/client/Weston lifecycle where needed, and records
 `passed`, `failed`, `prepared` or `interrupted` plus commands/logs/errors under
 `.analysis/validation/`. Every actual server launch uses `krasnokamen`; there is
 no variant selector. Preparation and timeouts never count as gameplay passes.

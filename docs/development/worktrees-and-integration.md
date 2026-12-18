@@ -1,8 +1,8 @@
 # Worktrees, patches and integration
 
-The [owner rules](../RULES.md#commits-reviews-and-publication) own Git authorization: Main's standing commit/push
-permission does not extend to workers; preserve owner dirt. `<work>` and
-[historical provenance](README.md) are defined by the development index.
+[Git authorization](../RULES.md#commits-reviews-and-publication): Main alone
+updates shared `main` and public refs. Workers may commit only when authorized,
+on their own branch. Preserve unrelated edits. [Work root](README.md#conventions-on-these-pages).
 
 ## Creating a worktree
 
@@ -11,28 +11,39 @@ permission does not extend to workers; preserve owner dirt. `<work>` and
 <work>/solaris/tools/dev/wt-done <Name>   # only when authorized; run outside it
 ```
 
-The [tool contract](../../tools/dev/README.md#worktree-and-release-pin-tools-owner-host)
-owns creation, archival, refusal conditions and pin mechanics:
+Keep all new source trees as direct children of `<work>/wt/`, including
+baselines, controls and diagnostics. Put logs, manifests, patches and other
+independent evidence in `<work>/receipts/<Name>/`. Never put a source tree in
+a receipt, another worktree or `.analysis/codex-logs/`. Finish existing users
+in place rather than moving their inputs.
 
-| Tool / boundary | Required practice |
-|---|---|
-| `wt-new` | Branch `wt/<Name>`, receipts `<work>/receipts/<Name>/`, private Gradle/XDG home and `.wt-env`; core caches are hard-linked. Load the environment explicitly |
-| Cache | `data/vanilla` is a real directory, not a sidecar symlink; include `data/minecraft/advancement/` (full local jar extraction via `tools/extract-vanilla-data.sh`). Hard links share bytes: replace files, never edit in place |
-| `wt-done` | Archives everything outside base into a verified patch and allowlisted `.analysis` evidence before removal; unknown ignored files cause refusal. **Before removal**, inventory retained untracked bytes, modes and symlink targets and verify restoration. `git apply --check` proves applicability, not recoverability. Missing inventory after deletion is not a recoverability claim |
-| Archive isolation | Keep payloads/ignored Mojang data outside Git objects, including temporary indexes/commits; no `git add -A` archival shortcut |
-| `wt-gc` | Read-only stale-worktree inventory, not deletion authority |
-| Build output | Runner pool under `<work>/targets/`; gates use `pin-release`, never pooled output. Give running consumers a frozen binary and SHA when shared binary/config changes |
+After integration, the designated operator removes the working copy once the
+merged bytes or commits are identified and all users (including reviews,
+builds, controls and replays) have released it. Check every reference below:
+a historical path is not a veto if the source can be reconstructed and the
+referenced evidence remains available independently. Preserve the base,
+exact delta and checksums, unique work, pins, world data, failed runs and
+control evidence. If a consumer still needs the copy or proof is incomplete,
+retain it. Never bypass the removal tool's safeguards.
 
-**Every file-tool edit/write uses an absolute worktree path.** Shell `cd` does
-not retarget file tools. Put this rule in every worktree brief; parents forward
-it to children. Investigate suspected Main clobber by finding successful
-relative `crates/...` edits in the transcript ([pitfall](../PITFALLS.md#the-owner-host)).
+Use absolute worktree paths in every command and file tool. Shell `cd` does
+not retarget file tools. Put this in every brief, including child briefs.
+Check successful relative edits in transcripts for suspected [clobbers](../PITFALLS.md#the-owner-host).
 
-Harness sibling discovery (`tools/harness/runtime.py::sibling_root`,
-`regression.sh`, `prepare-real-client-scenario.sh`) resolves beside the main
-checkout using `git rev-parse --git-common-dir`, not beside `wt/<Name>`.
-Use `KRASNOKAMEN_LOADER_ROOT`, `KRASNOKAMEN_CLIENT_ROOT` or
-`KRASNOKAMEN_DEFAULT_PLUGINS_ROOT` only to select a different checkout.
+- Load `. <work>/wt/<Name>/.wt-env` for private Gradle/XDG state and receipt
+  paths. Use a real `data/vanilla` with `data/minecraft/advancement/`
+  (`tools/extract-vanilla-data.sh`). Hard links share bytes: replace files,
+  never edit in place. Gates use immutable pins, not pooled build outputs.
+- Harness sibling discovery (`tools/harness/runtime.py::sibling_root`,
+  `regression.sh`, `prepare-real-client-scenario.sh`) uses the common Git
+  directory, not the worktree parent. Override only for another checkout:
+  `KRASNOKAMEN_LOADER_ROOT`, `KRASNOKAMEN_CLIENT_ROOT` or
+  `KRASNOKAMEN_DEFAULT_PLUGINS_ROOT`.
+- Before authorized removal inventory and prove restoration of retained
+  untracked bytes, modes and symlink targets. `git apply --check` proves only
+  applicability. Keep ignored and Mojang payloads outside Git objects, even
+  temporary ones. No `git add -A` shortcut. See [archive and refusal rules](../../tools/dev/README.md#worktree-and-release-pin-tools-owner-host);
+  `wt-gc` is read-only, not deletion authority.
 
 ## When nothing may be committed
 
@@ -47,62 +58,50 @@ Use `KRASNOKAMEN_LOADER_ROOT`, `KRASNOKAMEN_CLIENT_ROOT` or
 
 ## Keeping the shared tree compilable
 
-- Build/check uses its own tree; real-client profiles use their declared pin
-  ([harness entrypoint](../AGENT_TOOLING.md#harness-entrypoint)). Keep unfinished
-  work isolated; deliver a compiling immutable checkpoint or an explicitly
-  unverified patch, never placeholders or invented compile success.
-- On a red shared tree, `KRASNOKAMEN_SERVER_BINARY=<frozen>` and matching client
-  environment prove **only that pin**, not the moving source.
-- Attribute errors by file, mtimes and transcripts. Recover a clobbered dirty
-  file only from a copy whose checksum matched before the incident in at least
-  two untouched worktrees—not HEAD or the offender's scratch. Back up affected
-  files; dry-run patching with `patch --dry-run -p1 -F0`.
+- Isolate unfinished work. Deliver a compiling frozen checkpoint or label
+  the patch unverified. No placeholders. Build/check proves its own tree;
+  `KRASNOKAMEN_SERVER_BINARY=<frozen>` and matching client environment prove
+  [only the declared pin](../AGENT_TOOLING.md#harness-entrypoint).
+- Attribute errors by file, mtimes and transcripts. Back up affected files.
+  Restore clobbered dirty data only from a pre-incident checksum match in at
+  least two untouched worktrees, never HEAD or offender scratch.
+  Dry-run with `patch --dry-run -p1 -F0`.
 
 ## Integrating a branch into `main`
 
-1. List first-parent merges with `git log --oneline --first-parent <base>..<tip>`.
-   Bisect in scratch (`git checkout --detach <merge>`, later compile fixes via
-   `cherry-pick -n`); run only failing tests and compare the same subset on Main.
-   Baseline failures are not integration regressions.
-2. Classify every failure, with evidence: stale fixture (fix test) or real
-   regression (fix code). Historical 14/15 stale failures are not a presumption:
-   reach/sign/border/advancement/raid/API fixtures can drift. Use canonical
-   harness failure lists, not another ad-hoc suite; include Clippy expectations,
-   code-health anchors and owner-guarded inline tests.
-3. **One shared L2 per compatible batch** (owner D85, 2026-11-22): freeze the
-   integrated tree; Main runs `correctness` through the runner once. Each row
-   still needs focused checks, original repro, its own fix-only reversal and
-   required real-client/review evidence. Reuse only matching tree, inputs,
-   environment and scope; one row's reversal never proves another.
-4. Inspect commands/exits/counts/logs in `result.json`
-   ([evidence contract](../AGENT_TOOLING.md#evidence-boundaries)). After a relevant
-   fix rerun failed scope then required combined gate, not unchanged greens.
-   Supervisors preserve inner status (`...; rc=$?; ...; exit $rc`).
-5. Before Main's critical commit obtain required independent review of exact
-   identity/base/candidate/diff **including integration deltas**. Old, limited or
-   peer-tree reviews keep their scope. Missing coverage blocks commit approval, not
-   reachable tests or labelled uncommitted validation pins.
-6. Fast-forward without losing owner dirt: back up diff and untracked bytes
-   under `<work>/backups/`, identify overlap, set aside **only** overlapping
-   files, `git merge --ff-only <branch>`, restore and inspect conflict markers.
-   Workers commit only on their own branch when permitted, never Main or push;
-   tags/releases require explicit owner authorization.
+1. Recheck each branch on the integration tree. For a failure, list merges
+   with `git log --oneline --first-parent <base>..<tip>`. Bisect in scratch
+   (`git checkout --detach <merge>`, later compile fixes via `cherry-pick -n`).
+   Compare the same failing subset on Main; distinguish baseline failures,
+   proven stale fixtures and regressions. Fix tests or code accordingly.
+   Use harness failure lists; include Clippy expectations, code-health anchors
+   and owner-guarded inline tests.
+2. Before Main's critical commit, require independent review of the exact
+   base, candidate and diff **including integration changes**. Missing coverage
+   blocks approval, not reachable checks or labeled uncommitted pins.
+3. Freeze compatible changes. Main runs **one integrated L2** (`correctness`)
+   via the runner. Keep each row's focused checks, original repro, fix-only
+   inverse and required client/review evidence. Reuse only matching tree,
+   inputs, environment and scope.
+4. Inspect commands, exits, counts and logs in [result.json](../AGENT_TOOLING.md#evidence-boundaries).
+   Preserve inner status (`...; rc=$?; ...; exit $rc`). After a relevant fix
+   rerun failed scope then the required combined gate, not unchanged greens.
+5. Back up diff and untracked bytes in `<work>/backups/`. Set aside only
+   overlapping files, `git merge --ff-only <branch>`, restore and inspect for
+   conflict markers. Tags/releases still require explicit owner authorization.
 
 ## Freezing one acceptance identity
 
 1. Announce freeze for release/perf/QA; no new patches. Unproven work goes to
    next round, pending edits to each owner's `pending.patch`. Siblings freeze
    only if explicitly included.
-2. Call Main's `tools/dev/pin-release <tree>` (`--client` for native client).
-   It records HEAD, dirty/untracked hash and build inputs, refuses to pin if the
-   tree changed during the build, and publishes a read-only binary plus manifest
-   in `<work>/pins/<id>/`.
-   The [pin contract](../../tools/dev/README.md#worktree-and-release-pin-tools-owner-host)
-   owns reuse, target, incremental and environment rules. WIT changes also require
-   `../solaris-default-plugins/tools/build_standard_pack.py`.
-3. Announce path/SHA/manifest; all gates cite them. Never relabel preflight as
-   final. Server identity is `mc-edge`'s `krasnokamen`, never retired `mc-server`
-   ([decision P8](../../DECISIONS.md#product)); use the [release procedure](release-and-tags.md).
+2. Call Main's `tools/dev/pin-release <tree>` (`--client` for native;
+   `--no-incremental` for performance). Keep sources fixed through capture.
+   Follow the [pin contract](../../tools/dev/README.md#worktree-and-release-pin-tools-owner-host).
+   WIT changes also require `../solaris-default-plugins/tools/build_standard_pack.py`.
+3. Announce path, SHA and manifest for all gates. Never relabel preflight
+   as final. The server is `mc-edge`'s `krasnokamen` ([P8](../../DECISIONS.md#product)).
+   Follow the [release procedure](release-and-tags.md).
 
 ## Background jobs
 

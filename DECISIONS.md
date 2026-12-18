@@ -1,37 +1,41 @@
 # Decisions
 
-Choices made so far, with reasons. Each one can be revisited: change the row in
-the same change that changes the behaviour, and say so in the commit. A row
-links a long record in [docs/decisions/](docs/decisions/) only where the design
-needs pages. *Proposed* and *not implemented* rows describe an accepted
-direction, not what the server does; what works today is in
-[docs/STATUS.md](docs/STATUS.md). Rows were checked against the code on
-2026-11-27 (`973e6e60e`). Owner decisions are cited by their number (D…); the
-full log is private history.
+Update the row with the behavior and mention it in the commit. [Long records](docs/decisions/)
+expand complex choices. Proposed or unimplemented directions are not runtime
+claims; see [STATUS](docs/STATUS.md). Rows checked 2026-11-27 (`973e6e60e`).
+D numbers cite the private owner log.
 
 ## Product
 
 | # | Decision | Reason |
 | --- | --- | --- |
-| P1 | A Rust Minecraft Java server written from scratch. Canonical release 26.3; every release from 26.1.2 through 26.3 joins. A version bump adds a translation step and never drops a supported release. | Players keep the client they have (owner, 2026-11-07; [ADR 0015](docs/decisions/0015-multiversion-protocol-translation.md)). |
-| P2 | Gameplay and worldgen aim at minecraft.wiki-level similarity, not bit-exact RNG, AI cadence, `Mth` or terrain. | Exact sequential vanilla internals would forbid parallel ticks; players notice mechanics and rates, not RNG streams. |
-| P3 | Performance and the absence of crashes, dupes and corrupt saves outrank AI parity. | A server that loses items or worlds is unusable whatever its mobs do. |
-| P4 | Work order: ordinary vanilla multiplayer and gameplay; the production plugin API; measured optimization, ownership and autoscaling; rare edges. Lower work moves up only when it blocks play, saves or plugins. | Owner priority. |
-| P5 | Make the most of one machine: about 1,000 players and hundreds of thousands of mobs, crowded or spread, and about one million of whatever is hot. The hot set is chosen by access, measured or declared, never by a list of vanilla types, and plugin state gets the same treatment. | Owner D32 addendum (2026-11-18). Targets, not demonstrated capacity. |
-| P6 | No released Krasnokamen compatibility surface: migrate the callers and delete old APIs, schemas, authorities, flags and fallbacks. Compatibility targets are the vanilla protocol and Anvil, not our own old saves. | Two live authorities make every later change twice as hard. |
-| P7 | An intended difference from vanilla is named with its reason, per case, and its differential check fails once it stops differing (`known_divergence` in `tools/harness/quirk_parity`). | Separates policy from bugs; an unnamed difference is a bug (D129). |
-| P8 | The native server (`mc-edge`'s `krasnokamen` over `mc-core`) is the only server. v1 (`mc-server`, `mc-net`, `mc-simulation`, `mc-entity`) was deleted on 2026-10-15 without shims; `mc-loader` and `mc-vanilla` took its shared pieces, every harness lifecycle launches `krasnokamen`, and no old-binary A/B comparator is kept (owner, 2026-10-16). | Keeping v1 duplicated plugin, Loader, harness and merge work. Full record: `git show 973e6e60e:docs/decisions/0014-v1-core-retirement.md`. |
+| P1 | Original Rust Minecraft Java server. Canonical 26.3; support every release from 26.1.2 through 26.3. Bumps add translation steps, never drop releases. | Players keep their clients (owner 2026-11-07; [ADR 0015](docs/decisions/0015-multiversion-protocol-translation.md)). |
+| P2 | Aim for minecraft.wiki gameplay and worldgen similarity, not bit-exact RNG, AI cadence, `Mth` or terrain. | Parallel ticks need not reproduce sequential internals. Preserve visible mechanics and rates. |
+| P3 | Performance, crash prevention, item and save integrity before AI parity. | Losing items or worlds makes the server unusable. |
+| P4 | Vanilla multiplayer/gameplay → production plugin API → measured optimization, ownership and autoscaling → rare edges. Advance lower work only to unblock play, saves or plugins. | Owner priority. |
+| P5 | Single-machine targets: ~1,000 players, hundreds of thousands of mobs, crowded or spread, ~1M hot objects. Select by measured or declared access, including plugins, not vanilla types. | D32 addendum 2026-11-18; not demonstrated capacity. |
+| P6 | Support vanilla protocol and Anvil, not old internal saves. Migrate callers and delete replaced APIs, schemas, authorities, flags and fallbacks. | No released internal contract; avoid competing authorities. |
+| P7 | Name and justify every intended divergence. Its differential must fail when it stops differing (`known_divergence`, `tools/harness/quirk_parity`). | Unnamed differences are bugs (D129). |
+| P8 | Only server and harness target: `mc-edge`'s `krasnokamen` over `mc-core`. Removed `mc-server`, `mc-net`, `mc-simulation`, `mc-entity` on 2026-10-15; shared parts moved to `mc-loader` and `mc-vanilla`. No shims or old binary comparator (owner 2026-10-16). | v1 duplicated plugin, Loader, harness and merge work. `git show 973e6e60e:docs/decisions/0014-v1-core-retirement.md`. |
 
 ## Content and protocol
 
+**C1 cache lifecycle.** `content import` stages and validates operator-supplied
+server jars or downloads pinned by Mojang size and SHA-1. Failure preserves
+the old cache. With no cache, first start imports before opening worlds or
+listeners. Otherwise startup only discovers and validates; invalid configured
+overrides are fatal. Load once into `CoreRegistry`, never global, compiled-in
+or rediscovered. `crates/mc-data/data` is test-only. See [search order](docs/OPERATING.md#vanilla-content-cache)
+and `crates/mc-edge/src/content_cache.rs` (`prepare_startup`).
+
 | # | Decision | Reason |
 | --- | --- | --- |
-| C1 | Vanilla facts (registries, tags, recipes, loot, components, block properties, protocol and world format) come from Mojang's distribution on the operator's machine, never from memory or Git. `content import` derives the cache from server jars the operator supplies or downloads with Mojang's pinned size and SHA-1, stages and validates before publishing, and keeps the previous cache on failure; a first start with no cache runs the same import before any world or listener opens. An existing cache is only discovered and validated, never replaced; an invalid configured override fails startup. The cache loads once into `CoreRegistry`: no process-global, compiled-in or second discovered copy; `crates/mc-data/data` fixtures are test facts. No Mojang bytes in Git, crates or bundles (`data/vanilla*` and `.analysis/` stay ignored). | Licensing and correctness. Commands and search order: [operating](docs/OPERATING.md#vanilla-content-cache); code: `crates/mc-edge/src/content_cache.rs` (`prepare_startup`). |
-| C2 | Extraction, wire probes, decompiled-source inspection, side-by-side runs and `javap`-level metadata of the unobfuscated 26.1+ jars (class and field names and types, record order, enum members, constants, packet registration tables) establish observable behaviour and are a permitted protocol reference. Decompiled source is never translated and algorithms (lighting, RNG, worldgen formulas) are never copied; Rust names are our own. Client rendering work is stricter: agents do not open decompiled sources there (owner, 2026-11-04). | Since 26.1 the jar is public documentation of the same identifiers the wiki names; a short capture cannot observe rare packets and one wrong id disconnects a client. How to apply: [protocol changes](docs/development/protocol-changes.md#reference-boundary); rendering: [render oracle](docs/development/real-client-gates.md#vanilla-render-oracle-native-visual-parity). |
-| C3 | Protocol and Anvil layouts are taken from local wire-probe or `javap` evidence, never from memory. | One wrong packet id disconnects a real client. |
-| C4 | Older and newer clients go through a per-session adjacent translation chain in the edge (777 → 776 → 775); core authority never branches on protocol; each step owns name-paired mappings and fails closed on what it cannot map. | ViaVersion's proven shape; core stays version-free. [ADR 0015](docs/decisions/0015-multiversion-protocol-translation.md). |
-| C5 | Rich client content uses one untrusted, content-addressed bundle contract for Fabric, NeoForge and Forge (Loader wire 3, artifact index schema 2). No guest code runs on the client; a server without client content needs no modded client. Implemented in stages. | Three loader schemas would drift apart; server bytes are not trusted by the client. [ADR 0010](docs/decisions/0010-krasnokamen-loader-contract.md). |
-| C6 | *Proposed:* derive content without a jar or JDK on the user's machine. The native `RegistryData` encoder exists but only its tests call it; the owner's questions are open. | Owner goal 2026-11-07: weak machines, no manual jar. [ADR 0022](docs/decisions/0022-content-without-java.md). |
+| C1 | Derive registries, tags, recipes, loot, components, block properties, protocol and world format locally from Mojang distributions, not memory or Git. No Mojang bytes in Git, crates or bundles; ignore `data/vanilla*` and `.analysis/`. | Licensing and correctness. |
+| C2 | Observable behavior: extraction, probes, side-by-side runs, decompiled inspection and unobfuscated 26.1+ metadata (class/field names and types, record order, enums, constants, packet tables). Never translate source or copy algorithms; use original Rust names. No decompiled sources for client rendering (owner 2026-11-04). | Rare packets escape short captures. [Protocol boundary](docs/development/protocol-changes.md#reference-boundary), [render rules](docs/development/real-client-gates.md#vanilla-render-oracle-native-visual-parity). |
+| C3 | Require local wire-probe or `javap` evidence for protocol and Anvil layouts. | One wrong packet ID disconnects clients. |
+| C4 | Per-session adjacent edge steps (777 → 776 → 775), paired by name, refuse unmappable data. | ViaVersion approach; no protocol branches in core. [ADR 0015](docs/decisions/0015-multiversion-protocol-translation.md). |
+| C5 | One untrusted content-addressed bundle for Fabric, NeoForge and Forge (Loader wire 3, index schema 2). No client guest code; no mod needed without client content. Staged. | Prevent schema drift and distrust server bytes. [ADR 0010](docs/decisions/0010-krasnokamen-loader-contract.md). |
+| C6 | *Proposed:* no local jar/JDK. Native `RegistryData` encoder has test callers only; owner questions open. | Weak machines, no manual jar (2026-11-07). [ADR 0022](docs/decisions/0022-content-without-java.md). |
 
 ## Core model
 
@@ -40,14 +44,15 @@ architecture pages carry it out.
 
 | # | Decision | Reason |
 | --- | --- | --- |
-| K1 | One native authoritative tick and one cross-domain recovery boundary. Entity work is parallel by data, not by spatial ownership; a serial deterministic merge refuses conflicting or stale work whole. | Spatial regions collapse onto one owner in a crowd and complicate custody; one boundary keeps recovery consistent. |
-| K2 | The edge owns connections and presentation, never gameplay authority. Published snapshots are immutable observations; holding one never locks the tick. | One writer; slow readers cannot stall gameplay. |
-| K3 | Every cross-thread queue is bounded in bytes or items, or has a written reason and a counter. Reliable results are ordered and bounded and disconnect on exhaustion; they are never dropped silently. Visual-only effects may drop. | Silent loss looks like a gameplay bug and cannot be diagnosed. |
-| K4 | Plugin guests run outside the tick, one callback at a time, with owned values and opaque handles. Observing is not committing; the native owner revalidates identity, revision, custody and capability at apply. | A guest must not stall or corrupt gameplay. |
-| K5 | A new feature is its own module, or a crate without core internals, owning its state, systems, tests, narrow interface and one host registration point. Roots orchestrate and hold no domain policy. Never grow the largest top-level core module cycle. | Owner 2026-11-16; keeps the core splittable (B1). |
-| K6 | No operator worker-thread percentages: capacity is derived once, and measured autoscaling changes bounded budgets. | Hand-tuned percentages go stale with every host. |
-| K7 | A narrow measured optimization hack documents its bottleneck, boundary, correctness fence, measured effect and removal path. | Otherwise nobody can tell later whether it still pays. |
-| K8 | *Proposed:* tick work as declared systems over native columns. Only a one-system prototype (`EntityStep`) exists; each further step needs owner approval and a measured benefit. | [ADR 0017](docs/decisions/0017-tick-system-graph.md). |
+| K1 | One authoritative native tick and recovery boundary. Data-parallel entity work; deterministic serial merge rejects stale or conflicting work whole. | Avoid crowd bottlenecks and cross-region custody. |
+| K2 | Edge owns connections and presentation, not gameplay. Immutable snapshots never lock the tick. | Slow readers cannot block the writer. |
+| K3 | Bound cross-thread queues by bytes/items or document exceptions with counters. Reliable results stay ordered and bounded; disconnect on exhaustion. Only visuals may drop. | Silent loss looks like broken gameplay. |
+| K4 | Plugins run outside tick, one callback at a time, owned values and opaque handles. Native apply rechecks identity, revision, custody and capability. | Observations cannot commit or stall gameplay. |
+| K5 | Each feature owns state, systems, tests, narrow interface and one host registration in a module or core-independent crate. Roots orchestrate only. Never grow the largest top-level core cycle. | Keep core splittable (B1, 2026-11-16). |
+| K6 | Derive capacity once; autoscale bounded budgets by measurement. No operator thread percentages. | Host-specific tuning goes stale. |
+| K7 | Document each narrow optimization's bottleneck, boundary, correctness fence, measured effect and removal path. | Reassess whether it pays. |
+| K8 | *Proposed:* declared systems over native columns. Only `EntityStep` prototype; further steps require owner approval and measured benefit. | [ADR 0017](docs/decisions/0017-tick-system-graph.md). |
+| K9 | **EVERYTHING IS A VECTOR** (owner, 2026-12-15). [Vector-first dataflow](docs/ARCHITECTURE.md#everything-is-a-vector) for every domain: bounded input columns and masks, compute kernels, keyed results and ordered application by the existing owner. | Avoid repeated work and allow future CPU/GPU placement without changing observable behavior. This does not adopt the K8 scheduler, switch on GPU execution or convert saved worlds. |
 
 ## Persistence
 
@@ -69,6 +74,7 @@ How it works: [persistence](docs/architecture/persistence.md).
 | R1 | Residency (stored and legible) differs from activation. Player view, simulation demand, tickets and dirty checkpoint pins decide residency; durable tickets survive a restart, pearl tickets do not; nothing catches up for downtime. | [Residency](docs/architecture/residency.md); ADR 0013. |
 | R2 | *Not implemented (owner D45):* every creature far from players is simulated, wild mobs included, with births and deaths. | Owner prefers a living world over vanilla's "what you left is what you find". |
 | R3 | Settlements advance off-screen on game time with one native owner per accrual; nothing accrues during downtime or `/tick freeze`. Transit, migration flows, game-time clocks and deferred production are implemented; construction labour and births are not. | [ADR 0023](docs/decisions/0023-offscreen-settlement-simulation.md). |
+| R4 | **Local candidate for fresh worlds.** A bucket transfers 1,000 L, not a renewable source; cooling one full block of lava spends 250 L of water (at most four blocks per 1,000 L bucket). Rain of varying intensity draws from a closed atmospheric reserve; evaporation replenishes it. Outside simulation, retain only paid precipitation and apply it once on return; pause flow, evaporation and irrigation. | Owner 2026-12-14. The candidate rain and farm rates are provisional. The initial balance of old worlds is undecided. A separate conversion plan and proof on a copy are required; no authorization to alter an existing world. |
 
 ## World generation
 
@@ -116,9 +122,9 @@ How it works: [persistence](docs/architecture/persistence.md).
 
 | # | Decision | Reason |
 | --- | --- | --- |
-| V1 | STATUS labels: **Verified** = a real vanilla client gate or a differential test against real vanilla; **Tested** = unit or fixture tests only; **Not run**. *Proposed, owner decision pending:* **Native-gated** = end to end with our native client only (otherwise counted as Tested). | Owner D129; fixtures written by the author prove less than real input. Our own client proves our server and client together, not vanilla compatibility, and is neither of the owner's first two labels. |
-| V2 | Gameplay coverage comes from differential tests against a real local vanilla server, not from piles of unit tests. | Owner D60, D107, D128: unit tests written by the implementer kept passing while the feature was broken. |
-| V3 | A unit test cannot close a known real-client failure; client surfaces need a real-client gate. | A green unit test has repeatedly coexisted with a broken client. |
+| V1 | STATUS: **Verified** = real vanilla client gate or differential against real vanilla; **Tested** = unit/fixture only; **Not run**. Native-only end-to-end counts as Tested pending owner decision on **Native-gated**. | D129: our client and fixtures cannot prove vanilla compatibility. |
+| V2 | For server gameplay, the implementer runs a [focused game test](docs/DEFINITION_OF_DONE.md#feature-acceptance). Use a real local vanilla differential to claim parity. | Prove the consumer outcome without a live run for every fix (D60, D107, D128; owner 2026-12-14). |
+| V3 | Client surfaces and known client failures require real-client gates. | Green units can coexist with broken clients. |
 
 ## Settlements
 

@@ -1,55 +1,48 @@
 # Performance windows and profiling
 
-[AGENTS](../../AGENTS.md) and [performance DoD](../DEFINITION_OF_DONE.md) bind
-acceptance. [PROFILES](../performance/PROFILES.md) and
-[BENCHMARKS](../performance/BENCHMARKS.md) own published workloads/commands.
-This page owns measurement method, not a second catalog.
+Acceptance: [AGENTS](../../AGENTS.md), [performance DoD](../DEFINITION_OF_DONE.md).
+Workloads and commands: [PROFILES](../performance/PROFILES.md),
+[BENCHMARKS](../performance/BENCHMARKS.md).
 
 ## Window protocol
 
-1. Freeze the brief's exact tree; prepare one instrumented binary and smoke the
-   profiler **outside** measurement: absolute output path, exit 0, samples >0.
-   Cargo integration tests use crate cwd; relative perf output previously failed 255.
-2. Run canonical workload **unshortened** through Main's absolute `mem-run.sh -x`.
-   It freezes builds, drains tests/servers and serializes measurement; no GO.
-   [Runner lock/lane rules](heavy-commands-and-memory.md#how-toolsdevmem-runsh-works-current-since-2026-10-28)
-   apply, including scene-before-exclusive ordering.
-3. `tools/dev/measurement-windows` owns allocations: owner-dated grants only
-   (the daily 01:00–02:30 baseline was removed on 2026-11-16). Expired grants do not
-   recur. Outside grant = refusal, not permission to bypass it. Only Main may
-   explicitly authorize override; reassign before next cell, never mid-cell.
-4. Report gate status, p50/p95/p99, stage breakdown, CPU time/tick and raw profile path.
+1. Freeze the exact tree. Outside measurement, prepare one instrumented binary
+   and smoke the profiler: absolute output path (Cargo tests use crate cwd),
+   exit 0, samples >0.
+2. Check `tools/dev/measurement-windows`: only owner-dated grants, no recurring
+   expired grants or daily baseline. Only Main can explicitly authorize an
+   override. Reassign before the next cell, never mid-cell.
+3. Run the **full** workload through Main's absolute `mem-run.sh -x` (freezes
+   builds, drains tests/servers, serializes measurement; no separate GO).
+   Take the scene slot first per [runner rules](heavy-commands-and-memory.md#how-toolsdevmem-runsh-works-current-since-2026-10-28).
+4. Report gate status, p50/p95/p99, stages, CPU time/tick and raw profile path.
 
-Single-agent in-process micro-benches may use `-p` outside a quiet window:
-last four CPUs, record `uptime`, compare only same-session `-p` runs. They are
-not capacity claims. A rustc on bot CPUs contaminated a MIX replay; full load
-measurements therefore require `-x`.
+Only single-agent in-process microbenchmarks may use `-p` outside a quiet
+window. Record `uptime`; compare only same-session `-p` runs on the last four
+CPUs. No capacity claims. Full load requires `-x` to avoid competing builds.
 
 ## Comparing builds
 
-- Alternate A B A B (or reverse) in one session with equal build/nice/quota,
-  physical/SMT placement, client placement and contention. Baseline is the
-  previous round's exact frozen binary, never reconstruction. Name differences.
-- Profiled/contaminated runs (ratios included) are diagnostic only. Compare clean
-  repeats and record throttling, contention and A-vs-A spread. If that spread
-  approaches A-B, result is **undetermined**. Shared-host load alone proves no comparability.
-- Equal useful workload: tracking/view distance, simulation/AI/physics/activation,
-  mode and actual actor routes. Log successful login and active-cohort movement;
-  intentional idle actors need not move. Remote clients are distinct from local,
-  not interchangeable capacity points ([benchmark contract](../performance/BENCHMARKS.md)).
-- Separate resident, active, admitted/ticked and rendered populations with sample
-  interval/frequency. Received entities are not submitted crowd bodies; zero
-  submitted bodies cannot prove crowd FPS. Missing required scene/group leaves
-  aggregate undefined, never reweighted. Preserve failed primary scenes when adding
-  diagnostic closer/repacked fixtures; [evidence classes](real-client-gates.md#evidence-classes) apply.
-- Claim gains from the real workload, not micro extrapolation: they disagreed by
-  3×; page-batching's micro win regressed full bench 21–36% and was reverted.
-  Count real calls before scaling micro results. Revert an optimization with no
-  measurable effect in its target stage.
-- Name algorithms from implementation, not absent spellings or aspirations:
-  [villager motion](../../crates/mc-core/src/villager/brain/motion.rs) reuses
-  progressing paths then calls `find_path_ctx` (cached A*, not a flow-field
-  result). Serial ownership alone proves neither bottleneck nor scaling win.
+- Alternate A B A B or B A B A in one session. Use the previous round's
+  frozen binary, never a reconstruction. Match build settings, nice, quota,
+  physical/SMT and client placement, and contention. Name all differences.
+- Compare clean repeats. Record throttling, contention and A-vs-A spread;
+  if it approaches A-B, report **undetermined**. Shared load alone proves
+  nothing. Profiled/contaminated runs and ratios are diagnostic only.
+- Match useful work: tracking/view distance, simulation, AI, physics, activation,
+  mode and actual routes. Log logins and active-cohort movement (idle exempt).
+  Never combine remote and local points ([contract](../performance/BENCHMARKS.md)).
+- Separate resident, active, admitted/ticked and rendered counts with sampling
+  interval/frequency. Received entities are not submitted bodies; zero submitted
+  cannot prove crowd FPS. Missing required scenes/groups make aggregates
+  undefined. Never reweight or replace failed scenes with closer/repacked
+  diagnostics ([evidence](real-client-gates.md#evidence-classes)).
+- Measure real calls and workload: micro extrapolation differed by 3×;
+  page-batching regressed the full bench 21–36% and was reverted. Revert
+  optimizations without measurable target-stage gain.
+- Check the actual algorithm: [villager motion](../../crates/mc-core/src/villager/brain/motion.rs)
+  reuses progressing paths then calls `find_path_ctx` (cached A*, not a flow
+  field). Serial ownership alone proves neither bottleneck nor scaling gain.
 - Attribute CPU per tick via `/proc/self/task/*/stat`, not wall time alone.
   Separate server/bot processes for server CPU (old shared Tokio runs only
   attributed tick-thread CPU). Check `cpu.stat` before interpreting tails:
@@ -79,23 +72,20 @@ Harness expands `{wrapper}` and `{out}`. Battle uses `--take --server-wrapper
 `--server-wrapper '{wrapper}' --out '{out}/workload'`. Other workload args and
 canonical duration stay unchanged.
 
-`profile-result.json` records tick range, mean/p95 active iteration ms, p95
-budget, sampled server CPU ms/completed source tick, ranked self/inclusive
-functions and hash/comparison/allocation/map-lookup flags. Inclusive functions
-and categories **overlap: never sum**. Unsymbolized kernel frames remain
-`[unknown]`. `neighbours.txt` captures first/middle/last process snapshots;
-idle waiters/frozen builds are not CPU interference. Keep logs, manifests and
-raw tick telemetry as provenance.
-
-Failed/prepared/smoke command, incomplete battle, missing middle snapshot,
-missing/discontinuous ticks, failed profiler or absent stacks fails closed.
-Over-budget complete capture is `budget_exceeded`. Complete windows from failed
-workloads retain rankings as `diagnostic_only: true` but stay failed;
-incomplete setup is no measurement. Parser/budget controls:
-`python3 -m unittest tools.harness.test_server_load_profile`; real-window
-control re-analyzes the same capture below its p95 budget. Profile first,
-then N/2N/4N on the measured hotspot under equal conditions; report growth
-exponents and CPU/wall, not profiled capacity.
+- `profile-result.json`: tick range, mean/p95 active iteration ms, p95 budget,
+  sampled server CPU ms/completed source tick, ranked self/inclusive functions
+  and hash/comparison/allocation/map-lookup flags. **Never sum** overlapping
+  inclusive functions or categories. Unsymbolized kernel frames stay `[unknown]`.
+- `neighbours.txt`: first/middle/last process snapshots. Idle waiters and frozen
+  builds are not CPU interference. Keep logs, manifests and raw ticks.
+- Fail on failed/prepared/smoke commands, incomplete battles, missing middle
+  snapshot, absent/discontinuous ticks, profiler failure or no stacks. Complete
+  over-budget captures are `budget_exceeded`. Complete windows of failed workloads
+  keep rankings as `diagnostic_only: true` and stay failed. Setup is no measurement.
+- Controls: `python3 -m unittest tools.harness.test_server_load_profile` and
+  reanalyze the same capture with a budget below its p95. After profiling,
+  measure the hotspot at N/2N/4N under equal conditions. Report growth exponents
+  and CPU/wall, not profiled capacity.
 
 ## Profiling recipes
 

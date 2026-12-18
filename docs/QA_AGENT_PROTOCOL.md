@@ -1,35 +1,27 @@
 # Krasnokamen break-it QA protocol
 
-A gate that walks the author's happy path proves only that path. In the
-2026-10-31 RC2/RC3 work, broader player-path checks found what repeated happy
-paths had missed: fresh-install singleplayer lacked a file the new server
-required in its pinned content bundle, the 26.3 Loader adapters crashed on stale
-mixin targets, and a NeoForge Loader client replied on an undeclared channel.
-This protocol makes such attacks part of acceptance; a green receipt remains
-evidence only for the exact path and artifact it exercised.
+A receipt proves only the path and artifact exercised. Test beyond the
+builder's path: [release failures](PITFALLS.md#code) included missing content,
+stale Loader mixins and an undeclared NeoForge channel.
 
-The reviewer is independent of the implementer; selection follows
-[AGENTS.md](../AGENTS.md), and unavailable required coverage stays blocked unless
-the owner changes the requirement. Follow the
-[bug regression contract](bugs/README.md). Every agent-launched Java/Minecraft
-client uses `ALSOFT_DRIVERS=null` (or `wave` writing to the games disk when audio
-must be recorded).
+Follow [AGENTS.md](../AGENTS.md) for independent reviewer selection and the
+[bug regression contract](bugs/README.md) for closure. Required coverage stays
+blocked unless the owner changes it. Agent-launched Java/Minecraft clients use
+`ALSOFT_DRIVERS=null` (or `wave` to the games disk for required audio capture).
 
 ## Roles
 
-- **Builder** implements the change and its focused regressions and gates.
-- **Breaker** is a separate agent whose only goal is a reproducible failure. It
-  gets the change, its claims (commit message, release notes, ADR text) and this
-  protocol, not the builder's test plan, and never edits production code.
-- **Main** routes findings to the builder and decides on release. Player-visible
-  work is not accepted (no `fixed` ledger row, no release-ready claim) and a
-  release candidate is not tagged until a breaker has reported on it. Pushing
-  unaccepted work to `main` is allowed ([owner contract](development/owner-contract.md)).
+- **Builder:** implement the change, focused regressions and gates.
+- **Breaker:** independently seek a reproducible failure. Read the change,
+  claims (commit message, release notes, ADR) and protocol, not the builder's
+  test plan. Never edit production code.
+- **Main:** route findings to the builder and decide on release. No `fixed`
+  player-visible row, release-ready claim or RC tag before the breaker reports.
+  Unaccepted work may reach `main` ([owner contract](development/owner-contract.md)).
 
-The oracle is a normal player's or admin's expectation and vanilla 26.3 evidence
-(minecraft.wiki, `javap`); for Krasnokamen features, the owner's accepted
-behaviour. Implementation and green tests are not the oracle. "Found nothing"
-is valid only with the attacks actually tried.
+Judge by player/admin expectations and vanilla 26.3 evidence (minecraft.wiki,
+`javap`), or owner-accepted behaviour for Krasnokamen features. Neither code nor
+green tests set expectations. Even "found nothing" must list attacks tried.
 
 ## Attack matrix
 
@@ -51,27 +43,21 @@ plausibly affect, and write down why each skipped class does not apply.
 
 ## Gate hygiene
 
-A gate counts as evidence only when all of these hold:
+All five conditions apply:
 
-1. **Negative control.** A new or changed behavioural gate fails without the fix
-   or feature, at the expected assertion; record that receipt. Missing fixtures,
-   compile errors and client-startup failures are not a negative control for an
-   unrelated gameplay assertion.
-2. **No pre-existing pass.** Each assertion observes something the action
-   produced: a fresh event, a new identity, a changed counter. State that could
-   exist before the action (an earlier project of the same type, an old chat
-   line) does not count.
-3. **Branch coverage.** The real client exercises every player-visible outcome
-   the change introduces or alters; other outcomes keep protocol/native checks.
-   Record unexercised branches; unit tests do not substitute for claimed
-   real-client coverage.
-4. **Variance.** Timing-, seed- or concurrency-dependent gates report a pass rate
-   over at least three runs or seeds. One pass is not reliability; one failure
-   is a finding until explained.
-5. **Artifact identity.** Before the tag, record hashes of a frozen package built
-   through the shipping packaging path; after publication, download the real
-   assets and check hashes, contents and a clean install. A local binary beside
-   dev data or a green CI build does not prove shipped installation.
+1. **Negative control:** record the new/changed gate failing at its expected
+   assertion without the fix or feature. Missing fixtures, build errors and
+   startup failures cannot prove unrelated gameplay bugs.
+2. **Fresh result:** observe what the action produced (event, identity, counter
+   change), not an earlier project or chat line.
+3. **Branches:** exercise every new or changed player-visible outcome on a real
+   client, not just in unit tests. Keep protocol/native checks for other
+   outcomes. List unexercised branches.
+4. **Variance:** for timing, seed or concurrency dependence report the pass rate
+   over **at least three runs or seeds**. Every unexplained failure is a finding.
+5. **Identity:** hash the frozen shipping package before tagging; after
+   publication check downloaded hashes, contents and clean installation.
+   CI success or a local binary with dev data cannot prove installation.
 
 ### Crash census evidence
 
@@ -137,30 +123,24 @@ the announcement even when pre-tag gates passed.
 
 ## Breaker procedure
 
-1. Read `AGENTS.md`, this protocol and the change: diff, claims, changed gates.
-2. Build the attack list from the matrix: concrete steps per applicable class,
-   a reason per skipped class; spend most time on the classes nearest the change.
-3. Attack real binaries (release server for real-client gates) through the
-   canonical harness; use a focused runner only when no existing one expresses
-   the attack. Before the first destructive, security or migration attack make
-   disposable local copies, previous-release worlds included; never touch the
-   owner's originals or the live server. Private ports, data roots and Xvfb per
-   breaker; kill only your own processes. Browser and noVNC viewers need their
-   own proven headless isolation (a harness Xvfb does not isolate a browser in
-   another process): never open a headed viewer on the owner's desktop, change
-   its focus or use host input; if isolation cannot be proven, leave that GUI
-   check blocked. Track and close whole owned browser instances.
-4. For a failure, keep the first failing receipt and reduce it to a repro. Rerun
-   once only when it adds evidence, on disposable state; never recreate
-   corruption or repeat a destructive action on live data. Report `repro n/m` or
-   why confirmation was unsafe.
-5. Check gate hygiene on every gate the change added or modified.
-6. Run a bounded independent exploratory attack not copied from the builder's
-   script or this checklist; record hypothesis, action and result even when it
-   holds.
-7. At close, report attempted and planned-but-unexercised attacks and branches.
-   A time-box is not coverage: a required attack left unexercised makes the
-   verdict `blocked`, with its prerequisite and next step.
+1. Read `AGENTS.md`, this protocol, the diff, claims and changed gates.
+2. Plan the [matrix](#attack-matrix), prioritizing classes closest to the change.
+3. Use real binaries (release server for real-client gates) through the harness;
+   use a focused runner only if none exists for the attack. Before destructive,
+   security or migration work make disposable local copies, including prior
+   worlds. Never touch originals or the live server. Use private ports, data
+   roots and Weston; kill only your processes. Prove separate headless isolation
+   for browsers/noVNC or block that GUI check: harness Weston alone is insufficient.
+   Never use the owner's desktop, focus or input. Track and close entire owned
+   browser instances.
+4. Keep the first failure receipt and reduce to a repro. Repeat once only for
+   new evidence on disposable state, never destructive actions or corruption on
+   live data. Report `repro n/m` or why confirmation was unsafe.
+5. Check [gate hygiene](#gate-hygiene) for every new or changed gate.
+6. Run a bounded exploratory attack independent of the builder and checklist.
+   Record hypothesis, action and result even if it holds.
+7. List attempted and unexercised attacks and branches. A required gap means
+   `blocked` even at timebox expiry; give the prerequisite and next step.
 
 The builder fixes findings with a regression that goes red when the fix is
 reverted, and a confirmed consumer-visible failure joins the nearest gate or
@@ -177,7 +157,7 @@ stay visible with an explicit disposition.
 - **P2**: wrong against vanilla or the docs, with an obvious workaround.
 - **P3**: cosmetic.
 
-An OpenAL/audio error under Xvfb is environment noise only when the client still
+An OpenAL/audio error under Weston is environment noise only when the client still
 enters and stays in Play. GLFW/display failures, server disconnects, correction
 storms, ghost state, missing publications and bridge timeouts are findings.
 

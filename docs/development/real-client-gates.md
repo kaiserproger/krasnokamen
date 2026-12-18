@@ -1,55 +1,39 @@
 # Real-client gates in practice
 
-What counts as evidence is fixed elsewhere: the [evidence decisions](../../DECISIONS.md#evidence)
-(actual-client gates, release server, breaker), the
-[bug regression contract](../bugs/README.md), the
-[QA protocol](../QA_AGENT_PROTOCOL.md) (gate hygiene, negative controls,
-variance) and [agent tooling](../AGENT_TOOLING.md) (harness commands, receipts,
-Java/Loader client variables). This page is the working recipe and the traps
-for graphical and native-client gates.
-
-Per-scenario facts are not copied here: `python3 -m tools.harness explain <id>`
-prints each registered scenario's fixture, sources, what it proves and what it
-does not, and the check rationale sits in the docstrings of
+Follow the [evidence decisions](../../DECISIONS.md#evidence),
+[ledger](../bugs/README.md), [QA protocol](../QA_AGENT_PROTOCOL.md) and
+[harness contract](../AGENT_TOOLING.md). For fixtures, sources, claims and
+limits run `python3 -m tools.harness explain <id>`. Check rationale lives in
 `tools/harness/backends/scene_shot_checks.py` and the owning backend.
 
 ## Prerequisites
 
-Everything below is reproducible from public sources except lines marked
-**owner-local**. Sibling repositories, checked out beside this one unless an
-environment variable says otherwise: the native client
-([krasnokamen-client](https://github.com/kaiserproger/krasnokamen-client)), the
-Loader ([krasnokamen-loader](https://github.com/kaiserproger/krasnokamen-loader))
-and the first-party plugins
-([krasnokamen-default-plugins](https://github.com/kaiserproger/krasnokamen-default-plugins)).
+Use public sources except where marked **owner-local**. Default siblings:
+[native client](https://github.com/kaiserproger/krasnokamen-client),
+[Loader](https://github.com/kaiserproger/krasnokamen-loader) and
+[first-party plugins](https://github.com/kaiserproger/krasnokamen-default-plugins).
 
 ### 1. Build the release server and the native client
 
-Gates use release binaries: a debug server drops to 2–9 TPS while a joining
-player's chunks generate, so timing-sensitive checks (bow draw, eating,
-cooldowns) fail on it.
+Require release binaries. Debug join-time worldgen can drop to 2–9 TPS and
+invalidate bow, eating and cooldown checks.
 
-- **Owner host:** pin, never build ad hoc (the runner refuses a bare
-  `cargo build --release`, owner 2026-11-15).
-  `<work>/solaris/tools/dev/pin-release <tree>` builds once per tree (HEAD plus
-  the hash of uncommitted changes), copies the binary to
-  `<work>/pins/<sha12>[-<diff8>]/` with a manifest, prints
-  `KRASNOKAMEN_SERVER_BINARY=<pin>/krasnokamen` and reuses an existing pin for
-  the same tree and build parameters; `--client` does the same for the client
-  checkout (`KRASNOKAMEN_CLIENT_BINARY=<pin>/krasnokamen-client`). Pins are
-  immutable; builds are incremental unless `--no-incremental` (performance
-  windows and `tools/battle/run-battle.py` need non-incremental). The harness
-  refuses binaries inside pooled `targets/slot-*`. A negative-control tree needs
-  its own pin. `regressions-client`, `ledger probe` and `ledger promote` check
-  the pin's manifest, checksum and ledger registration against the tested tree
-  and print the exact `pin-release <tree>` command when it is missing.
+- **Owner host:** use `<work>/solaris/tools/dev/pin-release <tree>` for the
+  server and `--client` for the client checkout. No ad hoc `cargo build --release`
+  or pooled `targets/slot-*` binaries. Reuse immutable pins only for matching
+  HEAD, working changes and build inputs. Each negative-control tree needs its
+  own pin. Use `--no-incremental` for performance and `tools/battle/run-battle.py`;
+  default builds are incremental. Keep the printed binary variables and manifest
+  under `<work>/pins/`. `regressions-client`, `ledger probe` and `ledger promote`
+  check manifest, checksum and ledger registration against the tested tree;
+  missing pins report the exact command.
 - **Elsewhere:** `cargo build --release --locked -p mc-edge --bin krasnokamen`;
   the client builds in its own repository.
 - The client links ALSA on Linux and needs the distro development packages its
   release workflow installs (`pkg-config libasound2-dev libudev-dev
   libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxi-dev
   libxrandr-dev libgl1-mesa-dev libvulkan-dev cmake`). Windowed gates need a
-  Vulkan 1.1+ driver; Mesa `lavapipe` works, slowly.
+  hardware Vulkan 1.1+ driver, headless Weston with GL, Xwayland and `glxinfo`.
 - **ALSA sysroot (owner-local workaround).** Without root, unpack the distro's
   `libasound2-dev` (and `libxkbcommon-dev`) into a directory and export
   `PKG_CONFIG_PATH=$B/pkgconfig LIBRARY_PATH=$B` with
@@ -61,19 +45,16 @@ cooldowns) fail on it.
 
 ### 2. Build the client data root from public sources
 
-The client refuses to start without a complete data root. A release build of
-the launcher produces it:
+A complete root is mandatory. Use the release launcher:
 
 ```sh
 krasnokamen-launcher --headless-bootstrap --data-dir <root>      # needs internet access
 ```
 
-`--headless-bootstrap` is the whole first-run install without a window;
-`--force` reinstalls, `--manifest URL` overrides the baked-in content manifest.
-It downloads the Krasnokamen facts bundle and, from Mojang's endpoints, the 26.3
-`client.jar` and asset objects, and unpacks textures, models and fonts; no
-Mojang account is involved and no Mojang bytes enter Git. Layout
-(`launcher/src/paths.rs` in the client repository):
+This runs the full first install without a window or Mojang account. `--force`
+reinstalls; `--manifest URL` overrides the bundled manifest. Download the facts
+bundle and Mojang's 26.3 `client.jar` and asset objects; unpack textures,
+models and fonts. Keep Mojang bytes out of Git. Layout (`launcher/src/paths.rs`):
 
 ```text
 <root>/facts/                     Krasnokamen facts tables
@@ -84,11 +65,10 @@ Mojang account is involved and no Mojang bytes enter Git. Layout
 <root>/cache/  installed.json     launcher state
 ```
 
-`<root>` defaults to `$XDG_DATA_HOME/krasnokamen-client`. Offline, the client's
-alternative is `krasnokamen-client setup --from-dist DIST --assets ASSETS`. The
-owner's `<work>/qa-armada/template-data` is only a kept launcher output. The
-singleplayer content bundle and facts publishing belong to the client
-repository, not to gate prerequisites.
+Default: `$XDG_DATA_HOME/krasnokamen-client`. Offline:
+`krasnokamen-client setup --from-dist DIST --assets ASSETS`. The owner's
+`<work>/qa-armada/template-data` is retained launcher output only.
+Singleplayer bundle and facts publishing belong to the client repository.
 
 ### 3. Environment block
 
@@ -107,61 +87,53 @@ export KRASNOKAMEN_LOADER_ROOT=<krasnokamen-loader checkout>        # only to se
 export KRASNOKAMEN_DEFAULT_PLUGINS_ROOT=<krasnokamen-default-plugins> # standard-pack and plugin gates; same default
 ```
 
-Sibling discovery (`tools/harness/runtime.py::sibling_root`) resolves beside the
-main checkout, also from worktrees.
+`tools/harness/runtime.py::sibling_root` resolves beside the main checkout even
+from worktrees.
 
-- A headless native run needs `KRASNOKAMEN_CLIENT_DATA_DIR` with its block and
-  registry reports; `--windowed` also needs the resource root, asset root and a
-  nonempty asset index with objects. Missing or incomplete paths fail before
-  launch. Native profiles not on the allow-list are rejected
-  ([harness entrypoint](../AGENT_TOOLING.md#harness-entrypoint)).
-- Headless native runs, and every client run of `ledger probe`, `ledger promote`
-  and `run regressions`, create a temporary private XDG root whose
-  `krasnokamen-client/` links (never copies) the template's content (`facts`,
-  `assets`, `data`, `resources`, `mojang`), with no settings or caches, and
-  remove it afterwards. Do the same by hand for ad-hoc runs: copying cost 650 MB
-  per run and filled the disk, and a shared root leaks `client-settings.json`
-  between gates (an FOV assertion broke that way). Without it the client looks
-  under `~/.local/share/krasnokamen-client` and exits before MCP is ready.
-- The shared MCP probe backend defaults to 120 seconds per startup wait,
-  capped by `--timeout-seconds`. For a slow fresh world, set
-  `KRASNOKAMEN_NATIVE_STARTUP_TIMEOUT_SECONDS=300` to override that default.
-  The value must be finite and positive, remains capped by `--timeout-seconds`,
-  and does not change the separate scenario budget.
-- One wrong path (an item properties file under the wrong repository) leaves the
-  client on a white "loading content" screen forever without naming the file:
-  diff the env against the last green gate line by line.
-- The singleplayer scenarios (`native-world-first-start-interrupted`,
-  `native-sp-relaunch-lease-race`) also need an imported 26.3 cache at
-  `<core>/data/vanilla` ([OPERATING](../OPERATING.md#vanilla-content-cache)),
-  which they copy into the private client root as `servers/content/26.3`.
+- **Headless:** require `KRASNOKAMEN_CLIENT_DATA_DIR` with block/registry
+  reports. `--windowed` adds resource and asset roots plus nonempty asset
+  index and objects. Missing inputs or unsupported
+  [native profiles](../AGENT_TOOLING.md#harness-entrypoint) fail preflight.
+- **Private XDG:** headless native and client runs of `ledger probe`,
+  `ledger promote` and `run regressions` create and remove a private XDG root.
+  Do likewise for ad hoc runs. Under `krasnokamen-client/` symlink only template
+  `facts`, `assets`, `data`, `resources`, `mojang`. No settings or caches.
+  Copies cost ~650 MB/run; sharing leaks settings such as FOV. Without this
+  root the client looks under `~/.local/share/krasnokamen-client` and can exit
+  before MCP readiness.
+- **Startup:** shared MCP probe waits default to 120 s each. For slow fresh
+  worlds set `KRASNOKAMEN_NATIVE_STARTUP_TIMEOUT_SECONDS=300` (finite positive).
+  `--timeout-seconds` still caps each wait; scenario budget stays separate.
+  On a white "loading content" screen compare every path with a green run;
+  a misplaced item properties file can stall without naming it.
+- **Singleplayer:** `native-world-first-start-interrupted` and
+  `native-sp-relaunch-lease-race` copy the imported 26.3 cache at
+  `<core>/data/vanilla` ([OPERATING](../OPERATING.md#vanilla-content-cache))
+  into private `servers/content/26.3`.
 
-**Modded Java endpoints.** Set both `KRASNOKAMEN_JAVA_VERSION` and
-`KRASNOKAMEN_JAVA_PLATFORM`; supported pairs are 26.1.2/Fabric (API 0.155.2),
-26.1.2/NeoForge, 26.2/NeoForge and 26.3/Fabric or NeoForge. The launch picks the
-matching `:loader-<platform>:runClientMcp` task and pinned Gradle properties;
-missing, conflicting or unsupported selectors fail before Gradle starts, with no
-neighbour-version fallback, and never switch the caller's task (use the matching
-Loader profile/platform). `KRASNOKAMEN_CLIENT_JAR` must be the matching local
-vanilla client jar. Plain vanilla `vanilla_command` accepts exact 26.1.2, 26.2
-and 26.3 metadata. Java matrix groups use the same launch after their private
-Xvfb starts. `runtime.start_client` also accepts `client_profile="svc-pure"` or
-`"dh-pure"`: these require `KRASNOKAMEN_JAVA_VERSION=26.3` and launch Fabric
-Knot directly with the verified Fabric API and publisher jar, without a
-Krasnokamen Loader class or Gradle run task. The older `svc`/`dh` profiles keep
-their Loader composition and existing 26.1.2 voice/DH gates; the names are not
-interchangeable evidence. Pure-profile prerequisites inspect local pinned jars
-only and never download during launch.
+**Java endpoints**
 
-**Gradle.** Java launches keep private game homes but reuse `GRADLE_USER_HOME`
-(owner host: the sibling `loader-gradle-home`; an explicit home is kept). Init
-scripts separate build outputs, and a matching `--project-cache-dir` separates
-task history and Loom metadata, per checkout, Minecraft version and platform
-(owner host `<work>/targets/loader-builds`, elsewhere the checkout's ignored
-`.analysis/harness-builds`); separate output paths alone let Gradle delete the
-previous endpoint's live classes as stale. Build completion is not launch
-readiness: the Loader's cold build follows the
-[event-only readiness contract](../AGENT_TOOLING.md#harness-entrypoint).
+- Modded: set `KRASNOKAMEN_JAVA_VERSION`, `KRASNOKAMEN_JAVA_PLATFORM` and
+  matching local vanilla `KRASNOKAMEN_CLIENT_JAR`. Pairs: 26.1.2/Fabric
+  (API 0.155.2), 26.1.2/NeoForge, 26.2/NeoForge, 26.3/Fabric or NeoForge.
+  Use the matching Loader profile/platform, `:loader-<platform>:runClientMcp`
+  and pinned Gradle properties. Missing, conflicting or unsupported selectors
+  fail before Gradle; no task switch or neighbour-version fallback.
+- `vanilla_command` accepts exact 26.1.2, 26.2 or 26.3 metadata. Java matrix
+  groups start a private GLX display before the same launch.
+- `runtime.start_client` with `client_profile="svc-pure"` or `"dh-pure"`
+  requires `KRASNOKAMEN_JAVA_VERSION=26.3`. Launch Fabric Knot directly with
+  verified Fabric API and publisher jar; local pins only, no downloads,
+  Krasnokamen Loader class or Gradle run task. Not interchangeable with Loader
+  `svc`/`dh` and their 26.1.2 voice/DH gates.
+
+**Gradle:** keep private game homes but reuse `GRADLE_USER_HOME` (explicit or
+owner host sibling `loader-gradle-home`). Separate both outputs (init scripts)
+and task history/Loom metadata (`--project-cache-dir`) by checkout, version
+and platform. Otherwise Gradle may delete another endpoint's live classes.
+Use `<work>/targets/loader-builds` on the owner host, ignored
+`.analysis/harness-builds` elsewhere. Build completion is not
+[launch readiness](../AGENT_TOOLING.md#harness-entrypoint).
 
 ### 4. Which gates need owner-held access
 
@@ -176,19 +148,13 @@ values, addresses or paths into tracked files.
 
 ## Evidence classes
 
-Keep them separate in every report:
+Report separately:
 
-- **Functional:** headless native client, protocol bots, unit/TCP tests. A
-  headless native run records `details.headless=true` and proves received state
-  only.
-- **Graphical:** native `--windowed` under the harness Xvfb with retained frames
-  and pixel predicates, plus a human look at at least one screenshot. Comparing
-  light arrays or other internal state does not prove rendering;
-  `present_requested` does not prove monitor scanout; changed pixels do not prove
-  model parity.
-- **Java client:** proves vanilla-client compatibility for the path it ran and is
-  diagnostic for native rendering claims. Each retained release uses its own
-  imported endpoint cache and adjacent translation route.
+| Class | Evidence and limits |
+|---|---|
+| Functional | Unit/TCP tests, protocol bots, headless native (`details.headless=true`, received state only). |
+| Graphical | Native `--windowed` under harness Weston, retained frames, pixel predicates and human review of ≥1 screenshot. Light arrays do not prove rendering, `present_requested` does not prove scanout and pixel changes do not prove model parity. |
+| Java | Vanilla-client compatibility only for the exercised path; diagnostic for native rendering. Each release needs its own imported endpoint cache and adjacent translation route. |
 
 Match the original actor, candidate and failed scenario: an operator or an
 independent observer does not prove a non-operator's private inventory or UI
@@ -209,11 +175,24 @@ hit-testing: GUI-scale or layout proofs need a physical XTest click (pattern:
 
 ## Isolation (owner rules, 2026-10-23/24)
 
-- **Never the owner's desktop.** Every agent client runs on its own Xvfb display
-  (never `:0`/`:1`) with `WAYLAND_DISPLAY` unset; the harness forces X11
+- **Never the owner's desktop.** Use an isolated display (never `:0`/`:1`)
+  with `WAYLAND_DISPLAY` unset for clients; the harness forces X11
   (`SDL_VIDEODRIVER`/`GDK_BACKEND=x11`) and scene-shot fails if `client.log` says
   `video driver: wayland`. Browser/noVNC viewers need their own proven headless
   isolation ([breaker procedure](../QA_AGENT_PROTOCOL.md#breaker-procedure)).
+- **All graphical runs, including CI:** the harness starts headless Weston
+  with GL and a private Xwayland. No display selector or software fallback.
+  Provide Weston 14, Xwayland, `glxinfo` and access to a hardware GPU. If any
+  prerequisite is missing or GLX is not accelerated, the gate fails. Check
+  `weston.log` for `Accelerated: yes` and the actual client device (Java 26.3:
+  `Using graphics device:`, Horizon: `Horizon renderer:`, native: capture adapter).
+  Send input only to that client’s window.
+- Reserve the private X11 display before launch. The harness binds an abstract
+  listener in the range 10000–10999, passes the selected number and descriptor
+  to Xwayland, and checks its announcement against the reservation. Exhaustion
+  stops the launch. Never probe or remove desktop sockets or locks. When using
+  a separate network namespace, mount a private tmpfs at `/tmp` as well;
+  network isolation alone does not isolate filesystem sockets.
 - **Never the owner's microphone or speakers.** Every agent-launched Java client
   gets the harness's null audio ([Java launch](../AGENT_TOOLING.md#harness-entrypoint)).
   Bot fleets and QA hunts use the same: a private null ALSA config
@@ -240,47 +219,38 @@ hit-testing: GUI-scale or layout proofs need a physical XTest click (pattern:
 
 ## Running a gate
 
-- On the owner host run each graphical gate through the scene slot, which holds
-  one of two shared slots and raises the gate's CPU weight above tests and
-  builds: `<work>/solaris/tools/dev/scene-slot.sh <work>/solaris/tools/dev/mem-run.sh -m 6G python3 -m tools.harness run <profile> --client native --windowed`.
-  A CPU-rendered native client under Xvfb takes 140–170 % CPU and screen, voice
-  and Java battle scenes run two or three clients: a gate that times out or
-  misses frames on an overloaded host is not evidence; rerun it at normal load.
-  One graphical run per agent at a time; a `-x` window goes inside the slot
-  (`scene-slot.sh mem-run.sh -x …`), never the reverse.
-- **Environment flakes are hypotheses, not exceptions.** Keep the first failed
-  receipt, record load, cgroup/CPU pressure, renderer/backend and failure phase,
-  and rerun once in a corrected environment only when that adds evidence.
-  `Parent device is lost`, a missing frame or `stale_dimension_epoch` is not
-  exonerated by its wording. Xvfb/software rendering and capture overhead belong
-  to the recorded backend: compare like with like and never subtract a historical
-  `xcb_put_image` estimate to manufacture physical-display FPS.
-- The frozen-entity witness treats a timed-out or failed frame capture as
-  inconclusive and stops; an observation without its requested frame cannot
-  pass the graphical scenario.
-- **Promotion.** A client-visible row closes only through `ledger promote` with
-  a registered `harness:<profile>:<scenario>` check that fails at the row's own
-  assertion on a control tree with only that fix reversed; controls, client
-  fixes (`client:<sha>` with control/restore receipts of pinned clients) and
-  backfills follow the [ledger contract](../bugs/README.md#the-fixed-rule-single-home).
-  Commits from before the 26.3 cutover speak protocol 775 and fail at login,
-  which is not a control; a unit or synthetic test is a regression guard, never
-  the closing evidence for a client-visible bug.
+On the owner host take a scene slot **before** heavy admission:
+
+```sh
+<work>/solaris/tools/dev/scene-slot.sh <work>/solaris/tools/dev/mem-run.sh -m 6G python3 -m tools.harness run <profile> --client native --windowed
+```
+
+- One graphical run per agent, two shared slots with elevated CPU weight.
+  `scene-slot.sh mem-run.sh -x …`, never the reverse. Screen, voice and Java battle
+  scenes can run two or three clients. Overload timeouts or missing frames are not proof.
+- Keep the first failure. Record load, cgroup/CPU pressure, renderer/backend
+  and phase. Rerun once at normal load in a corrected environment only for
+  new evidence. `Parent device is lost`, missing frames and `stale_dimension_epoch`
+  are not automatically environmental. Compare like backends; never subtract
+  historical `xcb_put_image` overhead to claim physical-display FPS. Failed or
+  timed-out frozen-entity frame capture stops the witness as inconclusive.
+- **Promotion:** `ledger promote` needs a registered
+  `harness:<profile>:<scenario>` failing at the symptom with only that fix
+  reversed. See [controls, pinned client pairs and backfills](../bugs/README.md#the-fixed-rule-single-home).
+  Pre-26.3 protocol-775 login failures are not controls. Unit/synthetic tests
+  cannot close client-visible bugs.
 
 ## Native scenario rules
 
-- Native runs the client headless (`play --headless`) against the
-  harness-started server over an ephemeral loopback MCP endpoint (no Java, no
-  Xvfb). Descriptor readiness uses inotify complete-write events and the process
-  pidfd, then authenticated MCP initialization; scenario readiness uses MCP state
-  events, never sleeps. Each run's descriptor/token directory lives under the
-  client's `.analysis/harness-runs/`; the 0600 bearer token and nonce are not
-  receipted.
-- `--windowed` owns Xvfb, launches `play --windowed` and, after success, retains
-  `screenshots/native-final.png` with a JSON receipt (frame id,
-  scene/state/resource revisions, GPU completion); missing capture evidence
-  fails the run. Headless runs make no visual claim; `--windowed` adds the final
-  capture, not pixel parity.
+- Default: `play --headless` against the harness server, ephemeral loopback
+  MCP, no Java or Weston. Use inotify complete-write and process pidfd, then
+  authenticated MCP initialization. Wait on state events, never sleeps.
+  Per-run descriptors and tokens live in the client's `.analysis/harness-runs/`;
+  never receipt the 0600 bearer token or nonce.
+- `--windowed` owns Weston and launches `play --windowed`. Require
+  `screenshots/native-final.png` and JSON (frame ID, scene/state/resource
+  revisions, GPU completion) on success. Missing capture fails; the final
+  frame alone does not prove pixel parity.
 - `survival` uses an isolated seed-81 world with no plugins, no operators and
   hostile spawning disabled. The generic fallback builds a debug server, which
   does not satisfy real-client gates: pass the pinned release server through
@@ -297,7 +267,7 @@ hit-testing: GUI-scale or layout proofs need a physical XTest click (pattern:
   visuals need screenshot review; inventory debit or menu admission is not
   visual acceptance. Action or renderer gaps fail closed.
 - Java/Loader v2 gates (`java-v2-p5-parity`, `java-v2-p5-towns`,
-  `loader-v2-settlements-smoke`) run real clients under private Xvfb against a
+  `loader-v2-settlements-smoke`) run real clients under private Weston against a
   frozen candidate (`KRASNOKAMEN_SERVER_BINARY` or `--server-bin`, plus
   `--plugins-dir`) and never build a server.
 
@@ -328,35 +298,30 @@ the owner's saved fov; `language`), `server_console` (stdin on
 | `walk_capture`, `mob_motion`, `mob_chase`, `death_tilt`, `dropped_clock_capture`, `falling_block_capture`, `goat_side_horn`, `goat_horns_upright`, `tool_hand_visible`, `tool_wall_visible` | fixture-specific oracles; not general comparators |
 | `ui_click`, `ui_wait`, `ui_shot` | vanilla-singleplayer Java oracle UI (exact screen class/title, 1280×720 coordinates) |
 
-Rules that bite:
+**Observation rules**
 
 - A frame-diff box must start below the horizon: sky and clouds drift between
   frames even under `tick freeze`; keep the box on the hand or terrain
   (`issue1-02-held-tool`, 2026-11-24).
-- `wait_chat` sees current chat history, not freshness: use a unique ordered
-  fence when the same reply could already be present, and fence after the
-  commands under test before checking absence with `assert_chat`. Waiting client
-  ticks never acknowledges a command.
-- `require_entities` proves presence in the client snapshot, not in the frame.
-  `assert_entities` counts only received entities in the radius/box and refuses
-  snapshots whose `truncated` is true or missing.
-  For fixture arrival, use `wait_seconds` (0.1–120 s, with a box and positive
-  `min`) after an ordered command fence. The wait wakes on client state changes
-  and records the snapshot that reached the minimum before checking the count.
-- `assert_player_sleeping` and `assert_entities` `sleeping` read received pose
-  metadata (wire index 6, pose 2), never the predicted pose; missing metadata is
-  an error.
-- `wait_terrain` (sections as unique section-coordinate triples, timeout
-  0.1–120 s) is a readiness fence on matching requested and mesh revisions, not
-  proof of visible pixels; capture is not atomic with it.
-- `render_draw_sample` requires the reported view to match and a newer
-  `submitted_frame_id`; `assert_render_bounded` needs at least three samples
-  over two views with one repeat (a view is yaw **and** pitch).
-- `assert_chat_components` checks the component payload; only
-  `hover_chat_component` drives the pointer and requires the shown tooltip.
-- `walk_capture` resamples overlapping ticks until the render frame matches
-  instead of widening tolerance, and keeps every attempt; a phase miss still
-  fails within `max_ticks`.
+- `wait_chat` reads history. Use a unique ordered fence for repeated replies
+  and after tested commands before asserting absence with `assert_chat`.
+  Client ticks never acknowledge commands.
+- `require_entities` proves snapshot presence, not pixels. `assert_entities`
+  counts received entities in the radius/box; require `truncated=false`.
+  After an ordered command fence use `wait_seconds` (0.1–120 s, box and
+  positive `min`). State events wake the wait; retain the snapshot reaching
+  the minimum before checking counts.
+- `assert_player_sleeping` and `assert_entities` `sleeping` require received
+  pose metadata (wire index 6, pose 2), never prediction.
+- `wait_terrain` (unique section-coordinate triples, 0.1–120 s) matches
+  requested/mesh revisions. No pixel proof or atomic capture.
+- `render_draw_sample` needs matching view and newer `submitted_frame_id`.
+  `assert_render_bounded` requires ≥3 samples, two views (yaw and pitch),
+  one repeated.
+- `assert_chat_components` checks payload. Only `hover_chat_component` moves
+  the pointer and requires a visible tooltip.
+- `walk_capture` resamples overlapping ticks for a matching render frame.
+  Keep all attempts; fail within `max_ticks`, never widen tolerance.
 - `upgrade_certified` takes the newest `Certified <kind> #<id>` reply and fails
   `<kind>_upgraded_to_level_<level>` without the upgrade reply.
 - Wait/teardown progress files (`lifecycle-progress.json`,
@@ -374,6 +339,17 @@ file; begin with `ui_click`/`ui_wait`/`ui_shot` to create a world and enable
 commands, then `wait_play`. The harness checks the title overlay, window
 ownership, in-play state and the integrated-server log; fixed UI coordinates
 must be rechecked when the Java UI changes.
+
+**Settlement slopes.** With a pinned `KRASNOKAMEN_SERVER_BINARY`, 26.3 server data,
+`KRASNOKAMEN_JAVA_VERSION=26.3` and `RUST_LOG=info,settlement_audit=info`, run
+`python3 -m tools.harness run scenario java-construction-slopes --client java --windowed --timeout-seconds 3600`
+under `scene-slot.sh` then `mem-run.sh` on private GPU Weston. This uses Mojang's
+client with the existing QA agent, without a mod loader. Residents build on two
+opposite terraces. Java reads the walls, foundations, well, ford and roads and
+walks both ways through the house door, crossing and all four gates.
+Each walk starts separately. Server completion events and chest plus worker
+inventories establish completion and payment, not the screenshots. This is not
+a replay of a player's world or a continuous freight trip.
 
 **Scenario knobs** (beyond `explain`):
 
@@ -481,7 +457,7 @@ missing `minecraft/lang/<locale>.json` objects in the asset store, repair it).
 
 | Scenario (`-- --scenario`) | What it judges |
 |---|---|
-| default | the walk above; most verdicts run native with `--timeout-seconds 3600`; `localized_text` runs Java `--language ru_ru` (owner host: source `<work>/receipts/BuildHost/java-prereqs.env` for the Java prerequisites) |
+| default | Walk above; most verdicts use native `--timeout-seconds 3600`. `localized_text` uses Java `--language ru_ru` with the [Java prerequisites](../AGENT_TOOLING.md#prerequisites). |
 | `quickwins --language ru_ru` (native) | the D63 quick wins, written from the decision text by an agent that did not see the implementation (criteria and sources in `backends/settlement_quickwins_qa.py`); stops at the first unmet `QW <id>` (`details.client_evidence.quickwins.first_unmet`); `--survey` records every unmet criterion and is never acceptance; control = the same run on the tree without the quick wins, with its own pin |
 | `quickwins-c1-race [--founding-clocks 1..6] [--found-after-ticks 1..1200]` | `JAVA-CLIENT-MISSES-FOUNDING-STARTER-CHEST-BLOCK`: observer clocks churn the anchor chunk, then only C1 is judged; `starter_chest_race` is `true` (seen), `false` (seen only after a chunk resend), `null` otherwise |
 | `stage2 --language ru_ru` (native, Java) | stage-2 certification (standing inside, «Проверить здесь») by a non-operator; fixtures through `server_console` (`settlement_quickwins_console.ConsoleFixtures`, replies between two unique `say` fences) |
@@ -494,10 +470,10 @@ Tab-completion denial has no client tool; `mc-edge` `command_tree` tests cover i
 
 `python3 -m tools.harness run settlement-quickwins-horizon --timeout-seconds 3600`
 runs the quick-wins walk on the pinned Horizon 26.3 client (`--offscreen` under
-the harness Xvfb; `KRASNOKAMEN_HORIZON_CLIENT|CTL|RESOURCES` or
+the harness Weston; `KRASNOKAMEN_HORIZON_CLIENT|CTL|RESOURCES` or
 `--horizon-client|--horizon-ctl|--horizon-resources`); `-- --scenario stage2|stage2op`
 runs the stage-2 walks (Tab completion recorded, not judged). The harness owns
-server, Xvfb and client in one `ExitStack` and receipts the tree fingerprint and
+server, Weston and client in one `ExitStack` and receipts the tree fingerprint and
 server path/sha256. Waits block on the client's
 `wait-for state-change --since REV` (a read-only extension in the QA kit at
 `targets/horizon-qa-kit`). A `ru_ru` run refuses before connect when the client
@@ -509,7 +485,7 @@ resources lack `assets/minecraft/lang/ru_ru.json`.
 Distant Horizons client against a candidate; prerequisite discovery is never a
 pass. [`tools/harness/dh-artifacts.json`](../../tools/harness/dh-artifacts.json)
 owns the publisher hashes and loader pins the profile checks. Inputs:
-`KRASNOKAMEN_DH_JAR`, `KRASNOKAMEN_SERVER_BINARY`, Java 25, Xvfb, Pillow and the
+`KRASNOKAMEN_DH_JAR`, `KRASNOKAMEN_SERVER_BINARY`, Java 25, Weston, Pillow and the
 Loader's DH scenario driver (private Prism copy under the Loader checkout's
 `.analysis/prism-26.1.2/minecraft`, fresh MCP tokens per client). The scenario
 compares server DH off and on from one camera with clean DH caches (vanilla
@@ -527,7 +503,7 @@ decoded leaf or replacement VBO before parent aggregation is not a rendered edit
    `cargo test -p mc-core --lib seed_100_generated_village_builds_storage_with_player_simulation_distance -- --ignored --nocapture`.
 3. `python3 -m tools.harness run village-autonomy-qa --client native --windowed`
    takes 40–55 min (cap 3600 s): launch it as a background job; stop stale
-   `krasnokamen` processes from old runs by PID first.
+   `krasnokamen` processes only from your own old runs, by PID first.
 4. Receipt `.analysis/validation/<UTC>-village-autonomy-qa-*/village-autonomy-qa/scenario.json`:
    `assertions`, `autonomy_acceptance.storage_rounds` (chest totals and
    buildings about once a minute), `client_blocks` (blueprint matches,
@@ -537,19 +513,16 @@ decoded leaf or replacement VBO before parent aggregation is not a rendered edit
 5. `all_behaviours_pass` requires every recorded verdict, including ones
    commented "non-gating"; never narrow it without an owner decision.
 
-Known causes: builders come only from residents that reach storage (a bridge
-exit over water once blocked them); builders and resource workers work only in
-day time 2000–9000, so waits must span a game day; each project uses one wood
-species funded from stock; an autonomous upgrade first clears the previous
-level's removed cells, so a level-one building matches only until its upgrade
-starts and again once it completes; natural zones must prove wild resources. A
-chat-reply race (`mutations_refused_while_unowned`) fails on a CPU-contended host.
-Only the final checkpoint persists, so lumberjack latency needs a run that records
-state over time. To trace villagers temporarily (never merge): a
-`tracing::debug!(target: "villager_trace", ...)` every 400 ticks in the villager
-brain, `RUST_LOG=info,villager_trace=debug`, then grep `server.log` per entity id;
-`path=0` with a fixed target for thousands of ticks means no route, the same
-position with `path>0` a navigation stall.
+- Builders must reach storage (check bridge exits). Builders and resource
+  workers work at day time 2000–9000; wait across a game day.
+- Each project uses one stocked wood species. Upgrades clear removed cells
+  first; level-one matches can disappear during upgrades. Prove natural zones
+  have wild resources. CPU contention can race `mutations_refused_while_unowned`.
+- Only the final checkpoint persists. Record state over time for lumberjack
+  latency. Temporary tracing only (never merge): `tracing::debug!(target: "villager_trace", ...)`
+  every 400 brain ticks, `RUST_LOG=info,villager_trace=debug`, grep `server.log`
+  by entity ID. Thousands of ticks at one target with `path=0` indicate no
+  route; a fixed position with `path>0` indicates a navigation stall.
 
 ### Edge pump lag (`join-lag-gate`)
 
@@ -648,10 +621,8 @@ agent QA use isolated displays and never touch the owner's desktop.
 
 ## Vanilla render oracle (native visual parity)
 
-The owner requires a side-by-side comparison with the real Java client, not
-memory or wiki images. Both captures are reproducible here; the owner's panel
-composer (owner-local `<work>/vref-kit`) is not tracked: put the two PNGs of the
-same step side by side with any viewer or a few lines of Pillow.
+Compare same-step PNGs side by side with the real Java client, never memory
+or wiki images. Use a viewer or Pillow; `<work>/vref-kit` is owner-local.
 
 - Capture both clients from the same scenario JSON with
   `run scene-shot --client java|native --windowed` ([scene shots](#scene-shots));

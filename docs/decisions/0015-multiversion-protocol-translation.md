@@ -7,16 +7,13 @@ A bump adds a step and never drops a previously supported release.
 
 ## Context and measured window
 
-`mc-core` owns version-independent gameplay, persistence and plugins. `mc-edge`
-owns transport, wire identities, presentation and connection state. Multiple
-client releases must coexist without a protocol branch in core authority.
-The owner also requires a newer client on an older canonical server to be
-possible without bumping that core. Future backfill reaches 1.7; it is not
-implemented or advertised by this decision.
+`mc-edge` owns transport, wire identity, presentation and session state.
+`mc-core` keeps gameplay, persistence and plugins version-free. Support mixed
+clients and allow newer clients without a core bump. Backfill to 1.7 is a
+future goal, not implemented or advertised.
 
-[Mojang's version manifest](https://piston-meta.mojang.com/mc/game/version_manifest_v2.json)
-was fetched on 2026-11-07. Selecting `type=release`, from 26.1.2 through 26.3
-inclusive in release order, yields exactly:
+[Mojang manifest](https://piston-meta.mojang.com/mc/game/version_manifest_v2.json),
+2026-11-07, `type=release` in order:
 
 | Release | Protocol | World version | Client SHA-1 |
 |---|---|---|---|
@@ -82,54 +79,38 @@ The full measured 775 -> 777 delta was originally retained under
 
 ## Decision
 
-Use a **per-session adjacent chain in `mc-edge/src/translation/`**, analogous
-to ViaVersion. A route from canonical 777 to client 775 is exactly
-**777 -> 776 -> 775**. No direct 777 -> 775 bypass exists. Clientbound visits
-steps in that order; serverbound visits them in reverse. Each step has its own
-session state (phase, teleports, lossy inventory images and metadata tracking).
-Compression/framing is decoded/re-encoded once for the whole route at the
-existing `connection.rs` boundary, not once per step.
+`mc-edge/src/translation/` uses ViaVersion-style adjacent chains per session.
+Clientbound **777 → 776 → 775**, serverbound reverse; no bypass. Each step
+tracks phase, teleports, lossy inventory images and metadata. `connection.rs`
+decodes/re-encodes framing and compression once per route.
 
-The original six requirements remain:
-
-1. The handshake chooses an immutable available version profile. Unsupported
-   Login handshakes receive `multiplayer.disconnect.incompatible`. Status
-   advertises the selected available release/protocol; unknown or disabled
-   ids advertise canonical and therefore appear incompatible.
-2. Only connection state owns the selected route. Core inputs, player changes,
-   persistence, plugins, tick and world authority do not branch on protocol.
-3. Profile/step decoders turn peer ids/layouts into canonical edge inputs before
-   core admission. Malformed or untranslatable payloads fail with context before
-   mutation; deliberately unrepresentable presentation packets are omitted.
-4. Canonical presentation is translated before framing/compression, never in
-   tick/fanout authority. Pre-framed fanout batches cross the same boundary.
-5. Every **version profile** owns its exact registry/tag/known-pack snapshot.
-   Every **step** owns name-paired adjacent registry mappings, including block
-   states, items, entities, components and synced registries. Matching numeric
-   ids is never evidence of matching identity. Lossy forward mappings do not
-   become authoritative reverse mappings; ingress uses exact name matches.
-6. Accept a release only with local registration/layout evidence, synthetic
-   per-step mapping/layout tests, a real-cache raw Login -> Configuration -> Play
-   gate, and a graphical gate covering ordinary gameplay. TCP is not graphical
-   acceptance. A missing graphical adapter is an explicit release-specific gap.
+1. Handshake freezes an available profile. Reject unsupported Login with
+   `multiplayer.disconnect.incompatible`. Status advertises selected release and
+   protocol, or canonical for unknown/disabled IDs.
+2. Only the connection owns the route. Never branch core authority on protocol.
+3. Decode peer IDs/layouts before core admission. Reject malformed/untranslatable
+   input with context before mutation. Omit deliberately unrepresentable visuals.
+4. Translate canonical presentation before framing/compression, including
+   pre-framed fanout batches. Keep translation out of tick/fanout authority.
+5. Profiles own exact registry/tag/known-pack snapshots. Steps pair block states,
+   items, entities, components and synced registries by name, never numeric ID.
+   Require exact names on ingress; do not invert lossy mappings.
+6. Require local registration/layout evidence, synthetic step tests, real-cache
+   raw Login → Configuration → Play and graphical gameplay gates. A missing
+   graphical adapter is a release-specific gap, not covered by TCP.
 
 ### A step above canonical
 
-The route is independent of `mc_protocol::PROTOCOL_VERSION` being its largest
-endpoint. For a newer client on an older canonical core, clientbound uses
-**up** codecs and serverbound uses **down** codecs. Step factories create
-stateful translators with an explicit traversal direction. This is not the
-inverse of a lossy older-client map. The measured 777/776 production factory
-also builds its 776 -> 777 codec from the opposite source snapshots, with
-explicit changed-packet codecs in both directions. Its factory regression runs
-canonical=776 / peer=777 through Login, Configuration, Play login, light and
-block updates; a 777-only creative item is refused rather than inverted from
-its older-client stone stand-in. Swing upgrades use the measured WHACK(1)/6
-default; old particle speed applies to all three new axes and uses measured
-RandomizationType.DEFAULT(0). An unsupported new destroy-direction input errors.
-Synthetic routing tests additionally exercise both sides of canonical and
-reverse serverbound order. No unmeasured release above 777 is advertised.
-Adding an up step changes edge codecs/profiles, not core authority.
+For newer peers, factories use explicit stateful clientbound **up** and
+serverbound **down** codecs. Change edge profiles/codecs, not core. Never invert
+lossy maps. No unmeasured release above 777 is advertised.
+
+The 777/776 factory uses opposite source snapshots for 776 → 777. Regression:
+canonical 776 / peer 777, Login, Configuration, Play login, light and block
+updates. Refuse 777-only creative items instead of mapping back from stone.
+Upgrade swings to WHACK(1)/6, old particle speed to all three axes with
+RandomizationType.DEFAULT(0). Refuse unsupported new destroy directions.
+Synthetic tests cover both sides of canonical and reverse serverbound order.
 
 ### Data ownership and installation
 
@@ -259,29 +240,19 @@ profile, a chain bypass, nor an alias for the retired translator module.
 
 ## Validation
 
-Current focused gates are the `translation` unit tests and
-`translation::join_tests::protocol_{775,776,777}_login_configuration_play`.
-The ignored TCP cases require real imported caches/steps and exercise known
-packs, full RegistryData, chunks, block placement/breaking and chest opening.
-A missing cache fails; it is not a skipped/pass result. Set `KRASNOKAMEN_CONTENT_CACHE`
-to the isolated canonical root for a fresh-install gate.
-
-`translation::join_tests::visibility::protocol_<first>_then_<second>_see_each_other`
-(ignored, same real-cache requirement; all six ordered pairs of 775/776/777) joins
-two raw endpoint clients in order and requires each to hold the other's
-player-list entry and a player entity, applying the vanilla rule that a player
-added before its list entry is discarded. It is a translation/wire check. The
-second-joiner race (a viewer whose roster arrives after the spawn needs
-`remove_entities` plus a re-spawn, `EntityInterest::respawn`) only reproduces
-with three real Java clients, which is the graphical counterpart: joining 26.1.2,
-26.2, 26.3 and 26.2, 26.1.2, 26.3 in order, every client must list the others
-through `minecraft_list_entities`.
-
-`java-protocol-pot-creative-echo` is the graphical counterpart to the lossy
-creative-echo unit regression. With a 26.1.2 Java adapter, it physically picks up
-a named decorated pot with missing sides and a named nested count-three brick
-template, returns it to another hotbar slot and back, and compares complete
-`debug menu` authoritative component snapshots. It uses the actual creative
-screen's mouse path, not the survival-menu click RPC. Run with
-`python3 -m tools.harness run scenario java-protocol-pot-creative-echo --client java`;
-the release pin, adapter checkout and fresh-cache environment belong in its receipt.
+- Run `translation` and ignored `translation::join_tests::protocol_{775,776,777}_login_configuration_play`.
+  Require real caches/steps, known packs, full RegistryData, chunks, place/break
+  and chest open. Missing cache fails. For fresh installs set `KRASNOKAMEN_CONTENT_CACHE`
+  to an isolated canonical root.
+- Ignored `translation::join_tests::visibility::protocol_<first>_then_<second>_see_each_other`:
+  all six ordered raw pairs on real caches. Require mutual roster and player
+  entities. Discard spawn before list entry as vanilla does.
+- Only three real Java clients reproduce the second-joiner race (late roster
+  needs `remove_entities` and `EntityInterest::respawn`). Join 26.1.2, 26.2,
+  26.3 and then test 26.2, 26.1.2, 26.3. Each client must see the others via
+  `minecraft_list_entities`.
+- `python3 -m tools.harness run scenario java-protocol-pot-creative-echo --client java`:
+  use 26.1.2 creative-screen mouse input, not survival-menu RPC. Move a named
+  decorated pot with missing sides and a named nested count-three brick template
+  to another hotbar slot and back. Compare complete authoritative `debug menu`
+  component snapshots. Record release pin, adapter checkout and fresh cache.

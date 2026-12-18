@@ -1,9 +1,8 @@
 # Server-driven dialogs
 
-Vanilla clients (and the Krasnokamen native client) render server-sent dialogs with no mod. The
-tick decides what to show and acts on the answer; the edge only converts between packets and
-core values. The ids below are 26.3's (protocol 777); older sessions get the same packets through
-the edge's adjacent translation chain.
+Vanilla and native clients need no mod. The tick owns dialog state and actions;
+the edge translates packets. IDs below are for 26.3 (777); older sessions use
+adjacent translation steps.
 
 | Direction | Packet | Core value |
 |---|---|---|
@@ -31,65 +30,64 @@ dialog::open(state, connection, dialog)?;   // queues PlayerChange::ShowDialog
 dialog::clear(state, connection);           // queues PlayerChange::ClearDialog
 ```
 
-`Dialog::notice`/`confirmation`/`multi_action` build the three supported dialog types; inputs are
-`text`, `number_range`, `boolean`, `single_option`. `into_tag()` validates (names, ids, ranges,
-duplicates) because a malformed dialog disconnects a vanilla client. Defaults: closable with
-Escape, `pause = false`, `after_action = close` (`AfterAction::{None, WaitForResponse}` keep the
-dialog / show "Waiting for Server" until the next `open`/`clear`).
+Use `Dialog::notice`, `confirmation` or `multi_action` with `text`, `number_range`,
+`boolean` or `single_option`. `into_tag()` checks names, IDs, ranges and duplicates:
+malformed dialogs disconnect vanilla clients. Defaults: Escape closes, `pause = false`,
+`after_action = close`. `AfterAction::None` keeps the dialog; `WaitForResponse`
+shows "Waiting for Server" until `open` or `clear`.
 
-Every button uses vanilla's `dynamic/custom` action: the click payload is a compound with the
-button's `.with(..)` additions plus one entry per input, typed exactly as vanilla sends them
-(text and single_option → String, boolean → Byte, number_range → Float). Read it with
-`ClickPayload(payload).string/bool/float(key)`.
+A `dynamic/custom` button sends its `.with(..)` entries plus each input in one
+compound. Text and single options are String, booleans Byte, ranges Float.
+Read with `ClickPayload(payload).string/bool/float(key)`.
 
-`.text(..)` takes any text component, not only a string. Vanilla renders `plain_message` with a
-`FocusableTextWidget` that shows `show_text` hovers and runs click events (26.1.2
-`DialogBodyHandlers.PlainMessageHandler`); a `custom` click event (`id` + optional `payload`)
-arrives as the same `custom_click_action` as a button, with the payload compound as written.
-The settlement map (`settlements/ui_map.rs`) uses this: a grid of coloured `█` runs (8×8 glyph,
-9-pixel advance and line height, so square cells) with per-cell hover and typed click payloads.
-The viewport carries its centre and scale. Tooltips summarize dense cells, but a paged chooser
-exposes every overlapping building/site/street; a missing stable target is refused, never
-silently replaced by a different feature. Navigation stays on the map; its legend is separate.
-The native Krasnokamen client follows the same handler: centered lines, `hover_event` tooltips, and a
-run's `custom` (typed payload) or `run_command` click followed by the dialog's `after_action`.
+`.text(..)` accepts components. Vanilla `plain_message` uses `FocusableTextWidget`
+(26.1.2 `DialogBodyHandlers.PlainMessageHandler`) for `show_text` hovers and clicks.
+A `custom` click sends `custom_click_action` with its `id` and optional payload
+unchanged. The native client centers lines, shows `hover_event` tooltips and
+runs `custom` or `run_command` before `after_action`.
+
+The settlement map (`settlements/ui_map.rs`) uses coloured `█` runs (8×8 glyph,
+9 px advance and line height). Cells have hovers and typed clicks; the viewport
+keeps center and scale. A paged chooser lists all overlapping buildings, sites
+and streets even if the tooltip summarizes them. Refuse a missing stable target;
+never substitute another. Keep the 13-row grid above navigation and site details
+in hovers, the separate legend and project cards.
 
 ## Where a click arrives
 
-`PlayerInput::DialogClick` is applied in the native tick (`tick::apply_inputs`, behind the
-session-lock fence) and routed by `dialog::route_click` on the owner segment of the action id
-`krasnokamen:<owner>/<action>`. Add one arm there per owner (for example `settlement`). Unknown ids
-are ignored. Clients can send any id/payload at any time: re-validate permission, range and state
-in the tick before acting.
+`tick::apply_inputs` handles `PlayerInput::DialogClick` behind the session lock.
+Add one `dialog::route_click` arm per owner of `krasnokamen:<owner>/<action>`.
+Unknown IDs are ignored. **Never trust the client:** recheck permission, range and
+state on every click, even if no dialog was open.
 
-Dialog text is server-chosen: the edge carries the client locale from `ClientInformation.language`
-into the core as `PlayerInput::SetLocale` (configuration before Join, every Play update after;
-the chat setting travels the same way as `PlayerInput::SetChatVisibility`),
-so `settlement` dialogs render Russian for `ru*` locales and English otherwise.
+- `dialog_probe` is a test hook. `settlement` (`settlements::ui`, `/settlement`,
+  `/settlement menu [page]`) resolves `s` anew and checks current local permissions before
+  mutation. Wasm clicks would require a `krasnokamen:plugin` API change.
+- `ClientInformation.language` becomes `PlayerInput::SetLocale` before Join
+  and on every Play update; chat uses `PlayerInput::SetChatVisibility`.
+  Settlement text is Russian for `ru*`, English otherwise.
+- The hub opens the dashboard, then buildings, projects, residents, resources
+  or production. Dialogs and icon menus (`settlements/ui_menus.rs`) share native
+  authority. Separate certificate review from construction: submit the reviewed
+  target level and queue intent, not the changing simulation revision. Recheck
+  state and permissions, use fenced storage commits and show missing inspection
+  data as unavailable, never zero or success.
 
-Registered owners: `dialog_probe` (test hook) and `settlement` (`settlements::ui`: `/settlement` and
-`/settlement menu [page]`; every click re-resolves the settlement from the `s` payload entry and
-re-checks owner/operator before mutating). Keep forms compact: a vanilla dialog scrolls, but a small
-window at GUI scale 3 shows only ~240 GUI pixels, so put the buttons inside that height.
-Certification has one building-type input and **Check here**: discovery starts at the player's current position, with no corner or height inputs or cached marks. The checklist shows every localized requirement and found/required count at width 408, with ✔/✘ and a short repair instruction for each ✘; **Certify** appears when the inspection passes. Discovery and native certification recheck the current world on submission. Settlement maps keep only the 13-row grid above navigation; all active-site details remain in cell hovers, the legend and project cards.
-A `multi_action` slot follows its own label (`settlements::ui::map::label_width`): vanilla keeps a 2-pixel margin per side and scrolls text wider than the slot, so a fixed slot clipped «Строительство» at GUI scale 2.
-At 1280×720 and GUI scale 3, action rows must fit within 427 GUI pixels including gaps. Certification keeps at most two default-width (150 px) buttons per row, including the all-✔ state; its three-button success follow-up also uses two columns.
+**Layout:** allow ~240 GUI px of height for buttons in small scale-3 windows.
+At 1280×720 scale 3, rows including gaps must fit 427 GUI px. Size `multi_action`
+slots by label (`settlements::ui::map::label_width`): vanilla reserves 2 px per
+side and scrolls overflow; fixed width clipped «Строительство» at scale 2.
 
-Civil settlement navigation combines these compact dialogs with native icon container menus
-(`settlements/ui_menus.rs`), not a client mod or a second management authority. The hub opens
-the dashboard; it routes to buildings, projects, residents, resources and production. Dialog
-reviews separate certificate changes from real construction requests. Construction requests
-carry the reviewed target level and queued-order intent, not the changing simulation revision.
-Handlers revalidate native state/authority; storage uses native fenced transfer commits. Counters,
-material counts and reasons come from native inspection; missing inspection is shown as
-unknown/unavailable rather than a fabricated success or zero.
+**Certification:** one building type and **Check here** at the current position;
+no marks, corners or height fields. At width 408 show each localized requirement,
+found/required count, ✔/✘ and repair text for failures. Offer **Certify** only on
+pass. Recheck the world at discovery and certification. Use at most two 150 px
+buttons per row, even on success and the three-button follow-up.
 
-The `settlement-map-qa` profile drives the owned graphical window. Java text checks retain
-the vanilla font pixel mask; native checks use the received renderer's exact text and visible
-bounds, without a Java font-jar dependency. Construction progress waits for independently
-observed above-ground blueprint blocks within the scenario deadline, not a fixed client-tick count.
-
-Wasm plugins do not receive dialog clicks yet (that needs a `krasnokamen:plugin` interface change).
+`settlement-map-qa` drives the graphical window. Java checks vanilla font pixel
+masks; native checks renderer text and visible bounds without a Java font JAR.
+Wait for independently observed above-ground blueprint blocks by the scenario
+deadline, not a fixed client-tick count.
 
 ## Test hook and proof
 

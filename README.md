@@ -33,55 +33,26 @@
 </p>
 
 > [!IMPORTANT]
-> **Krasnokamen 1.0 "Pauline" is a release candidate (RC5, prerelease).** What
-> works and how each part was last checked is in [status](docs/STATUS.md); each
-> release's notes list what was validated and what is unsupported. Gameplay is
-> vanilla-like, not bit-identical, and Java mods do not run. Back up worlds before
-> trusting it with a long-running server.
+> **1.0 "Pauline" RC5 is a prerelease.** Back up your worlds. See
+> [status](docs/STATUS.md) for evidence and gaps, and each release's notes
+> for what was checked on its published build.
 
 ## What is Krasnokamen?
 
-Krasnokamen is an independent Minecraft: Java Edition server written from scratch in
-Rust. It is a full server, not a framework: it reimplements the game itself, from
-world generation, mobs and redstone to villages, combat and inventories. Players
-join with a **normal, unmodified Minecraft Java client**: every release from
-**26.1.2 through 26.3** (775, 776, 777), canonical 26.3. `content import`, or
-the first start when no cache exists, installs the data of every supported version
-([details](docs/OPERATING.md#client-protocol-compatibility)), and a version bump
-adds a translation step without dropping older clients.
+An independent Rust server, not a framework. It implements the game from world
+generation to mobs, redstone, combat and inventories. A **stock Java client**
+can join a server without required client bundles. Current source supports
+**26.1.2–26.3** (775–777, canonical 26.3). `content import` or first start
+without a cache installs the whole [protocol window](docs/OPERATING.md#client-protocol-compatibility).
+New versions add a translation step, not a replacement for earlier clients.
 
-It is built for the things the vanilla server is bad at:
-
-<table>
-<tr>
-<td width="50%" valign="top">
-
-**⚡ Every core, one outcome.**
-Vanilla simulates a world on essentially one thread. Krasnokamen runs the expensive
-per-entity work on all cores, and the result stays deterministic: the same inputs
-always produce the same world.
-
-**🛡️ Recovery by design.**
-The native store and tick write-ahead log cover world, inventory, container and
-plugin data. Crash and restart scenarios test recovery; unflushed work can roll
-back. RC5 still has recovery gaps, so keep backups.
-
-</td>
-<td width="50%" valign="top">
-
-**🧩 Plugins that cannot take the server down.**
-Plugins are WebAssembly components in a Wasmtime sandbox. They declare the
-capabilities they need, cannot read your files or block the tick, and their data
-commits in the same log as the world.
-
-**🏘️ Villages that run themselves.**
-Settlements plan and build houses, workshops, mines and storage from real
-materials. Villagers take jobs, keep them across nights, trade and raise an
-army, all managed through server-driven dialogs that work in a vanilla client.
-
-</td>
-</tr>
-</table>
+- **Parallel simulation:** workers share a snapshot; identical inputs give the same outcome.
+- **Recovery:** the native store and tick log cover world, inventory, containers
+  and plugin data. Unflushed work can roll back; RC5 has recovery gaps.
+- **Plugins:** Wasmtime isolates WebAssembly components. They declare capabilities,
+  run outside the tick without file access and commit data with the world.
+- **Settlements:** villagers build, work, trade and recruit using real materials.
+  Manage them in a vanilla client.
 
 ## How it works
 
@@ -97,18 +68,14 @@ flowchart LR
     M -- results --> E
 ```
 
-- **Snapshot, intents, merge.** Each tick, workers on all cores read an immutable
-  snapshot of the world and return *intents* such as "move here" or "attack that".
-  A single merge step applies them in a fixed order, so parallelism never changes
-  the outcome.
-- **Data laid out for the CPU.** Hot entity fields sit in dense columns and rare
-  data lives out of line, so a pass over 100,000 mobs touches far less memory.
-- **Storage that follows the tick.** A native database plus the tick log is the
-  only save format. Vanilla Anvil worlds are imported and exported with an
-  offline command; import keeps unknown fields as opaque records and reports
-  what it cannot keep ([migration](docs/MIGRATION.md)).
-- **The game tick never waits on the network.** Networking and per-player view
-  tracking run on their own threads.
+Workers propose moves, attacks and other changes. A single merge applies them
+in fixed order. Frequently accessed entity fields occupy dense columns; rare
+fields live separately. Networking and per-player views run on separate
+threads so the tick never waits on the network.
+
+The native database and tick log are the only live save format. Offline
+[Anvil conversion](docs/MIGRATION.md) retains unknown fields as opaque records
+where possible and reports losses.
 
 Deep dive: [architecture overview](docs/ARCHITECTURE.md) ·
 [persistence](docs/architecture/persistence.md) ·
@@ -116,9 +83,8 @@ Deep dive: [architecture overview](docs/ARCHITECTURE.md) ·
 
 ## What works today
 
-Which parts a real vanilla client or a vanilla differential checked, which only
-our native client or tests, the newest run of each and the known gaps per area:
-[status](docs/STATUS.md#feature-areas).
+[Status](docs/STATUS.md#feature-areas) separates vanilla and differential
+evidence from native-client and test coverage.
 
 | Area | What you get |
 | :-- | :-- |
@@ -128,23 +94,19 @@ our native client or tests, the newest run of each and the known gaps per area:
 | **Redstone** | Pistons, hoppers, comparators, observers and the crafter |
 | **Newer content** | Trial chambers, vaults, mace, wind charges, copper golems, bees, allays, elytra and beacons |
 | **Multiplayer** | Many players in one world, chat, teams and scoreboards |
-| **Operators** | Console, bans and whitelist, live backups, block and container history (`/co`), RCON, Query, Velocity forwarding, anti-xray, Distant Horizons support and an optional read-only web dashboard |
+| **Operators** | Console, bans and whitelist, live backups, block and container history (`/co`), RCON, Query, Velocity forwarding, anti-xray, Distant Horizons support and an optional local dashboard with opt-in [profiling](docs/OPERATING.md#operator-profiler) |
 
-Gameplay aims to feel like vanilla, not to be bit-identical: exact AI timing and
-vanilla bugs are not reproduced, except the quirks players build on (TNT duping,
-quasi-connectivity), which are checked against a real vanilla server. Map-making
-works within [documented limits](docs/OPERATING.md#datapacks-and-command-blocks):
-directory and ZIP datapacks, functions, command blocks, `/clone`, `/data` and
-`/execute`; datapack worldgen beyond the experimental jigsaw inputs is refused.
+Gameplay is vanilla-like, not identical. Tests compare player-relevant quirks
+(TNT duplication, quasi-connectivity) with vanilla; exact AI timing and bug
+parity are not promised. [Map-making limits](docs/OPERATING.md#datapacks-and-command-blocks)
+cover directory and ZIP datapacks, functions, command blocks, `/clone`, `/data`
+and `/execute`. Only experimental jigsaw inputs can override worldgen.
 
 ### Settlements
 
-Villages are settlements that run themselves. A planner lays out and builds
-houses, workshops, storage, mines and camps from real materials. Villagers take
-building, mining and lumber jobs, keep their work across nights, raise an army and
-trade through a settlement economy. Players claim and manage a settlement through
-server-driven dialogs, with no client mod. Start with the
-[player guide](docs/SETTLEMENTS_GUIDE.md), or `/settlement guide` in game.
+Claim a village through server dialogs. A planner lays out houses, workshops,
+stores, mines and camps. Builders, miners and lumberjacks keep jobs overnight.
+See the [player guide](docs/SETTLEMENTS_GUIDE.md) or `/settlement guide`.
 
 ## The Krasnokamen ecosystem
 
@@ -155,22 +117,19 @@ server-driven dialogs, with no client mod. Start with the
 | **[Default Plugins](https://github.com/kaiserproger/krasnokamen-default-plugins)** | Ready-made Wasm packages: permissions, essentials, economy, towns with natively enforced chunk claims, audit, offline-mode authentication, graves and more |
 | **[Krasnokamen Loader](https://github.com/kaiserproger/krasnokamen-loader)** | Optional client mod (Fabric, NeoForge, Forge) for plugins that add client-side content |
 
-Vanilla clients need none of the optional pieces. Server-only plugins work with
-vanilla clients.
+Server-only plugins need no client mod.
 
 > [!NOTE]
-> **Forge, Fabric, NeoForge and Bukkit/Paper plugins do not run on Krasnokamen.** In
-> All the Mods 11, 215 of 289 mods ship server-side Java and 152 rewrite Minecraft
-> internals with Mixins; there is no JVM to host them. Server features are written
-> as [Wasm plugins](docs/PLUGINS.md), in Rust with the [SDK](sdk/rust/) or any
-> language that compiles to WebAssembly components. Start with the
-> [plugin quickstart](docs/plugins/QUICKSTART.md).
+> **No JVM:** Forge, Fabric, NeoForge and Bukkit/Paper plugins cannot run here.
+> In All the Mods 11, 215 of 289 mods ship server Java and 152 rewrite Minecraft
+> internals with Mixins. Write [Wasm plugins](docs/PLUGINS.md) with the
+> [Rust SDK](sdk/rust/) or any language targeting WebAssembly components.
+> See the [plugin quickstart](docs/plugins/QUICKSTART.md).
 
 ## Performance
 
-Measured, not promised. Four reproducible release profiles cover an idle world,
-exploration and dense entity simulation, each from **one documented command** with
-receipts. Results below: tree `74aed9fc`, 2026-11-13, exclusive measurement window,
+Each release profile has a reproducible command and receipt, not a performance
+guarantee. Results below: tree `74aed9fc`, 2026-11-13, exclusive measurement window,
 120 s measured after 30 s warmup; setup and smoke runs are never published as
 performance numbers.
 
@@ -190,17 +149,12 @@ and [benchmarks](docs/performance/BENCHMARKS.md).
 
 ## Built to be trusted
 
-Krasnokamen is tested the way players break servers:
-
-- **Differential tests against vanilla:** redstone quirk and farm-rate scenarios
-  run the same commands on a real Mojang server and on Krasnokamen and compare
-  the worlds ([quirk gate](docs/QUIRK_PARITY.md)).
-- **Real-client gates:** vanilla Java, Loader and native clients under Xvfb play
-  scripted scenarios (inventory, chat, datapacks, settlements, battles, voice)
-  against a release build; the newest run per area is in
-  [status](docs/STATUS.md#feature-areas).
-- **Crash tests** kill the server mid-checkpoint and check that the world comes
-  back whole.
+- **Vanilla comparisons:** the [quirk gate](docs/QUIRK_PARITY.md) runs the same
+  redstone and farm commands on both servers and compares the worlds.
+- **Client gates:** Java, Loader and native clients under Weston exercise inventory,
+  chat, datapacks, settlements, battles and voice against release builds
+  ([last runs](docs/STATUS.md#feature-areas)).
+- **Crash tests:** kill the server mid-checkpoint and check recovery.
 - **A public bug ledger:** 746 bugs tracked with their original repro, 548 fixed
   and 198 open on 2026-11-27. A row becomes fixed only when reverting the fix
   turns its regression check red. See [the ledger](docs/bugs/README.md).
@@ -227,11 +181,10 @@ million lines of Rust in this repository alone.
 
 ## Quick start
 
-Linux x86-64 and AArch64 binaries are published on
-[GitHub Releases](https://github.com/kaiserproger/krasnokamen/releases). You need
-`curl`, `tar`, a SHA-256 utility and **JDK 25** (used once to extract game data).
-rc.5 artefacts predate the rename (archive `solaris-<target>.tar.gz`, binary
-`solaris`, `SOLARIS_*` variables); the next release ships `krasnokamen-*` artefacts.
+For [Linux x86-64 and AArch64 releases](https://github.com/kaiserproger/krasnokamen/releases),
+install `curl`, `tar`, a SHA-256 utility and **JDK 25** for data extraction.
+RC5 predates the rename: `solaris-<target>.tar.gz`, `solaris` and `SOLARIS_*`.
+Current source uses `krasnokamen`.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/kaiserproger/krasnokamen/v1.0.0-rc.5/install.sh \
@@ -240,8 +193,7 @@ curl -fsSLo example.toml \
   https://raw.githubusercontent.com/kaiserproger/krasnokamen/v1.0.0-rc.5/example.toml
 ```
 
-Krasnokamen does not ship any Mojang files. Before the first start, let it download the
-official server once and derive its game data from it:
+Extract game data from the official download; no Mojang files ship here:
 
 ```sh
 solaris content import --version 26.3 --download
@@ -259,9 +211,9 @@ solaris --config example.toml
 
 Then connect a Minecraft Java 26.3 client to `127.0.0.1:25565`.
 
-The first start creates an empty `plugins/` directory next to the config. Stop
-the server, then install the RC5 default plugins into it from the pinned commit
-(the release has no plugin tag; this is the commit its release notes name):
+First start creates `plugins/` beside the config. **Stop the server** before
+installing RC5's optional default plugins. Use the release notes' commit
+(there is no plugin tag):
 
 ```sh
 git clone https://github.com/kaiserproger/krasnokamen-default-plugins.git
@@ -298,27 +250,20 @@ To use server jars you already have, replace `--download` with
 `--from /path/to/26.3/server.jar --gameplay-from /path/to/26.1.2/server.jar`
 (see [the content cache](docs/OPERATING.md#vanilla-content-cache)).
 
-For plugins with a source-built server, follow the
-[default-plugins deployment workflow](https://github.com/kaiserproger/krasnokamen-default-plugins#deployment-workflow)
-using a plugin checkout compatible with this server's SDK/WIT. The pinned RC5
-plugin commit in the release quick start above is for the RC5 release, not a
-guarantee of compatibility with current source.
+For source builds, follow the [default-plugins deployment workflow](https://github.com/kaiserproger/krasnokamen-default-plugins#deployment-workflow).
+Match the server's SDK/WIT; the RC5 pin is for RC5 only.
 
 ## FAQ
 
-**Do players need a special client?** No. Any unmodified Minecraft Java client
-from 26.1.2 through 26.3 joins directly. The Krasnokamen Client is an optional
-extra.
+**Special client?** Only for required client bundles; the native client is optional.
 
 **Can I run my Paper plugins or Fabric mods?** No; see the note under
 [the ecosystem](#the-krasnokamen-ecosystem). Write a Wasm plugin instead, or use a
 [default plugin](https://github.com/kaiserproger/krasnokamen-default-plugins).
 
-**Is it production-ready?** Not yet: 1.0 is in release-candidate testing. Each
-release's notes list what was validated and what is still unsupported.
+**Production-ready?** No. Check the release notes for tested scope and gaps.
 
-**Does it contain Mojang code or assets?** No. Game data is derived on your
-machine from the official server download.
+**Mojang code or assets included?** No. Data extraction runs locally.
 
 ## Contributing
 

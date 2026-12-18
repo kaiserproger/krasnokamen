@@ -1,10 +1,8 @@
 # Decoder fuzzing (cargo-fuzz)
 
-Coverage-guided fuzzing of the bytes a client can make the server decode. This crate has its
-own `[workspace]` and is not a member of the root workspace, so L2 and code-health never build
-it. CI and nightly use the same six legs; their execution contract is below.
-Install `cargo-fuzz` (CI 0.13.2) and nightly (CI `nightly-2026-11-09`);
-the server and other gates retain their pinned 1.99 toolchain.
+This client-input decoder workspace is separate from L2 and code-health.
+CI and nightly share six targets. Install `cargo-fuzz` (CI 0.13.2) and nightly
+(CI `nightly-2026-11-09`); keep server and other gates on pinned 1.99.
 
 Property for every target: malformed or truncated input yields a decode error, never a panic,
 abort, OOM or unbounded allocation.
@@ -39,12 +37,10 @@ on macOS or aarch64.
 compilation exceeds the CI runner's memory. `cargo fuzz build` builds the other
 targets. `-malloc_limit_mb=32` optionally makes a >32 MB single allocation a finding.
 
-Owner host: Main's absolute `tools/dev/mem-run.sh -m 6G` wraps each heavy command;
-use `--dev` for fuzz and omit `--release` for the seed example under the
-owner-host release-build policy. The guard rejects ad-hoc release
-`cargo build|test|run`; it does not mechanically reject `cargo fuzz run` without
-`--dev`, so that policy still applies. Dev executes fewer inputs/second: local
-clean smoke is not the CI release window and never proves absence of decoder bugs.
+Owner host: wrap heavy commands in Main's absolute `tools/dev/mem-run.sh -m 6G`.
+Omit `--release` for seeding and use `--dev` for fuzz. The release guard covers
+`cargo build|test|run`, not `cargo fuzz run`; the policy applies to both. Slower
+dev smoke neither matches CI's release window nor proves absence of bugs.
 
 ## CI and corpus
 

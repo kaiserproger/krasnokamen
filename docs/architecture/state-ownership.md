@@ -23,45 +23,37 @@ for routes.
 | Selected datapack container loot | datapack worker compiles; native tick installs a registry snapshot | first-open container owner, loot commands, chunk readers | selected pack files plus native unresolved table/seed or rolled inventory; never roll-time JSON/filesystem access |
 | Validation run and owned processes | canonical `tools/harness` | agents/CI inspect receipts | one `.analysis/validation/<stamp>-<profile>-<id>/result.json` plus command logs |
 
-Container loot is reloadable `CoreRegistry` content, not a mutable member of its
-shared startup tables. The worker layers namespaced chest/generic tables,
-recompiles references after filters/overrides and refuses unsupported functions,
-conditions or missing references before publication. Both legacy
-`functions`/`function` and carried `modifier`/`type` are accepted, never both
-spellings at once. A saved table missing at materialization (for example after
-pack removal) follows vanilla's `LootTable.EMPTY` lookup: block containers and
-vehicles warn once with the table ID, consume the reference and generate no
-items. Vehicle open, hopper transfer and death share that rule; destruction is
-not refused. Seed metadata is omitted with the consumed reference. First-open
-rolling still uses the existing native block-entity/WAL owner. This does not
-claim whole-mod or modpack compatibility.
+Reloadable container loot belongs to `CoreRegistry`, not shared startup tables.
+Worker layers namespaced chest/generic tables and recompiles after filters and
+overrides. Reject unsupported conditions/functions, missing references or mixed
+`functions`/`function` and `modifier`/`type` spellings before publish.
+
+If a saved table disappears, use vanilla `LootTable.EMPTY`: warn once with ID,
+consume reference and seed, generate nothing. Applies to blocks, vehicle open,
+hopper transfer and death; allow destruction. Keep first-open rolls in native
+block-entity/WAL custody. No general modpack compatibility claim.
 
 ## Tick and wire clocks
 
-`WorldSnapshot::tick` identifies native frames and WAL order, including held
-frames. `WorldSnapshot::game_time` projects the existing
-`TickControl::game_ticks` counter: frozen frames hold it, a simulated step
-advances it once. Edge `SET_TIME` uses that simulated age, not the WAL frame.
-`day_time` and its client rate remain independent daylight-clock projections.
-The climate post-image persists the simulated clock as the quantity its mode
-keeps constant: the held-tick count while frames simulate, the game age while
-they are held. Held also retains `held_since`, the first native output tick of
-the uninterrupted hold; its last running boundary is `held_since - 1`.
-Both values stay constant throughout that hold, so the WAL needs no entry per
-frame. Restore preserves this image even before the first tick; freeze and
-step requests themselves stay session-only, as in vanilla. A legacy Held
-without the boundary refuses recovery rather than guessing it. Older images
-without a clock recover with their frame as age.
+| Clock | Meaning |
+|---|---|
+| `WorldSnapshot::tick` | Native frame/WAL order, including held frames |
+| `WorldSnapshot::game_time` | `TickControl::game_ticks` for edge `SET_TIME`. Advances once per simulated step, never when held. |
+| `day_time` | Independent daylight clock and client rate |
 
-Recovery builds one global piecewise running prefix `R(t) = t - H(t)` from
-unrouted Overworld climate images before folding any dimension's entities.
-Active chunk intervals use that prefix uniformly for all compact entity paths
-and final projection. Villager age and conversion countdowns use running elapsed;
-fresh Work/sleep anchors bridge to the last running native boundary, while
-stale anchors and expired absolute panic deadlines remain stale/expired.
-The prefix survives streamed folds and repeated projections until recovery
-ends. Ambiguous same-mode counters or contradictory native boundaries fail
-closed. Daylight time and native absolute deadlines are not retimed.
+Climate stores what stays constant: held-tick count while running, game age and
+first uninterrupted hold output `held_since` while held. Last running boundary
+is `held_since - 1`. No per-frame WAL. Restore even before first tick, not
+session-only freeze/step requests. Refuse legacy Held without boundary. Older
+clockless images use frame as age.
+
+Before folding entities, derive global running prefix `R(t) = t - H(t)` from
+unrouted Overworld climate. Keep through streamed folds and final projections.
+Use on every dimension's active chunk intervals and compact paths. Villager age
+and conversion use running elapsed. Bridge fresh Work/sleep anchors to last
+running boundary; never revive stale anchors or expired panic deadlines. Reject
+ambiguous same-mode counters and conflicting boundaries. Do not retime daylight
+or native absolute deadlines.
 
 Catch-up debt stores a native anchor `L` and the held prefix `A = H(L)`.
 Activation at output `T` owes `max(0, (T - 1 - L) - (H(T - 1) - A))`, excluding
@@ -87,30 +79,23 @@ to offline-player session-clock normalization is a distinct state change.
 
 ### Mob death and corpses
 
-`tick/damage.rs` commits a mob's death once: `alive = false`, entity event 3,
-loot, equipment and experience (vanilla `die` drops everything then). A living
-mob then stays an inert corpse row: `EntityStore::begin_dying` starts its clock
-and `tick/dying.rs` alone moves it (gravity and lethal knockback, no AI). After
-20 simulated ticks it broadcasts entity event 60 and removes the row. Gameplay
-consumers treat it as dead through `alive` (no damage, interaction, targeting,
-pushing, pickup, mob caps, special-mob AI or battle fighting); battle status
-counts it as dead. Its published health is 0 (vanilla `setHealth` clamps).
-Players keep their own death and respawn flow; vehicles, frames, paintings and
-armor stands leave the store at once. Differences from vanilla:
+`tick/damage.rs` commits death once (`alive = false`, event 3, loot, equipment
+and XP). `EntityStore::begin_dying` starts corpse time. Only `tick/dying.rs`
+moves corpses (gravity and lethal knockback), then broadcasts event 60 and
+removes after 20 simulated ticks. Publish health 0. Exclude from damage,
+interaction, targets, pushing, pickup, caps, AI and fighting; count as dead.
+Players use respawn. Remove vehicles, frames, paintings and armor stands immediately.
 
-- Slime splits and the oozing, weaving and wind-charged death effects happen
-  at death, with the durable removal; vanilla runs them when the body is
-  removed (`LivingEntity.remove`).
-- Riders leave at death: a dying mount dismounts its rider
-  (`mounts::death`, called from the death commit) and `mounts::tick` unlinks a
-  dead rider. Vanilla keeps them seated until the body is removed
-  (`Entity.baseTick` stops riding a removed vehicle; `setRemoved`).
-- The corpse clock runs every simulated tick whatever the chunk's activity, so
-  a corpse always leaves after 20 ticks. Vanilla `deathTime` advances only
-  while the entity ticks.
-- A bee that stung dies without a corpse: `bees.rs` marks it dead after 1200
-  ticks and removes the row with no death event or loot. Vanilla `Bee` kills
-  itself through `hurtServer(generic, getHealth())`, an ordinary death.
+Differences from vanilla:
+
+- Slime splits and oozing, weaving and wind-charged effects run at durable
+  death, not `LivingEntity.remove`.
+- `mounts::death` ejects riders; `mounts::tick` unlinks dead riders. Vanilla
+  waits for removal (`Entity.baseTick`, `setRemoved`).
+- Advance regardless of chunk activity; vanilla advances `deathTime` only
+  when the entity ticks.
+- `bees.rs` removes stung bees after 1200 ticks without corpse, event or loot.
+  Vanilla uses ordinary `hurtServer(generic, getHealth())` death.
 
 Persistence: [corpses](persistence.md#corpses).
 
@@ -119,118 +104,83 @@ Staged battle action state and battle factions on the wire are described in
 
 ## Spectator cameras
 
-Spectator cameras are transient native bindings, published with the immutable
-world snapshot. `/spectate` and battle named-follow use that same authority;
-the native tick follows the target position for residency and ignores viewer
-movement while bound. Binding changes synchronize the viewer once, not on every
-follow tick. Death or disconnect releases the current camera; only battle's
-named intent retries a returning target or a respawned viewer on the same
-connection. Explicit stop, sneak, viewer disconnect or leaving spectator mode
-clears that intent. Entity-ID bindings are transient; battle history persists
-only the named follow intent and resolves it through this same authority.
-Restored names remain pending while their viewers are offline; a real Leave
-input cancels intent before removing the connection. Re-arm completion is
-recorded only after equipment replacement, not when an identity is observed or
-a placement is attempted. Refused re-arm retries on the same connection;
-successful respawn equipment prevents an extra reconnect re-arm.
-
-The edge binds only a paired target, with camera release, removal, pairing and
-rebind ordered on the entity world FIFO; credit loss retains delivery debt.
-Shared command resolution finds named/UUID targets across worlds and transfers
-the viewer through existing dimension custody before publishing a binding.
-When a bound target changes dimensions, its viewers move with it and then
-release, rather than retaining a dimension-local entity reference. Explicit
-player teleport also releases the player's camera; refused teleports do not.
-The effects appearance owner projects spectator invisibility and suppresses
-effect particles without deleting the player's potion state.
-The snapshot shares the global roster allocation for current player modes.
-Entity interest uses that roster and camera ownership for vanilla player
-tracking eligibility, not a second mode store: ordinary viewers never receive
-spectator bodies; spectator viewers receive only self-camera player bodies.
-Retained interest revisits player rows when either immutable input changes,
-including already paired and previously hidden players, without scanning mobs.
+- **Binding:** `/spectate` and battle named-follow share transient native
+  camera state in immutable snapshots. Follow target for residency, ignore
+  viewer movement and sync only on binding change. Death/disconnect releases.
+- **Intent:** only battle persists names, never entity-ID bindings. Retry a
+  returning target or respawned viewer on the same connection. Restored names
+  wait offline; stop, sneak, viewer Leave (before removal) or mode exit cancels.
+  Mark re-arm only after equipment replacement. Retry refused attempts on same
+  connection; successful respawn equipment prevents extra reconnect re-arm.
+- **Travel:** resolve names/UUIDs globally. Transfer viewer before binding.
+  Follow target through dimension change then release. Explicit successful
+  teleport also releases; refusal does not. Project invisibility without
+  particles and retain potion state.
+- **Delivery:** world FIFO release → remove → pair → bind. Keep delivery debt
+  under pressure. Use shared global roster modes and camera ownership. Ordinary
+  viewers never track spectator bodies; spectators track only self-camera player
+  bodies. Revisit paired and hidden players on either input change, not mobs.
 
 ## Mount custody
 
-Mount custody belongs to the vehicle's ordered, bounded rider UUID list. The
-first rider with a live body controls motion; absent recovery claims are skipped
-and reserve no attachment position for live passengers. A passenger's reverse
-link and published passenger entity IDs are derived, never separate
-authorities. Removing one passenger preserves the other seats. Native images
-retain the list; offline animal NBT uses `krasnokamen:Riders`. The shared image
-reader validates duplicate UUIDs and the vehicle's seat capacity; replay also
-rejects one UUID claimed by multiple vehicles. Before adding a rider, live Ride
-removes that UUID from every other vehicle in the dimension and removes absent
-claims (and an existing claim for that actor) from its target. Only the camel
-(3, `Camel.canAddPassenger`) and happy ghast (4) seat more than one rider. The
-earlier scalar `krasnokamen:Rider` NBT key and WAL `rider` field are refused
-outright, so an old image fails the load instead of silently unseating its rider.
+**Authority:** vehicle's ordered bounded UUID list. Derive reverse links and
+passenger entity IDs. First live rider steers. `mounts::live_riders` alone
+determines control, AI, leash follow, breeding, despawn, portals and battle
+occupancy. No cached mounted flag. Only camel (3, `Camel.canAddPassenger`) and
+happy ghast (4) have multiple seats.
 
-A recovered absent UUID is a pending claim, not an occupied seat: it survives
-idle ticks until its passenger reconnects or another live Ride takes that
-vehicle. No rider kind is persisted, so an absent mob UUID follows the same rule.
-`mounts::live_riders` resolves those UUIDs against live bodies and is the single
-gameplay occupancy source for control, AI, leash follow, breeding, despawn,
-portals and battle projections; there is no cached mounted flag to go stale, and
-the durable rider index intentionally keeps absent claims. Explicit
-leave/dismount, death, or a known dead or invalid passenger clears its relation.
-Plain Join and successful plugin-login unlock both call `mounts::join`; the
-active vehicle tick also rebuilds the reverse link and passenger projection.
-Re-seating has no distance or chunk-activity check within the dimension:
-bringing the returning player to the vehicle is accepted policy, not vanilla
-parity. Dimension travel ejects seats and ends pending absent claims but keeps
-the vehicle's chest and cargo; a later claimant joins at their saved position.
-Death ejects seats and drops that custody. WAL recovery regression:
-`happy_ghast_admission_leave_and_reconnect_survive_wal_recovery`
-(`crates/mc-core/src/mounts_persistence_tests.rs`); native tests also cover
-reclaimed seats, first-live steering, plugin unlock, competing claims and a
-clean `Core::shutdown` with a still-seated player.
+- Native images and offline animal `krasnokamen:Riders` retain list. Reject
+  duplicates, excess seats, legacy scalar `krasnokamen:Rider` and WAL `rider`.
+  Replay rejects UUIDs shared across vehicles.
+- Missing bodies (including mobs; kind not stored) keep indexed pending claims
+  across idle ticks, not occupied seats. Live Ride removes actor from other
+  vehicles in dimension, clears target's absent and duplicate actor claims,
+  then adds. Leave/dismount, death or known invalid passenger clears its own
+  link without disturbing other seats.
+- Join and plugin-login unlock call `mounts::join`. Active vehicle ticks also
+  rebuild links and passenger projections. Same-dimension reseating ignores
+  distance/activity and brings player to vehicle by policy, not vanilla parity.
+- Dimension travel clears live and pending seats but keeps chest/cargo. Later
+  claimant joins at saved position. Death ejects and drops custody.
+
+WAL: `happy_ghast_admission_leave_and_reconnect_survive_wal_recovery`
+(`crates/mc-core/src/mounts_persistence_tests.rs`). Native tests also cover
+reclaimed seats, first-live steering, plugin unlock, competing claims and
+seated `Core::shutdown`.
 
 ## Container openers
 
-Each dimension's `redstone::custody::OpenContainers` owns menu and temporary
-native openers. Its per-cell counts are derived from those records, including
-both halves of a double chest; copper weathering and trapped-chest power read
-the same counts. Menu projections enumerate only menu viewers, never native
-openers. Removing an entity or leaving a dimension removes its membership.
+Per dimension, `redstone::custody::OpenContainers` owns transient menu and
+native openers. Derive cell counts for weathering and trapped power including
+both double-chest halves. Only menu viewers receive projection. Removal or
+travel ends membership. Persist items in container slots/equipment only.
 
-An external custody change (block log, `/loot`, plugin inventory writes) republishes
-a menu to its viewers only when the retained menu shape matches the reconstructed
-storage and every cell is resident. A cold half — whichever one — closes that
-viewer's menu instead of imaging its real slots beside empty ones, and the close is
-followed by a window-0 resync so predicted stack and cursor edits roll back. The
-click, recipe, refusal and refresh paths share this check; a viewer anchored on a
-half that has already gone cold is not refreshed (no partial image is sent) and its
-menu closes on the first click.
+Block log, `/loot` and plugin writes refresh viewers only for matching storage
+shape with every cell resident. Share checks across clicks, recipes, refusals
+and refresh. Either cold half closes the menu then resyncs window 0 to undo
+predicted stack/cursor edits. A cold anchor skips refresh and closes on first
+click. Never send partial inventory.
 
-Copper golems retain the existing native item-transfer path and dwell with the
-container open for 60 simulated ticks. Freeze holds that deadline. Expiry runs
-before random block ticks; a single commit-tail emitter publishes final ordinary,
-trapped and copper chest/shulker lid transitions after menu closures and removals.
-It reuses dirty/recipient scratch and the existing block-event encoder. Opener
-membership is transient: checkpoint/WAL item ownership remains in native container
-slots and ordinary entity equipment, not a second persisted opener registry.
+Copper golems use native transfers and keep containers open 60 simulated ticks;
+freeze holds deadline. Expire before random ticks. After closures/removals one
+commit-tail emitter publishes final regular/trapped/copper chest and shulker
+lids using existing dirty/recipient scratch and block-event encoder.
 
 ## Container checkpoint capture
 
-The native checkpoint preflight materializes and hydrates container custody
-before freezing live slots. Each dimension's chunk capture then builds one
-borrowed chunk index from **all** frozen live owners, including clean neighbours
-in a dirty chunk. Euclidean division on both horizontal coordinates preserves
-negative chunk boundaries. Buckets retain the ordered input's record order;
-they neither clone inventories nor become another authoritative owner.
+Preflight materializes and hydrates custody before freezing slots. Per dimension
+index **all** frozen owners once, including clean neighbours in dirty chunks.
+Borrow inventories, retain input order and use Euclidean division on both axes.
+This index grants no authority.
 
-Healthy resident selection/projection visits the live keys once, looks up each
-dirty resident chunk once, and projects only matching owners: `O(B + D + M)`,
-not one full live-map walk per dirty chunk. Empty buckets still remove stale
-typed chest/furnace images; unopened loot without a live owner is retained.
-Opaque native owners keep their bytes and are never retyped by slot count.
-The conservative quarantined-chunk refusal path is unchanged.
+Healthy residents: one pass over live keys, lookup per dirty chunk and project
+matches only (`O(B + D + M)`). Empty buckets clear stale typed chests/furnaces;
+retain unopened loot without live owners. Preserve opaque bytes, never infer
+type by slot count. Keep quarantine refusal.
 
-Capture still uses native copy-on-write chunks and the existing revision ACK.
-Only the writer's WAL-gated commit may advance the manifest and prune covered
-frames; stale ACKs cannot erase newer inventory custody. Player and container
-post-images retain that same durable fence in Overworld, Nether and End.
+Use COW chunks and revision ACKs. Only WAL-gated writer commit advances manifest
+and permits pruning. Stale ACKs cannot clear newer inventory. Player/container
+images share that fence in all three dimensions.
 
 Measured effect (one BASE/AFTER pair, release-test pins `53e3a2cae5f7-d3518158`
 and `53e3a2cae5f7-3ecc759c`, medians of three samples, chunk capture only, not

@@ -4,49 +4,40 @@ Status: accepted design; draft implementation. Screen sharing passed the real-cl
 
 ## Decision and alternatives
 
-Keep world authority in the native core. A computer is an ordinary **iron block**
-placed/broken/persisted through vanilla gameplay. On an explicitly enabled Fabric
-client, right-click opens a text terminal. The edge validates the authenticated
-operator, current dimension, loaded carrier and proximity against published native
-state. No custom block registry, inventory alias or second world store is needed.
-When disabled, iron blocks retain normal behavior.
+Keep native authority. An ordinary **iron block** uses vanilla placement,
+breaking and persistence. When enabled, Fabric right-click opens a terminal.
+Edge checks authenticated operator, dimension, loaded carrier and reach from
+published native state. No custom registry, inventory alias or second store.
+When disabled, iron behaves normally.
 
-A Wasmtime plugin is preferable for gameplay, but `krasnokamen:plugin@0.9.0`
-(`crates/mc-script/wit/`, `plugin.wit`: `package krasnokamen:plugin@0.9.0`)
-has neither arbitrary Play payload/process spawning nor a block-use callback
-(`world-events.wit` exposes `player-entity-interacted`; block interaction arrives
-only through the `before-build` precommit question). Do not extend guest authority to
-host process execution for this feature. Use a small off-by-default edge service
-and a separate `krasnokamen:computer` Play channel. Existing Loader wire 3 is unchanged.
+Use an opt-in `krasnokamen:computer` Play service, not new guest privileges.
+`krasnokamen:plugin@0.9.0` (`crates/mc-script/wit/plugin.wit`) lacks arbitrary
+Play payloads, process spawning and block-use callbacks (`world-events.wit`
+has `player-entity-interacted`; blocks only have `before-build`). Keep Loader
+wire 3 unchanged.
 
-Rejected: embed a Wayland compositor (Linux-only), stream the server's desktop
-(privilege/privacy violation), or grant untrusted Loader bundles capture/input
-permissions. The terminal is a line-oriented session, not a PTY emulator: output
-is plain UTF-8; interactive curses apps need a different adapter.
+Reject an embedded Wayland compositor (Linux only), server desktop streaming
+(privacy/privilege) and bundle capture/input rights. Plain UTF-8 lines, not a
+PTY; curses needs another adapter.
 
 ## Security and lifetime
 
-`[computer] enabled = false` by default; `local_only = true`. Every open/input
-requires unlocked operator level 4. Local-only means the actual TCP peer is
-loopback **and no forwarding proxy**. Remote opt-in additionally requires online
-Minecraft authentication or authenticated Velocity forwarding. Offline username
-spoofing is not remote operator authentication.
-
-Default backend is a built-in echo, not a shell. `command = [absolute executable,
-arguments...]` is an operator-selected persistent stdin/stdout bridge; player
-input is never interpolated into argv or a shell command. `working_directory`
-is explicit. To use an agent CLI, configure its line-oriented adapter inside an
-OS/container sandbox under a dedicated unprivileged account. Krasnokamen does not
-claim that spawning a child automatically creates a sandbox. Do not point it at
-a privileged host shell. Child stderr is not disclosed. The server-wide
-`max_processes` cap defaults to four direct bridge processes (zero disables
-process spawning; echo does not consume a slot). A slot is held until the
-direct child has exited; capacity exhaustion refuses the open. This is not a
-CPU, memory, or descendant-process limit: enforce those in the sandbox.
-Pipe backpressure is bounded; close/disconnect/revocation kills the direct child.
-Sandbox launchers must supervise/reap their own descendants. No transcript or
-process state is persisted. A block removed, dimension change, loss of reach,
-auth lock or deop closes the session on native publication.
+- `[computer] enabled = false`, `local_only = true`. Require unlocked level 4
+  on every open/input. Local means loopback TCP peer **without forwarding**.
+  Remote opt-in requires online Minecraft auth or authenticated Velocity;
+  offline names are insufficient.
+- Default echo, not shell. Operator sets `command = [absolute executable, arguments...]`
+  and explicit `working_directory` for persistent stdin/stdout. Never interpolate
+  player input into argv/shell. Hide stderr. Agent CLIs need line adapters in
+  an OS/container sandbox under a dedicated unprivileged account. Spawning
+  does not sandbox; never use a privileged host shell.
+- Bound pipe pressure and direct children: `max_processes` defaults to four
+  server-wide, zero disables spawning, echo uses no slot. Refuse when full;
+  release only on child exit. Sandbox must cap CPU, memory and descendants
+  and supervise/reap its own children.
+- Close, disconnect or revocation kills the direct child. Native publication
+  closes sessions on carrier removal, dimension change, lost reach, auth lock
+  or deop. Persist neither transcript nor process state.
 
 ## Protocol 1
 
@@ -62,21 +53,16 @@ observation source, not client coordinates claiming authority.
 
 ## Desktop capture spike and next stage
 
-Choose a **small local native helper with a bounded raw RGBA frame contract**,
-not Java AWT Robot as the production abstraction: Robot cannot provide native
-Wayland portal selection. The Java side validates dimensions/size, owns an LWJGL
-texture and uploads frames on the render thread. No capture bytes travel to the
-server. Capture and keyboard/mouse forwarding require separate, explicit local
-consent; merely joining a server must never start either.
+Use a local native helper with bounded RGBA. AWT Robot lacks Wayland portal
+selection. Java validates size/dimensions and uploads to its LWJGL texture on
+the render thread. In this spike no bytes reach the server. Require separate
+explicit local consent for capture and keyboard/mouse forwarding, never on join.
 
-Backend plan: Windows Graphics Capture (DXGI fallback); macOS ScreenCaptureKit
-with OS Screen Recording consent; Linux X11 XShm/XComposite; native Wayland
-xdg-desktop-portal ScreenCast + PipeWire with portal selection (never silently
-capture an XWayland-only substitute). First spike uses an explicit FFmpeg x11grab
-helper as an available Linux implementation. Per-OS validation and smoke receipts
-are recorded with the client implementation; no other backend is claimed working
-until exercised. Desktop interaction and in-world dynamic-texture rendering are
-not part of the text-terminal implementation.
+First spike: explicit Linux FFmpeg x11grab. Planned: Windows Graphics Capture
+(DXGI fallback), macOS ScreenCaptureKit with OS consent, X11 XShm/XComposite,
+Wayland xdg-desktop-portal ScreenCast + PipeWire with explicit selection (never
+silent XWayland substitution). Require per-OS client receipts. Desktop input
+and in-world dynamic textures are outside the terminal.
 
 ## Acceptance
 
@@ -90,17 +76,11 @@ Fabric clients.
 
 ## Screen sharing (`krasnokamen:screen`, protocol 1)
 
-Screen-sharing protocol 1 addresses `computer:monitor` rows. This is relay
-support, not a native-content compatibility claim: the current package/client
-boundary is recorded below. By default every other player sees only a generic
-"monitor is on" texture
-(`ACTIVE`, no frames). A viewer may ask the owner for permission; only while
-the permission is active **and** the viewer looks at the row does the server
-turn `DEMAND` on for the owner and relay frames to that viewer. No input from
-viewers exists in the protocol. `mc-edge` (`screen.rs` pure relay state,
-`screen_service.rs` delivery) is the only authority; it never decodes frames,
-admits negotiated native and Fabric Loader sessions and refuses vanilla clients
-and other Loader platforms. Platform admission does not bypass viewer consent.
+`mc-edge` alone relays `computer:monitor` rows (`screen.rs` state,
+`screen_service.rs` delivery), without decoding or viewer input. Admit negotiated
+native and Fabric Loader sessions only. This does not establish native package
+support. Others see only `ACTIVE` (generic on texture). Relay frames and set
+owner `DEMAND` only for approved viewers looking at the screen.
 
 Play custom payload on both directions, big-endian: `u8 version=1, u8 kind, body`.
 `ScreenId` (16 bytes): `i32 x,y,z` of the min-coordinate anchor block, `u8 side`
@@ -150,28 +130,19 @@ Pictures are H.264 (Cisco OpenH264, Constrained Baseline, `ScreenContentRealTime
 the bundled C++ source by the client so Linux and `x86_64-pc-windows-gnu` need no system library),
 one picture per FRAME, Annex B. The server still never decodes: it only reads the `key` flag.
 
-- **Key frames.** Deltas reference earlier pictures, so the relay tracks `needs_key` per
-  (viewer, screen). A viewer starts in it (new grant, looking again, joined mid-stream) and
-  receives no delta until the next key frame; a key frame goes to every watcher and clears it.
-  `DEMAND on` already asks the owner for a key frame first. A watcher that joins while DEMAND
-  is on makes the relay send `KEYFRAME_REQUEST` (at most one outstanding per screen, cleared by
-  the next key frame). TCP never loses a picture, but the relay can: a full viewer queue drops a
-  FRAME (`deliver` calls `Relay::frame_dropped`), an exhausted owner byte budget drops one
-  (`resync`); both put the affected viewers back in `needs_key` and request a key frame. A viewer
-  whose decoder fails sends `KEY_REQUEST` (only honoured while it is watching).
-- **No client-scheduled periodic key frames.** The transport is reliable and OpenH264
-  decoding is deterministic, so the client requests key frames for the first picture,
-  new watcher, resync, resolution change and oversize restart, not a fixed 2 s interval.
-  OpenH264 additionally requires scene-change detection in screen-content real-time
-  mode and can emit key frames for content changes. Its parameter validation forces
-  detection on even if configured off; the native encoder now requests the effective
-  value explicitly. The measurements below already include these content-driven keys.
-- **Unchanged pictures cost nothing.** The owner downscales the capture to <=640 px (even
-  dimensions) and compares it with the last picture sent; identical pictures send no packet at
-  all (a requested key frame is still sent, from the retained last picture, so a static window
-  can be joined). Near-identical ones become tiny P-frames.
-- **Bounds.** If a picture exceeds 131072 bytes the owner restarts at 3/4 of the size with a
-  key frame instead of sending a partial reference chain.
+- Track `needs_key` per viewer/screen on grant, return or mid-stream join.
+  Suppress deltas until a key reaches all watchers. `DEMAND on` requests one;
+  while on, new watchers trigger `KEYFRAME_REQUEST` (one outstanding per screen
+  until next key). Queue drops (`deliver` → `Relay::frame_dropped`) or owner
+  budget drops (`resync`) reset affected watchers and request a key. Honor
+  decoder `KEY_REQUEST` only from watchers.
+- No periodic two-second keys: reliable transport and deterministic decoding.
+  Request on first picture, join, resync, resize or oversize restart. OpenH264
+  forces scene-change detection in real-time screen mode; request it explicitly.
+  Measurements include content-driven keys.
+- Scale to even dimensions ≤640 px. Skip identical pictures except requested
+  keys from retained picture; near-identical frames become small P-frames. Above
+  131072 bytes restart at 3/4 size with a key, never a partial chain.
 
 Measured per viewer (2026-10-23; own server, two real windowed clients on private Xvfb displays,
 owner sharing a scripted 1280x720 test source scaled to 640x360, one granted looking viewer;
@@ -246,29 +217,23 @@ there is no echo cancellation):
 
 ## Monitor block (carrier-backed custom block)
 
-Core admits one narrow Loader block shape; every other `blocks` shape is refused
-at startup. A bundle with `content = [.., "blocks", ..]` and `register_blocks`
-declares exactly one index entry
-`{"id","name","model","carrier","drop_item"}` (all five keys, owner-namespaced
-`id`/`drop_item`). `carrier` must be a core-reserved vanilla block:
-`minecraft:gray_glazed_terracotta` for the monitor, or
-`minecraft:pink_glazed_terracotta` / `minecraft:blue_glazed_terracotta` for the
-two-owner Ruby/Sapphire fixture. All are full cubes with horizontal `facing`,
-no block entity. Each carrier may belong to only one
-declared block. `drop_item` must be an installed custom item whose carrier item
-is that block. The world, WAL and native store persist only the carrier's four
-`facing` states, so storage and vanilla clients are unchanged (they see the
-selected glazed terracotta); a carrier state *is* the custom block. Placing the
-custom item places the carrier state with vanilla facing (screen toward the
-placer); the plain carrier item can no longer be placed; breaking or exploding
-it drops the custom item (none in creative). Carrier states are server-dictated:
-the old per-client `carrier_block_state_ids` negotiation and its dead
-projection/report code are removed (a non-empty ack field is refused).
-The optional first-party `computer` package now declares `computer:monitor`,
-including its custom item, gray carrier, authored model and textures. The logical
-ID uses the package-owned namespace; the old `krasnokamen:monitor` lookup is removed,
-without an alias or an exception to owner validation. Relay channel names remain
-`krasnokamen:screen` and `krasnokamen:computer`.
+Require `content = [.., "blocks", ..]`, `register_blocks` and exactly one
+`{"id","name","model","carrier","drop_item"}` entry. All keys required;
+`id` and installed `drop_item` belong to owner. Item must use that block as
+carrier. Reject other shapes at startup.
+
+- Reserve `minecraft:gray_glazed_terracotta` for monitor and
+  `minecraft:pink_glazed_terracotta` / `minecraft:blue_glazed_terracotta` for
+  Ruby/Sapphire. One declaration per carrier. Full cubes, horizontal `facing`,
+  no block entity.
+- World, WAL and store keep only four vanilla facing states. The state **is**
+  the block. Place facing the player via custom item; disable plain carrier
+  placement. Break/explosion drops custom item except in creative. Vanilla
+  sees terracotta. Reject nonempty `carrier_block_state_ids`; no per-client
+  negotiation or projection.
+- Optional `computer` package declares `computer:monitor`, custom item, gray
+  carrier and authored assets. No `krasnokamen:monitor` alias or ownership
+  exception. Keep `krasnokamen:screen` and `krasnokamen:computer` channels.
 
 The genuine package and the unchanged Ruby/Sapphire fixtures passed simultaneous
 placement/rendering and custom-item break/pickup cycles on Fabric, NeoForge and

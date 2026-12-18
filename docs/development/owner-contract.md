@@ -1,9 +1,7 @@
 # Owner contract (verbatim)
 
-The owner's own words, kept as written. [AGENTS.md](../../AGENTS.md) "Working
-rules" restates them as a short numbered list with the conflicts resolved.
-Apply its precedence order and later explicit owner decisions; ask only about
-a material choice they do not resolve.
+Historical quotes are verbatim. For current instructions see
+[AGENTS.md](../../AGENTS.md) and [which rule wins](../RULES.md#which-rule-wins).
 
 > ONCE AN HOUR OR BEFORE COMMIT LOOKUP AT OWNER OPEN ISSUES IN REPOSITORY
 
@@ -34,76 +32,47 @@ a material choice they do not resolve.
 > Priorities: ordinary vanilla-client gameplay/multiplayer; production plugin API/adapters; measured
   optimization/ECS/ownership/autoscaling; rare edges. Promote a lower item only if ordinary play, saves or plugins are blocked.
 
-Later owner decisions (2026-11-07): publications need only the owner's
-authorization; the advisor issues no `[approved]`; every release tag gets two
-read-only release reviewers
-([review committee and breaker](review-committee-and-breaker.md#release-reviewers-owner-2026-11-07)).
+Publication requires owner authorization, not advisor `[approved]`.
+Every tag needs [two read-only reviews](review-committee-and-breaker.md#release-reviewers-owner-2026-11-07)
+(2026-11-07).
 
 > "и не забывайте коммитить почаще. ничего страшного если нерабочие коммиты улетят в main, нам не нужны гигантские коммиты и обновление мэйна раз в два дня" (2026-11-07)
 
-Main therefore commits small slices and pushes `main` often; a not-yet-green
-commit on `main` is acceptable. Tags, releases and publication keep their rules.
-
-Owner decision (2026-11-15): Main pushes the `main` branches of the sibling
-repositories (`../solaris-loader`, `../solaris-client`,
-`../solaris-default-plugins`) after each merged slice without separate
-authorization; a broken push is fixed by a follow-up commit and push. Tags,
-releases and publication keep their rules.
+Main lands small changes under the [current checks and review rules](../RULES.md#commits-reviews-and-publication).
+The 2026-11-15 decision also authorizes Main to push sibling `main` branches
+(`../solaris-loader`, `../solaris-client`, `../solaris-default-plugins`) after
+each merge. Repair a broken push with a follow-up commit and push. This does
+not authorize tags, releases or other publication.
 
 > "не забывайте ревью через Fable 5.2 важных критичных участков прогонять" (2026-11-14)
 
-The 2026-11-15 owner decision supersedes the single-model requirement in the
-historical quote above. See the [portable critical-review policy](review-committee-and-breaker.md#independent-reviewer)
-for reviewer selection; the review points and counts remain unchanged. Retain
-the review beside the slice with the reviewer's actual identity.
+The 2026-11-15 decision superseded the single-model requirement, not the
+[critical review points or counts](review-committee-and-breaker.md#independent-reviewer).
+Retain the actual reviewer's identity and review beside the change.
 
-Owner decisions on the agent-work retrospective (2026-11-07, chosen from
-`receipts/AgentRetro/` proposals; AGENTS.md restates them):
-
-- Main has standing authorization to spawn subagents within the fleet limits
-  (at most 15 actively working agents plus up to 2 reviewers, agents waiting
-  for builds or tests not counted, since 2026-11-14; 3 concurrent builders);
-  this replaces the `quaka-whaka-zaka-du` phrase.
-- Only Main runs the hourly owner-issue check; workers do not.
-- Failing-first is recorded, not a gate. A fix's regression test must go red
-  when the fix hunks are reverted, and a bug row becomes `fixed` only through
-  `ledger promote`.
-- Review at three points: a promotion batch of five or more rows; persistence,
-  protocol or custody changes before commit; two reviewers before a tag. No
-  reviewer for docs-only or test-only slices.
-- Briefs and results follow fixed templates: implementers return `status`,
-  reviewers and breakers `verdict`; at most three messages per agent; no GO
-  for measurement lanes.
-- Worktrees and release binaries go through `tools/dev/wt-new`, `wt-done`,
-  `wt-gc` and `pin-release`; each sibling repo's `main` is brought up to date at
-  every RC.
-- Stale slot-era skills are deleted and the role prompts follow these rules.
-- The advisor raises one STOP per topic (a repeat needs new evidence) and logs
-  each concern's disposition.
+The 2026-11-07 retrospective gave Main standing authority to dispatch agents
+and made Main responsible for hourly issue checks. For current details see
+[briefs and results](agent-fleet.md#briefs), [advisor STOP rules](review-committee-and-breaker.md#advisor-watchdog),
+[worktrees and pins](worktrees-and-integration.md) and [RC checks](release-and-tags.md#core-release-cut).
+Record fail-first if observed; only `ledger promote` can close a row after
+the regression fails with just the fix reverted.
 
 > все явные пробелы ЧИНИТЬ (owner, 2026-11-07)
 
-Every gap remains a visible work item, not an implicit acceptance. The later
-owner decision below overrides automatic admission to this announcement's
-blocking queue; it does not hide findings or declare unfinished work fixed.
+Keep every gap visible. The exception below limits announcement blockers,
+not which findings to record or fix.
 
 ## Later finite-announcement decision — 2026-11-15
 
-For the 21 November announcement the owner explicitly authorized finite
-closure and a spending brake, while preserving the approved differentiators
-and A1–A12/A2b/A2c thresholds. The historical quotes above remain historical
-authority for other goals; this later goal-specific decision takes precedence:
-only reproducible safety failures, broken ordinary advertised paths and
-concrete frozen-acceptance dependencies automatically block this announcement.
-Other findings remain in the visible work queue under the
-[bug queue and progress rule](agent-fleet.md#bug-queue-and-progress-reports);
-they do not automatically become release requirements. The owner may
-explicitly add scope.
+For the 21 November announcement only, the owner authorized finite closure and
+a spending brake. Keep the approved differentiators, A1–A12/A2b/A2c thresholds,
+safety, parity and real-client evidence. Only reproducible safety failures,
+broken ordinary advertised paths and concrete frozen-acceptance dependencies
+automatically block it. The owner may add scope. Other findings stay in the
+[queue](agent-fleet.md#bug-queue-and-progress-reports).
 
-The owning [DoD table, admission and stop condition](../DEFINITION_OF_DONE.md#finite-announcement-acceptance)
-and [current operating mode](agent-fleet.md#announcement-stabilization-mode)
-are authoritative. General 15-plus-2 fleet defaults do not override this
-mode; no extra reviewer pool. Once its gates pass, park automated development
-and send the owner one tag/announcement decision packet, without new audits.
-Publication authorization and strict safety, parity and real-client evidence
-requirements are unchanged. Main stays as-is; no restart/model/provider reset.
+Follow the [criteria and stop condition](../DEFINITION_OF_DONE.md#finite-announcement-acceptance)
+and [announcement mode](agent-fleet.md#announcement-stabilization-mode).
+Once passed, park automated development and send one owner decision packet
+for tag/announcement. No extra reviewer pool, new audits, Main restart or
+model/provider reset. Publication still needs authorization.

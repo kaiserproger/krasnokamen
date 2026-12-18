@@ -1,34 +1,22 @@
 # ADR 0021 - Build time: line-table debuginfo, then an mc-core crate split
 
 **Date:** 2026-11-05  
-**Status:** Step 1 accepted by the owner and implemented (2026-11-05). Step 2
-(settlements crate pilot) designed and not started: the design recommends
-against it at today's coupling. Step 3 root-only feature unification passes
-workspace build, formatting and code-health; consumer test scope is below.
-Comparative timings await Main's batched quiet window.
-Leaf extraction is implemented; config owns block-log policy. Further cycle cuts
-remain under acceptance.
-The cycle ratchet
-(owner-approved 2026-11-07, implemented) makes code-health fail when the module
-cycle grows.
-**Direction (owner, 2026-11-16):** no big-bang split now. Every new feature is
-built as its own module (or crate) with its state, systems and tests inside, a
-narrow interface and one host registration point, and does not grow the module
-count of the largest cycle (a submodule of its domain host, or a top-level
-module the cycle does not refer to; a submodule's references count as its
-host's, so the count is checked on the integrated tree;
-[how-to](../development/adding-a-feature.md#new-features-are-modules)).
-Moving existing code into modules follows this ADR's cycle-cut plan with
-byte-exact moves; it may start before the 21 November announcement only once the
-current release tasks are closed, otherwise after (owner, 2026-11-17).
-**Direction (owner D124/D128, 2026-11-27):** split `mc-core` into crates now,
-at real ownership boundaries, as the top structural priority
-([cuts](#d124d128-crate-cuts-hub-value-types-down-then-domain-crates)). This
-replaces the 2026-11-16 timing; the feature rule above still holds.
-**Related:** retired v1 ADR 0011, in Git history (rejected
-one-crate-per-domain without an enforceable boundary),
-[0013](0013-core-model-v2.md) (current crate ownership),
-[0017](0017-tick-system-graph.md) (declared tick systems).
+**Status:** Step 1 implemented and accepted 2026-11-05. Step 2 designed,
+not started at current coupling. Step 3 root-only unification passed workspace
+build, formatting and code-health; consumer limits below. Leaf extraction and
+config-owned block-log policy implemented. Further cuts under acceptance;
+comparative timings await Main's quiet batch.
+
+**Priority:** D124/D128 (2026-11-27) make [real crate cuts](#d124d128-crate-cuts-hub-value-types-down-then-domain-crates)
+the top structural priority now, superseding November 16–17 scheduling.
+Keep existing moves byte-exact. Each [new feature](../development/adding-a-feature.md#new-features-are-modules)
+owns state, systems and tests behind a narrow module/crate and one host
+registration. Use a domain child or top-level module outside the cycle.
+Children count under their host. Check integrated code-health: the 2026-11-07
+ratchet rejects growth in the largest cycle's module count.
+
+Retired ADR 0011 rejected crates without enforceable boundaries. See
+[ownership](0013-core-model-v2.md) and [tick systems](0017-tick-system-graph.md).
 
 ## Problem
 
@@ -111,60 +99,39 @@ no LTO) are measured before and after; neither gain is claimed before that.
 
 ## Step 3 (in progress): feature unification, leaf extraction, ownership cuts
 
-A crate split pays off only after `mc-core`'s cycle is cut at real ownership
-boundaries. A split that adds a hook layer around shared state does not
-qualify. Measurement is deferred to one batched quiet window (owner host,
-2026-11-08: `-x` windows stall while campaigns and real-client gates run). That
-window measures, with the Step 1 method, three separate comparisons: base
-`168023ec`, feature unification `521714a8`, and the leaf-extraction commit.
-Until then, none of these steps claims a build-time gain. The order:
+Cut ownership cycles, not hooks around shared state. Compare base `168023ec`,
+unification `521714a8` and leaf extraction separately by Step 1's method in one
+quiet batch. No measured gain yet, including the historical 3–4 minute rebuild.
 
-1. **Feature unification.** `workspace-features` is the one workspace dependency
-   feature owner, described below. Its effect is unmeasured: the historical
-   3–4 minute lower-crate rebuild is not yet shown to be saved.
-2. **Leaf crates first.** `world_conversion` has no production inbound references
-   from other `mc-core` modules (4.8k production plus 6.7k test lines).
-   `mc-edge::operator_cli` calls it, and several core tests also use it.
-   Move those callers/tests without a reverse core dev-dependency when extracting
-   a crate above `mc-core`. Other zero-inbound modules can follow.
-3. **Narrow state ownership inside `mc-core` first.** Settlement and villager
-   AI state moves out of `TickState`, the villager column and `JournalEntry`
-   behind one owned state type, with persistence unchanged byte for byte.
-   0017's declared systems give the tick a place to call domain systems
-   without a hand-written hook trait. When the remaining inbound references to
-   settlements are only that state type plus the system registration, extract
-   the crate.
-4. **Stop rule:** stop when a domain's unit-test loop is under about 30 s and
-   the server-binary loop under about 45 s. Further splitting is not a goal in
-   itself.
+1. Unify dependency features through `workspace-features` only.
+2. Extract leaves. `world_conversion` (4.8k production + 6.7k test lines) had
+   no production core callers. Move `mc-edge::operator_cli` calls and core
+   tests without a reverse dev-dependency. Repeat for zero-inbound modules.
+3. First consolidate settlement/villager AI state from `TickState`, villager
+   column and `JournalEntry` behind one owned type. Preserve persistence bytes.
+   Use declared systems (0017), not a handwritten hook trait. Extract only once
+   incoming references reduce to state and registration.
+4. Stop below ~30 s domain unit-test loop and ~45 s server-binary loop.
 
-**D65 in-crate persistence cut (S3).** The dimension-routed `Replay` carries
-one `settlements::persistence::Tail`; its records, tombstones, allocator floor
-and transit images and their folds belong to settlements, not the journal.
-The D63 starter-chest grant counts and their WAL/checkpoint folds share this
-tail owner; their existing player/count codec and overwrite semantics stay intact.
-Settlement checkpoint projection, stale-row prefixes, image heap accounting
-and the census projections live behind that same owner. Recovery reaches one
-dimension-admission call before entity hydration and one completion call after
-all dimensions and the entity salt, with the legacy-state refusal first.
-This is an ownership cut only: existing codecs, validation stages and emitted
-checkpoint/WAL/NBT bytes do not change. `tools/dev/bytecheck.sh` compares a
-pinned base/candidate pair; no build-time or runtime gain is claimed.
+**D65 S3.** Dimension-routed `Replay` carries one `settlements::persistence::Tail`.
+Settlements owns records, tombstones, allocator floor, transit images and folds,
+D63 starter-chest counts (unchanged player/count overwrite), checkpoint and
+census projections, stale-row prefixes and heap accounting. Refuse legacy state
+first. Admit per dimension before hydration; complete once after all dimensions
+and entity salt. Keep codecs, validation order and checkpoint/WAL/NBT bytes
+unchanged. Compare pinned base/candidate via `tools/dev/bytecheck.sh`; this
+cut claims no speedup.
 
 ### Shared dependency feature owner
 
-`workspace-features` has no runtime API or local crate dependency: its manifest
-owns the third-party union for edge's normal dependencies and core's dev
-dependencies, without reverse domain edges or inflating standalone lower crates.
-Cargo's unstable
-[`resolver.feature-unification`](https://doc.rust-lang.org/cargo/reference/unstable.html#feature-unification)
-is ignored without its flag; this implementation needs neither nightly nor
-`RUSTC_BOOTSTRAP`.
+`workspace-features` owns only the third-party union of edge normal and core
+dev dependencies. No local dependencies, runtime API or standalone leaf cost.
+Cargo ignores unstable [`resolver.feature-unification`](https://doc.rust-lang.org/cargo/reference/unstable.html#feature-unification)
+without its flag; no nightly or `RUSTC_BOOTSTRAP` needed.
 
-Resolver 2 separates host/build and target contexts. The proc-macro `syn` union
-is a build dependency activated by the build target; ordinary features remain
-target dependencies. Preserve Unix rustix/Linux raw-sys predicates. Do not pull
-optional GPU backends or test-only frameworks into production for unification.
+Resolver 2 separates contexts: activate proc-macro `syn` union as a build
+dependency via build target; ordinary features are target dependencies. Preserve
+Unix rustix/Linux raw-sys predicates. Exclude optional GPU and test frameworks.
 
 **Resolution evidence, not build/performance acceptance:**
 
@@ -195,20 +162,14 @@ Dependency changes update the resolved union with platform/host distinctions
 and without test-only packages, check those contexts, then build and run affected
 tests. Matching features cannot exclude profile/compiler-option rebuilds.
 
-| Scenario on the current Step 3 tree | Before | After |
-|---|---|---|
-| Cold server build | 271.233 s, clean `168023ec`, quiet lane | Awaiting batched quiet window |
-| Trivial `mc-core` edit → server | Awaiting batched quiet window | Awaiting batched quiet window |
-| Trivial `mc-edge` edit → server | Awaiting batched quiet window | Awaiting batched quiet window |
-| Lower-crate edit → first core test build after server | Awaiting batched quiet window | Awaiting batched quiet window |
-
-Both columns require frozen trees with Step 1's quiet-lane method: incremental,
-existing dev/test profiles, clang/mold, no sccache. Historical timings above are
-not substitutes. The clean baseline's first core test compile took 250.887 s,
-rebuilding eight lower libraries after the server; it is not a lower-edit
-measurement. Receipts under `receipts/CrateSplit`: `baseline-server-cold-02`,
-`baseline-core-test-cold`. Main deferred timings during campaign gates; ordinary
-`-m` validation and cancelled `-x`/`-p` attempts provide no comparison.
+**Pending timing matrix:** cold server, trivial `mc-core` and `mc-edge` edits
+→ server, lower-crate edit → first core test build after server. Freeze both
+arms; use Step 1 quiet lane, incremental dev/test, clang/mold, no sccache.
+Clean `168023ec` cold server took 271.233 s; first core tests 250.887 s,
+rebuilding eight lower libraries (not a lower-edit measurement). Evidence:
+`receipts/CrateSplit/baseline-server-cold-02`, `baseline-core-test-cold`.
+Campaign gates deferred comparisons. Ordinary `-m`, cancelled `-x`/`-p` and
+historical timings are not substitutes.
 
 ### Offline ownership boundaries
 
@@ -337,43 +298,33 @@ passes are retained, not repeated. This is staged L2, **not** a fresh all-green
 
 ### Neutral command feedback components
 
+For all four command cuts use direct calls, no re-exports or core runtime state
+in leaves. Keep command grammar, coordinate frames, session/player checks,
+execution and delivery in core. Retain core command and persistence test names.
+
 `mc_command_feedback::{text, translated, is_translation_key}`
-(`crates/mc-command-feedback/src/lib.rs:1-33`) owns literal and translated
-component construction plus translation-key classification. The pure owner
-depends only on `mc-nbt`; command parsing, player/session checks and delivery
-stay in core. Every caller uses the crate directly, with no old-path re-export.
-The four existing tests retain their `mc-core::command_feedback::tests` names
-because ledger regression references include them.
+(`crates/mc-command-feedback/src/lib.rs:1-33`) builds literal/translated
+components and classifies keys using `mc-nbt` only. Ledger references require
+all four `mc-core::command_feedback::tests` names.
 
 ### Shared command coordinates and errors
 
-`mc_command_args::{Coord, CommandError, coord}`
-(`crates/mc-command-args/src/lib.rs:1-65`) owns absolute/relative/local
-coordinate parsing and resolution plus the shared command error vocabulary.
-The owner has no dependencies and names no core runtime state. Command-specific
-grammar, coordinate frames, session checks and execution stay in core; every
-caller uses the crate directly, with no old-path re-export. Existing command
-tests retain their `mc-core` registration.
+Dependency-free `mc_command_args::{Coord, CommandError, coord}`
+(`crates/mc-command-args/src/lib.rs:1-65`) parses and resolves absolute,
+relative and local coordinates and owns shared errors.
 
 ### Bounded command SNBT reader
 
-`mc_command_snbt::{parse, parse_prefix}`
-(`crates/mc-command-snbt/src/lib.rs:1-234`) owns the bounded SNBT compound,
-list, array, string and numeric reader plus prefix consumption for item
-arguments. The owner depends only on `mc-nbt` and names no core runtime state.
-Command-specific grammar, session checks and authoritative execution stay in
-core; every caller uses the crate directly, with no old-path re-export.
-Existing command and persistence tests retain their `mc-core` registration.
+`mc_command_snbt::{parse, parse_prefix}` (`crates/mc-command-snbt/src/lib.rs:1-234`)
+reads bounded compounds, lists, arrays, strings and numbers plus item argument
+prefixes using only `mc-nbt`.
 
 ### Vanilla command NBT paths
 
 `mc_command_nbt_path::{argument, get, matches, modify, number, result, snbt}`
-(`crates/mc-command-nbt-path/src/lib.rs:1-519`) owns NBT path argument and
-node parsing, compound/list selection and mutation, result projection and SNBT
-feedback. The owner depends only on `mc-nbt` and `mc-command-snbt` and names no
-core runtime state. Session checks and authoritative execution stay in core;
-every caller uses the crate directly, with no old-path re-export.
-Existing command and persistence tests retain their `mc-core` registration.
+(`crates/mc-command-nbt-path/src/lib.rs:1-519`) parses arguments/nodes, selects
+and mutates compounds/lists and projects results and SNBT feedback. Dependencies:
+`mc-nbt`, `mc-command-snbt`.
 
 ### Per-item diagnostic counters
 
@@ -488,12 +439,10 @@ Carrier block admission and lookup live in `mc-carrier-blocks`, below core;
 generic custom-item stack construction lives in `mc-inventory`. Core retains
 startup error classification and its existing carrier and integration tests.
 
-**Build effect.** An edit inside a lower crate still rebuilds every crate above
-it (`mc-core`, then the server), so the server edit loop changes only by the
-lines that left `mc-core`; the crate's own test loop (`cargo test -p
-mc-inventory`) no longer compiles `mc-core` at all. Base-vs-cut timings:
-pending Main's quiet-window measurement (the loaded-host numbers in
-`receipts/D124/D124CrateSplit/MEASURE.md` are provisional, not a claim).
+**Build effect.** Lower edits still rebuild dependents through server. Only
+removed lines shorten core compilation; `cargo test -p mc-inventory` avoids
+core entirely. Main's quiet comparison is pending; loaded-host numbers in
+`receipts/D124/D124CrateSplit/MEASURE.md` are provisional.
 
 ### Cycle ratchet (implemented 2026-11-07)
 

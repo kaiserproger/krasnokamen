@@ -1,15 +1,13 @@
 # ADR 0022 - Vanilla content without Java on the user's machine
 
 **Date:** 2026-11-07  
-**Status:** Proposed. The native `RegistryData` encoder (step 1) is
-implemented and proven against vanilla captures but not wired into
-`content import`. Nothing else has changed; the owner's questions are at the end.  
-**Related:** decisions [C1 and C2](../../DECISIONS.md#content-and-protocol)
-(local vanilla content, protocol provenance, no copied Mojang implementations),
-[0015](0015-multiversion-protocol-translation.md) (26.1.2 clients through a
-legacy cache), [client release and the singleplayer content bundle](../development/release-and-tags.md#client-release-and-the-singleplayer-content-bundle),
-the launcher in `../solaris-client` (`launcher/src/pins.rs`,
-`tools/publish_facts.sh`, `tools/publish_content.sh`).
+**Proposed.** Only the native `RegistryData` encoder exists and matches
+captures. `content import` does not use it. Owner questions remain open.
+
+See [C1/C2](../../DECISIONS.md#content-and-protocol), [adjacent caches](0015-multiversion-protocol-translation.md),
+[singleplayer bundle](../development/release-and-tags.md#client-release-and-the-singleplayer-content-bundle)
+and `../solaris-client` (`launcher/src/pins.rs`, `tools/publish_facts.sh`,
+`tools/publish_content.sh`).
 
 ## Problem
 
@@ -45,10 +43,8 @@ Where that stands at RC5:
 
 ## What the cache holds
 
-The full inventory with producers, sizes and runtime consumers is
-`/run/media/kaiserroman/games/solaris-work/receipts/ContentNoJava/inventory.md`
-(owner host). The 26.3 cache is 21.8 MiB in 9 904 files (57 MiB on disk because
-of block overhead):
+Inventory, producers and consumers: `<work>/receipts/ContentNoJava/inventory.md`.
+26.3: 21.8 MiB across 9,904 files (57 MiB allocated).
 
 | Kind | What | Size | Produced today by |
 |---|---|---:|---|
@@ -67,39 +63,21 @@ The 775 path reads only the 26.1.2 registry dirs, tags, `registry_network_nbt`,
 
 ## Decision (proposed)
 
-The user path runs no JDK and no Mojang code, and the Krasnokamen static server
-serves no Mojang bytes. Each kind of content has one source:
+One native producer would build dedicated and singleplayer 26.3 caches and
+26.1.2/26.2 endpoints. No user JDK, execution of Mojang code or republished
+content bundle. Krasnokamen would host no Mojang bytes.
 
-1. **Mojang bytes** come from Mojang on the user's machine, read natively as
-   zips: the SHA-1-pinned server bundles for a dedicated server, as `content
-   import` downloads them today. For singleplayer the jars the launcher already
-   has serve the same purpose: the 26.3 `client.jar` (downloaded for textures)
-   holds the 26.3 data pack, `version.json` and `en_us.json` byte-identical to
-   the server jar's (9 883 of 9 883 data files), and the 26.1.2 `client.jar`
-   (36 MiB) holds the 26.1.2 data pack byte-identical to its server jar's
-   (8 282 of 8 282). The oracle's `noise_settings`, `density_function` and
-   `noise` exports become plain jar copies.
-2. **Pure fact tables** come from the one pinned facts bundle the launcher
-   already installs (`krasnokamen-facts-<version>-r<N>`, built by
-   `tools/publish_facts.sh`, pinned by name and SHA-256 in
-   `launcher/src/pins.rs`). It gains `block_explosion.json`,
-   `block_map_colors.json`, `overworld_expanded.json` and, for the legacy
-   cache, the 26.1.2 `blocks.json` and `registries.json`. `krasnokamen` pins the
-   same name and SHA-256 for its release.
-3. **RegistryData payloads** are encoded by Krasnokamen from the release's data
-   pack: `mc_data::registry_network::encode_entry` (implemented, see the proof
-   below).
-4. **Packet names by id**, the only use of `packets.json`
-   (`mc-edge/src/translation/adjacent/tables.rs`), would become Krasnokamen tables
-   for every release in the support window, like the 26.3 packet ids already are.
-5. **Java stays only with maintainers**: datagen, the extractors and the oracle
-   build the facts bundle; the vanilla capture and datagen's `packets.json`
-   are the oracles the encoder and the packet tables are checked against
-   (ignored maintainer tests, run at every version bump and bundle rebuild).
+| Input | Proposed source |
+|---|---|
+| Mojang bytes | Native ZIP reads of SHA-1-pinned Mojang server bundles or launcher jars. Replace oracle `noise_settings`, `density_function` and `noise` exports with jar copies. |
+| Facts | Expand `krasnokamen-facts-<version>-r<N>` via `tools/publish_facts.sh` with files in (a). Match launcher `launcher/src/pins.rs` name and SHA-256 in server release. |
+| RegistryData | Encode release data pack with `mc_data::registry_network::encode_entry` (proof below). |
+| Packet names by ID | Native tables for every release replace `packets.json` in `mc-edge/src/translation/adjacent/tables.rs`. |
+| Maintainer checks | Java datagen, extractors and oracle build facts. At every bump and bundle rebuild run ignored encoder and packet-table tests against vanilla captures and datagen `packets.json`. |
 
-One producer then builds every cache: the 26.3 cache for dedicated servers and
-singleplayer, and the 26.1.2 and 26.2 endpoint caches from their jars. The content
-bundle and its per-release republishing go away.
+Singleplayer can reuse 26.3 texture `client.jar`: its data pack (9,883/9,883),
+`version.json` and `en_us.json` match server bytes. The 36 MiB 26.1.2
+`client.jar` also matches all 8,282 data files.
 
 ## Proof: native RegistryData, byte for byte
 
@@ -179,24 +157,16 @@ does.
 
 ## Consequences and migration, if accepted
 
-1. Native encoder: done (`mc_data::registry_network`), unwired.
-2. `tools/publish_facts.sh` gains the new fact files; a new bundle revision;
-   launcher and `krasnokamen` pin it.
-3. `content import` builds the 26.3 cache from the Mojang jars, the facts
-   bundle and the encoder, and builds the other endpoint caches the same way.
-4. Packet-name tables for every release of the support window in `mc-protocol`;
-   `mc-edge/src/translation/{adjacent/tables.rs,snapshots.rs}` stop reading
-   `packets.json`.
-5. The launcher's singleplayer runtime runs that import against the jars it
-   has instead of installing the content bundle; `tools/publish_content.sh` and
-   the content pin are deleted.
-6. The Java steps leave the user path. What remains of them depends on
-   question (c).
+On owner acceptance move the undecided proposal into active
+[open transitions](../STATUS.md#open-transitions):
 
-When the owner accepts, the transition "vanilla content: Java import and the
-published content bundle → Mojang jars + facts bundle + native encoder" becomes
-a row in [open transitions](../STATUS.md#open-transitions); until then it is
-listed there as an undecided proposal.
+1. Keep the tested but unwired `mc_data::registry_network` encoder.
+2. Publish expanded facts and pin the revision in launcher and server.
+3. Wire native `content import` for every endpoint.
+4. Move packet tables to `mc-protocol`; remove `packets.json` reads from
+   `mc-edge/src/translation/{adjacent/tables.rs,snapshots.rs}`.
+5. Run that import against launcher jars; delete `tools/publish_content.sh`
+   and content pin. Remove Java from the user path subject to (c).
 
 ## Alternatives considered
 
@@ -211,30 +181,17 @@ listed there as an undecided proposal.
 
 ## Owner questions
 
-**(a)** May the server's remaining fact tables join the same published facts
-bundle as new allowlisted files: the 26.3 `block_explosion.json`,
-`block_map_colors.json` and `overworld_expanded.json` (a derived climate table,
-under `facts/`), and the 26.1.2 `blocks.json` and `registries.json` for the
-legacy cache? *Recommendation: yes.* They are pure non-asset tables of the kind
-already allowlisted; the bundle grows by under 0.5 MB.
+Recommendations only:
 
-**(b)** A dedicated server started without a cache already imports on first
-start, with downloads (decision C1). Should the native import keep that, and
-should singleplayer fetch the same way (Mojang jars and the facts bundle)
-instead of installing the content bundle? *Recommendation: automatic for
-singleplayer (the launcher already fetches on first Play) and for a dedicated
-server started without a cache, printing each download with its source;
-`content import` stays as the offline command (`--from` local jars and a local
-facts archive).*
-
-**(c)** Does the Java import stay as an operator path? *Recommendation: no.*
-The native path becomes the one way for users and operators; the Java steps
-move to the maintainer pipeline (`tools/publish_facts.sh` inputs and the
-ignored oracle tests) and are deleted from `krasnokamen`, so there is one
-importer and one cache producer.
-
-**(d)** Does the RC5 content bundle (owner decision 2026-10-28) retire once the
-native path ships, so that the Krasnokamen static server serves no Mojang bytes?
-*Recommendation: yes.* It costs singleplayer one 36 MiB download from Mojang on
-first Play, and removes the per-release cache republishing and its RC2-style
-breakage.
+- **(a) Expand allowlist? Yes.** Add 26.3 `block_explosion.json`,
+  `block_map_colors.json`, `overworld_expanded.json` (derived climate under
+  `facts/`) and 26.1.2 `blocks.json`, `registries.json`. Non-asset facts,
+  under 0.5 MB growth.
+- **(b) Automatic downloads? Yes.** Keep C1 first start without cache and
+  launcher first Play automatic. Print each download and source. Retain offline
+  `content import` (`--from` local jars and local facts archive).
+- **(c) Keep operator Java import? No.** One native importer. Move Java only
+  to `tools/publish_facts.sh` inputs and ignored tests; remove from `krasnokamen`.
+- **(d) Retire RC5 content bundle (2026-10-28) on native cutover? Yes.** One
+  extra 36 MiB Mojang download on first Play removes republishing, hosted
+  Mojang bytes and RC2-style failures.

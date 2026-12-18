@@ -1,32 +1,57 @@
 # Breeding and food
 
-Villagers need food and a suitable spare bed to raise a child, while farmers help supply that food.
-
-See [jobs](jobs.md), [construction](construction.md), and [production](production.md) for work assignments, buildings, and storage production.
+See [jobs](jobs.md), [construction](construction.md) and [production](production.md).
 
 ## Food and beds
 
-Each parent must be an adult, awake, not panicking, and willing: at least 12 available food points. Bread is worth 4 points; carrots, potatoes and beetroot are worth 1 each; wheat itself is worth none. Food reserved for production is not available for breeding. Players can also drop food for villagers to pick up.
+Both parents must be awake, compatible adults, not panicking, with **12 available
+food points each**. Bread gives 4; carrots, potatoes and beetroot 1; wheat 0.
+Villagers pick up dropped food and share nearby, respecting production
+reservations. Either adult may initiate regardless of entity order; only the
+initiator must be due for a bed search.
 
-Either nearby willing adult can start courtship, regardless of entity order.
-Only the initiator needs to be due for its spare-bed search; the other adult
-must still be willing and compatible.
+**Spare bed:** unclaimed, reachable, complete, not a parent's and within housing
+scope. No extra headroom required (`VillagerMakeLove.takeVacantBed`).
+`native-village-breeding` shows a newborn reaching the client with a roof one
+block above beds ([gate procedure](../development/real-client-gates.md)).
 
-A birth needs an unclaimed, reachable, complete bed (both halves; no headroom is required, as in vanilla `VillagerMakeLove.takeVacantBed`), within the settlement's housing scope. The search first takes vanilla's home POIs within 48 blocks, in certified houses or not, routing at most the five nearest per search. Only when none of those five is free and reachable does a settlement resident also take a free bed of its settlement's certified houses beyond 48 blocks, read from the house records, nearest first, at most two long routes per search; the newborn claims that bed as its home. A sixth or farther bed within 48 blocks is never routed: when the five nearest are unreachable, a far bed is taken even if a sixth near one is free and reachable. A far bed whose route failed waits until every other far bed has been tried, so unreachable near houses never hide a reachable farther one. Houses built far from the plaza where the residents eat and court thus still take children. The real-client scene `native-village-breeding` ([real-client gates](../development/real-client-gates.md)) shows a newborn reaching the client from a house whose roof sits one block over the beds. A parent's own bed cannot be the spare bed. For settlement residents both the home bed and the spare bed must be roofed (solid collision anywhere above the bed head): residents shelter instead of sleeping in the open, so they never claim an open-air bed. Stored-food rations go only to residents with a home bed, so a settlement whose beds all stand in the open draws no rations and has no births. Unbound villagers keep vanilla open-air beds. Villagers can share food with nearby villagers who are short; sharing also respects production reservations.
+1. Try up to the five nearest home POIs within 48 blocks, certified or not.
+   Never route a sixth nearby bed.
+2. If none qualify, residents try their own certified houses beyond 48 blocks,
+   nearest first, at most two long routes per search. Retry a failed far bed
+   only after trying all others. The newborn claims the chosen bed.
+3. Residents need roofs over home and spare beds (solid collision anywhere
+   above the head). Only residents with home beds get stored rations.
+   Open-air beds alone mean no rations or births; unbound villagers can use them.
 
-Ration and spare-bed searches have their own 40-tick cadence. A search that exhausts the shared path budget cannot immediately repeat on every tick and starve the resident's work or delivery route.
+Ration and spare-bed searches each run on a 40-tick cadence, even after path
+budget exhaustion. Residents court only with a reachable spare bed and keep
+food if another couple claims it first. Outside settlements, vanilla courtship
+spends food even on failure.
 
-Vanilla spends a courtship's food even when no bed takes the baby. A settlement resident does not: it courts only while a spare bed is reachable (the same search and 40-tick cadence as the ration search), so the founding bread is kept for the birth a new house allows instead of burning on courtships that find no bed. When another couple takes the spare bed before the courtship ends, the courtship ends without a birth and both residents keep their food. Villagers outside a settlement keep the vanilla behavior.
+**Diagnostics:** `MC_CORE_PHASE_LOG=1` emits two info events, each at most
+once per 1,200 simulation ticks per settlement with `tick` and `game_time`:
 
-For diagnostics, `MC_CORE_PHASE_LOG=1` enables the `settlement_courtship_summary` and `settlement_planner_verdict` info events. Each emits at most once per 1,200 simulation ticks per settlement, with simulation `tick` and `game_time`. Courtship totals cover `[from_tick, tick)` and count decisions, not unique villagers. Pairing and birth track separate spare-bed requests. No candidate means none reached the route check in that bounded search, not proof that the town has no spare beds; route failure and shared-budget deferral are counted separately. The planner event samples one pass, not every refusal in the interval: its `verdict` names the planner branch that decided (`sweep_waiting`, `priority_house_site`, `no_builder`, the storehouse gates and so on), and the site and upgrade fields carry what that pass already computed.
+- `settlement_courtship_summary` counts decisions over `[from_tick, tick)`,
+  not individuals. Pairing and birth have separate requests. No candidate
+  means none reached route checks, not no beds. Route failure and budget
+  deferral count separately.
+- `settlement_planner_verdict` samples one pass. `verdict` names its deciding
+  branch (`sweep_waiting`, `priority_house_site`, `no_builder`, storehouse
+  gates, etc.); site and upgrade fields reflect only that pass.
 
 ## Farming
 
-A settlement-bound farmer needs a job in a certified Farmer workshop to harvest; a saved Farmer profession alone is not enough. While working, awake farmers harvest mature wheat, carrots, potatoes and beetroot and replant them. The complete yield must fit in the farmer's inventory. Farming also requires the villager-farming mob-griefing rule.
-
-A bound farmer sweeps the certified farm volume, checking at most 128 cells per decision, and navigates to the nearest eligible mature crop found in the sweep. Harvesting and replanting take place within 2 blocks of the crop. The scan restarts when the selected crop changes, after harvest or an empty sweep, or when the certificate changes. An unbound farmer instead scans locally within 4 blocks horizontally.
-
-Farmers bake 3 wheat into 1 bread when harvesting. Bound farmers bake up to their three-bread ration, keep up to 3 wheat for each missing loaf, and deliver surplus produce to settlement storage. Production reservations can protect carried ingredients or defer a harvest or bake; see [production](production.md).
+- Bound farmers need a certified Farmer workshop job, not just a profession.
+  Require working hours, awake farmer, farming mob-griefing permission and
+  room for the entire yield. Harvest and replant mature wheat, carrots,
+  potatoes and beetroot within 2 blocks.
+- Sweep up to 128 certified farm cells per decision and approach the nearest
+  eligible crop found. Restart on crop/certificate change, harvest or empty
+  sweep. Unbound farmers scan within 4 blocks horizontally.
+- Bake 3 wheat into 1 bread at harvest. Bound farmers keep up to three loaves
+  and 3 wheat per missing loaf, delivering surplus to storage.
+  [Production reservations](production.md) protect ingredients and may defer work.
 
 ## Wool
 

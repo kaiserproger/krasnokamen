@@ -2,44 +2,32 @@
 
 Quality label: `draft`.
 
-The native server generates villages. At startup `mc-core` (`core.rs`) loads the
-`minecraft:villages` structure-set closure through `mc_worldgen::village`, compiles
-its decor and hands one `VillagePlanSource` to the terrain generator; native
-`villager/generated.rs` adopts the inhabitants the pieces place (below).
-Assembly, processors and data loaders live in `crates/mc-worldgen/src/village/`
-and `crates/mc-data/src/village_data.rs`. Serving, storage and configuration are
-in [OPERATING.md](OPERATING.md); evidence per area is in [STATUS.md](STATUS.md).
+At startup `mc-core` (`core.rs`) loads `minecraft:villages` through
+`mc_worldgen::village`, compiles decor and gives the generator one
+`VillagePlanSource`. `villager/generated.rs` adopts inhabitants.
+See [operations](OPERATING.md), [evidence](STATUS.md) and the source map below.
 
 ## Modern jigsaw structures
 
-The jigsaw registry and template readers resolve resource identifiers within
-their own `data/<namespace>/worldgen` and `data/<namespace>/structure`
-directories. Structure-set discovery and structure-step ordering include the
-namespaces present in the supplied resource root. This library capability alone
-does not enable datapack worldgen in the running server; see the current
-[datapack limits](OPERATING.md#datapacks-and-command-blocks).
+Readers resolve IDs in `data/<namespace>/worldgen` and `data/<namespace>/structure`.
+Structure discovery and step order include supplied namespaces. Library support
+does not bypass [server datapack limits](OPERATING.md#datapacks-and-command-blocks).
 
-The shared loader and solver admit the supported subset of Moog's generic
-overworld and Nether jigsaw types, including advanced random-spread placement,
-start liquid/terrain/biome checks, versioned pools, piece-limited weighted growth,
-centering and overworld average-land burial. Nether `HIGHEST_LAND` uses the
-generator's unmodified noise column, below the bedrock roof and above the lava
-sea. It returns occupied ground, not a heightmap's first-free Y; no suitable land
-rejects the start instead of substituting sea level. The complete layout moves
-onto that land after growth and recentering, within the generated Y 0..127 band.
-Selected structure sets route to the Overworld or Nether from their effective
-biomes; mixed-dimension sets, End consumers and codec/dimension mismatches fail
-closed. Nether sources share plan lookup, template placement and native start
-metadata with the overworld, rather than maintaining a second persistence path.
+**Moog subset:** advanced random spread, start liquid/terrain/biome checks,
+versioned pools, piece-limited weighted growth, centering and Overworld
+average-land burial. Effective biomes route each set to Overworld or Nether.
+Mixed dimensions, End consumers and codec/dimension mismatches fail.
 
-Moog spawner processors with weighted entity IDs and timing fields write the
-selected mob and spawner NBT. Custom piece-count resources, ignored-boundary
-pools, unsupported burial modes, custom mob NBT, replacement blocks, capped
-spawner processors and other Nether land-search directions are refused.
-Moog layout parity and a complete Nether density beardifier are unproven;
-template-authored air is retained. Library generation/native-reload coverage is
-not a claim that a modpack loads, generates or plays correctly, nor live footage
-or inventory acceptance for the ATM caption.
+- Nether `HIGHEST_LAND` searches unmodified noise below bedrock and above lava.
+  Use occupied ground, not first-free Y. Reject absent land; never substitute
+  sea level. After growth and recentering, move the whole layout to that ground
+  within Y 0..127. Both dimensions share plan lookup, templates and start metadata.
+- Weighted spawner processors write the chosen mob and timing NBT. Reject custom
+  piece counts, ignored-boundary pools, unsupported burial, custom mob NBT,
+  replacement blocks, capped spawners and other Nether search directions.
+- Authored air remains. Neither Moog layout parity nor a full Nether density
+  beardifier is proven. Generation/reload tests prove no modpack playability,
+  live footage or inventory acceptance for the ATM caption.
 
 Nether regression coverage includes fixed-seed placement and native close/reopen
 for the three selected MVS starts (`nether_well`, `crimson_enchanting_table`,
@@ -76,71 +64,51 @@ surface biome.
 | Trail ruins | 34 / 8 / 83469867 | 7 | surface height −15 |
 | Trial chambers | 34 / 12 / 94251327 | 20 | uniform −40 through −20 |
 
-The shared machinery retains list elements as one assembly bounding box,
-uses the first child's connectors, and places every child in authored order.
-Height providers support constant, uniform and trapezoid sampling with
-dimension-relative anchors. Pool aliases are resolved once per structure;
-random groups keep trial ranged and slow-ranged spawners correlated.
-`block_rot`, `capped` and rule `append_loot` support degradation and trail
-archaeology. Capped processors operate on the complete template before chunk
-clipping, not once per chunk. Single elements place their authored air as well
-as solid blocks. Structure-level liquid settings keep trial chambers from
-waterlogging their authored dry blocks.
-The referenced `sculk_patch` feature uses authored bounded charge/spread
-budgets, the `sculk_replaceable_world_gen` tag, surface veins, catalyst chance,
-and naturally summoning shriekers. This is a surface-bound, wiki-level
-implementation, not a bit-exact vanilla charge-cursor simulation
-([feature contract](https://minecraft.wiki/w/Sculk_Patch)).
+- Lists use one bounding box and the first child's connectors. Place children
+  in authored order. Heights support constant, uniform and trapezoid sampling
+  with dimension-relative anchors. Resolve pool aliases once per structure;
+  random groups correlate trial ranged and slow-ranged spawners.
+- `block_rot`, `capped` and rule `append_loot` handle degradation and trail
+  archaeology. Apply caps to the whole template before clipping. Single elements
+  place air and solids. Structure liquid settings keep trial dry blocks dry.
+- `sculk_patch` uses bounded charge/spread, `sculk_replaceable_world_gen`,
+  surface veins, catalyst chance and naturally summoning shriekers. This is a
+  [surface approximation](https://minecraft.wiki/w/Sculk_Patch), not vanilla's
+  exact charge-cursor simulation.
+- Keep chest table and seed until first open, then resolve in the shared catalog
+  with player/world context. Relocate other block-entity NBT, including trial
+  spawner presets and vault configuration. Entities use generated markers.
+- Each source caches bounded assemblies and queries grid cells within template
+  reach. Village and modern starts store union bounds and a separate locate
+  anchor in the start chunk. Unloaded lookup returns the same ID, start and 3D anchor.
 
-Template chests retain their loot table and seed unopened; the native runtime
-materializes them through the shared catalog at first open with player/world
-context. Other authored block-entity NBT, including trial-spawner presets and vault configuration, is retained and
-relocated into generated chunks. Authored entities use the shared generated
-entity marker path. Each source has a bounded start-assembly memo; chunk
-queries enumerate placement-grid cells within a template-derived reach rather
-than scanning every neighbouring chunk.
-Generated village and modern starts persist their actual union bounding box
-and independent locate anchor in the start chunk; unloaded generation lookup
-returns the same structure id, start chunk and three-dimensional anchor.
-
-Focused coverage lives in `terrain/modern_jigsaw_tests.rs` and the processor
-tests. The licensed-cache integration test is explicitly ignored by default
-and must be run with `--ignored`. It searches real seeded biome/height fields,
-checks depth and dimension bounds, repeats generated chunks, and reports
-piece/candidate/template-cell and pasted-block work counts. These checks are not a graphical
-encounter gate or bit-exact vanilla RNG proof. Underground structure density
-adaptation still uses authored template air rather than vanilla's complete
-`beard_box`/`encapsulate` density kernels.
+See `terrain/modern_jigsaw_tests.rs` and processor tests. Run the licensed-cache
+test with `--ignored`: it searches seeded biome/height fields, checks depth and
+dimension bounds, repeats chunks and counts pieces, candidates, template cells
+and pasted blocks. No graphical encounter or exact RNG claim. Underground
+adaptation uses authored air, not full `beard_box`/`encapsulate` kernels.
 
 
 ## Vanilla overworld routing
 
-The shared vanilla-like generator loads the 26.1.2 overworld noise settings,
-density functions, noise parameters and expanded multi-noise biome preset from
-the local content cache. `tools/extract-vanilla-data.sh` exports these bootstrap
-registries with `tools/extract-vanilla-worldgen.sh`; extracted Mojang data stays
-outside Git. The current packaged `krasnokamen content import` path embeds the Java
-exporter; cache discovery requires its native routing outputs. Export-only
-invocations do not require biome tags or structure templates.
+The cache supplies 26.1.2 Overworld noise settings, density functions, noise
+parameters and expanded multi-noise biomes. `tools/extract-vanilla-data.sh`
+uses `tools/extract-vanilla-worldgen.sh`; keep Mojang data outside Git.
+`krasnokamen content import` embeds the Java exporter. Cache discovery requires
+native routing outputs; export alone needs no biome tags or templates.
 
-`vanilla_climate/` uses the seeded native noise stream, quart-coordinate sampling
-and nearest climate target; `vanilla_density/` compiles and evaluates the native
-overworld router, including its interpolated caves and overhangs. Chunk filling,
-biome palettes, height queries, spawn search and the village start-stub biome
-gate all read those fields. The village gate includes the stub's Y coordinate.
+`vanilla_climate/` samples seeded noise at quart coordinates and picks the
+nearest target. `vanilla_density/` evaluates the router, including interpolated
+caves and overhangs. Chunk filling, palettes, heights, spawn search and village
+biome checks (including stub Y) use the same fields.
 
-Chunk-local density scratch retains shared interpolator lattice vertices and
-flat-cache quart columns across cell boundaries. The ore halo owns one bounded
-native height sampler, sharing those vertices across its first border-column
-queries; completed column plans retain the resulting heights. Stateless climate
-sampling evaluates its six router fields together through bounded stack scratch, sharing
-raw node results without allocating a node-sized cache per sample. These caches
-are local to a generation call; they do not share mutable interpolation state
-between workers. Regression fixtures retain exact climate/biome results, and
-the chunk-density regression compares every density bit with independently
-evaluated columns at aligned, negative and unaligned chunk extents. Halo-height
-fixtures compare independently sampled columns across negative boundaries and
-queries outside the bounded cache.
+Generation scratch stays local to each call. Reuse lattice vertices and flat-cache
+quart columns across cells. The ore halo shares vertices in a bounded sampler
+and keeps heights in completed plans. Climate evaluates six fields together
+in bounded stack scratch, sharing nodes without per-sample heap caches.
+Fixtures pin climate/biomes and compare every density bit to independent
+columns for aligned, negative and unaligned extents. Halo tests cross negative
+boundaries and query outside the cache.
 
 The headless Java oracle (`tools/VanillaWorldgenOracle.java`) constructs real
 26.1.2 `RandomState`, `NoiseBasedChunkGenerator` and structure starts. The
@@ -182,54 +150,33 @@ structures at equal weight, each gated by a biome tag:
 | `minecraft:village_snowy` | `#minecraft:has_structure/village_snowy` | `snowy_plains` |
 | `minecraft:village_taiga` | `#minecraft:has_structure/village_taiga` | `taiga` |
 
-Placement is `minecraft:random_spread` with spacing 34 chunks, separation 8, and
-salt 10387312. Each 34×34-chunk cell has exactly one candidate chunk, chosen
-deterministically inside the cell; the set generates when the chunk being
-generated is that candidate.
+`minecraft:random_spread` picks one deterministic candidate per 34×34-chunk
+cell (separation 8, salt 10387312). Seed `WorldgenRandom` with
+`setLargeFeatureSeed(seed, chunkX, chunkZ)`. **Draw without replacement**:
+assemble a weighted entry, check its biome tag at the reported `StructureStart`
+stub (start box center), then remove failures and redraw on the same stream.
+Any eligible entry suffices; one roll would space villages roughly 170 chunks
+apart instead of 34.
 
-**Which structure starts there is a re-drawn weighted draw, not one roll.**
-Vanilla seeds a `WorldgenRandom` with `setLargeFeatureSeed(seed, chunkX, chunkZ)`
-and repeatedly draws a weighted entry from the set's *remaining* entries: a drawn
-entry that fails its biome gate is removed and the next draw comes from the same
-stream. A candidate chunk therefore holds a village whenever any of the five
-entries is eligible there — a single-roll implementation would leave most
-candidate chunks empty, which is the difference between a village roughly every
-34 chunks and a village roughly every 170.
-
-The biome gate itself is decided on the *assembled* structure: vanilla resolves
-the biome at the start position the assembly reports (`StructureStart`'s stub,
-the start piece's box centre) and tests it against the structure's biome tag.
-
-All five are `minecraft:jigsaw` structures with `size` 6,
-`max_distance_from_center` 80, `start_pool`
-`minecraft:village/<type>/town_centers`, `start_height` absolute 0,
+All five use `minecraft:jigsaw`, `size` 6, `max_distance_from_center` 80,
+`start_pool` `minecraft:village/<type>/town_centers`, absolute `start_height` 0,
 `project_start_to_heightmap` `WORLD_SURFACE_WG`, `step` `surface_structures`,
-`use_expansion_hack` true and `terrain_adaptation` `beard_thin`. The start piece
-is anchored to the world-surface height of the start chunk's centre column; the
-village then grows by connecting jigsaw blocks across the template pools:
+`use_expansion_hack` true and `terrain_adaptation` `beard_thin`.
 
-- the start pool's weighted element and the start piece's rotation are drawn from
-  the growth random, and the piece is anchored on the named start jigsaw when the
-  structure names one;
-- for each source jigsaw — its world position and its `orientation` faces rotated
-  by the piece's own rotation, then shuffled and ordered highest
-  `selection_priority` first — the target pool's weight-expanded element list is
-  copied and shuffled (at less than full depth) and the fallback's list is copied
-  and shuffled after it;
-- each candidate is tried under the four rotations and then its own shuffled
-  jigsaws; the first pair that `canAttach` and whose target box fits the free
-  space attaches, `use_expansion_hack` raises the target box first, both
-  junctions are written, and the child is queued at the source jigsaw's
-  `placement_priority`; one attachment abandons that source jigsaw's remaining
-  candidates;
-- the free space a candidate must fit into is shared and grown in place: one
-  shape for the whole village, plus a per-piece shape for attachments that land
-  inside their source piece.
+1. Draw a weighted start and rotation from the growth random. Anchor at the
+   start chunk's center-column surface, using the named start jigsaw if specified.
+2. Rotate source positions and `orientation` faces, shuffle, then process by
+   descending `selection_priority`. Below full depth, shuffle a weight-expanded
+   target list. Append a separately shuffled fallback list.
+3. Try four rotations and shuffled connectors per candidate. Expand the target
+   box first (`use_expansion_hack`). On the first `canAttach` pair fitting free
+   space, write both junctions, queue the child at the source's
+   `placement_priority` and stop trying that source.
+4. Update shared free space in place: one shape for the village plus one per
+   piece for internal attachments.
 
-Piece blocks are written with their rotation, projection and processor list.
-`feature_pool_element` entries (trees, hay piles, flowers) are **placed**: they
-are leaves of the growth, and each is run through the placed-feature executor
-with the random vanilla's `FEATURES` step seeds (see [Village decor](#village-decor)).
+Apply rotation, projection and processors. `feature_pool_element` leaves use
+the placed-feature executor and `FEATURES` seeding ([Village decor](#village-decor)).
 
 The production terrain adapter must distinguish solid terrain height from
 `WORLD_SURFACE_WG`: that heightmap includes water. Start/child assembly and
@@ -256,71 +203,49 @@ Regression `terrain::village_water_tests::owner_seed_village_floors_stay_above_w
 uses the production content/router/tag wiring on seed `8674276330747006396`,
 checking starts `(16, 6)`, `(-18, 0)`, and `(18, 69)` for submerged rigid floors
 and terrain blocking their entrances. It needs the local content cache.
-These generation changes apply only to newly generated chunks/worlds:
-existing chunks in `~/play-v008` keep their saved terrain and structures.
+Only new chunks change; saved terrain and structures remain.
 
-These are vanilla's own numbers and are read from the derived content cache, not
-from Krasnokamen constants: `data/minecraft/worldgen/structure_set/villages.json`,
-`data/minecraft/worldgen/structure/village_*.json`, the
-`data/minecraft/tags/worldgen/biome/has_structure/village_*.json` tags, and the
-`worldgen/template_pool/`, `worldgen/processor_list/` and `structure/` data
-underneath them. There is no separate village dataset to install — villages use
-the same derived content cache as the rest of vanilla worldgen (see
-[content cache guide](OPERATING.md#vanilla-content-cache) and
-`krasnokamen content import`).
+`krasnokamen content import` supplies all village data through the normal
+[cache](OPERATING.md#vanilla-content-cache): `data/minecraft/worldgen/structure_set/villages.json`,
+`data/minecraft/worldgen/structure/village_*.json`,
+`data/minecraft/tags/worldgen/biome/has_structure/village_*.json` and referenced
+`worldgen/template_pool/`, `worldgen/processor_list/` and `structure/` data.
 
-Code paths:
-
-- `crates/mc-data/src/village_data.rs` resolves the worldgen registries by
-  reference and fails closed on anything unsupported, naming the type id and the
-  entry that referenced it. It also lists the structure registry's ids and their
-  `step` — the one enumeration in the data layer — because vanilla's decor
-  placement is seeded from a structure's index within its step.
-- `crates/mc-worldgen/src/village/placement.rs` holds the `random_spread`
-  candidate-chunk calculation and the `setLargeFeatureSeed` derivation the
-  structure selection and the growth share.
-- `crates/mc-worldgen/src/village/solver.rs` runs the structure selection, the
-  jigsaw growth and the biome gate, and produces the `VillagePlan` the caller
-  writes into chunks.
-- `crates/mc-worldgen/src/village/decor.rs` compiles the closure's
-  `feature_pool_element` entries and seeds the random they run on.
-- `crates/mc-worldgen/src/village/plan_source.rs` is the one lookup both
-  consumers read, and writes both lanes into a chunk, including the inhabitant
-  markers of the villagers the pieces place.
-- `crates/mc-worldgen/src/village/processors.rs` and
-  `crates/mc-worldgen/src/structures.rs` execute the processor lists and the
-  piece templates; the template reader is also what reads each template's
-  `entities` list.
+| Source | Responsibility |
+|---|---|
+| `crates/mc-data/src/village_data.rs` | Resolve references; report unsupported type and referring entry. Enumerate IDs and steps for decor seed order. |
+| `crates/mc-worldgen/src/village/placement.rs` | Candidate chunk and shared selection/growth seed |
+| `village/solver.rs` | Selection, growth, biome gate and `VillagePlan` |
+| `village/decor.rs` | Compile feature entries and seed their stream |
+| `village/plan_source.rs` | Shared lookup, chunk writes and inhabitant markers |
+| `village/processors.rs`, `crates/mc-worldgen/src/structures.rs` | Processors, template placement and `entities` lists |
 
 ## Village decor
 
-The pools' decorative entries are `minecraft:feature_pool_element`: a single
-placed feature (oak/spruce/pine/acacia trees, plain flowers, berry bushes, taiga
-grass, cactus, and hay/ice/melon/pumpkin/snow piles) rather than a template. In
-vanilla one is a *piece* like any other — a one-block leaf whose synthetic jigsaw
-points at the empty pool, so it attaches, terminates the branch and is written
-when the chunk it lands in is generated — and its feature is then placed with:
+Revision 36 changes natural decoration in new chunks. Mushroom fields have
+mycelium on dry land, dirt underwater, and small and huge mushrooms instead
+of meadow plants and oaks. Bees in newly generated nests start with 0–598
+ticks toward a minimum stay of 600. Existing nests keep their timers.
 
-- the `FEATURES` step's random: vanilla's `WorldgenRandom` *wrapper* over an
-  `XoroshiroRandomSource` — the wrapper matters, because `WorldgenRandom extends
-  LegacyRandomSource` and so composes every draw with the legacy formulas over
-  the wrapped bits, which is a different stream from a raw
-  `XoroshiroRandomSource` — seeded per chunk with
-  `setDecorationSeed(worldSeed, chunkX × 16, chunkZ × 16)` and then per structure
-  with `setFeatureSeed(decorationSeed, index, step)`, where `step` is
-  `GenerationStep.Decoration.SURFACE_STRUCTURES` for the village set and `index`
-  is the structure's position among the registered structures of that step;
-- one stream per (chunk, structure): every plan of the same structure that
-  reaches the chunk shares it, in plan order, and a piece the chunk does not
-  place does not draw from it.
+Since revision 35, natural trees can grow beside a village door without
+blocking it. A crown that crosses the reserved approach can lose leaves at
+the entrance and the house, but not wood. The remaining leaves must still
+have support. Bee nests also stay out of the passage. Existing chunks are
+not replanted.
 
-That stream is not the decor's alone. Vanilla rolls a chest's `LootTableSeed`
-from it — `StructureTemplate.placeInWorld` draws one `nextLong` per container
-block entity it writes, after the block is set and never for a block its clip
-dropped — so the piece lane draws its chest seeds from the same per-(chunk,
-structure) stream, in piece order, before the decor that follows in that order.
-A template that reaches no container and a plan that reaches no feature never
-touch the stream at all.
+A `minecraft:feature_pool_element` is a one-block leaf with a synthetic jigsaw
+pointing to the empty pool. Its chunk places one feature: oak/spruce/pine/acacia,
+plain flowers, berry bushes, taiga grass, cactus or hay/ice/melon/pumpkin/snow piles.
+
+1. Use the `FEATURES` stream: `WorldgenRandom` wraps `XoroshiroRandomSource`.
+   The wrapper applies `LegacyRandomSource` formulas; raw Xoroshiro differs.
+2. Seed each chunk with `setDecorationSeed(worldSeed, chunkX × 16, chunkZ × 16)`,
+   then `setFeatureSeed(decorationSeed, index, step)` with the registry index
+   within `GenerationStep.Decoration.SURFACE_STRUCTURES`.
+3. Share one stream per (chunk, structure) in plan and piece order.
+   `StructureTemplate.placeInWorld` draws one `nextLong` for `LootTableSeed`
+   after writing each container block entity, before subsequent decor.
+   Skipped pieces and clipped containers consume no draws.
 
 The seeding is pinned by tests against numbers read from the real 26.1.2
 classes: seed 4242 at chunk (427, 0) gives decoration seed
@@ -359,58 +284,25 @@ solidity pipeline and can add or remove material at any height in the box.
 
 ### What Krasnokamen does instead
 
-Krasnokamen terrain is a 2D per-column surface
-(`TerrainGenerator::surface_height`, `crates/mc-worldgen/src/terrain/sampling.rs`) plus
-cave carving, so there is no 3D density array for the term to enter. The
-analogue keeps the same numbers — the same 24³ kernel support, the same
-`e^(−d²/16)` kernel, the same 0.8 per rigid piece and 0.4 per junction, and the
-same `box.minY + groundLevelDelta` target — and applies the resulting offset to
-the *column height* instead of to a density sample: columns inside a piece's
-influence are moved toward that piece's ground level (lowered where they sit
-above it, raised where they sit below it). The offset is rounded to whole
-blocks, clamped inside the generated vertical range, and a column whose offset
-rounds to zero is left alone. The plan reports every moved column, so a caller
-can log exactly how much terrain moved.
-
-The divergence is the medium, and only the medium. It lives in
-`crates/mc-worldgen/src/village/beard.rs`, where the vanilla contribution
-function is kept as a separate, public function so a future density-pipeline
-implementation can reuse it unchanged.
+`crates/mc-worldgen/src/village/beard.rs` applies the same public contribution
+function to **column height**, not 3D density. It keeps the kernel, weights and
+`box.minY + groundLevelDelta` target. Move each surface toward the target,
+round to whole blocks, clamp within generated Y and leave zero offsets alone.
+The plan reports moved columns. See `TerrainGenerator::surface_height` in
+`crates/mc-worldgen/src/terrain/sampling.rs`.
 
 ### Where the analogue runs
 
-One lookup decides a village's plan per chunk
-(`crates/mc-worldgen/src/village/plan_source.rs`): for the chunk being filled
-the generator assembles the structure starts the placement grid puts in reach,
-keeps every one whose region overlaps the chunk, and drives both consumers from
-that one set — the piece blocks written during chunk generation and the column
-heights read at the surface decision. The chunk that is being filled looks its
-plan set up once and shares it with all of its columns
-(`TerrainGenerator::village_plans_for_chunk`), and the ore and cave pass, whose
-column cache reaches into neighbouring chunks
-(`OreColumnCache::plans`), looks each of those chunks up once rather than once
-per column.
+`TerrainGenerator::village_plans_for_chunk` finds all overlapping grid starts
+once per chunk. Piece placement and surface columns share those plans;
+`OreColumnCache::plans` does the same for neighboring ore and cave columns.
+`TerrainGenerator::surface_height` and `TerrainGenerator::diagnostic_sample`
+use the same lookup outside generation.
 
-The expensive part of a lookup is per *start* chunk, not per question: a
-candidate that can start a village runs the whole solver, and even a candidate
-rejected by every biome gate projects its start pieces through terrain heights.
-`VillagePlanSource` therefore keeps both successful assemblies and biome-rejected
-placement candidates in a bounded memo (`AssemblyCache`, 64 entries). Each result
-is a pure function of the world seed and its start chunk — the free height and
-biome it reads come from the generator and are the world's own — so a memo hit
-cannot answer differently from a miss, and eviction costs only the work to redo
-it. A chunk the placement formula rejects is never memoized: it costs that
-formula and nothing else, and those cheap empty answers would crowd out the
-expensive candidate results.
-
-The memo belongs to one world: a `VillagePlanSource` carries that world's seed,
-and every lookup hands it that world's own free height and biome, so an assembly
-is reusable for the source's lifetime and a memo hit cannot answer differently
-from a miss. Nothing is cached across worlds and there is no second plan
-computation: a column query outside generation
-([`TerrainGenerator::surface_height`],
-[`TerrainGenerator::diagnostic_sample`]) derives the plan of the chunk it
-belongs to from the same memo, so a column and its chunk cannot disagree.
+`VillagePlanSource` keeps a per-world `AssemblyCache` (64 entries) keyed by
+start chunk. Cache successful assemblies and biome refusals: both require
+terrain projection. Skip cheap placement-grid misses. Seed, free height and
+biome belong to that world, so eviction changes cost, not results.
 
 Measured on the live village proof (`cargo test -p mc-worldgen --lib
 live_village_plan_moves_columns_and_writes_blocks`, debug, one plains village of
@@ -425,46 +317,27 @@ so the divergence is reported rather than left to be found in a diff.
 
 ### What that means on sloped ground
 
-- Vanilla blends a hillside under a rigid piece into the piece's ground level in
-  three dimensions, with sub-block detail and material above and below the piece
-  footprint. The analogue can only move the top of each column, so a slope
-  becomes a stair-step of whole-block moves rather than a smooth skirt.
-- Contributions that vanilla would express as a sub-block density nudge vanish
-  when they round to zero, so grazing influence is dropped.
-- A column keeps a single surface height: the beard never produces an overhang
-  or cavity, and terrain under a piece is not buried or boxed in.
-- Footprints, piece placement, block layout, chest positions and the ground
-  level each piece targets are vanilla's; the surrounding relief is a
-  whole-block approximation.
+Expect whole-block steps instead of a smooth 3D skirt. Small contributions
+round away. One height cannot create caves or overhangs or bury terrain under
+a piece. The approximation affects relief, not target levels, footprints,
+piece blocks or chest positions.
 
 ### Interiors, streets and farm water on slopes
 
-Three playability rules sit on top of the analogue (revision 27); each is a
-declared divergence from a vanilla outcome that is only tolerable there because
-a full 3D beard also carves the hill above a house:
+Revision 27 adds three deliberate differences:
 
-- **Rigid pieces clear their interior.** Vanilla's legacy pool elements ignore
-  template air, and the analogue only lowers a column by the beard value at its
-  surface, so a hill more than a block or two above a house floor stayed inside
-  the house (a grass block in front of the door left no headroom and trapped the
-  residents). Every template air cell above the floor layer of a `rigid` piece
-  is now cleared of solid terrain before the piece's own blocks are written;
-  fluids stay, so a piece in a lake does not drain it. The loader keeps these
-  cells as `StructureTemplate::air_cells`; `blocks()` is unchanged.
-- **Streets are written first.** A `terrain_matching` street is projected onto
-  the terrain surface, which can be where a hillside house stands, while its
-  3D box does not overlap the house's. Written after the house it overwrote the
-  door's upper half and walls. Rigid pieces and decor are now written after all
-  terrain-matching pieces (streets carry no chest and draw nothing from the
-  structure random, so its stream is unchanged).
-- **Exposed farm water is sealed.** The savanna streets carry irrigated farm
-  plots. Projected onto a slope, a plot's water source can sit beside a lower
-  farmland cell (air at the same level) or above an air cell, and vanilla's fluid
-  tick then lets it run over the streets; on seed 100 that was about 1,600 flowing
-  blocks within 3,000 ticks. A piece's water source whose horizontal neighbours or
-  cell below is not a solid block, water or waterlogged block (read from the
-  piece's own blocks, else the cleared footprint, else the chunk or the surface
-  height) is replaced by dry farmland, repeating until nothing is exposed.
+- **Clear rigid interiors.** Before placing blocks, clear solid terrain in
+  template air above the floor. Keep fluids. Legacy elements ignore air,
+  so hills could otherwise trap residents. The loader retains
+  `StructureTemplate::air_cells` separately from `blocks()`.
+- **Write streets first.** A projected `terrain_matching` street can cross a
+  hillside house despite disjoint 3D boxes. Write rigid pieces and decor last
+  to protect doors and walls. Streets draw no chest seeds.
+- **Seal exposed farm water.** On seed 100, sloping savanna farms produced
+  about 1,600 flowing blocks in 3,000 ticks. Replace a source with dry farmland
+  if any side or the cell below is neither solid, water nor waterlogged.
+  Read piece blocks, then cleared footprint, then chunk or surface height.
+  Repeat until no source is exposed.
 
 ### What full parity would require
 
@@ -477,55 +350,27 @@ implement; no structure in the villages set uses them.
 
 ## Declared divergence: decor writes stay in their chunk
 
-Vanilla places a structure into a `WorldGenRegion` that holds the chunk being
-generated *and its already-generated neighbours*, so a piece or a decor tree at a
-chunk edge writes the part that falls in the neighbour. Krasnokamen fills one chunk
-at a time and has no neighbour access, so a decor feature's writes outside the
-chunk being filled are dropped, and the neighbour does not place them later: the
-leaf piece that carries the feature belongs to one chunk.
-
-What that means as an operator: a village tree standing within a few blocks of a
-chunk boundary loses the part of its canopy that crosses the boundary, and so
-does anything else a feature places across it — a hay, melon, snow or ice pile
-spreads two to three blocks from its position, and a plain-flower patch makes 64
-attempts up to six blocks away, so a decor piece near a boundary loses the part
-of its own scatter that lands in the neighbour. Piece *blocks* are unaffected —
-vanilla clips those to the same per-chunk box this generator writes them through
-— and the terrain analogue is computed per column from the plan, so heightmaps
-stay correct.
+Vanilla `WorldGenRegion` can write to neighbors. Here a decor leaf belongs
+to one chunk; writes beyond its edge drop permanently. Expect clipped canopies,
+piles (hay, melon, snow or ice spread 2–3 blocks) and plain flowers (64 attempts
+up to six blocks away). Piece blocks already use vanilla chunk clipping.
+Heightmaps use the column plan and are unaffected.
 
 ## More than one village over a chunk
 
-`minecraft:random_spread` places a candidate at `grid * spacing + spread` with
-`spread` in `0..spacing - separation`, so candidates in neighbouring grid cells
-can be as little as `separation + 1` chunks apart (9 for the villages set) while
-a village's region reaches up to eight chunks past its start chunk. A chunk in
-that gap holds part of two villages.
+`minecraft:random_spread` uses `grid * spacing + spread` with
+`spread` in `0..spacing - separation`. Neighboring starts can be 9 chunks
+apart (`separation + 1`), each reaching eight chunks. For overlaps:
 
-The engine returns every plan whose region reaches the chunk, in ascending
-start-chunk order, places each plan's piece blocks and decor, and sums the
-terrain analogue's contributions before the surface is decided — the way
-vanilla's `Beardifier` sums every structure the chunk references. A chunk reached
-by no plan is byte-identical to the same world generated without villages; that
-is asserted directly, blocks, heightmaps and every column's surface.
-
-Two consequences worth knowing as an operator:
-
-- A village's blocks are clipped to the chunk being filled, so a village
-  spanning several chunks is written chunk by chunk as each is generated, and a
-  piece whose own box does not reach the chunk is not placed in it at all —
-  vanilla's own per-chunk piece filter.
-- `terrain_matching` pieces (streets, terminators, plazas) follow the terrain:
-  their gravity processor snaps each block to the height at that block's own
-  column. On sloped ground a street therefore steps with the landscape rather
-  than staying level, and its blocks can sit outside the piece's own box
-  vertically. Locality of a village's influence is a horizontal property.
-
-Vanilla places the structures that reach a chunk in registry order, each with its
-own freshly seeded random, so the order between two *different* structures does
-not affect blocks or draws; two villages of the same type reaching one chunk
-share one decor stream here in ascending start-chunk order, which is the one
-ordering assumption this page makes.
+- Use every reaching plan in ascending start-chunk order. Sum contributions
+  before deciding the surface, like vanilla `Beardifier`. No plan means
+  identical blocks, heightmaps and surfaces to generation without villages.
+- Place only intersecting pieces, clipping to each generated chunk.
+  `terrain_matching` streets, terminators and plazas snap each block to its
+  own column. Slopes can take blocks outside the vertical box; locality is horizontal.
+- Vanilla uses registry order and independent streams for different structures.
+  For villages of the same type, sharing one decor stream in ascending start
+  order is an assumption.
 
 ## Village inhabitants
 
@@ -553,62 +398,68 @@ bypass an identity refusal by hand-editing metadata. See [OPERATING.md](OPERATIN
 
 ### Keeping a world across a revision bump
 
-A revision bump is refused by default (`identity mismatch`); when the stored world
-differs only in an older revision the refusal names the operator command. On a
-stopped world, back it up, then run
-`krasnokamen --config server.toml world upgrade-worldgen`. It refuses unless the
-seed, format and dimension records equal the configured ones apart from the revision
-(a different seed, a newer revision or a running server is refused), rewrites the
-native header identity and the `generation`/`dimensions` records to the current
-revision, and is idempotent. **The seam:** already generated chunks are not
-regenerated, so existing villages keep the layout of the revision that built them
-(for example revision-26 interiors, water and streets); only chunks generated after
-the upgrade use the current village generator, and the border of the old explored
-area is a hard revision seam. A village straddling that border is not repaired.
-Policy: [decisions G1–G3](../DECISIONS.md#world-generation).
+An older revision alone triggers `identity mismatch` with the upgrade command.
+**Stop and back up** before `krasnokamen --config server.toml world upgrade-worldgen`.
+It refuses running worlds, newer revisions and any other seed, format or
+dimension mismatch. It idempotently updates native header identity and
+`generation`/`dimensions` records.
 
-`WORLDGEN_REVISION` is 33 (`crates/mc-worldgen/src/lib.rs`); a world stored at an
-older revision opens only after `world upgrade-worldgen` (above). The settlement
+**Hard seam:** existing chunks retain their original layout (including
+revision-26 interiors, water and streets). Only new chunks use the new rules.
+Villages across the border are not repaired. [Policy G1–G3](../DECISIONS.md#world-generation).
+
+Revision 37 limits Nether fungus caps and other overhangs to air before
+placing ground cover. Roots keep the soil under them. Saved Nether chunks
+are not replanted or repaired.
+
+Revision 38 changes the Nether's galleries, lava basins, ore deposits, fungal
+canopies and both floor-grown and hanging glowstone formations. Fortresses
+have linked halls, split-level bridges and a high spawner chamber. Bastions
+have four layouts. Generation resolves conflicting starts before decorating,
+reserves the selected footprints across chunk borders and writes the surviving
+structures in a stable order. Saved fortress crosses keep their original
+spawn volumes; a location on today's placement grid is not a saved start.
+
+Revision 39 reshapes the End. The main island now hangs above the void,
+with a sloping approach from the arrival platform to the arena. The pillars
+generated with the island and those rebuilt during the fight have the same
+footprints. The outer islands have tapered undersides and support for city
+foundations. A previously saved island does not acquire the new approach;
+bring building blocks when returning to an old platform.
+
+In new Nether chunks the lower galleries follow dry banks between lava
+basins. Look both up and down for glowstone: branching formations hang from
+the roof and separate tree-like formations grow from the floor. Fortress
+quays meet graded banks and covered stairs have continuous roofs. Bastion
+entrances and inhabitant landings have new supports. This does not guarantee
+a wide exit at every portal or change the spawn rules for saved structures.
+
+`WORLDGEN_REVISION` is 39 (`crates/mc-worldgen/src/lib.rs`). The upgrade above
+only applies when the revision is the **only** mismatch. It cannot add the
+[finite-liquid state](architecture/persistence.md#finite-liquids) to an
+older store or regenerate visited chunks.
+
+The settlement
 real-client gates play in generated villages; there is no dedicated village-walk
 gate for silhouettes on generated terrain, chest contents or decor.
 
 ## Not implemented
 
-These are the places village generation still fails closed or does nothing, and
-they are deliberate:
-
-- **Village mobs other than the villager.** A piece template's *villagers* are
-  placed (see [Village inhabitants](#village-inhabitants)); the rest of what a
-  village authors is not: the meeting-point iron golem, the animal pens'
-  livestock and their cats, a butcher shop's animals, a desert camel, a taiga
-  armorer's armour stand, and the zombie villagers of the weight-1 zombie town
-  centres. Each would need its own entity state and spawn path (a cat's variant,
-  a horse's markings, an armour stand's pose). The closure reports every id it
-  reaches that the lane does not spawn, and startup logs it, so the gap is
-  visible instead of silently missing. `spawn_overrides` is parsed and carried
-  but consumed by nothing.
-- **Villager behaviour beyond the placement's own POIs.** A village villager is
-  spawned with its authored `VillagerData` and `Age` and the placement-derived POI
-  set above, so it keeps the schedule its age selects — resting and meeting where
-  it was placed, never claiming the bed, workstation or bell next to it. Vanilla's
-  POI acquisition, breeding, trading, raids and patrols are outside this page
-  entirely.
-- **Non-jigsaw structure algorithms.** The shared implementation supports
-  vanilla jigsaws and the Moog overworld subset above; other structure
-  algorithms belong to their own generation paths.
-- **Other terrain adaptations.** Only `beard_thin` has a version of the
-  analogue. `none` needs no behaviour, and `bury`, `beard_box` and
-  `encapsulate` have no engine-side analogue; no structure in the villages set
-  declares them.
-- **Unsupported jigsaw content.** Registry readers load entries by reference and
-  fail closed on unsupported processor or predicate types. Supported lists,
-  aliases and variable-height providers are described above; this does not
-  claim arbitrary datapack element compatibility.
-- **Placed features outside the village decor closure.** The feature executor
-  implements the feature types, state providers, placement modifiers, block
-  predicates and int providers the village pool's `feature_pool_element` entries
-  reach. Everything else fails closed at load or compile time, including
-  `schedule_tick` on `simple_block`, double plants, and foliage providers that
-  can place a state without a `distance` property.
-- **Not claimed.** Bit-exact vanilla RNG, full terrain-adaptation density kernels
-  and live encounter validation are not established by the shared assembly tests.
+- **Village mobs:** [villagers](#village-inhabitants) do not imply support
+  for meeting-point golems, livestock, cats, butcher animals, desert camels,
+  taiga armorer stands or zombie villagers in weight-1 zombie centers.
+  These need species state and spawn paths. Startup logs unsupported IDs;
+  `spawn_overrides` is parsed but unused.
+- **Behavior:** placement provides `VillagerData`, `Age`, initial POIs and
+  age-selected schedules. It does not claim neighboring beds, stations or bells.
+  Later POI acquisition, breeding, trading, raids and patrols are outside this guide.
+- **Structures:** non-jigsaw algorithms belong to other paths. Only `beard_thin`
+  has an analogue; `none` needs no work. No village uses `bury`, `beard_box`
+  or `encapsulate`.
+- **Content:** unsupported processors and predicates fail on resolution.
+  The placed-feature executor supports types, states, modifiers, predicates
+  and integer providers reachable from village pools, not arbitrary datapacks.
+  Unsupported inputs fail at load or compile, including `schedule_tick` on
+  `simple_block`, double plants and foliage states without `distance`.
+- **Evidence:** assembly tests establish neither exact vanilla RNG, full
+  density kernels nor live encounter acceptance.

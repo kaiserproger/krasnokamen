@@ -1,17 +1,13 @@
 # ADR 0024 - The core as an engine, our gameplay as packages
 
 **Date:** 2026-11-19  
-**Status:** Accepted 2026-11-19 (owner D66) after three review rounds by
-committee-sol and committee-astra; the text holds the final resolutions
-([reviews](#reviews)). The owner accepted the §3.4 slowdown verdict in its
-written order (Q1) and the one-off offline converter, reset only for a world he
-declared expendable (Q4).
-Nothing here is implemented. The D65 settlements unload (ADR 0021 Step 2,
-design `receipts/CoreUnload/DESIGN.md`, revised after its reviews `REVIEW-sol.md`
-and `REVIEW-sol-r2.md` in that directory, both outside Git) is this ADR's first
-step; its in-crate persistence cut S3 is merged (`96ddfde87`), the settlements
-crate itself does not exist yet (`crates/` at `973e6e60e`). This ADR builds on
-that design and does not repeat it.  
+**Accepted design, not implemented** (D66, 2026-11-19; [three review rounds](#reviews)).
+Q1 accepts §3.4 in order. Q4 requires offline conversion when needed; reset
+only worlds the owner explicitly declares expendable.
+
+Prerequisite D65 (ADR 0021 Step 2): `receipts/CoreUnload/DESIGN.md`,
+`REVIEW-sol.md`, `REVIEW-sol-r2.md`. Only its in-crate S3 persistence cut is
+noted merged (`96ddfde87`); no settlements crate at `973e6e60e`.
 **Related:** [0013](0013-core-model-v2.md) (native authority, plugin admission,
 hot set), [0016](0016-mob-capabilities.md) (mob blueprints as data),
 [0017](0017-tick-system-graph.md) (declared systems),
@@ -20,39 +16,46 @@ hot set), [0016](0016-mob-capabilities.md) (mob blueprints as data),
 settlements); [plugins](../PLUGINS.md), [plugin contract](../plugins/CONTRACT.md),
 [settlements architecture](../architecture/settlements.md).
 
-Citations: `file:line` on base `96e99cfe3` unless another tree is named.
-`<work>` is `/run/media/kaiserroman/games/solaris-work`; `receipts/…` and
-`.analysis/…` are outside Git on the owner host.
+`file:line` cites base `96e99cfe3` unless noted. `receipts/…` and `.analysis/…`
+are private evidence outside Git, relative to the work root where indicated.
 
 ## Decision in brief
 
-1. The core is an engine: vanilla mechanics, world and chunks, entities and
-   physics, item custody, persistence (native store + tick WAL), tick
-   scheduling, networking. It also keeps the fast **executors** our gameplay
-   needs every tick (allocation, worker actions, construction cells, formation
-   and combat steps, transit custody). An executor keeps the mechanism; the
-   game rules inside it today (tactics, fatigue, lethality, casualty policy,
-   eligibility, weights, rates) move to the owning package as data and
-   decisions (§1.1).
-2. Our own gameplay (settlements, armies and battles, realms, economy,
-   computer) becomes WebAssembly packages. A package decides at settlement,
-   regiment, treaty or command cadence and declares data the engine evaluates
-   per tick. Its required records are native rows with a declared schema that
-   recovery checks without calling the package (§1.3).
-3. The plugin API becomes named, versioned **engine services** after Roblox's
-   named services: one WIT package per service. The `[services]` table gates
-   interfaces only; resource rights, subscriptions and phases are declared and
-   checked separately (§2.5). The first cut matches versions exactly (§2.6).
-4. A request is queued, then executed natively, then journaled, then answered
-   (§2.2). Atomicity exists only inside one explicit native operation. The
-   first cut keeps today's call count, order and refusal boundaries (§2.3).
-5. No guest code runs per entity, per cell or per hit
-   (`0013-core-model-v2.md:564-565`). Every move is measured A/B against an
-   empty-engine control and with real plugin traffic, and its exact TPS/MSPT
-   change is reported (§3.4).
-6. Order: settlements crate (D65, running) → **service cut of the API (the
-   first move)** → computer → realms (new) → economy → settlements onto WIT →
-   armies and battles (§4).
+1. Keep vanilla gameplay, world/chunks, entities/physics, custody, native store
+   + tick WAL, scheduling, networking and hot executors native. Move our rules,
+   not per-entity/cell/hit execution, into packages (§1.1).
+2. Wasm packages decide at settlement, regiment, treaty or command cadence.
+   Recover required records as schema-checked native rows without guest code (§1.3).
+3. Use named services (Roblox precedent), one versioned WIT package per service.
+   `[services]` gates interfaces only. Check rights, subscriptions and phases
+   separately; match versions exactly at first (§2.5–2.6).
+4. Queue → apply one explicit native operation → journal → answer. Preserve call
+   count, order and refusal boundaries at first cut (§2.2–2.3).
+5. A/B every move with empty-engine control and real plugin traffic. Report exact
+   TPS/MSPT deltas (§3.4).
+6. D65 crate and first API cut can run together. Then computer, realms, economy,
+   settlements on WIT, armies/battles. See dependency gates in §4.
+
+## Tierras Vivas is opt-in (2026-12-15)
+
+A world without packages keeps vanilla dimensions, items, progression,
+villages and transport. It needs neither this preset nor its assets to start,
+save or reopen. The core must not check a preset name. Extend the public SDK
+only with a working consumer; the same services must be available to other
+authors.
+
+Tierras Vivas packages set the rules for an Overworld-only game. Provide
+surface sources for essential recipes before excluding the Nether, End,
+elytra, diamond and netherite equipment. The preset adds faster passenger
+lines, scheduled freight and forged steel. Forging method, workmanship and
+the item's variant determine different properties and bonuses.
+
+Prove separation with one binary and three independent worlds, before and
+after restart: vanilla portals, gear and travel without packages; a smith's
+order and a rail delivery with the preset; and a third-party transport
+package alone, with vanilla dimensions and gear. If an existing preset world
+lacks a required package or has an incompatible schema, refuse before writing
+and name the missing requirement. Never silently reopen it as vanilla.
 
 ## Context: owner D66
 
@@ -93,13 +96,10 @@ synchronous in-tick plugin calls" (`0013-core-model-v2.md:564-565`) and ADR
 (`0017-tick-system-graph.md:11-15`). ADR 0016 blueprints are the precedent: a
 plugin declares a mob as data and the engine runs it.
 
-The **game rules** inside these executors move with their domain into its
-package: constants, shares, weights, thresholds, eligibility and the decisions
-they drive. The package supplies them as data (a table the executor reads) or
-as a decision at its own cadence (an order, a plan, a policy change). Moving
-only rosters and orders is not enough. Each such move is measured A/B like any
-other (§3.4): a value folded at compile time becomes a table value read at run
-time.
+Move constants, shares, weights, thresholds and eligibility with each domain.
+Packages supply tables or periodic orders, plans and policy. Moving only
+rosters/orders is insufficient. Measure even a compile-time constant becoming
+a runtime lookup (§3.4).
 
 | Executor | Mechanism that stays native | Game rules that move to the package |
 |---|---|---|
@@ -111,27 +111,18 @@ time.
 | economy accrual (`settlements/production.rs`, `commerce.rs`, `caravan.rs`) | game-time watermarks, atomic transfers, retry timing | food points per day (`offscreen_production.rs:6`), wages and periods, caravan deadlines, recipes |
 | zones and faction relations (`plugin_player::protects_cell`, `battle::faction`) | per-edit and per-hit evaluation | who is allowed and when (war windows) |
 
-**Rules bound to persisted executor state.** Some rules shape what an executor
-persists. A battle section saves its decision phase as the remainder of the
-decision period (`battle/formation.rs:205-211,419-427`) and fires when
-`tick % DECISION_TICKS` equals it (`formation.rs:748-760`); if a package changed
-the period from 10 to 5 across a reopen, a section saved with phase 7 would
-never fire again. So an active battle is bound to one immutable, validated
-parameter set: the set is admitted once (non-zero periods, permissible
-denominators, bounded shares), its derived coefficients (for example the
-removal rolls of `combat.rs:58-80`) are computed once at admission and never
-per hit, it is saved with the battle image (`battle/persistence.rs:134-142`) and
-restored on reopen. A deployed package whose set differs from an active
-battle's refuses before the first tick. New battles take the package's current
-set. The gate is A11's SIGKILL continuation (`docs/DEFINITION_OF_DONE.md:37`):
-the battle continues with the same rules after the kill, and reopening with
-changed rules is refused. The same rule applies to any executor whose saved
-state depends on a package parameter.
+**Persist rule-dependent parameters.** A section stores a phase modulo the
+decision period (`battle/formation.rs:205-211,419-427,748-760`). Change period
+10 → 5 and saved phase 7 never fires. Bind every such executor to an immutable
+validated set:
 
-Owner D66 asked for a small slowdown at most, not a fixed split per constant:
-where a rule's table read costs more than the §3.4 limit on a hot path, the
-move reports it and goes to the owner rather than keeping the rule native
-silently.
+- At admission bound shares, require valid denominators and nonzero periods.
+  Derive coefficients once, not per hit (`combat.rs:58-80`).
+- Save and restore with battle image (`battle/persistence.rs:134-142`). Refuse
+  mismatching deployed rules before first tick. New battles use current rules.
+- A11 SIGKILL (`docs/DEFINITION_OF_DONE.md:37`): continue unchanged; reject
+  changed rules. Escalate §3.4 lookup overruns to owner; never silently keep
+  game rules native.
 
 ### 1.2 Our systems
 
@@ -257,87 +248,55 @@ Lines are production lines (`*_tests.rs` excluded) on the base.
 
 ### 1.3 Records, commit and recovery
 
-**Custody** (items, bodies, blocks) and its revisions belong to the engine in
-every layout.
+**Engine custody:** items, bodies, blocks and their revisions. Queue → native
+apply → one tick WAL frame with all touched post-images → answer after append
+ACK (`core/tick_loop.rs:86-89,293-332`, `core/journal.rs:763-781`). World
+publication may follow enqueue. ACK is not directory fsync (`journal.rs:727-745`;
+`0013-core-model-v2.md:215-216`).
 
-**Commit path.** A package request is queued, then applied by its native
-owner, then written in one tick WAL frame with the post-images it touched,
-then, after that frame's append acknowledgement, answered to the package
-(`core/tick_loop.rs:86-89,293-332`, `core/journal.rs:763-781`). The
-acknowledgement is not an fsync of the journal directory
-(`journal.rs:727-745`; `0013-core-model-v2.md:215-216`), and ordinary world
-publication may follow as soon as the frame is queued; only the package's
-answer waits for the acknowledgement.
+**Atomicity:** one explicit operation, not a shared frame or request ID.
 
-**Atomicity lives in one explicit native operation.** Sharing a WAL frame
-does not make two requests one transaction, and a request id does not make a
-purchase idempotent. Two contracts exist today:
+- **Inventory-storage** (`crates/mc-core/src/plugin_player.rs:257-272`): one
+  live session inventory plus own KV. No durable operation ID or new receipt
+  in API cut. "A missing answer does not establish refusal and must not trigger a
+  blind retry" (`commands.wit:392-394`). After reopen require consistency and
+  no second debit on spent KV version from a **new live session** of that player.
+- **Domain operation** (`plugin.rs:823-857`): same ID and payload after lost
+  answer return durable result. Changed payload → `operation-conflict`.
+  `operation-status` reads these receipts only. Check storage version guard at
+  apply and include in resubmission comparison; no replay check or guard write.
+- **Planned economy/settlement actions** (wages, purchases, tribute, founding,
+  hiring): use domain operations to validate and commit records, custody,
+  membership and receipt together, never transfer then KV write. Test refusal,
+  lost reply, reopen and resubmission through real host, not direct `execute`
+  (`plugin_player_tests.rs:92-136`). D45 checkpoint-only durability is for new
+  independent state, never custody or resubmission (`0013-core-model-v2.md:553-555`).
 
-- The **inventory-storage transaction** is atomic over one live session's
-  inventory and the package's own KV, and has no durable operation id
-  (`crates/mc-core/src/plugin_player.rs:257-272`). Its contract forbids a blind
-  retry: "A missing answer does not establish refusal and must not trigger a
-  blind retry" (`commands.wit:392-394`). Its gate is that inventory and KV are
-  consistent after reopen, and that a resubmission with the KV version the first
-  attempt already spent debits nothing a second time. That control runs after
-  reopen from a new live session of the same player with the old KV version, so
-  the absence of a second debit cannot come from a dead session. An API-only cut
-  adds no receipt to it.
-- A **domain operation** with an operation id has a durable receipt. After a
-  lost answer the package resubmits the same id and gets the stored outcome
-  (`plugin.rs:836-847`); a different payload under that id is
-  `operation-conflict`. `operation-status` reads these receipts only
-  (`plugin.rs:823-835`). The storage version guard is checked at apply
-  (`plugin.rs:848-857`) and is part of that resubmission comparison; it is not a
-  WAL replay check and writes nothing.
+**Storage:** keep engine-unread bookkeeping in 4,096-byte string KV, one
+`plugins` checkpoint row (`core/journal.rs:1271-1279`, `crates/mc-script/src/limits.rs:66`).
+Required custody, obligations, permissions and membership need separate native
+rows with touched-only WAL like `settlement/<id>`. Derive bounds per kind from
+real records and check before custody changes; 16 MiB storage envelope is not
+an ABI or record budget (`crates/mc-world/src/native/checkpoint.rs:30`). WIT
+passes call-owned values, pages, changes, opaque IDs and revisions, never rows,
+slots, pointers or `TickState`. Entity image retains membership/work cursors;
+transit and reservations stay native.
 
-Economy and settlement actions (wages, purchases, tribute payment, founding,
-hiring) each become a **typed native operation of the second kind**: one apply
-validates and commits the records it touches, the custody it moves, the
-membership it changes and its durable receipt. Its gate covers refusal, a lost
-answer, reopen and resubmission through the real host path, not by calling
-`execute` directly as `plugin_player_tests.rs:92-136` does today. Never a
-custody transfer followed by a separate KV write. The checkpoint-only class of
-owner D45 (`0013-core-model-v2.md:553-555`) is for new independent state only,
-never for obligations that affect custody or resubmission.
+**Schema:** declare package owner, independent schema version and bounded typed
+validator in world contract. Live/offline recovery and WAL verification must
+check every image without guests, in shared batch decoder before routing/fold.
+Refuse missing owner/codec, unknown version or corruption before serving; no
+later replacement or tombstone may hide it. Keep referential/custody checks at
+current stages (D65 C1, `receipts/CoreUnload/DESIGN.md:39-43`, §2.8, Q2/Q7).
+Bounded KV strings (`crates/mc-script/src/validation.rs:143-171`) and startup
+identity without package versions (`crates/mc-core/src/plugin_startup.rs:190-195`)
+are not schema validation.
 
-**Storage.** The string KV is not widened: it is folded into one `plugins`
-checkpoint row (`core/journal.rs:1271-1279`) and its values stay at 4,096 bytes
-(`crates/mc-script/src/limits.rs:66`). Required package records (records an
-engine operation reads to admit or execute: custody, obligations, permissions,
-membership) are separate native rows with touched-only WAL images, like
-`settlement/<id>` today. Package-local bookkeeping that no engine operation
-reads may stay in the bounded KV. The
-16 MiB envelope (`crates/mc-world/src/native/checkpoint.rs:30`) is a storage
-ceiling, not a record size and not an ABI budget: each record kind's bound is
-derived from real records and checked before any custody changes. WIT carries
-call-owned values, pages, domain changes, opaque ids and revisions, never native
-rows, slots, pointers or `TickState`. Membership and work cursors stay in the
-entity image; transit and reservations stay in native custody.
-
-**Schema owner and fail closed.** Every required record kind has, separately
-from the WIT service version, an owner (the package id), a schema version and a
-validator that is declared data in the world contract (a typed record layout
-with bounds), so live recovery, offline tools and WAL verification check each
-image without calling the package. A missing owner or codec, an unknown schema
-version or a corrupt image refuses the world before serving and before the
-image is folded, so a later replacement or tombstone cannot hide it; this is
-the D65 C1 rule (per-image schema decode in the shared batch decoder before
-routing and fold, `receipts/CoreUnload/DESIGN.md:39-43` and §2.8, Main rulings
-Q2 and Q7 there). Referential and custody
-checks stay at their existing recovery stages. Today's KV is validated only as
-bounded strings (`crates/mc-script/src/validation.rs:143-171`) and the startup
-world identity does not record package versions
-(`crates/mc-core/src/plugin_startup.rs:190-195`); neither is schema validation.
-
-**D65 alignment.** No `SettlementRecord` field leaves the native settlement
-record (to a package, KV or another owner) before D65 C3 is accepted, and C3 is
-accepted only through the D65 gates listed in §4 step 0. A record format change
-happens only in a separate D66 cutover with one writer, never inside a D65
-slice and never dual-written (`receipts/CoreUnload/DESIGN.md:23-27`). Owner
-answer (D66, Q4): keep the format where possible; otherwise a one-off offline
-converter from checkpoint plus WAL into a new directory, with custody and
-high-water checks; reset only a world the owner declared expendable.
+**Cutover:** no `SettlementRecord` field leaves before D65 C3 passes §4 step 0.
+Use separate single-writer D66 cut, never dual write or change format inside
+D65 (`receipts/CoreUnload/DESIGN.md:23-27`). Q4: preserve format or convert
+checkpoint + WAL offline into a new directory with custody/high-water checks.
+Reset only explicitly owner-declared disposable worlds.
 
 ## 2. API: named, versioned engine services
 
@@ -374,78 +333,51 @@ high-water checks; reset only a world the owner declared expendable.
 
 ### 2.2 Request path: admission, execution, result
 
-Today's path, which the first cut keeps phase for phase:
+Keep today's phases in the first cut:
 
-1. **Enqueue.** In the new shape a request import returns only an
-   enqueue-local correlation id. The host keeps one bounded buffer per
-   callback: at most 32 requests, timer changes included (`limits.rs:29`; the
-   shared count in `crates/mc-plugin-host/src/host/clock.rs:105-115`), and a
-   byte budget counted as each request is enqueued, before staging. An import
-   past either bound fails the callback.
-2. **Admission at return.** The host validates every DTO and capability and
-   reserves channel space for the whole batch at once
-   (`crates/mc-script/src/route_authority.rs:1323-1383`, `try_reserve_many`).
-   A trap, an exhausted budget, a `plugin-error`, a failed late import or a
-   refused batch drops the whole request buffer and the timers staged in that
-   callback (`delivery.rs:28-35,66-84`). The guarantee covers exactly those
-   two. Synchronous host-local imports (§2.4) take effect when called and are
-   not undone: a permission publication replaces the grant table at once
-   (`crates/mc-script/src/command_permissions.rs:145-152`).
-3. **Native execution.** `plugin::pump` runs before the dimension tick
-   (`crates/mc-core/src/tick.rs:753`), takes the queued requests one at a time
-   (`plugin.rs:1270-1291`) and re-validates live sessions, owners, revisions
-   and reservations at apply. Plugin damage enters at the merge
-   (`tick/dimension.rs:273-276`). Two imports from one handler are two
-   operations; only one explicit composite operation is atomic (§1.3).
-4. **Results as the owner reports them.** The enqueue-local id is the
-   package's correlation id, not a promise of an answer. Owners answer as they
-   do today: a storage or inventory-storage answer and a domain-operation
-   answer carry the request id (a domain operation also its durable operation
-   id, `host/conversion.rs:192-202`); a zone answer names the zone, not a
-   request, so two commands on one zone in flight cannot be told apart
-   (`commands.wit:207-212`, `conversion.rs:203-211`); menu open and close are
-   fire-and-forget (`commands.wit:552-559`). A result of a committed change is
-   delivered after its frame's append acknowledgement (§1.3), to the package
-   that asked, never broadcast. No import gets a new callback of its own.
+1. **Enqueue:** import returns only a local correlation ID. Bound callback to
+   32 requests including timers (`limits.rs:29`, `crates/mc-plugin-host/src/host/clock.rs:105-115`).
+   Charge bytes on enqueue, before staging. Either overflow fails the callback.
+2. **Return:** validate all DTOs and capabilities; reserve batch with
+   `try_reserve_many` (`crates/mc-script/src/route_authority.rs:1323-1383`).
+   Trap, exhausted budget, `plugin-error`, late import failure or refusal drops
+   all buffered requests and staged timers (`delivery.rs:28-35,66-84`). Never
+   undo synchronous host-local imports (§2.4), e.g. immediate grant-table
+   replacement (`crates/mc-script/src/command_permissions.rs:145-152`).
+3. **Apply:** `plugin::pump` runs before dimension tick (`crates/mc-core/src/tick.rs:753`).
+   Recheck sessions, owners, revisions and reservations per request
+   (`plugin.rs:1270-1291`). Damage enters merge (`tick/dimension.rs:273-276`).
+   Two imports are two operations, not one atomic batch.
+4. **Answer:** no guaranteed reply or extra callback. Storage/inventory-storage
+   return request ID; domain also returns operation ID (`host/conversion.rs:192-202`).
+   Zone replies identify zone only; concurrent requests there are indistinguishable
+   (`commands.wit:207-212`, `conversion.rs:203-211`). Menu open/close are
+   fire-and-forget (`commands.wit:552-559`). Committed results go to requester
+   only after append ACK (§1.3).
 
 ### 2.3 Delivery order
 
-- **FIFO per lane.** There is no global order; the contract says so
-  (`events.wit:20-23`): `sequence` is a type, and `first-sequence` is 0 today
-  (`crates/mc-plugin-host/src/host/conversion.rs:290-296`, `clock.rs:79-83`).
-  The host endpoint reads independent lanes (observations, the coalesced
-  server tick that drives timers, ordinary events and answers) and interleaves
-  them by its existing arbitration (`crates/mc-script/src/route_authority.rs:1197-1232`).
-  Order holds within a lane, not across lanes; the first cut keeps that
-  arbitration unchanged.
-- The first cut keeps the number and order of callbacks: today one server
-  event becomes one call per interested package (`host/lifecycle.rs:458-474`),
-  and the new per-service handler receives exactly that call. Targeted answers
-  go only to the requesting package. All due timers of one pushed tick keep
-  their staging and shared budget (at most 8 timer callbacks per tick and 256
-  pending timers per instance, `crates/mc-plugin-host/src/timers.rs:20,27`).
-- **Two kinds of transient refusal.** For an ordinary delivery, a transient
-  refusal (backpressure, a full admission ledger, a player who left) drops the
-  batch and sends the package a `command-batch-rejected` notice
-  (`delivery.rs:92-102`); the notice gives no right to send a new request and
-  reaches a package that imports no `commands` interface too. For a timer
-  delivery, the same refusal drops the request batch and the staged timer
-  schedule of that pushed tick, keeps the previous schedule and delivers the
-  due timers again later; no rejection notice is sent (`clock.rs:150-166`).
-  Synchronous host-local imports the timer callback already made (a permission
-  publication, for example) stay applied, as in §2.2.
-- Nothing regroups A/B/A into A/A/B or merges independent batches. If
-  aggregation is added later, it merges only adjacent events of one service in
-  one lane, phase and tick, with seal order and batch boundaries set natively,
-  independent of when the guest finishes.
-- **Determinism** holds for identical per-tick input: the same requests
-  admitted at the same ticks give the same native result and the same replay.
-  The same request list admitted at different ticks (because host delay
-  differs) may give a different result.
-- Package deadlines use game time from a persisted watermark (ADR 0023,
-  `0023-offscreen-settlement-simulation.md:54-61`), not the host's pushed tick:
-  that clock follows the WAL tick (`crates/mc-core/src/plugin/events.rs:122-130`),
-  which advances under `/tick freeze` (`tick/dimension.rs:514`).
+- **FIFO per lane only.** Keep existing arbitration between observations,
+  coalesced server tick/timers, events and answers (`crates/mc-script/src/route_authority.rs:1197-1232`).
+  `sequence` is a type; `first-sequence` = 0 (`events.wit:20-23`,
+  `crates/mc-plugin-host/src/host/conversion.rs:290-296`, `clock.rs:79-83`).
+- Preserve callback count and order: one call per event per interested package
+  (`host/lifecycle.rs:458-474`), answers only to requester. Due timers share
+  staging, ≤8 callbacks/pushed tick and ≤256 pending timers/instance
+  (`crates/mc-plugin-host/src/timers.rs:20,27`).
+- **Transient refusal** (pressure, full ledger, departed player): ordinary
+  delivery drops batch and reports `command-batch-rejected` even without
+  `commands` import; no right to send another request (`delivery.rs:92-102`).
+  Timer delivery drops pushed tick's batch and staged schedule, keeps previous
+  schedule, redelivers due timers later without notice (`clock.rs:150-166`).
+  Already applied synchronous imports stand.
+- Never regroup A/B/A or merge independent batches. Future aggregation only
+  for adjacent same-service events in one lane, phase and tick. Native seal
+  order and boundaries cannot depend on guest completion.
+- Deterministic results/replay require identical tick admissions, not just
+  request lists. Use persisted game-time watermarks (`0023-offscreen-settlement-simulation.md:54-61`).
+  Host tick follows WAL through `/tick freeze` (`crates/mc-core/src/plugin/events.rs:122-130`,
+  `tick/dimension.rs:514`).
 
 ### 2.4 Services
 
@@ -582,38 +514,24 @@ world towns {
 
 ### 2.6 Versions and breaking changes
 
-Three versions are distinct: the one the manifest declares, the one the
-component's imports and exports actually carry, and the one the host provides.
-
-- **First cut:** all three must match exactly for every service; anything else
-  refuses before the world opens. Wasmtime 36 (`Cargo.lock:4055-4056`) can
-  resolve a versioned import to a semver-compatible host name and then
-  type-checks it exactly
-  (<https://docs.rs/wasmtime/latest/wasmtime/component/struct.Linker.html>),
-  but that lookup proves neither type equality nor an unchanged import after an
-  interface grows, so the first cut does not use it.
-- **Before 1.0** every change to a service is a minor bump and incompatible;
-  an incompatible 0.x minor is refused, not only a different major.
-- **From 1.0:** a new optional import interface is additive and must never be
-  required by an older binary; any change to an existing function, record or
-  variant (including a new event case) and any new required export (a new
-  handler the host calls) is breaking. Semver lookup may then be enabled for
-  imports only, with a test that an unchanged, unrelated component still loads.
-- **One bundle per breaking change:** WIT, host, SDK, every affected package
-  (importers, exporters and transitive users of shared types) and the live pack
-  and matrix pins, in one change set; release notes name the service and both
-  versions. The host serves one version of each service: no adapters, no second
-  version, no deprecation window ([decision P6](../../DECISIONS.md#product): no compatibility surface of our
-  own). Here we depart from Roblox, which keeps deprecated APIs callable.
-- **Acceptance of a version change.** The first cut (monolith to services) has
-  no unaffected old binary: every kept guest is rebuilt against the split API,
-  and the old 0.9.0 monolith component is the negative control, refused before
-  the world opens. From the second change of the split API on, the positive
-  control is an unchanged service component that loads while another service
-  changes; an incompatible component is refused before the world opens; there
-  is never a second host version.
-- An API-only cut changes no serialized DTO: operation receipts persist the
-  request they answered (`plugin.rs:942-955`), and their bytes stay identical.
+- First cut requires exact agreement among manifest, actual component imports
+  and exports, and host per service before world open. Wasmtime 36 (`Cargo.lock:4055-4056`)
+  supports [semver lookup](https://docs.rs/wasmtime/latest/wasmtime/component/struct.Linker.html)
+  before type checking. Lookup alone proves neither type equality nor unchanged
+  imports after growth. Do not use it initially.
+- Before 1.0 every service change is an incompatible minor bump. From 1.0 only
+  new optional import interfaces are additive; never require them of older
+  binaries. Breaking: existing function, record or variant changes (even added
+  event cases), new required exports. Only then consider import-only semver
+  lookup, testing unchanged unrelated components.
+- Bundle breaking changes: WIT, host, SDK, importers, exporters, transitive
+  shared-type users and live pack/matrix pins. Release notes name service and
+  both versions. One host version; unlike Roblox, no adapters or deprecation
+  window ([P6](../../DECISIONS.md#product)).
+- First cut rebuilds every retained guest and refuses old monolith 0.9.0 before
+  opening. Later cuts must load an unchanged unrelated service component while
+  refusing incompatible ones before world open. API cuts preserve serialized
+  DTO bytes including answered requests in receipts (`plugin.rs:942-955`).
 
 ### 2.7 What the cut deletes
 
@@ -640,47 +558,24 @@ component's imports and exports actually carry, and the one the host provides.
 
 ### 2.8 Services provided by a package
 
-Built only at step 5 (§4), when settlements leave the engine; until then the
-engine serves `settlements` (`crates/mc-core/src/plugin_settlements.rs`) and the
-realms package uses that. At step 5 the settlements package becomes the single
-provider of the `settlements` service:
+Until step 5 the engine serves `settlements` to realms
+(`crates/mc-core/src/plugin_settlements.rs`). Then the settlements package
+becomes sole provider. Keep originating consumer, actor and provider distinct.
 
-Two parties are distinct on every routed request: the **originating consumer**
-(its package id and the actor it acts for) and the **provider**, which owns
-the records the request touches. Both identities come from host provenance,
-never from fields a guest returns.
-
-- **Attestation.** Today the host attaches provenance (plugin id and route
-  generation) to every command it admits from a callback
-  (`crates/mc-script/src/route_authority.rs:1368-1382`), and the server accepts
-  only host-attached commands, which it turns into a non-cloneable admitted
-  command carrying that plugin id (`route_authority.rs:1042-1059`,
-  `command_admission.rs:247-257`). Routing extends that attestation: when the
-  host delivers a consumer's request to the provider it records the routed
-  context (consumer package and generation, the actor taken from the consumer's
-  own attested input, the correlation id) under a host-issued route handle.
-  The provider's typed native operation names only that handle; the host
-  attaches consumer, actor and the registered provider from its own record at
-  admission. A handle the host did not issue, or one that names another
-  provider, is refused. Handles are runtime-only: after reopen the consumer
-  resubmits with the same operation id, the host routes it again with a new
-  handle carrying the same parties, and the receipt below matches on the
-  parties, not on the handle.
-- The route is asynchronous: the host delivers the request to the provider as
-  an event; the provider's answer comes back after the provider decided,
-  bounded in size like any answer.
-- **Authorization.** The native owner checks the actor's current rights for the
-  action and the registered provider's right to change exactly its own records.
-  No identity replaces the other, and none of the provider's rights pass to the
-  consumer.
-- **Receipt.** The durable receipt is bound to the provider, the consumer
-  package, the actor's stable identity (the player UUID, not the session) and
-  the operation id, so a resubmission after reopen matches only the same
-  parties and payload and returns the stored outcome (§1.3). A new mutation
-  is never authorized by an old receipt: it needs the actor's current rights.
-- A message between packages is not a WAL transaction. Success that involves
-  custody exists only after that operation committed and its frame was
-  acknowledged; the provider's message alone commits nothing.
+1. **Attest:** extend host plugin ID/generation provenance and non-cloneable
+   admission (`crates/mc-script/src/route_authority.rs:1368-1382,1042-1059`,
+   `command_admission.rs:247-257`). Record consumer package/generation, actor
+   from attested input and correlation ID under a runtime host-issued handle.
+2. **Route:** deliver asynchronously as event with bounded eventual answer.
+   Provider names only the handle in its typed operation. Reject unknown or
+   wrong-provider handles. Host attaches parties from its own record, not guest
+   fields. Native owner verifies current actor rights and registered provider's
+   rights to its own records. Never transfer rights to consumer.
+3. **Commit:** messages commit nothing. Custody success requires native commit
+   and append ACK. Bind durable receipt to provider, consumer package, stable
+   actor (player UUID, not session) and operation ID. After reopen route again
+   with new handle; same parties and payload recover stored outcome (§1.3).
+   An old receipt never authorizes a new mutation.
 
 ## 3. Performance guard
 
@@ -772,120 +667,97 @@ not on average.
 
 ### 3.4 A/B rule for every move
 
-- **Pins and window:** B (before) and A (after) from
-  `tools/dev/pin-release --no-incremental`, frozen trees named in the receipt,
-  the same box, a quiet window (`tools/dev/mem-run.sh -x -p` inside
-  `tools/dev/measurement-windows`).
-- **Overhead control, a separate and stricter gate:** `native-100` (pens, no
-  plugins) and `explore-20` without plugins, B against A. With no plugin
-  traffic the move may not make the engine slower: a neutral result or a
-  confirmed speedup passes; a reproducible worsening beyond the noise, of any
-  size, goes to the owner with its cause; an inconclusive result does not
-  allow the merge (rule 3 below).
-- **Boundary under load:** a paired B/A with the same post-audit package set,
-  the same world and the same scripted command stream, which must show non-zero
-  callbacks, requests and completed effects in both runs; a run with zero plugin
-  traffic proves nothing about the boundary.
-- **Per move:** computer → `explore-20` with an active terminal and a viewed
-  screen; realms → a 200-player profile (`D62-REALMS-PLAN.md:25-26`), with the
-  feature's own cost (feature off against on, same pin) reported apart from the
-  ABI cost; economy and settlements → `villager-heavy`, `core_bench
-  peaceful100` and one Spain trial (`DESIGN.md` §4); battles → the 10k and 22k
-  battle takes (`tools/battle/run-battle.py`) and the battle tick micro test;
-  any A3 claim → `horizon-100-roam`.
-- **Report:** three alternating pairs B, A, B, A, B, A. TPS, MSPT p50/p95/p99
-  and max, the laps of the moved systems (`MC_CORE_PHASE_LOG`), host-thread CPU,
-  callback and import counts, callback p50/p99, time from request to effect,
-  peak backlog, refusal and lost-event counts; per-pair deltas, the B/B noise
-  (spread of the three B runs) and peak as well as mean; never a cross-pair
-  mean (`DESIGN.md` §4).
-- **Verdict, applied in this order** to MSPT p50 and p95 over three
-  reproducible pairs, each pair's full delta (A against its paired B, never the
-  delta minus the noise):
-  1. A new loss of required events fails the move, whatever the timings.
-  2. TPS falling below 20 on a profile where B holds 20 goes to the owner
-     first.
-  3. If the B/B noise (the spread of the three B runs) is too wide to tell a
-     5% slowdown from spread (the noise is 5% or more, or the pairs disagree in
-     sign beyond the noise), the result is **inconclusive**: it does not allow
-     the merge and is re-measured (longer runs or a quieter window).
-  4. All pairs inside the noise: **neutral**. A reproducible improvement beyond
-     the noise passes and is reported.
-  5. A reproducible worsening beyond the noise in all three pairs: the full
-     paired delta decides; under 5% on both p50 and p95 in every pair is
-     **small** and lands with its numbers reported; 5% or more on either in any
-     pair is **large** and goes to the owner first.
-  6. Any other pattern (for example one pair worse beyond the noise and two
-     inside it, or improvements and worsenings mixed): **inconclusive**, no
-     merge, re-measured as in item 3.
+Pin frozen B (before) and A (after) with `tools/dev/pin-release --no-incremental`.
+Name both trees in receipts. Same reference machine, quiet `tools/dev/mem-run.sh -x -p`
+inside `tools/dev/measurement-windows`.
 
-  The owner accepted this verdict and its order (D66 answers, Q1); item 6,
-  added by Main afterwards, only closes a gap (a pattern no item matched) the
-  conservative way item 3 does. Main reports every move's exact numbers.
+- **Separate overhead gate:** plugin-free `native-100` (pens) and `explore-20`.
+  Neutral or confirmed improvement passes. Any reproducible slowdown beyond
+  noise goes to owner with cause, however small. Inconclusive blocks merge.
+- **Loaded boundary:** pair identical post-audit packages, world and scripted
+  commands. Require nonzero callbacks, requests and completed effects on both.
+
+| Move | Required load |
+|---|---|
+| Computer | `explore-20`, active terminal and viewed screen |
+| Realms | 200 players (`D62-REALMS-PLAN.md:25-26`); report same-pin off/on feature cost separately from ABI |
+| Economy / settlements | `villager-heavy`, `core_bench peaceful100`, one Spain trial (`DESIGN.md` §4) |
+| Battles | 10k and 22k takes (`tools/battle/run-battle.py`) and battle tick micro test |
+| Any A3 claim | `horizon-100-roam` |
+
+**Report three alternating pairs B,A,B,A,B,A.** Include TPS; MSPT p50/p95/p99/max;
+moved-system laps (`MC_CORE_PHASE_LOG`); host CPU; callback/import counts;
+callback p50/p99; request-to-effect latency; peak backlog; refusals and lost
+events. Report paired deltas, B/B noise (three B runs' spread), peak and mean,
+never cross-pair mean (`DESIGN.md` §4).
+
+**Apply in order** to full paired MSPT p50 and p95 deltas, never subtract noise:
+
+1. New loss of required events fails regardless of speed.
+2. TPS below 20 where B held 20 goes to owner first.
+3. Noise ≥5% or pairs disagreeing in sign beyond noise: inconclusive, no merge;
+   repeat longer or quieter.
+4. All pairs within noise: neutral. Reproducible improvement beyond noise passes;
+   report it.
+5. All three reproducibly worse beyond noise: **small** only if both metrics
+   stay under 5% worse in every pair; land with numbers. ≥5% on either metric
+   in any pair is **large**; owner first.
+6. Any other mix, including one worsening and two neutral pairs: inconclusive,
+   no merge, remeasure as in 3.
+
+D66 Q1 accepted this order. Main later added 6 conservatively for unmatched
+patterns. Main reports exact numbers per move.
 
 ## 4. Migration order
 
-Decided with the reviews (both voted for this order): service cut → computer →
-realms → economy → settlements onto WIT → armies and battles. Realms
-preparation may run in parallel with the computer step after the owner's D62
-GO.
+Both reviewers chose this order. Step 1 can parallel step 0. Realms preparation
+can parallel computer only after owner D62 GO.
 
-| Step | What | Depends on |
+**0. D65 settlements crate, in progress.** S0–S8 then C1–C3 (`DESIGN.md`
+§3.2–3.3). Rev. 2 not accepted: `receipts/CoreUnload/REVIEW-sol-r2.md` open
+items remain C3 gates. Duplicate-plugin deletions belong to D66.4 audit. Require:
+
+- S0 byte oracle: same stages/ticks, fixed salt and UUIDs, separate base-vs-base
+  processes, three isolated controls (§2.9, lines 44–47).
+- S6 separate sequential cut of typed synchronous owner-thread calls (§2.4,
+  lines 36–38); S7 generic `Begin` reserve check for every owner (§2.5 Q4).
+- C1 shared batch decoder checks every schema before routing/fold (§2.8, lines
+  39–43). Prove offline via `recover_offline` → `encode_checkpoint`, export,
+  custody and crash censuses, not `compact` (§2.9). Require release speed gate (§4).
+
+| Step | Move | Prerequisites |
 |---|---|---|
-| 0 (running) | D65 settlements crate: S0–S8, then C1–C3 (`DESIGN.md` §3.2-3.3), accepted only through its gates: the S0 byte oracle (same stages and ticks, fixed salt and UUIDs, base-vs-base in separate processes, three isolated controls; §2.9, lines 44-47); C1 decoding every image's schema in the shared batch decoder before routing and fold (§2.8, lines 39-43); the offline proof by `recover_offline` → `encode_checkpoint`, export and the custody and crash censuses, not `compact` (§2.9); S6 as a separate sequential cut of typed synchronous owner-thread calls (§2.4, lines 36-38); S7 keeping the reserve check on the generic `Begin` for every owner (§2.5, Main ruling Q4); the release-speed gate (§4). D65 rev. 2 is not accepted yet: the open items of `receipts/CoreUnload/REVIEW-sol-r2.md` stay part of the C3 gate and are not counted as done here. Duplicate-plugin deletions by the audit (D66.4). | — |
-| **1** | **Service cut** (§4.1) | — (parallel with 0) |
-| 2 | Computer: block identity and the terminal and screen UI flow as a package; every open/input authorization, revocation, the process bridge and the frame stream stay in `mc-edge`, never through the Wasm FIFO | 1 |
-| 3 | Realms (new package, D62): treaties and their terms (vassalage, tribute amount and due dates), capitulation by treaty, chronicle, map; a separate package per D62 (`OWNER_DECISIONS.md:371-372`), using the engine-served `settlements` service. Treaty terms are owned by realms as package bookkeeping in the bounded KV (`DESIGN.md` §2.7); no engine operation reads them in this step, no tribute is paid yet and arrears give no casus belli yet | 1; owner GO for D62; D65 S2 owned state before any new settlement operation except the steward (`D62-REALMS-PLAN.md:73-77`); native war (D62 step 1); D63 map v2 for the map; a captive state for ransom |
-| 4 | Economy: economy rules and ledgers into package records; payments, wages, and the actual tribute payment that settles a realms obligation, each as one typed native operation with a durable receipt (§1.3), never a transfer followed by a separate KV write; the tribute obligation becomes a native row here with one owner, and overdue tribute (the D62 casus belli) starts here; goods stay engine custody | 1; an **accepted** D65 C3 (C1 alone is not enough) under the step-0 gates; then the separate D66 format cutover with one writer (`DESIGN.md:23-27`, §1.3); native package rows with a declared schema. Tribute payment and arrears additionally need step 3 (the treaty and its terms exist); the rest of economy does not wait for step 3 |
-| 5 | Settlements onto WIT (D66.3): founding, growth, certification rules, households, districts, migration rules, presentation, commands, and the executors' game rules (§1.1); the `settlements` provider switches from the engine to the package here (§2.8) | 4 |
-| 6 | Armies and battles: rosters, staging, order vocabulary, war policy and the tactics, fatigue, lethality and casualty rules of `formation.rs` and `combat.rs` as package data and decisions; each active battle bound to its saved, validated parameter set (§1.1, a battle-image format change with its own persistence review); the executors stay | 5; independent battle-core review (AGENTS.md rule 5); A11 SIGKILL continuation with the same rules and refusal with changed ones |
-
-Why this order: the computer is the smallest move, migrates no data, has no
-tick cost and proves the presentation and block-event services. Realms has no
-code to move and is the first real consumer of `settlements`. Economy is the
-lowest-cadence, custody-heavy part of settlements and proves typed operations
-with receipts. Settlements need all of that. Battles are the hottest code and
-go last.
+| 1 | Service cut (§4.1) | Independent of 0 |
+| 2 | Computer identity and UI. Keep open/input authorization, revocation, process bridge and streams in `mc-edge`, never Wasm FIFO. Smallest cut; tests presentation/block events without data migration or tick cost. | 1 |
+| 3 | Separate realms package (`OWNER_DECISIONS.md:371-372`), first `settlements` consumer. Treaties, vassalage, tribute amounts/dates, capitulation, chronicle and map. Bounded KV bookkeeping only (§2.7): no engine reads, payments or arrears consequences yet. | 1, owner D62 GO, native war; D65 S2 before new settlement operations except steward (`D62-REALMS-PLAN.md:73-77`); D63 map v2 for map; captive state for ransom |
+| 4 | Economy rules and ledgers. Low-frequency custody proves typed native payments/wages with receipts. One native tribute obligation owner, atomic settlement, arrears as casus belli. Engine retains goods. | 1, accepted D65 C3 (not C1), separate D66 single-writer cut (`DESIGN.md:23-27`, §1.3), declared native schemas. Only tribute and arrears also need 3. |
+| 5 | Settlements on WIT (D66.3): founding, growth, certification, households, districts, migration, presentation, commands, executor rules. Switch sole service provider (§2.8). | 4 |
+| 6 | Hottest path last: armies and battles. Move rosters, staging, orders, war, tactics, fatigue, lethality and casualties out of `formation.rs`/`combat.rs` as data and decisions. Keep executors and saved validated parameters. | 5, independent battle-core and battle-image persistence reviews, A11 SIGKILL continuation and changed-rule refusal |
 
 ### 4.1 First move: the service cut
 
-- **Change.** Split `crates/mc-script/wit/` into the service packages of §2.4,
-  each at `0.1.0`. Records move verbatim; only the envelopes change. The request
-  path (§2.2), the delivery order and call count (§2.3) and the pump phase stay
-  as they are. `mc-plugin-host` links per declared interface, checks versions
-  exactly (§2.6) and keeps the staging of `delivery.rs:28-35`. `mc-script`
-  replaces `api`, the single-version check and the capability strings with the
-  `[services]` table and keeps every other declaration of §2.5. The SDK
-  (`sdk/rust/krasnokamen-plugin-sdk`), its examples, [plugins](../PLUGINS.md),
-  [plugin contract](../plugins/CONTRACT.md) and [SDK](../plugins/SDK.md)
-  follow. Every package the audit keeps in `solaris-default-plugins` is rebuilt
-  and the live pack and matrix pins are re-pinned in the same bundle. The dead
-  contract of §2.7 is deleted. Persisted DTOs stay byte-identical.
-- **Measurement in the same slice.** A boundary bench in `mc-plugin-host`, on
-  the reference box in the `-p` lane, before (0.9.0) and after the cut: a no-op
-  callback; callbacks with 0, 1 and 32 imports; interleaved services; 1/32/256
-  events of fixed size; a byte sweep up to the per-callback budget; a peak of
-  due timers; time from request to effect on a busy host. It yields the fixed
-  call cost, the per-import and per-byte costs and a Wasm factor for a fixed
-  guest loop, which every later move's budget uses.
-- **Acceptance.** L2 green; every guest the audit keeps is rebuilt against the
-  split API, and the plugin regressions and the standard-pack load test pass
-  with that package set; the old 0.9.0 monolith component is refused before the
-  world opens (§2.6 negative control). The inventory-storage transaction keeps
-  inventory and KV consistent after reopen, and a resubmission from a new live
-  session of the same player with the KV version an earlier attempt already
-  spent debits nothing twice; a domain operation resubmitted with its operation
-  id after a lost answer returns the stored outcome and a different payload is
-  refused (§1.3); both through the real host path. The §3.4 overhead control
-  shows no worsening, the paired B/A with plugin traffic is measured and its
-  TPS/MSPT change reported under the §3.4 verdict (a small slowdown lands, a
-  large one goes to the owner first, an inconclusive one does not merge); bench
-  receipts before and after. The cut changes the admission path of inventory
-  transactions, so it gets an independent review before Main commits it
-  (owner review rule for custody changes).
-- **Not in it:** no new capability, no behaviour change in the tick, no move
-  of gameplay, no delivery aggregation. New D62 settlement operations land after
-  it, as `krasnokamen:settlements` 0.x bumps that rebuild their importers.
+1. Split `crates/mc-script/wit/` into §2.4 packages at `0.1.0`. Change
+   envelopes only; preserve records, persisted DTO bytes, pump phase, request
+   path, call count, order and staging (`delivery.rs:28-35`). `mc-plugin-host`
+   links declared interfaces with exact versions. `mc-script` uses `[services]`
+   instead of `api`, global check and capability strings. Keep §2.5 declarations;
+   delete §2.7 dead contract.
+2. Migrate `sdk/rust/krasnokamen-plugin-sdk`, examples, [plugins](../PLUGINS.md),
+   [contract](../plugins/CONTRACT.md) and [SDK](../plugins/SDK.md). Rebuild all
+   retained `solaris-default-plugins`, update live pack and matrix pins together.
+3. Benchmark `mc-plugin-host` before (0.9.0) and after in reference `-p` lane:
+   no-op, 0/1/32 imports, interleaved services, 1/32/256 fixed-size events,
+   byte sweep to callback cap, peak due timers, busy request-to-effect latency.
+   Retain both receipts. Derive fixed call, import, byte and fixed-loop Wasm
+   costs for later budgets.
+4. Require green L2, plugin regressions, rebuilt standard-pack load, old
+   monolith refusal before world open, both §1.3 real-host reopen/resubmission
+   controls and independent custody review before Main commits. Apply §3.4:
+   overhead cannot worsen; report paired plugin B/A TPS/MSPT. Small slowdown
+   lands, large requires owner first, inconclusive cannot merge.
+
+No new capability, tick change, gameplay move or aggregation. Add D62 operations
+later via `krasnokamen:settlements` 0.x bumps and rebuild importers.
 
 ## 5. Why settlements are native today, and what must change first
 

@@ -1,54 +1,45 @@
 # Battle staging and capture
 
-The operator command is `battle setup <seed> <field-100|field-1k|field-10k>
-[count]`, followed by `battle start`, `battle pause`, `battle status`, or
-`battle reset`. The optional count is per side and must be 1–10,000. Presets
-are compiled in; scenario files are not read by the tick. Run setup on the
-chosen battlefield, flat or natural relief: its centre is the command origin
-(the world spawn for console). Battle history is saved with the native entities:
-a running battle resumes after restart at its last complete published tick,
-including formations, orders, live holds and named spectator bindings.
-`battle setup` reports that existing battle instead of resetting it.
-Every foot soldier and horse stands on the collision top of its own footprint
-as soon as its chunk is resident (before its first physics tick); a slot on a
-trunk, a wall, water, a cave opening or a sinkhole (a drop of more than two
-blocks beside the footprint) moves to the nearest dry, clear footprint within 8
-blocks. Trees, logs and leaves are never ground; soldiers stand under canopies.
-`battle start` refuses until all live staged entities occupy loaded,
-entity-simulated chunks and every body is grounded (it counts bodies with no
-dry ground within 8 blocks: stage elsewhere); the staging ticket covers the bounded
-battlefield. Its reply ends with the ground census of the standing bodies,
-`ground: bodies=N inside=0 floating=0 wet=0` on a correct staging.
-In battle, soldiers and horses keep the formation's horizontal drive over
-relief: one-block steps are jumped, slopes walked down, and a drive into a
-trunk, a wall of two or more blocks, a step with no room to jump (a canopy
-overhead), a drop deeper than two blocks, or a cave mouth or overhang (no
-body walks from open sky under a terrain roof, so fugitives never vanish
-underground) turns 45 or 90 degrees (on the block grid) toward the
-obstacle's nearer reachable end. Advancing, routing and pursuing soldiers
-steer alike. The
-formation's virtual leader never waits for its soldiers, so a body that is
-stuck or falls into a hole anyway does not hold its regiment back. `battle
-status` ends with `grounding=` (bodies still awaiting ground) and the last
-ten-second stall census: `advancing=` live steady soldiers of regiments whose
-leader advanced at least four blocks and are not within six blocks of their
-enemy front, `stalled=` those of them that moved less than one block;
-`engaged=` counts melee regiments within six blocks of their enemy front.
-Ranks and files hold until contact: a staged soldier takes only a fifth of the vanilla
-knockback of a hit (`SOLDIER_KNOCKBACK_RESISTANCE`, 0.8), so arrow fire does not scatter a
-marching regiment, and a rider dressing his place keeps the leader's pace plus a catch-up that
-grows with his distance from it instead of trotting at full speed for a hand's breadth. Pursuers
-close on a routed enemy as a block, each keeping his file and his place in the depth (ranks a
-block apart), and horses push apart below 1.5 blocks while they close on a foe or ride a plan.
+Run `battle setup <seed> <field-100|field-1k|field-10k> [count]` as operator,
+then `battle start`, `battle pause`, `battle status` or `battle reset`.
+Count is **per side**, 1–10,000. Presets are compiled in; ticks read no
+scenario files. The command origin (world spawn on console) centers the field
+on flat or natural terrain.
+
+- **Persistence:** native entities and battle history resume at the last
+  complete published tick, including formations, orders, live holds and named
+  spectator bindings. Setup reports an existing battle without resetting it.
+- **World rules:** setup rejects Peaceful; switching to it removes even
+  persistent husks and ends the armies. Ordinary distance despawn is disabled.
+  Successful setup disables `mob_drops`, `mob_griefing` and `spawn_mobs`.
+  Reset does **not** restore them. Restore explicitly before reusing the world.
+- **Ground:** the bounded staging ticket loads the field. Before first physics,
+  each foot soldier and horse stands on its footprint's collision top once
+  resident. Slots on trunks, walls, water, cave openings or sinkholes (adjacent
+  drop >2 blocks) move to the nearest dry clear footing within 8 blocks. Trees,
+  logs and leaves never count as ground; canopies allow troops underneath.
+  Start requires every live body grounded in a loaded entity-simulated chunk.
+  If the reply counts bodies without dry ground within 8 blocks, stage elsewhere.
+  Expect `ground: bodies=N inside=0 floating=0 wet=0`.
+- **Motion:** advancing, routing and pursuing bodies keep horizontal drive,
+  jump one-block steps and walk downhill. Turn 45° or 90° on the grid toward
+  the nearer reachable obstacle end at trunks, walls ≥2 blocks, insufficient
+  jump room, drops >2 blocks or cave mouths/overhangs. Bodies never walk from
+  open sky under a terrain roof. The virtual leader never waits for stuck bodies.
+- **Ranks:** staged soldiers take one fifth normal knockback
+  (`SOLDIER_KNOCKBACK_RESISTANCE=0.8`). Riders match leader pace plus catch-up
+  increasing with distance. Pursuers hold files and one-block rank spacing;
+  horses push apart below 1.5 blocks during closing or planned motion.
+
+`battle status` ends with `grounding=` (awaiting ground) and the last ten-second
+census: `advancing=` live steady soldiers in regiments whose leader advanced
+≥4 blocks and which are >6 blocks from the enemy front; `stalled=` those moving
+<1 block; `engaged=` melee regiments within 6 blocks.
+
 `cargo test -p mc-core --lib battle::ranks_tests::rank_and_heap_table -- --ignored --nocapture`
-prints per-100-tick slot error, line wobble and heap shares (`BATTLE_UNITS_PER_SIDE`,
-`BATTLE_RANKS_TICKS`; `BATTLE_RANKS_DUMP=<dir>` writes positions at ticks 400/560/800/1400 for a
-top-down render).
-Battle setup rejects Peaceful: its hostile-mob policy removes even persistent
-husks. Switching to Peaceful during a battle therefore ends its armies; ordinary
-distance-based natural despawn is disabled. Successful setup sets world rules
-`mob_drops`, `mob_griefing` and `spawn_mobs` to false. These changes persist
-after reset; restore them explicitly if the world is reused.
+prints slot error, line wobble and heap shares every 100 ticks
+(`BATTLE_UNITS_PER_SIDE`, `BATTLE_RANKS_TICKS`). `BATTLE_RANKS_DUMP=<dir>`
+writes positions at ticks 400/560/800/1400 for top-down rendering.
 
 The side mix is 50% sword/shield infantry, 20% spearmen, 20% archers and
 10% cavalry (integer rounding goes to infantry). Regiments are homogeneous:
@@ -60,14 +51,11 @@ ticket. Units use husks with vanilla combat item identities and
 horse caparisons distinguish the sides. The client needs the authored battle
 resources to render these custom models.
 
-`run-battle.sh` creates a new run directory and never overwrites an existing
-one. `--world` copies a **stopped** native world, including its spawn and
-terrain; without it the server generates a fresh world, not necessarily flat.
-Pass `--world-seed <seed>` if the copied world's generation seed differs from
-the battle seed.
-The server pin comes from `tools/dev/pin-release`; the client must contain the
-headless recorder, and the pinned server must contain the recorder/telemetry
-slice. Both are required for an actual run. For example:
+`run-battle.sh` requires a new directory, a `tools/dev/pin-release` server
+with recorder/telemetry and a client with the headless recorder. `--world`
+copies a **stopped** native world including terrain and spawn. Set
+`--world-seed <seed>` if its generation seed differs from the battle seed.
+Otherwise, omitting `--world` generates a fresh, not necessarily flat world.
 
 ```sh
 tools/battle/run-battle.sh --pin /absolute/server-pin --client /absolute/krasnokamen-client \
@@ -83,23 +71,23 @@ Java clients download it from the server URL, not a local resource-pack folder.
 `python3 -m tools.harness run java-battle-functional --client java --platform fabric|neoforge`
 delegates the graphical scenario to `krasnokamen-loader/tools/battle_scenario.py`.
 
-Add `--dry-run` to print the planned command list without starting processes or
-creating the run directory. The runner verifies the server pin checksum, writes
-the effective config, commands, provenance and logs, starts the headless
-recorder and waits for Play, pose and a tick marker **before** setup. It then
-requests the console-only `battle roster` of soldier and horse UUIDs, publishes
-the roster atomically, and waits until every UUID is observed before combat.
-The recorder gets a 900-second post-join roster deadline for large setups;
-its requested recording duration starts only after that roster is observed.
-It streams dashboard telemetry and normally stops the server after the recorder
-exits. With `--completion-timeout SECONDS`, it first publishes
-`RUN_DIR/completion.ready` and waits on a filesystem event for
-`RUN_DIR/completion.done`. The live scenario creates that file only after all
-combat and shield captures succeed (it may complete before the recorder).
-Until then neither `battle pause` nor `stop` is sent. A deadline or server exit
-fails closed with a completion-barrier error; owned processes are cleaned up.
-This extends only the live capture lifecycle, not the recorded take window.
-This does not establish real-time performance or all-dirty residency.
+`--dry-run` prints commands without creating directories or starting processes.
+A live run:
+
+1. Verify server pin checksum. Record effective config, commands, provenance and
+   logs. Wait for recorder Play, pose and tick marker **before** setup.
+2. Publish the console-only `battle roster` atomically. Wait for every soldier
+   and horse UUID before combat (900 s post-join deadline). Only then start
+   the requested recording duration.
+3. Stream dashboard telemetry and normally stop the server after recorder exit.
+   With `--completion-timeout SECONDS`, publish `RUN_DIR/completion.ready` and
+   wait on a filesystem event for `RUN_DIR/completion.done`. The live scenario
+   writes it only after all combat and shield captures succeed, possibly before
+   recorder exit. Never pause or stop before completion. Deadline or server
+   exit fails the barrier and cleans up owned processes.
+
+The barrier extends live capture only, not the recorded window. No real-time
+performance or all-dirty residency claim.
 
 For crash drills, `--crash-handoff` writes `server-pid.json` for the direct
 server process. If it is SIGKILLed, the runner stops its recorder and hashes the
@@ -126,18 +114,17 @@ scopes so the published PID is the server PID.
 
 ## Offline 400-tick WAL census
 
-Use a disposable battle run with a pinned server, a checkpoint cadence longer
-than setup plus the capture window, and no checkpoint inside the window.
-Start the existing `WalArchive` in `run-battle.py` before warmup, on the same
-filesystem as the world. It retains only published `batch-*.bin` files as
-immutable hard links. The existing runner enables it with `--crash-handoff`
-even on clean exit; a tick-gated driver can use `WalArchive` directly. Use
-the acknowledged `Battle started tick=T` as the boundary: warm up on
-`T+1` through `T+200`, measure `T+201` through `T+400`, and stop the battle
-at the last tick. Wait for the last batch to be published, close the
-archive, require no archive errors, and gracefully stop the server. The
-final checkpoint can empty the original journal even with a long cadence;
-this is expected and does not invalidate a complete detached archive.
+Use a disposable run and pinned server. Set checkpoint cadence longer than
+setup plus capture; require no checkpoint in the window.
+
+1. Before warmup start `run-battle.py`'s `WalArchive` on the world's filesystem.
+   It hard-links only immutable published `batch-*.bin` files. `--crash-handoff`
+   enables it even on clean exit; tick-gated drivers can use it directly.
+2. Anchor on acknowledged `Battle started tick=T`. Warm up `T+1..T+200`,
+   measure `T+201..T+400`, stop battle at the last tick.
+3. Wait for final batch publication, close the archive, require no archive
+   errors, then stop the server gracefully. The final checkpoint can empty
+   the original journal without invalidating a complete detached archive.
 
 After stop, run the read-only example on that archive (or on a stopped world
 or journal that still holds the full range):
@@ -167,27 +154,21 @@ ticks. This is journal attribution, not world replay or battle acceptance.
 
 ## Take mode (the recorded shot)
 
-`--take` records a shot, not a measurement ladder. Everything that costs ticks in
-the shot window is off or moved before it:
+`--take` records a shot, not a measurement ladder:
 
-- **Checkpoint cadence.** `server.toml` gets `checkpoint_every_ticks =
-  (duration + 120) * 20` (`--checkpoint-every-ticks N` overrides; a value not
-  above `duration * 20` is refused). The server counts ticks since its last
-  checkpoint; the runner forces one (`save-all`, waits for `Saved the game`)
-  right after the final census and just before `battle start`, which restarts
-  that counter outside the window. The next periodic capture is then due after
-  the recorder has stopped. A capture is 97-219 ms on the tick thread in the
-  20k ladder, so this is the spike the shot must not contain. The server must
-  be built from `95c4bc59` or later: older pins (for example `2df71e49`) do not
-  map `[data] checkpoint_every_ticks` and run on the default 1200 with only a
-  `ignoring unknown config key` warning; the runner refuses a take when it sees
-  that warning.
-- **Phase log off.** `MC_CORE_PHASE_LOG` is removed from the server environment
-  even if the caller exported it (`--phase-log` brings it back).
-- **No status polling.** Before start, each telemetry batch (about every 100
-  ticks, a long-poll on the dashboard, no timer) requests `battle status` only
-  to drive the population barrier. After the barrier closes there is no poll
-  (`--status-every N` brings it back, 0 = never; default 100 outside a take).
+- **Checkpoints:** set `checkpoint_every_ticks = (duration + 120) * 20` in
+  `server.toml`. `--checkpoint-every-ticks N` requires `N > duration * 20`.
+  After the final census, force `save-all` and await `Saved the game` before
+  `battle start`. This resets the counter so the next periodic capture falls
+  after recording (20k ladder: 97–219 ms on the tick thread). Require
+  `95c4bc59` or later. Older pins such as `2df71e49` ignore `[data]` cadence
+  and default to 1200. `ignoring unknown config key` refuses the take.
+- **Phase log:** remove `MC_CORE_PHASE_LOG` even if exported; `--phase-log`
+  restores it.
+- **Status:** before start request `battle status` per telemetry batch
+  (~100 ticks, dashboard long-poll, no timer) for the population barrier.
+  Stop polling after it closes. `--status-every N` overrides (0 disables,
+  default 100 outside a take).
 - **Gaps are recorded, not fatal** (`--allow-marker-gaps`, implied): recorder
   marker gaps and skipped telemetry ticks go into `take.json`. Any gap, a phase
   log, status polling or a checkpoint spike in the window marks the take not
@@ -259,43 +240,38 @@ INFO mc_core::battle::exposure: Battle exposure summary: start=5142 episodes=37 
   member_ticks=214 excess_episodes=0 suppressed=0 capped=false
 ```
 
-The guards are evaluated in the battle step of tick `tick`, before that tick's entity motion, and the
-motion the step causes is published under the next marker; `motion=FIRST-LAST` therefore names the
-published ticks the exposed movement belongs to (`tick+1..tick+ticks`), and a wire packet joins the
-episode on that window with no offset to fit. `ticks` is the duration, `travel` the horizontal
-start-to-end distance, `peak` the largest single-tick horizontal step — the closing sample is taken
-when the episode ends, so the movement of the last exposed tick is always inside it. `outcome` is
-`reseated`, `dead`, `wounded`, `routing`, `inactive`, `targeted`, `plan_end`, `stopped` (a run
-boundary closed it: pause, `battle reset`, shutdown or the journal halt with a trustworthy final
-sample), `unsettled` (a boundary closed it without one — the episode is observation-incomplete, never
-silently clean) or `gone` (the identity left the formation). `excess=1` and the summary's
-`excess_episodes` are the core's own per-tick > 2 blocks signal, computed from the exact peak rather
-than the three decimals printed beside it: the server-side analogue of the D1 step, reported but not
-the verdict, because knockback moves a body too. A run that started always writes its summary, even
-with zero episodes, so a clean take is never indistinguishable from a filtered log; `/tick freeze`
-is not a boundary (the battle step is skipped, so an episode spanning a freeze keeps the frozen ticks
-in `ticks`/`motion` — the window only widens). One run logs at
-most 256 episode lines and 64 distinct bodies; `suppressed` and `capped` in the summary report what
-those caps dropped, and a take that reports either is not usable for a bound. Nothing is persisted:
-`BattleState::exposure` is `serde(skip)`, so a recovered battle starts a fresh run and its summary's
-`start=` names that run.
+- Evaluate guards before entity motion. Motion publishes at the next marker:
+  join wire packets to `motion=FIRST-LAST` (`tick+1..tick+ticks`) without fitting
+  an offset. `ticks` is duration, `travel` horizontal displacement, `peak`
+  largest horizontal step including the final exposed tick's closing sample.
+- `outcome`: `reseated`, `dead`, `wounded`, `routing`, `inactive`, `targeted`,
+  `plan_end`, `gone` (left formation), `stopped` (pause, reset, shutdown or
+  journal halt with trustworthy final sample), `unsettled` (boundary without
+  that sample; incomplete).
+- `excess=1` and `excess_episodes` use the exact peak >2 blocks/tick, not the
+  rounded printout. This is diagnostic, not a D1 verdict: knockback also moves
+  bodies.
+- Every started run writes a summary, even at zero episodes. `/tick freeze`
+  skips the battle step without closing episodes: `ticks`/`motion` include the
+  frozen interval. Limits: 256 episode lines and 64 bodies. Any suppression or
+  cap (`suppressed`, `capped`) invalidates a bound. `BattleState::exposure` is
+  `serde(skip)`; recovery starts a fresh run identified by `start=`.
 
-`python3 -m tools.harness.battle_exposure --take yaw-1=RUN_DIR --positions
-yaw-1=POSITIONS.json --fling-json yaw-1=FLING.json` reads the lines out of a take's `server.log`, joins
-them with `wire_jitter.py --positions-out`, cross-checks them against `fling_analysis.py`'s real
-dismounts and D1 count, and reports the at-risk bodies and the D1 steps (> 2 blocks between two
-packets at most 6 ticks apart) whose interval intersects an exposure window. It fails closed: any take with no records exits 2, and a take whose log is missing its summary or
-whose summary disagrees with its lines, which resumed or was capped, is `INCOMPLETE`. `usable_for_d1`
-additionally needs every counted window joinable — no uncovered wire tail, no episode without a wire
-step, no `unsettled` close, no exposure id the wire never carried — and both are aggregated over the
-run instead of reading as zero exposure. `--recording` is required for a take whose verdict counts toward D1: a step inside a window
-witnesses its own interval only, so a window with no recording (or whose id the recording never saw)
-is `unresolved` and the take is UNUSABLE, named in `coverage_gaps`. With `--recording` the take's own
-`take.solrec` judges each window over its whole length, steps or not: a window is `lost` when the observer removed the body or
-it died inside the window (the tail past `coverage_end` is unobserved), `unresolved` when a
-`teleport_entity` for that id falls inside it (the jump is not in the position stream), `observed_zero`
-when a tracked body sent no movement packet, and `covered` otherwise. Only windows that are not
-fully observed block `usable_for_d1`.
+`python3 -m tools.harness.battle_exposure --take yaw-1=RUN_DIR --positions yaw-1=POSITIONS.json --fling-json yaw-1=FLING.json`
+joins `server.log` with `wire_jitter.py --positions-out`, cross-checks
+`fling_analysis.py` dismounts and D1 count, and reports exposed bodies and
+intersecting D1 steps (>2 blocks between packets ≤6 ticks apart).
+
+- No records: exit 2. Missing/inconsistent summary, resumed or capped take:
+  `INCOMPLETE`. Aggregate gaps across the run; never report zero instead.
+- `usable_for_d1` requires every window joinable and fully observed: no missing
+  IDs, uncovered tails or `unsettled` closures. One step covers only its interval.
+  Require `--recording` with the take's own `take.solrec` to judge whole windows,
+  including those without steps. No recording or unseen ID means `unresolved`
+  in `coverage_gaps`, unusable for D1.
+- `lost`: removal or death during the window; the tail after `coverage_end` is
+  unseen. `unresolved`: `teleport_entity` jumps absent from the position stream.
+  `observed_zero`: tracked body with no movement packet. Otherwise `covered`.
 
 ## Checkpoint observation
 

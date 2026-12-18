@@ -8,20 +8,17 @@ approval to migrate the rest of the tick or claim a whole-server speedup.
 
 ## Decision and scope
 
-Represent native tick work as systems with declared resource reads/writes and
-explicit semantic ordering edges. Keep `EntityStore`, its dense columns and
-exact lanes, snapshots, native intents, deterministic merge and the single tick
-journal. Do not introduce an external ECS, component registry, entity identity,
-plugin scheduling API or second mutable authority.
+Declare resource reads/writes and semantic order over `EntityStore`'s dense
+columns and exact lanes. Keep snapshots, native intents, deterministic merge
+and one tick journal. No external ECS, second registry, identity or authority,
+or plugin scheduling API.
 
-The prototype registers exactly **EntityStep**, the existing pure
-`step_entity` map in `tick::run_entity_phase`. It includes passive movement/think
-and the existing item/player/special cases; separating passive rows by type would
-add admission/scatter work and change a carefully ordered boundary for no
-benefit. Admission, target preparation, movement writeback, pickups, hostile
-specials and all other tick phases are unchanged. The old path was **already
-parallel**. This experiment measures the value of executing this phase on two
-cores versus serial, not an invented serial baseline for the old server.
+Only **EntityStep** is registered: the pure `step_entity` map in
+`tick::run_entity_phase`. Keep passive movement/think, items, players and
+special cases together; type splitting adds admission/scatter and risks order.
+Admission, target prep, writeback, pickups, hostile specials and other phases
+stay unchanged. The existing map was **already parallel**. Measure two cores
+versus serial for this phase, not a serial old server.
 
 ## Current order and dependencies (code, not intended architecture)
 
@@ -174,46 +171,87 @@ independence.
 
 ## Migration path (only step 1 implemented)
 
-1. **EntityStep:** declare the existing immutable row map, keep all boundaries;
-   compare old-map and scheduler state hashes, then measure serial/two-worker
-   execution on the same binary and fixture.
-2. **Preparation:** separate serial mutation/hint rebuilds from immutable
-   projections; declare derived row/target producers and retain their ordered
-   reduction. Do not move sensor cadence or rare helpers while extracting it.
-3. **Post-move consumers:** name pickup and special-system resources, initially
-   execute in old order. Only split immutable queries from their owner commits
-   once dependencies and output ordering are covered by regressions.
-4. **Commit-tail capabilities/brains:** declare narrow columns and private
-   output lanes; preserve allocator-before-brain and native custody boundaries.
-   Start serial, then overlap only proven read-only/disjoint producers.
-5. **Input/merge/block/seal:** represent existing owner barriers explicitly.
-   Keep input order, deterministic merge and one journal seal. Independent
-   block-zone work is a separate ADR 0013 implementation project, not part of
-   this graph prototype.
+1. **EntityStep:** keep boundaries. Compare old/scheduled hashes, then serial
+   and two-worker execution on identical binary and fixture.
+2. **Preparation:** separate serial mutations/hints from immutable row/target
+   producers. Preserve reduction order, sensor cadence and rare helpers.
+3. **Post-move:** declare pickup/special resources in current order. Split
+   immutable queries from commits only after dependency/output regressions.
+4. **Commit tail:** narrow columns and private outputs; allocator before brain,
+   native custody intact. Start serial. Overlap only proven read-only or
+   disjoint producers.
+5. **Input/merge/block/seal:** declare existing barriers. Preserve input order,
+   deterministic merge and single seal. Parallel block zones belong to ADR 0013,
+   not this prototype.
 
-Every step needs its own approval, parity fence and measured benefit. No step
-implicitly enables the next. Remove the corresponding old production route at
-each cutover; test-only reference kernels may remain to detect ordering drift.
+Require separate approval, parity and measured benefit per step. Delete replaced
+production routes at cutover; keep reference kernels test-only.
+
+## Experiment: overlap random-tick preparation with EntityStep
+
+**16 December 2026, proposed.** Apply the
+[scaling controls](../architecture/vector-execution.md#scaling-the-same-work)
+first. On the R4 source cut cited there, `ENTITY_STEP` remains the only
+declared node. `farming::sample` already uses Rayon from 256 active chunks
+when its change/draw threshold also permits. It mutates `farm_sections`
+and reuses batches. It cannot simply share `&mut TickState` with EntityStep.
+
+Test one new edge, not a second world or a parallel block phase:
+
+1. At the prepared-row barrier borrow immutable views and give each producer
+   private bounded scratch. First overlap only position and roll preparation
+   with `EntityStep` in the **same pool**. Preserve seed, tick, dimension,
+   active traversal, section, draw index, XYZ and continuation RNG. Keep a
+   direct path for small work. Compare against the same algorithm without
+   overlap, not just a single-thread build.
+2. Keep motion writeback, post-move queries, merge and earlier block effects
+   in order. At the original farming point validate active membership, rules,
+   speed, loaded generations, chunk revisions and interim overlay changes.
+   A previously empty section can gain work. Preserve original eligibility
+   and draw order even when a candidate had no hit.
+3. Only then consider moving pure growth queries. Record dependencies per
+   batch using conservative section masks and versions, not a heap read set
+   per block. Include neighbours across seams, light, fluids, missing data,
+   intermediate writes and every negative read. A matching `Change.was`
+   at the target alone proves none of these. For example, the grass sample
+   reads above and across the section through the overlay.
+4. Recompute invalid batches **and dependent results** from the authoritative
+   view at their logical point. If the dependency closure is unknown, run
+   the original ordered operation instead. Bound scratch and replay work;
+   no unbounded retries, duplicate random draws, speculative drops, IDs,
+   payments or externally visible effects. Validate once, apply once through
+   the normal owner and publish through the same journal boundary.
+
+A phase name is not a dependency. Keep real same-tick edges: item motion
+wakes the hopper before suction; a player and a hopper may both pay into one
+composter; pressure plates, neighbours, redstone, pistons, collisions and
+inventory custody must see the prescribed earlier effects. Moving a path
+refresh, nonurgent sensor or background village plan to T+1 requires an
+explicit latency contract, invalidation and urgent wake rules. It is a
+gameplay change, not equivalent scheduling. No general deferred event queue.
+
+Use `farming_cache_tests` for serial order, next roll, overlay, reload and
+competing stems. Add a stale neighbour with unchanged target, an empty-to-live
+section, freeze and same-tick [suction and composter controls](../architecture/vector-execution.md#hopper-suction-is-a-control-not-a-new-full-scan-fix).
+Compare every tick's decisions, ordered effects, publication and recovered
+next step across worker counts. Record the overlap actually achieved, pool
+contention, last finisher, invalidation rate, discarded and replayed work,
+scratch peak and end-to-end tick tail. Reject semantic drift, delayed debt
+or a gain lost to revalidation. This experiment has not moved a barrier.
 
 ## Risks and evidence boundary
 
-- **Incomplete declarations:** a cold-row lookup or helper can hide cross-row
-  reads. Broad immutable `EntityColumns` is conservative and honest. Narrow it
-  only together with a narrower typed view, not by editing metadata alone.
-- **Version confusion:** published snapshot `t` and the current same-tick
-  phase snapshot are not interchangeable. Moving a reader before input or
-  movement writeback changes gameplay even without a Rust data race.
-- **Slot invalidation:** spawns/removals/compaction must remain outside worker
-  borrows. The parity fixture removes a slot mid-run and edits support geometry.
-- **Overhead and memory bandwidth:** 256 is inherited grain, not a universal
-  optimal value. Do not add per-entity dispatch/bitset checks or allocate a DAG
-  each tick. Two-core results do not establish scaling to large CPUs.
-- **False speedup:** the legacy row phase already uses Rayon. Compare scheduler
-  parallel to legacy parallel as well as to serial; report row and surrounding
-  phase timings separately, and do not call a debug microbenchmark server TPS.
-- **Compatibility:** no storage schema, network representation, authoritative
-  phase order, freeze rule, AI cadence or vanilla data changes. Unit state hashes
-  are not a graphical-client, save/recovery or full workload acceptance gate.
+- Hidden cold-row/helper reads require broad immutable `EntityColumns` until
+  the typed view narrows too. Metadata alone cannot narrow access.
+- Published and phase snapshots differ. Moving reads before inputs/writeback
+  changes gameplay even without races. No spawn, removal or compaction during
+  worker borrows; the parity fixture removes a slot and edits support mid-run.
+- Grain 256 is inherited, not universal. Avoid per-row dispatch/bitsets and
+  per-tick DAG allocation. Compare against existing Rayon and serial; report
+  row and surrounding timings separately. Two cores do not prove large-CPU
+  scaling; debug microbenchmarks are not TPS.
+- Do not change schema, network, phase order, freeze, AI cadence or vanilla
+  data. Unit hashes do not prove graphical, recovery or workload acceptance.
 
 The sibling `tick/system_graph_tests.rs` contains a 48-tick, 1,024-mob replay
 through real `run_tick`, comparing the legacy map with scheduled execution on

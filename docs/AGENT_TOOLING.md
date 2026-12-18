@@ -1,35 +1,33 @@
 # Agent tooling
 
-[CONTRIBUTING](../CONTRIBUTING.md#validation) holds the L0–L2 levels; this page is the
-wiring around the validation harness. `python3 -m tools.harness list` (profiles)
-and `python3 -m tools.harness explain` (scenarios) are authoritative; prose here
-never overrides them. Never invoke `tools/harness/backends/` directly: those
-engines are private, and only a profile run leaves a canonical receipt.
+Start with [L0–L2](../CONTRIBUTING.md#validation) and the
+[validation plan](#validation-plan-plan). `python3 -m tools.harness list`
+(profiles) and `python3 -m tools.harness explain` (scenarios) are authoritative.
+Only profile runs produce canonical receipts. Never call private
+`tools/harness/backends/` directly.
 
-Related: [real-client gates](development/real-client-gates.md) (native client,
-graphical gates, render oracle), [heavy commands](development/heavy-commands-and-memory.md)
-(the owner-host runner), [catalog load](development/catalog-load.md),
+See [client gates](development/real-client-gates.md),
+[owner-host runner](development/heavy-commands-and-memory.md),
+[catalog load](development/catalog-load.md) and
 [performance windows](development/performance-windows-and-profiling.md).
 
 ### D54 causal growth accounting
 
-`tools/harness/gathering_audit.py` folds CRC-checked, contiguous, single-tick
-native WAL frames against an immutable physical block baseline. Mining and
-logging credits require actor UUID, profession, work-cursor advancement,
-matching block removal and the configured inventory yield; farming requires
-mature-to-replanted crop and matching produce/seed custody. Separate deposit
-receipts name the worker and receiving container. Natural-output receipts
-require a newly handled corpse, a chicken's egg-timer reset or a matching leaf
-decay; expiry requires witnessed item age and bounded chunk-debt spends.
-Ambiguous final debt cancellation/spend steps are not credited. The full
-balance includes every item in bank, villager, player and dropped-item custody:
-unknown gains or losses fail with per-item residuals, never an unrelated-item
-exemption.
-`python3 -m unittest tools.harness.test_gathering_audit` covers fixture frames,
-missing causal attribution and missing items with attribution enabled.
-Warehouse soil-return proofs resolve the WAL project's stable structure ID:
-the preparation snapshot's origin can be below the certified building minimum.
-An empty result from comparing those two coordinates is not a return receipt.
+`tools/harness/gathering_audit.py` folds contiguous CRC-checked single-tick
+native WAL frames against an immutable physical block baseline.
+
+| Credit | Required observations |
+|---|---|
+| Mining/logging | Actor UUID, profession, work cursor advance, matching removal and configured inventory yield |
+| Farming | Mature crop replanted, matching produce/seed custody |
+| Deposit | Separate receipt naming worker and receiving container |
+| Natural output | Newly handled corpse, chicken egg-timer reset or matching leaf decay |
+| Expiry | Witnessed age and bounded chunk-debt spend; no credit for ambiguous final spend/cancellation |
+| Warehouse soil return | Stable WAL structure ID. The snapshot origin can lie below the certified minimum; an empty coordinate match proves nothing |
+
+Balance **every item** held by banks, villagers, players or drops. Unknown gains
+or losses fail with per-item residuals. `python3 -m unittest tools.harness.test_gathering_audit`
+covers fixture frames, missing attribution and missing items with attribution enabled.
 
 The D54 converted-saturated-copy observation budget is 36,000 running ticks:
 the measured 75/142 construction cells in 6,000 ticks imply about 11,360
@@ -43,34 +41,30 @@ trial footprint before launching.
 
 The retained-stall follow-up uses
 `python3 -m tools.harness.retained_storehouse --server <pin> --auditor <native-auditor> --source <R5/after-audit-copy> --fixture-root <R5> --out <new-receipt-dir>`.
-It requires immutable checkpoint 383732, five full banks, storehouse cursor
-64/142 and the released donor's four fences. Its running-tick budget follows
-the audited checkpoint day phase instead of a fixed number: from the checkpoint
-through the next adult work shift (phase 2000..8999) plus a work window of the
-remaining 78 placements at the recorded R5 placement pace (61 units in 1,488
-running ticks, doubled for the first-shift warm-up, so 3,806 work ticks). For
-the R6b checkpoint that is 13,267 + 3,806 = 17,073 running ticks, and one
-explicit ceiling (`--cap-ticks`, 24,000) rejects any larger derivation. Off the
-work shift only 2,000-tick batches run before a cheap observation (server time
-query, storehouse cursor, journal frontier); a batch is clamped to the shift
-boundary, which gets a full frozen census, and inside the shift the 20-tick
-cadence returns with a full census per batch, coarsening to 200 ticks only after
-real progress. It crashes after actual progress, checks frozen recovery of
-the cursor and all physical custody, then stops early only on a certified
-extra storehouse receiving stock with an exact causal construction ledger.
-`growth_accounting.py`, `growth_io.py` and `journal_witness.py` own the copy,
-custody and publication probes. A checkpoint project remains an identity
-witness even when the first replayed frame completes and removes it.
-`PASS_RETAINED_STALL_ONLY` is not full D54 acceptance: the untouched
-`full-balance.json` still fails on any unexplained item, including natural
-outputs outside construction. The separate `construction-balance.json`
-exposes that ALL-item status and residual alongside its restricted result.
-If setup fails before any census or block mutation, the offline finalizer
-does not issue an empty native block probe or invent a warehouse proof.
-It preserves the failed run status and still emits the available accounting.
-Run `python3 -m unittest tools.harness.test_growth_accounting tools.harness.test_retained_storehouse`
-for its accounting and scope controls; missing construction items and even
-transient construction ground custody must reject the retained proof.
+
+- Start at immutable checkpoint 383732: five full banks, storehouse cursor
+  64/142, four fences from the released donor.
+- Derive the running-tick budget from checkpoint day phase through the next
+  adult shift (2000..8999), plus 3,806 work ticks for 78 placements (R5: 61
+  units/1,488 running ticks, doubled for warm-up). R6b: 13,267 + 3,806 =
+  17,073. Reject derivations above `--cap-ticks` (24,000).
+- Off-shift check server time, cursor and journal frontier every 2,000 ticks.
+  Clamp to the shift boundary for a full frozen census. In-shift take a full
+  census every 20 ticks, coarsening to 200 only after real progress.
+- Crash after progress; verify frozen cursor and all physical custody on
+  recovery. Stop early only for a certified extra storehouse receiving stock
+  with an exact causal construction ledger.
+- `growth_accounting.py`, `growth_io.py` and `journal_witness.py` probe copy,
+  custody and publication. Checkpoint projects prove identity even if the first
+  replayed frame completes and removes them. On setup failure before census or
+  mutation, retain failure and available accounting; no empty block probe or
+  invented warehouse proof.
+- `PASS_RETAINED_STALL_ONLY` **does not accept D54**. `full-balance.json`
+  still fails on any unexplained item, including unrelated natural output.
+  `construction-balance.json` includes that status and residual alongside its
+  narrower result. Missing construction items or even transient ground custody
+  must reject it. Controls:
+  `python3 -m unittest tools.harness.test_growth_accounting tools.harness.test_retained_storehouse`.
 
 ## Prerequisites
 
@@ -82,7 +76,7 @@ and runs unbounded.
 
 - Java profiles: Java **25**, an executable sibling Loader `gradlew`, the client
   jar in `KRASNOKAMEN_CLIENT_JAR` (CI takes it from Loader `gradle.properties`
-  with the Mojang SHA-1), Xvfb for graphical profiles.
+  with the Mojang SHA-1), Weston 14, Xwayland, `glxinfo` and a hardware GPU for all graphical profiles, including CI.
   `KRASNOKAMEN_LOADER_ROOT` overrides the sibling Loader; `standard-pack` reads
   `KRASNOKAMEN_DEFAULT_PLUGINS_ROOT`, never an in-core copy.
 - Native profiles: a built client and prepared data root, per
@@ -120,53 +114,46 @@ python3 -m tools.harness ledger {probe,promote,graphical-control,show,list,edit,
 | `--release` | changes `build` only |
 | `--timeout-seconds` | per-stage command deadline (default none); overrides the backend scenario default where honoured (core-client/inventory/loader-live 600 s, playable 1500, replay 180) |
 
-**Statuses:** `passed`, `failed`, `timeout`, `prepared`, `interrupted`. Only
-completed execution passes; preparation and `--check` modes return `prepared`
-even with exit 0. Unknown, unlaunchable or nonzero commands, absent scenario
-evidence and every timeout fail closed. A timeout or SIGINT/SIGTERM/SIGHUP tears
-down every stage descendant, including separate process groups, and records it.
-Preflight rejects pooled `targets/slot-*` pins and invalid scene steps before
-launch; native profiles also need `KRASNOKAMEN_CLIENT_BINARY` and data paths.
+**Statuses:** only completed execution can be `passed`. `prepared` covers preparation
+and `--check`, even at exit 0. Unknown, unlaunchable or nonzero commands,
+missing evidence and timeouts cannot pass (`failed`, `timeout`, `interrupted`).
+Timeout or SIGINT/SIGTERM/SIGHUP tears down and records every descendant,
+including separate process groups. Preflight rejects pooled `targets/slot-*`
+pins, invalid scene steps and missing native binary/data paths.
 
-**Java launch.** `loader-live` has no client-ready timeout: a cold NeoForge
-build compiles about 7300 sources and Gradle's launch task stays alive with the
-game, so neither a build timeout nor process completion proves a launch. It
-waits for the owned MCP listener and fails on process exit; cancellation tears
-down the client group. Other Java callers keep 180 s. Shared Java launch
-isolates `HOME` and JVM `user.home` to `<game>/.home` (provision Forge assets
-there; the Gradle cache is separate), retries only explicit render-thread
-observation timeouts inside the bootstrap deadline, still requires the real
-title screen, and gives the 512 MiB game heap only to the game JVM, never to
-compiler JVMs through `JDK_JAVA_OPTIONS`. Every harness-launched Java client gets
-null audio (`ALSOFT_DRIVERS=null`, a private null ALSA config,
-`PIPEWIRE_REMOTE=/nonexistent`, `PULSE_SERVER=unix:/nonexistent`, a private
-`XDG_RUNTIME_DIR`); launch is refused (`MissingCapability java_audio:*`) if the
-child environment would carry anything else, recorded in
-`<game dir>/java-audio-isolation.json`. Named private audio captures monitor
-only their own sink and retain `<sink>.f32le`.
+**Java launch**
+
+- `loader-live` waits for its MCP listener without a client-ready timeout;
+  exit fails and cancellation tears down the client group. Cold NeoForge
+  compiles ~7,300 sources; Gradle stays alive with the game. Neither build
+  timeout nor completion proves launch. Other Java callers keep 180 s.
+- Use `<game>/.home` for `HOME` and JVM `user.home`. Provision Forge assets
+  there; Gradle cache is separate. Retry only explicit render-thread observation
+  timeouts within the bootstrap deadline. Require the real title screen.
+  Apply 512 MiB heap only to the game, never compilers via `JDK_JAVA_OPTIONS`.
+- Require `ALSOFT_DRIVERS=null`, private null ALSA config,
+  `PIPEWIRE_REMOTE=/nonexistent`, `PULSE_SERVER=unix:/nonexistent` and private
+  `XDG_RUNTIME_DIR`. Refuse other child environments (`MissingCapability java_audio:*`);
+  record `<game dir>/java-audio-isolation.json`. Named private captures monitor
+  only their sink and keep `<sink>.f32le`.
 
 ## Profiles and scenarios
 
-The catalogue is not copied here:
+- `list`: profile, family and scope.
+- `explain [id]`: selector, profile, tests, prerequisites, assertion sources,
+  claims and limits. Read-only; no launches or downloads.
+- `run scenario <id>`: execute the catalogue selector through the shared
+  receipt path. No trailing free-form arguments or graphical→TCP fallback.
 
-- `list`: every profile, its family and scope.
-- `explain [id]`: exact profile/selector, required tests, prerequisites,
-  assertion sources, proves/limits; read-only, launches and downloads nothing.
-- `run scenario <id>`: the shared execution and receipt path with the catalogue
-  selector; no free-form trailing arguments and no graphical→TCP fallback.
-
-Unknown IDs, missing required tests or counts, empty selection or execution and
-selected failures fail closed. `details.named_scenario` binds ID, evidence,
-profile, selector, manifest/seed/fixture, prerequisites, sources, proves/limits,
-repository revisions, command cwds, the selected/executed/passed/failed/ignored/
-filtered counts and missing refs. Discovery is not execution: Cargo refs are
-exact non-ignored function names ([registration](bugs/README.md)), not modules.
-Ignored local-input cases need declared input and explicit execution; a normal
-suite cannot claim them.
+Fail on unknown IDs, missing required tests/counts, empty selection/execution
+or selected failures. `details.named_scenario` binds ID, evidence, profile,
+selector, manifest/seed/fixture, prerequisites, sources, claims/limits,
+revisions, command cwds, selected/executed/passed/failed/ignored/filtered
+counts and missing refs. Discovery is not execution. Register exact
+[non-ignored Cargo functions](bugs/README.md), not modules. Ignored cases
+need declared local inputs and explicit execution.
 
 ### Evidence boundaries
-
-What a green receipt does **not** mean; never claim more.
 
 - `correctness` is the L2 close gate. It validates the ledger and collects
   its check refs before running fmt, strict workspace Clippy, `code-health`
@@ -180,18 +167,16 @@ What a green receipt does **not** mean; never claim more.
 - `logical-native` (headless movement/look/rejected-use subset) and
   `native-scale` (non-exclusive CPU/RSS canaries) are functional-native, never
   `playable`, `regression` or `replay`; `logical-native --windowed` is rejected.
-- `regression` rejects protocol bots, wire probes, `mc-test-harness` clients and
-  mocks as participants. `playable` is the complete twenty-minute no-debug
-  survival loop (`docs/playable/real-client-playable-loop.json`, fresh per-run
-  world): never shorten it or substitute a debug scenario. `replay` is the core
-  seed-81 action replay (`docs/real-client-regression/manifests/core-replay-seed-81.json`),
-  not a regression shortcut. These three append `--run` unless a mode token is
-  present: `--check` validates the Gradle runClient adapter, `--prepare` creates
-  a run directory and observation templates, `--validate-run <dir>` checks an
-  existing run's shape. For `--check` and `--run`,
-  `KRASNOKAMEN_REAL_CLIENT_AGENT_SCENARIO` must name exactly one scenario in
-  `KRASNOKAMEN_REAL_CLIENT_MANIFEST`; an undeclared debug scenario is not
-  evidence for a no-debug manifest.
+- `regression` excludes bots, wire probes, `mc-test-harness` clients and mocks.
+  `playable` requires the full 20-minute no-debug survival loop in a fresh
+  world (`docs/playable/real-client-playable-loop.json`). `replay` runs only
+  `docs/real-client-regression/manifests/core-replay-seed-81.json`. Neither
+  debug scenarios nor replay replace the required run.
+- All three default to `--run`. `--check` validates the Gradle runClient
+  adapter; `--prepare` creates the run directory and observation templates;
+  `--validate-run <dir>` checks shape only. For `--check` and `--run`,
+  `KRASNOKAMEN_REAL_CLIENT_AGENT_SCENARIO` must select exactly one declared
+  scenario in `KRASNOKAMEN_REAL_CLIENT_MANIFEST`.
 - `oracle` without `--run` only inspects readiness (`prepared`, or
   blocked/degraded when artifacts are absent); `oracle --run` compares against
   the local artifacts each manifest names. `quirk-parity` compares a real vanilla
@@ -236,22 +221,66 @@ any client joins.
 
 ## Validation plan (`plan`)
 
-`python3 -m tools.harness plan [--base REV] [--paths PATH...] [--json]` is
-read-only; run it inside the judged tree before you start and again before you
-report. Input defaults to changed and untracked paths against HEAD (or
-`--base`); `--paths` replaces it and accepts sibling paths. It unions the gates
-with exact command, cited policy `why`, strictest run count (variable profiles
-≥3), negative-control and reviewer requirements. Unknown paths and paths in
-several risk domains need manual classification.
+Run `python3 -m tools.harness plan [--base REV] [--paths PATH...] [--json]`
+in the judged tree before work and before reporting. This read-only plan uses
+changed and untracked paths against HEAD or `--base`; `--paths` replaces them
+and accepts sibling paths. It combines gates, exact commands, policy `why`,
+strictest repeat count (variable ≥3), controls and reviewers. Classify unknown
+and multi-domain paths manually.
 
-`tools/harness/plan.py` `RULES` restates policy and never creates it: change a
-rule only together with the contributing, persistence, protocol, real-client, ledger
-or sibling document it cites. `AREAS`, `BACKEND_PROFILES` and the scenario
-catalogue supply mapped gates (otherwise `no mapped gate`); `VARIABLE_PROFILES`
-follows [gate hygiene](QA_AGENT_PROTOCOL.md#gate-hygiene). A new dependency,
-toolchain or prerequisite needs a decision record
-([adding a feature](development/adding-a-feature.md#new-dependencies-and-components)),
+`tools/harness/plan.py` restates policy. Update `RULES` only with its cited
+contributing, persistence, protocol, client, ledger or sibling document.
+`AREAS`, `BACKEND_PROFILES` and catalogue supply gates (else `no mapped gate`);
+`VARIABLE_PROFILES` follows [gate hygiene](QA_AGENT_PROTOCOL.md#gate-hygiene).
+New dependencies, toolchains or prerequisites need a
+[decision record](development/adding-a-feature.md#new-dependencies-and-components),
 not an extra reviewer.
+
+### Pickup
+
+From the workspace root, check and query the existing [contract index](generated/contract-index.md#mechanic-pickup).
+It links the actual reads, effect owners, direct Cargo tests and consumers;
+these are not additional harness scenarios. Use the owner-host runner for Cargo.
+
+```sh
+cargo run --locked --offline -j4 -p xtask -- architecture --check &&
+awk -v mechanic=pickup '/^## / {show = ($0 == "## Mechanic: " mechanic)} show' docs/generated/contract-index.md
+```
+
+The first fitting **item** follows post-motion slot order. Compaction can put
+a later **player** in the first slot; merge still considers `(actor ID, sequence)`.
+Losing room before reservation lets the next claimant try. Losing it at commit
+does not reopen the contest. Run the linked tests by function name with
+`cargo test --locked --offline -j4 -p CRATE --lib NAME`, using the crate
+from the test path (`mc-core`, `mc-edge` or `mc-script`).
+
+For an ordered A/A and negative control, set `out` to a fresh receipt directory:
+
+```sh
+cargo test --locked --offline -j4 -p mc-core --lib pickup_contest_preserves_components_and_balance_through_checkpoint_and_wal -- --nocapture >"$out/run.log" 2>&1 &&
+python3 - "$out/run.log" <<'PY'
+import json, sys
+from tools.harness.pickup_trace import check_pickup_trace
+
+with open(sys.argv[1], encoding="utf-8") as log:
+    print(json.dumps(check_pickup_trace(log)))
+PY
+```
+
+The reader requires matching `PICKUP_START` hashes and nine ordered observations
+per arm, including the control's recovery tail. The header covers the pre-Move
+pickup projection (clock, dimension, ordered actors, inventory, capacity for this
+stack, item and positions), **not** the entire world. It does not consume an
+observation ordinal. Old headerless logs cannot establish equal starts.
+
+The control changes one `Move` in the first tick. Look at the first published
+pickup (item ID, collector ID, count), not just final totals. The trace observes
+the tick result and offline recovery, not internal instruction order or client
+delivery. `ordinal` is observation order. `input` is the ordered move batch or
+the preceding WAL custody projection. RNG, FIFO and budget are null: these direct
+pickup decisions have no draw, external queue or work budget. The visual event,
+menu changes and appearance markers are checked at publication; recovery checks
+the saved stacks, removals and statistics, not transient notifications.
 
 ## Test gate (nextest)
 
@@ -261,38 +290,31 @@ not an extra reviewer.
 cargo nextest run --profile default --ignore-default-filter --no-fail-fast --no-tests=fail --workspace --all-targets
 ```
 
-No retries and no default-filter exclusions locally: the whole suite runs even
-after failures; a missing binary, failed test or empty selection fails closed.
-Trailing selectors use the same runner
-(`python3 -m tools.harness run test -p mc-core --lib inventory`). Criterion
-`harness = false` bench targets run in test mode; `cargo bench` remains the
-measurement path. Per-test durations land in `test.log`.
+Local runs have no retries, exclusions or fail-fast. Missing binaries, failures
+and empty selections fail the gate. Use the same runner for selectors:
+`python3 -m tools.harness run test -p mc-core --lib inventory`. Criterion
+`harness = false` benches run in test mode; measure with `cargo bench`.
+`test.log` records per-test durations.
 
-- **Regressions reuse the run.** L2 snapshots the fresh nextest JUnit report as
-  `test-junit.xml` (also on failure); registered Cargo regressions consume it
-  instead of rebuilding: every exact package/function ref must have executed and
-  passed, and missing, ignored/skipped or failed refs fail with their ledger row
-  IDs. Stale reports are discarded first; L2 never opts into ignored tests.
-  Standalone `run regressions` discovers and executes its Cargo refs itself;
-  Python, client and harness refs keep their own execution.
-- **Concurrency.** `RUST_TEST_THREADS`, else `NEXTEST_TEST_THREADS` (default the
-  CPU count), sets the default; `--test-threads=N` before any `--` overrides it.
-  Unsupported Cargo/libtest flags and non-executing flags such as `--no-run` are
-  rejected, never rerouted. The `component-host` nextest group keeps the measured
-  four-concurrent-test Wasm host budget: do not add a process-wide guest mutex
-  or change production Wasmtime limits for a heavy run; use an explicit
-  environment override for a proven-heavy scope.
-- **CI short run.** `KRASNOKAMEN_NEXTEST_PROFILE=ci` selects the `ci` profile in
-  `.config/nextest.toml`, whose `default-filter` is a **fixed list** of tests
-  that took over 3 s in one L2 run (2026-10-18); it is never recomputed. The
-  local gate keeps the full suite.
-- **Memory receipts.** Successful `test` receipts record `memory_peak_bytes`,
-  `memory_limit_bytes`, `memory_cgroup`, `memory_events`,
-  `memory_swap_peak_bytes`, the thread environment, `test_runner` and
-  `nextest_profile`; unavailable counters say so, never zero. Scope peaks include
-  Cargo, compilation and page cache: for a concurrency decision build with
-  `cargo test -p PACKAGE --test BINARY --no-run`, run only that executable in its
-  own scope and read anonymous versus file pages in `memory.stat`.
+- **L2 regressions:** discard stale JUnit, snapshot fresh `test-junit.xml`
+  even on failure. Reuse it for registered Cargo refs; report row IDs for
+  missing, ignored/skipped or failed exact package/function refs. L2 never
+  enables ignored tests. Standalone `run regressions` discovers and runs its
+  Cargo refs; Python, client and harness refs run separately.
+- **Threads:** `--test-threads=N` before `--` overrides `RUST_TEST_THREADS`,
+  then `NEXTEST_TEST_THREADS`, then CPU count. Reject unsupported Cargo/libtest
+  and non-execution flags (`--no-run`). Keep `component-host` at four concurrent
+  Wasm tests. For proven-heavy scopes use an explicit environment override,
+  not a guest mutex or production Wasmtime limit change.
+- **CI:** `KRASNOKAMEN_NEXTEST_PROFILE=ci` selects `.config/nextest.toml`'s
+  fixed `default-filter` (tests over 3 s in the 2026-10-18 L2). Never recompute
+  it or apply that shortcut to the local gate.
+- **Memory:** successful `test` receipts include `memory_peak_bytes`,
+  `memory_limit_bytes`, `memory_cgroup`, `memory_events`, `memory_swap_peak_bytes`,
+  thread environment, `test_runner` and `nextest_profile`. Unavailable ≠ zero.
+  Peaks include Cargo, compilation and page cache. To decide concurrency,
+  `cargo test -p PACKAGE --test BINARY --no-run`, run just the executable in
+  its own scope and compare anonymous/file pages in `memory.stat`.
 
 Test-writing helpers with a fixed contract:
 
@@ -325,18 +347,16 @@ starts through `runtime.start_server`). Missing verbs and observations raise
 [containers](../tools/harness/matrix_domains/containers.md),
 [platform coverage](../tools/harness/matrix_domains/platform.md).
 
-The frozen combinatorial specs and generator live in
-`tools/harness/matrix_specs/` (`gen_matrix.py`, `subjects*.py`, `domains/`,
-`matrix.yaml`, `MATRIX_FREEZE.json`); the frozen matrix describes historical
-26.1.2 cells and its recorded source heads are provenance, not coverage. A
-changed frozen id set needs explicit `--refreeze`. Generation reads this checkout
-and the siblings under `KRASNOKAMEN_WORK_ROOT`. Mutable ledger JSONL, copied
-plugins and run directories stay outside Git, by default in
-`<work>/scenarios/` (`KRASNOKAMEN_MATRIX_DATA` changes the root,
-`SCENARIO_LEDGER` the ledger). Run only against isolated worlds, never the live
-test server. Per-row oracle, port ranges and
-[plugin lanes](../tools/harness/matrix_domains/README.md#readiness-json-state-and-plugin-lanes)
-are in the adapter contract.
+`tools/harness/matrix_specs/` holds `gen_matrix.py`, `subjects*.py`, `domains/`,
+`matrix.yaml` and `MATRIX_FREEZE.json`. Frozen 26.1.2 cells and source heads
+are provenance, not coverage. Generation reads this checkout and siblings under
+`KRASNOKAMEN_WORK_ROOT`. Changing frozen IDs needs explicit `--refreeze`.
+
+Use isolated worlds, never the live test server. Keep ledger JSONL, plugin
+copies and runs outside Git in `<work>/scenarios/` by default
+(`KRASNOKAMEN_MATRIX_DATA` for root, `SCENARIO_LEDGER` for ledger).
+See the adapter contract for oracles, ports and
+[plugin lanes](../tools/harness/matrix_domains/README.md#readiness-json-state-and-plugin-lanes).
 
 ```sh
 python3 -m tools.harness run protocol-matrix \
@@ -401,6 +421,112 @@ function coverage is unknown. The owner's `CRAP < 10` rule for new or changed
 functions applies only after 1.0 ships.
 
 ## Code-health ratchets
+
+`python3 -m tools.harness run code-health` shows the first five warning
+groups even on success (one example per rule, path, symbol and either site
+or loop and receiver).
+The artifact holds every site in `code-health.log` and
+`code-health.json`; `correctness` uses the same stage. For a standalone report
+use `cargo run -p xtask -- code-health --report <file>` (optionally `--root <dir>`).
+JSON schema 1 has `complete` for the production AST walk and ordered `findings`.
+A warning does not fail the check. Existing failures still exit 1 even with
+warnings. A required source that cannot be analyzed fails with `complete: false`,
+not a clean scan. Invalid options and report write errors exit 2 in xtask.
+
+For review, compare your working sources (including new reachable files)
+to the **starting** Git commit or tree, not a previous report:
+
+```sh
+cargo xtask code-health --diff HEAD --format json
+cargo xtask code-health --explain ARCH017
+cargo xtask code-health --architecture
+cargo xtask code-health --complexity
+cargo xtask code-health --performance
+cargo xtask code-health --semantic mc-world-conversion --format json
+```
+
+`--diff` defaults to HEAD. One analyzer reads both sides without checking out
+or running the base. `diff.modules` shows added and removed named dependencies,
+even if the largest cycle and edge count stayed constant. Value pairs are
+[base, current]; null means absent. `diff.crates` shows changes in production
+items plus statements, functions and explicit `pub` functions in core and
+its ratcheted splits. This counts written visibility, not reachable exports.
+`diff.new_warning_indices` addresses `findings`; `removed_warnings` retains
+the old sites. Comparison uses source, symbol and syntax evidence with
+multiplicity, not line numbers. Moving files or renaming bindings may produce
+a removed and a new site. Missing required inputs fail the comparison.
+No view, baseline or explanation waives an existing gate. No automatic fixes.
+
+`architecture.modules` covers mc-core top-level modules. Fan-in/out count
+distinct named neighbours. CCD sums each module's reachable set including
+itself. Cyclomatic trend counts a base per body, branches, additional match
+arms, loops and short-circuit operators. Nesting cost counts each such control
+once plus enclosing depth, so a flat table costs much less than nested tests.
+These are syntax trends, not coverage, runtime cost or a standard complexity
+score. `--complexity` ranks each module's peak body. The metrics and
+architecture warnings skip conditional declarations, macro expansions,
+nested functions and trait defaults. `--quick` and `--performance` skip the
+extra architecture pass; neither can be used for `--diff`.
+
+**ARCH017** shows two or more plain tail calls forwarding every parameter
+in order through private functions declared together. Check whether callers,
+coercions or a public boundary justify them. **ARCH023** shows disconnected
+groups of at least two receiver methods in one inherent impl, with named
+field and direct call evidence. Other impls or shared invariants can justify
+the grouping. Neither rule claims resolved calls or mandates an extraction.
+
+`--semantic [crate]` (default `mc-core`) adds a candidate-only
+[cargo-modules](https://github.com/regexident/cargo-modules) library uses
+graph, depth two, without external or ownership edges (`semantic.uses_dot`).
+Install that tool separately and run only on trusted workspaces. Tool failure
+is not an empty graph. This is not a full call graph or a comparison mode.
+The default harness needs neither cargo-modules nor Git history.
+
+**PERF001** reports adjacent `v.retain(…); v.push(…)` statements on a named
+vector bound outside a potentially repeating loop. For B initial entries and
+W appends that remove nothing, the retain calls visit B×W + W×(W−1)/2 entries.
+This is a syntactic witness, not type resolution, a measured cost or an autofix.
+Check the reported symbol, receiver, loop and growth lines. If safe, compact
+only the final publication; preserve ordering and intermediate effects
+([V07 and controls](architecture/vector-execution.md#choose-one-experiment-then-rerank)).
+
+Scope: production `mc-core` and its ratcheted split crates. Recognizes explicit
+`Vec` types, `&mut Vec`, `Vec::new` and `Vec::with_capacity` in function and
+method bodies. A capacity is not a bound. Skips small literal loops, possible
+length guards and resets. Does not infer aliases, arbitrary control flow,
+helper calls, field receivers, closures or macro expansions. Zero warnings
+means no witness in this scope, not that every hot path is efficient.
+
+**PERF002** connects a direct call inside a `for` loop to a same-file helper
+whose returned value uses `state.entities.slots().filter_map(…).min_by(…)`
+(optionally followed by `map`). It checks written `TickState` parameter and
+`EntityStore` field paths in `mc-core`. Follow the loop, call, source and
+consumer lines in the report. Count G searches **after** guards, not the whole
+population. At constant E slots the reduction visits G×E rows even without a
+match; otherwise sum the actual sizes. For an item-only query compare
+`item_slots()` in current slot order, including unavailable items and the cost
+of maintaining membership. Compare target IDs and positions across ties,
+compaction and earlier claims. If almost every slot is an item, expect little
+reduction in visits. This is not a CPU estimate or permission to replace a query.
+
+This first syntax rule covers direct statements in file-level free functions,
+with the state and loop binding passed directly. It does not infer method
+dispatch, cross-file callers, closures, macros, callback frequency or omitted
+iterator consumers. A census performed once before an observer loop does not
+acquire an observer multiplier.
+
+**PERF014** flags a filtered iterator collected through `by_ref().take(L)`
+and then probed with `next()` for a continuation. The result limit does not
+limit input visits. Count records before the filter, including those examined
+by `next()`. For example, a full native `StorageScan` page can still read every
+remaining tombstone to establish that the cursor is absent. Compare an ordered
+range of live keys, including the cost of updates and rebuilds. Moving `take`
+ahead of the filter can silently drop matches.
+
+This syntax check follows three adjacent local bindings with a direct `iter()`
+or `into_iter().flat_map(|rows| rows.iter())` source. It does not infer types,
+hidden input limits, helper calls or aliases. `loop_line` identifies the input
+iterator, `line` the filter, and `take_line` and `lookahead_line` the consumers.
 
 `cargo run -p xtask -- code-health` (harness `run code-health`) measures
 `mc-core` production code with `syn`, never text: comments are not counted by
@@ -476,7 +602,7 @@ limits are totals, not per process:
 |---|---|---|
 | CPUQuota, CPUWeight | physical cores ×100 %, weight 50 | `KRASNOKAMEN_HARNESS_CPU_QUOTA` (`off` disables) |
 | MemoryHigh | off | `KRASNOKAMEN_HARNESS_MEMORY_HIGH` |
-| MemoryMax | 12G for `test`/`correctness` and `MEMORY_HEAVY_PROFILES` (`java-battle-functional`, `java`, `loader-live`, `scene-shot`, `battle-crash-recovery`; server+Java+Xvfb exceeded 4G); 4G otherwise; a named scenario inherits its profile | `KRASNOKAMEN_HARNESS_MEMORY_MAX` |
+| MemoryMax | 12G for `test`/`correctness` and `MEMORY_HEAVY_PROFILES` (`java-battle-functional`, `java`, `loader-live`, `scene-shot`, `battle-crash-recovery`); 4G otherwise; a named scenario inherits its profile | `KRASNOKAMEN_HARNESS_MEMORY_MAX` |
 | MemorySwapMax | 1G | `KRASNOKAMEN_HARNESS_MEMORY_SWAP_MAX` |
 
 When the harness creates its own scope, it requires MemAvailable of at least
@@ -488,32 +614,26 @@ admission. These are execution bounds, not agent or product-chain limits.
 
 ## Receipts and failure diagnosis
 
-Each `run` writes an isolated `.analysis/validation/<UTC stamp>-<profile>-<id>/`
-with `result.json`, per-command logs and scenario evidence. `result.json`
-records `profile`, `client`, `status`, `scope`, `commands`, `exits` (`null` for
-an unlaunchable command, never an invented code), repo-relative `logs`,
-`started_at`/`ended_at`, `duration_seconds`, `details` and `error`. An unknown
-profile still writes a `failed` (`unknown-profile`) receipt listing the known
-ones. Graphical profiles share one process/readiness implementation driven by
-process, log and client-state events and clean up their server, client and Xvfb.
+Each `run` isolates logs, evidence and `result.json` in
+`.analysis/validation/<UTC stamp>-<profile>-<id>/`. Graphical profiles share
+event-driven process/log/client readiness and reap server, client and Weston.
 
-`details.failure` names the observed lifecycle `phase` (`preflight`,
-`server_start`, `client_start`, `join`, `scenario`, `assertion`, `teardown`,
-`unknown`), the child `exit_code` or `signal`, log paths and the server/client
-binary paths and SHA-256 when available; null means not observed, and a cleanup
-exit is not the failure before it. Never infer OOM or owner cancellation from a
-signal alone: match child, scope and cgroup evidence under
-[OOM diagnosis](development/heavy-commands-and-memory.md#oom-and-killed-commands).
+- `result.json`: `profile`, `client`, `status`, `scope`, `commands`, `exits`
+  (`null` if unlaunchable), repo-relative `logs`, `started_at`, `ended_at`,
+  `duration_seconds`, `details`, `error`. Unknown profiles still produce a
+  `failed` receipt (`unknown-profile`) listing known profiles.
+- `details.failure`: `phase` (`preflight`, `server_start`, `client_start`,
+  `join`, `scenario`, `assertion`, `teardown`, `unknown`), child `exit_code`
+  or `signal`, logs and binary paths/SHA-256. Null means unobserved. Separate
+  cleanup from the original failure. Match child, scope and cgroup before
+  attributing a signal to cancellation or [OOM](development/heavy-commands-and-memory.md#oom-and-killed-commands).
 
-Preflight takes prerequisites from the profile declaration in
-`tools/harness/profiles.py`, not its scope label. Native profiles read the
-client's MCP schemas with `krasnokamen-client mcp-schema` (`tools` and
-`headless_tools`, the same catalogue as MCP `tools/list`); a release that
-answers `unknown_command: mcp-schema` still runs with `details.mcp_schema` "not
-validated", and any other failure fails preflight. Java MCP profiles compile the
-selected Loader's `ClientMcpTools` definitions and check scene-shot input calls
-and literal calls in the backend and scenario sources against them; computed
-calls are not statically proven.
+Preflight reads `tools/harness/profiles.py`, not scope labels. Native uses
+`krasnokamen-client mcp-schema` (`tools`, `headless_tools`, same as MCP
+`tools/list`). Only `unknown_command: mcp-schema` permits execution with
+`details.mcp_schema` "not validated". Java MCP compiles the selected Loader's
+`ClientMcpTools` and checks scene-shot inputs and literal backend/scenario
+calls, not computed calls.
 
 - Start from `result.json`: take the nonzero `exits` entry, then its `commands`
   argv and `logs` file. `details.error` names the failing backend;
@@ -525,7 +645,7 @@ calls are not statically proven.
   and `loader-failure-receipts` (two days); read the command error there, not
   the console's `see .../test.log` line.
 - `KeyboardInterrupt` gives `interrupted`, exit 130, with every command, exit
-  and log kept. If a port stays held, stop the stray Gradle/Minecraft/Xvfb
+  and log kept. If a port stays held, stop the stray Gradle/Minecraft/Weston
   process by PID. Never delete `.analysis/validation/` evidence.
 - A second real client failing almost always means a missing
   `KRASNOKAMEN_REAL_CLIENT_SECOND_AGENT_SECRET` or bridge URL/port; the error
@@ -621,19 +741,14 @@ variables.
 
 ## Decoder fuzzing (`fuzz`)
 
-The independent `fuzz/` workspace is outside L2 and code-health; targets,
-budgets, corpus retention and reproduction live in
-[decoder fuzzing](../fuzz/README.md). CI's `ci.yml` `fuzz` job is canonical
-(six legs, 60 s per target on push/PR); `fuzz-nightly.yml` runs the same legs
-for 900 s at `17 3 * * *` or the dispatched `seconds`. Keep both workflows'
-flags in step; `release-build` depends on fuzz. A local dev-profile smoke is not
-release-window coverage. Minimize findings, add owning-crate regressions and
-ledger rows; never bundle parser fixes into fuzz-tooling changes.
+`fuzz/` is outside L2 and code-health. `release-build` depends on the CI fuzz
+job, not a local dev smoke. See [decoder fuzzing](../fuzz/README.md) for
+targets, workflow parity, budgets, corpus retention and handling findings.
 
 ## Other tools
 
 - [`tools/dev/README.md`](../tools/dev/README.md): owner-host runner, watchdog,
-  `scene-slot.sh`, pins, worktrees, fresh-machine setup (rules:
+  `scene-slot.sh`, pins and worktrees (rules:
   [heavy commands](development/heavy-commands-and-memory.md));
   [`test-server/README.md`](../tools/dev/test-server/README.md) belongs to
   [test server operations](development/test-server-ops.md).
@@ -657,10 +772,8 @@ ledger rows; never bundle parser fixes into fuzz-tooling changes.
 
 ## Negative-code gate
 
-The reviewer the [owner rules](RULES.md#commits-reviews-and-publication) require (promotion batches of five or more rows;
-persistence, protocol, custody or battle-core changes before commit; releases)
-also checks: scope fit, duplicate mechanisms (not repeated call-site code), fake
-or wrong abstractions (caller-specific flags or branches in shared code),
-wider-than-needed configuration and stale docs. Docs-only and test-only slices
-get no reviewer, and never several reviewer roles unless the owner asks. A
-reviewed change's report says what this review found.
+Reviewers required by the [owner rules](RULES.md#commits-reviews-and-publication)
+also check scope, duplicate mechanisms (not repeated calls), false abstractions
+(caller-specific flags or branches), excessive configuration and stale docs.
+Report findings. No reviewer for docs/test-only slices; multiple reviewer roles
+only at the owner's request.

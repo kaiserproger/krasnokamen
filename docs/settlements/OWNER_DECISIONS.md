@@ -1,8 +1,10 @@
 # Settlement war, mount and equipment decisions
 
-The owner approved these values for settlement war, mounts and mounted charge. The native core does not implement war declarations, mounts or charge: there is no war state, window or grace timer, soldiers fight only on foot with native melee, and the army order parser accepts only `follow`, `guard`, `patrol` and `return` (see [army](army.md)). Treat everything below as the design target to implement exactly, not as current behavior.
-
-The supply recipes from the same decision (saddle, hay block) are implemented; see [production](production.md#startup-work-recipes).
+**Owner decisions, not proof of implementation.** Settlement war declarations,
+state, windows, grace timers, mounts and charge are design targets. The
+[army](army.md) fights on foot with native melee; orders are `follow`, `guard`,
+`patrol` and `return`. [Saddle and hay block recipes](production.md#startup-work-recipes)
+are implemented.
 
 ## War
 
@@ -73,11 +75,13 @@ This is not an approved war/faction model and must not be described as one.
   or relocated members cancel the expedition.
 - Owner D68 (2026-11-20): a group of two or three residents (at least two
   adults) splits off a large household and founds the outpost as a new
-  household; the three-bed plan stays. Main's
-  readings within those limits, open to owner correction: a whole eligible
-  household still goes first; otherwise the largest household (ties: lowest
-  household key) that keeps at least one adult gives its two lowest-id adults
-  that are not reserved or in transit; children stay with the parent household.
+  household; the three-bed plan stays. A whole eligible household goes first.
+  Otherwise the largest eligible household (ties: lowest household key) that
+  keeps at least one adult gives its two lowest-ID eligible adults. Children
+  stay with the parent household. Exclude residents already reserved for
+  another job or migration, including outbound walkers. Check food **after**
+  selecting the pair: if either adult lacks food, defer rather than substitute
+  a better-fed adult. A family committed to founding cannot also migrate.
   The split happens in the same native WAL tick as founding admission, under a
   new household key that `founding.household` names. The parent household keeps
   its key, home and bed claims, remaining members and all stock; the leavers
@@ -253,6 +257,12 @@ the parallel behaviour lands,
 
 ## Village property inside the territory — owner D27 p.4, 2026-11-18
 
+**2026-12-14 amendment:** a valid lease protects the agreed plot, foundations,
+yard, access and working watercourse for its term. Neither player attribution
+nor a previously approved construction order overrides this right. See
+[Living settlements](#living-settlements--owner-2026-12-14) for acceptance.
+This is an approved change to the rule, not a claim that leases work today.
+
 > Эээээ похуй, все построенное на территории деревни считается имуществом
 > деревни мухахахахаха
 
@@ -283,6 +293,83 @@ the parallel behaviour lands,
   tracks history coverage inside the territory.
 - Lumberjack wood harvest, residents clearing leaves at doors and farmers are
   not the planner and keep their own rules.
+
+## Living settlements — owner, 2026-12-14
+
+Approved direction, not shipped behaviour. First make a living trading,
+hauling, building and running a business **without owning the village**.
+Next, let players recognise families and see their homes and lives change
+over several evenings. The first view should look hand-built. A ruler sets
+direction and budgets, not ownership of every resident and possession.
+Community land and treasury, household goods and savings, and leased rights
+are distinct. Residents can extend yards, farms and streets on their own.
+Major demolition, dams and river diversions need the ruler's consent; other
+work continues while a decision is pending. Players can reserve or protect
+a site, but need not mark out the whole village.
+
+### Two acceptance routes
+
+1. On an ordinary Java 26.3 Survival client, without a required mod or admin
+   commands, visit a riverside village with surplus grain. Complete paid work
+   without taking a charter. Lease a bank, build and commission a mill, hire
+   a resident, deliver grain and get paid for real milling. Check the agreed
+   village share and a visible change in a particular household. Stop supplying
+   the mill: households can mill by hand, buy from neighbours or choose another
+   player. A lease protects a business, not its demand. Account for every
+   good, payment and worker through existing trade, payroll, caravan,
+   production and household records. A contract gives the named guest only
+   the agreed transactions, not management authority or inventory access.
+2. Exercise a neighbouring build, including one already started before the
+   lease and resumed after restart. Check conflicts before granting the lease,
+   when planning and when doing the work. Preserve the plot, foundation, yard,
+   approach and working watercourse. If the community needs the land, offer
+   a compensated buyout or relocation instead of unilateral clearance.
+
+### Order within this direction
+
+1. **Terrain and streets** (work items 77–79 and
+   [slope gaps](../bugs/rows/FRIENDS-SETTLEMENT-SLOPE-GAPS.toml)). Use the same
+   siting rules for the initial view and growth. Weigh elevation, slope, water,
+   resources, existing structures, access and cut/fill cost together. Follow
+   contours rather than a 28-block grid. Use pedestrian stairs, driveable
+   freight access, local terraces and retaining works, contour fields,
+   demand-led crossings and walls fitted to existing buildings. Residents
+   must pay for earthworks with actual materials. Walk the finished routes
+   between doors, gates and stores; check support and clearance. Do not
+   rebuild old terrain blindly.
+2. **Household yards.** Grow a home, garden, enclosure, shelter, workshop and
+   shop together. Keep the original core, containers, skills, primary and
+   secondary work, relationships, savings and succession. Only Astra 6.3
+   designs original yards, offline with an individual brief. For example:
+   design a baker's cottage with a garden, add a kitchen and canopy, a street
+   counter, then a grain store and living floor. Supply layers, costs,
+   connections and access to beds and work for flat, lengthwise and cross-slope
+   sites. Site selection, orientation, material choice and growth are
+   algorithmic. Check at eye level in the client that occupation and means
+   are legible without signs.
+3. **Guest, contractor, tenant and employer** are independent of the founding
+   and delegated management paths (items 65–76). Use the first route above.
+4. **Demand and alternatives** determine investment. Share a shelter before
+   a dedicated workshop pays; specialise and trade between villages. Follow
+   [ADR 0023](../decisions/0023-offscreen-settlement-simulation.md) for
+   unloaded work. Use bounded event and period updates, not per-tick global
+   planning or model calls. Respect the [active-play tick budget](../bugs/rows/SERVER-FRIENDS-ACTIVE-PLAY-TICK-BUDGET.toml).
+5. **Design the interface from the start.** At the bell or a workplace show
+   what happened, why, the price and available actions. Guests can take a
+   job, supply goods or lease. Rulers see a map of consequences, goals, food
+   reserve, no-build areas, and options to build here or recognise an existing
+   building. Use plain language, optional detail and return to the same card.
+6. **Named standing guard and temporary militia.** Develop individuals and
+   commanders. Before calling up working adults, show a safe roster, who would
+   leave work, which tasks would stop and remaining food. A person cannot both
+   serve and work. Allow group orders and individual selection. Return survivors
+   to homes and jobs; losses affect households. Mercenaries are a later option.
+
+References: [Fryar Phillip](https://youtu.be/d2DBN3XcyM0) (04:10 inn,
+07:06 terrace, 08:30 carpenter, 10:29 shared forge, 13:10 dam, 18:09 market,
+19:06 panorama), [GDMC §§III–V](https://arxiv.org/html/2309.10871),
+[Eco contracts](https://wiki.play.eco/en/Contracts), Millénaire and Manor
+Lords. Rates, balance and technical details remain undecided.
 
 ## Growth, beds, terrain and planner ticks — owner D45, 2026-11-19
 

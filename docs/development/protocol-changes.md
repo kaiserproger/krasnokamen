@@ -1,32 +1,23 @@
 # Changing the Minecraft protocol
 
-Krasnokamen speaks canonical Java 26.3 (protocol 777) and serves every release from
-26.1.2 through 26.3 (775/776/777) through adjacent per-session steps. Import
-installs all caches; a bump adds a step and keeps old versions. Read
-[ADR 0015](../decisions/0015-multiversion-protocol-translation.md) before
-changing a step. Never infer packet IDs or layouts from memory.
+Read [ADR 0015](../decisions/0015-multiversion-protocol-translation.md) before
+changing adjacent steps. Canonical 26.3 (777); support 26.1.2–26.3 (775–777).
+Import all caches. Add steps without dropping releases. Never guess wire facts.
 
 ## Reference boundary
 
-[Decision C2](../../DECISIONS.md#content-and-protocol) permits
-reading official unobfuscated jar **metadata** as protocol reference: packet
-registrations, class and field names and types, record order and constants.
-It does not permit translating Java source or copying algorithms (lighting, RNG,
-worldgen formulas). Keep Krasnokamen identifiers independent: no Mojang class
-names as Rust identifiers (vanilla `ClientboundLoginPacket` is our
-`packets::play::LoginPlay`; cross-references go in comments) and no constants
-named after internals that are not part of the wire format. Never commit Mojang
-classes, jars, dumps or captures; they stay in ignored `.analysis/` or receipts
-outside Git. A packet id or layout derived from metadata names the vanilla
-version, class and local `javap` capture in the codec's comment or commit; the
-layout fact itself lives at the codec and its test (for example
-`UpdateEnabledFeatures` in `crates/mc-protocol/src/packets/configuration.rs`).
+[C2](../../DECISIONS.md#content-and-protocol) allows official unobfuscated jar
+metadata for protocol: registrations, class/field names and types, record order
+and constants. Never translate source, copy algorithms or adopt internal names
+as Rust identifiers. Put cross-references in comments (`ClientboundLoginPacket`
+→ `packets::play::LoginPlay`). Keep jars, classes, dumps and captures in ignored
+`.analysis/` or external receipts. Cite version, class and local `javap` capture
+in codec comment or commit. Keep layout and test together (e.g. `UpdateEnabledFeatures`
+in `crates/mc-protocol/src/packets/configuration.rs`).
 
-This is not permission to copy client-rendering values: for native client visual
-work, the [render oracle rules](real-client-gates.md#vanilla-render-oracle-native-visual-parity)
-prohibit copying Mojang code, numbers, geometry or UVs, including from `javap`.
-Protocol IDs and layouts are the narrow metadata exception, not a rendering
-exception. Entity rigs are authored by eye from public visuals.
+[Render rules](real-client-gates.md#vanilla-render-oracle-native-visual-parity)
+forbid copying code, numbers, geometry or UVs, even from `javap`. Author rigs
+by eye from public visuals. Protocol metadata is not a rendering exception.
 
 ## Inspect local metadata
 
@@ -38,16 +29,11 @@ investigated and a compatible JDK. The script requires the path to `java` in
 JAVA25="$(command -v java)" tools/dump-vanilla-protocol.sh /path/to/client.jar
 ```
 
-The output is `.analysis/protocol-dump.txt`, local and ignored. The script
-extracts protocol classes into a temporary directory, prints registration order
-and declared packet fields, then deletes the extracted classes. Packet IDs are
-zero-based within each state and direction. Its printed version label is
-hard-coded to 26.1.2: identify the jar yourself, especially for 26.3. It writes
-the same output path on each run; save separate local copies before comparing
-versions. Declared fields alone do not establish every encoding detail; compare
-against actual wire captures and relevant protocol metadata.
-
-For an individual class, a compatible JDK can inspect the jar directly:
+The script temporarily extracts classes, prints registrations and declared
+fields, then deletes classes. IDs start at zero per state/direction. **Identify
+the jar yourself:** the label is always 26.1.2. Save ignored `.analysis/protocol-dump.txt`
+between runs; each overwrites it. Fields alone do not prove encoding. Compare
+wire captures and class metadata:
 
 ```sh
 javap -classpath /path/to/client.jar -p net.minecraft.network.protocol.game.GameProtocols
@@ -56,11 +42,10 @@ javap -classpath /path/to/client.jar -p net.minecraft.network.protocol.game.Clie
 
 ## Capture the wire
 
-`wire-probe` connects in offline mode, walks Handshake, Login, Configuration and
-Play, and records clientbound frames. Ordinary scenarios use the canonical
-`mc_protocol::PROTOCOL_VERSION`; `--scenario chunk-batch --protocol 775|776|777`
-also supports exact endpoint batch captures, completing after three validated
-batches and ACKs. Start the intended server separately, then for example:
+Start an offline server separately. `wire-probe` records clientbound frames
+through Play using `mc_protocol::PROTOCOL_VERSION`. For exact endpoints,
+`--scenario chunk-batch --protocol 775|776|777` completes after three validated
+batches and ACKs.
 
 ```sh
 mkdir -p .analysis/protocol
@@ -69,11 +54,9 @@ cargo run -p mc-test-harness --bin wire-probe -- \
   --scenario spawn-burst --out .analysis/protocol/vanilla.capture
 ```
 
-Use `--server-kind krasnokamen` and a separate output for the Krasnokamen comparison.
-`--play-seconds` bounds each command-fenced Play capture. Captures only show
-packets actually observed; absence in a short capture does not establish an ID.
-A probe is not a graphical-client acceptance test. Scenario details and paired
-capture examples are in [physics oracles](../physics-oracles.md).
+Repeat with `--server-kind krasnokamen` and separate output. `--play-seconds`
+bounds each command-fenced window. Absence cannot establish an ID. See
+[paired scenarios](../physics-oracles.md).
 
 ## Equippable item components
 
@@ -89,52 +72,32 @@ in each version's jar when changing this codec.
 
 ## Spectator camera
 
-`ClientboundSetCamera` carries one signed VarInt entity ID. Local `javap -p -c`
-inspection of `GameProtocols` and `ClientboundSetCameraPacket` in the official
-26.1.2, 26.2 and 26.3 client jars establishes Play clientbound IDs `0x5d`,
-`0x5d` and `0x5f`, respectively. Count common registrations and the bundle
-delimiter as well as game packets. Metadata and exact commands are retained
-outside Git under `receipts/SpectateFix/metadata-<version>.txt`; the counted
-registrations are in `ids-<version>.txt`.
+**Wire.** `ClientboundSetCamera` = one signed VarInt entity ID. `javap -p -c`
+on official `GameProtocols` and `ClientboundSetCameraPacket` gives Play IDs
+`0x5d`, `0x5d`, `0x5f` for 26.1.2, 26.2, 26.3. Count common registrations and
+bundle delimiter. Translate canonical `0x5f` by name; unchanged body. Commands
+and counts: `receipts/SpectateFix/metadata-<version>.txt`, `ids-<version>.txt`.
 
-The canonical packet uses `0x5f`; the existing adjacent name-based translation
-maps older IDs without changing its body. Camera frames share the entity world
-FIFO, never the reliable queue: an entity must be paired before binding, and
-self-camera must precede target removal. Codec and adjacent-chain tests do not
-substitute for actual-client camera observation.
+**Ordering.** Use entity world FIFO, never reliable: pair before binding,
+self-camera before removal. On world frame or atomic chunk refusal skip that
+viewer's remaining world frames for the publication even if capacity returns.
+Consume skipped groups whole without ACK debt. Repair the suffix next publication.
+Other viewers and reliable frames continue. Test actual client cameras too.
 
-If any world frame or atomic chunk group is refused, the pump omits that
-viewer's remaining world frames for that publication, even if its writer
-immediately frees capacity. Snapshot repair retries the missing suffix next
-publication. Reliable frames and other viewers continue independently. Skipped
-chunk groups are consumed whole without charging ACK debt. This preserves
-spawn-before-camera and release-before-removal dependencies under queue races,
-not just during planning.
+**Projection** (26.3 `javap`, `receipts/SpectateFix/{camera-transfer,entity-transfer,spectator-visibility}-26.3.txt`):
 
-Local 26.3 `javap` inspection also establishes gameplay-side projection:
-`ServerPlayer.setCamera` changes worlds before binding; target dimension travel
-moves attached viewers then releases their cameras; explicit player teleport
-clears the camera. `ServerPlayer.updateInvisibilityStatus` sets spectator
-invisibility and removes effect particles; `Entity.setInvisible` uses shared
-flag bit 5 (`0x20`). This is not a workaround for client picking: vanilla
-`Player.isPickable` separately rejects spectator players, regardless of
-invisibility. Command receipts are outside Git in
-`receipts/SpectateFix/{camera-transfer,entity-transfer,spectator-visibility}-26.3.txt`.
-The native effects projection preserves potion state when entering/leaving
-spectator mode. A roster mode update alone does not replace shared flags.
-
-Player tracking also applies `ServerPlayer.broadcastToPlayer`, independently
-of invisibility: a spectator recipient sees only subjects whose camera is self;
-an ordinary recipient never tracks a spectator subject. Local 26.3 bytecode
-shows `ChunkMap$TrackedEntity.updatePlayer` combines this predicate with range
-and tracked-chunk eligibility, and removes an existing pairing when it becomes
-false. Player/Avatar/LivingEntity do not override the base Entity predicate
-(true). Thus both free and bound spectators are absent for ordinary recipients;
-bound spectators are absent for spectator recipients too.
-The edge consumes the existing authoritative roster and camera snapshot,
-revisits player eligibility on either input's change, and retains ordered
-removal/re-pair debt. No name/side filter or observer picking workaround applies.
-Receipts: `receipts/HzBattlePrep/vanilla-26.3-{ServerPlayer,TrackedEntity,Entity}.txt`.
+- `ServerPlayer.setCamera` changes worlds before binding. Target travel moves
+  attached viewers then releases cameras. Explicit player teleport clears camera.
+- `ServerPlayer.updateInvisibilityStatus` sets invisibility and removes effect
+  particles; `Entity.setInvisible` uses shared bit 5 (`0x20`). Preserve potion
+  state through mode changes. Roster alone is insufficient. `Player.isPickable`
+  rejects spectators independently; no client workaround.
+- `ServerPlayer.broadcastToPlayer`: ordinary viewers never track spectators;
+  spectator viewers track only self-camera subjects. `ChunkMap$TrackedEntity.updatePlayer`
+  also requires range and tracked chunk, unpairing on failure. `Player`,
+  `Avatar` and `LivingEntity` inherit `Entity`'s true predicate. Edge rechecks
+  when authoritative roster or camera changes, retaining ordered removal/re-pair
+  debt. No name/side filters. Evidence: `receipts/HzBattlePrep/vanilla-26.3-{ServerPlayer,TrackedEntity,Entity}.txt`.
 
 ## Relative entity movement
 
@@ -161,23 +124,19 @@ They cover closed trajectories, signed half-step boundaries, near-world-border
 coordinates, unsent components, threshold accumulation and absolute sync.
 These tests do not establish a graphical/native-client outcome or explain the
 Spain villagers' low received positions; that causal claim remains unproved.
+
 ## Operator permission presentation
 
-Local 26.3 `PlayerList.placeNewPlayer`, `sendPlayerPermissionLevel`, its enum
-switch helper, and `ClientboundEntityEventPacket` confirm that the player's own
-entity receives signed-byte events 24–28 for levels 0–4. The existing
-`EntityEvent` packet codec carries the entity's i32 id, not the connection id.
-The native reliable outbox emits the effective level after `Joined`, applied
-permission updates and authenticated unlock; the edge uses the viewer identity
-already adopted from `Joined`. This keeps pre-registration replay and subsequent
-op/deop updates ordered without another permission or entity-identity cache.
-Locked sessions emit zero; their stored operator authority remains unchanged.
-Existing command-tree delivery continues independently.
+26.3 `PlayerList.placeNewPlayer`, `sendPlayerPermissionLevel`, its enum switch
+and `ClientboundEntityEventPacket`: levels 0–4 map to signed-byte events 24–28
+on the player's own i32 entity ID, not connection ID. Native reliable outbox
+sends effective level after `Joined`, applied updates and authenticated unlock.
+Use `Joined` identity to order pre-registration replay and op/deop without
+another cache. Locked sessions emit zero without changing stored authority.
+Command tree delivery is independent.
 
-Source evidence and original consumer failures are recorded in
-`receipts/HzClientQA/REPORT.md` in the work root; implementation receipts are in
-`receipts/HzCompatA4/REPORT.md`. Permission packet tests are not real-client
-completion acceptance; Main must pin the integrated revision for independent QA.
+Evidence: `receipts/HzClientQA/REPORT.md`, `receipts/HzCompatA4/REPORT.md`.
+Packet tests do not prove completion; Main must pin integrated code for independent QA.
 
 ## Nested command completion
 
@@ -217,32 +176,21 @@ The layouts and IDs are identical in 775/776/777 and traverse the normal adjacen
 translation chain. Local metadata commands and wire receipts belong in
 `receipts/ChunkBatchFix/` outside Git.
 
-Connection-local edge state follows the inspected 26.3 `PlayerChunkSender`:
-initial rate 9, initial outstanding-batch limit 1; any ACK raises the limit to 10.
-ACK rates clamp to [0.01, 64], with NaN selecting 0.01. While below the limit,
-each publication adds the rate to quota, capped at max(1, rate); whole chunks
-spend quota only after queue admission. An ACK leaving no outstanding batches
-resets quota to 1. The existing 16/publication cap and world slot/byte credit
-remain upper bounds. Batch framing reserves two additional slots; queue admission
-is atomic and dimension fences discard whole groups, returning their ACK debt.
-Admission rechecks current quota and the outstanding limit under the same lock
-as the debit: an intervening ACK cannot admit a stale larger plan. Filled chunk
-sizes are checked again after cache misses, permitting one oversize chunk for
-progress. Groups retain existing reference-counted buffers; the writer drains
-the entire taken group before selecting a later reliable reset.
+Per connection (26.3 `PlayerChunkSender`):
 
-Like vanilla, an unsolicited ACK updates the rate, sets the limit to 10 and
-resets zero-debt quota to 1. ACKs have no wire ID: duplicates while debt remains
-are indistinguishable from legitimate oldest ACKs. Internal FIFO tickets only
-identify still-unacknowledged, never-written groups for a dimension-fence refund;
-already ACKed work is never refunded twice.
-Unloads, light-only updates and other packets do not spend chunk quota.
-
-Protocol drivers must ACK completed batches. The shared raw test client does so
-once at network receipt, at 8 chunks/tick; callers must not ACK it a second time.
-The native sibling ACKs at 4 chunks/tick, so its join terrain now follows that
-rate instead of the former 16/publication maximum; vanilla/Loader clients adapt
-their desired rate themselves.
+- Start rate 9, outstanding limit 1. Every ACK, even unsolicited, raises limit
+  to 10, clamps requested rate to [0.01, 64] (NaN → 0.01), and resets quota to
+  1 if no debt remains. No wire IDs: duplicates with debt look like oldest ACKs.
+- Below limit add rate per publication, cap at max(1, rate). Retain 16 chunks
+  per publication and world credit bounds. Reserve two framing slots. Recheck
+  sizes after cache misses; allow one oversize chunk for progress.
+- Under one lock recheck quota/limit and debit whole chunks only on atomic
+  group admission. Dimension fences discard whole groups. Internal FIFO tickets
+  refund only unacknowledged, unwritten groups once. Writer drains a taken
+  group of shared buffers before later reliable resets. Unloads, light-only
+  updates and other packets spend no quota.
+- ACK completed batches. Shared raw test client ACKs once on receipt at 8
+  chunks/tick; never ACK again. Native requests 4; vanilla/Loader adapt.
 
 ## Timed battle swings (26.3)
 

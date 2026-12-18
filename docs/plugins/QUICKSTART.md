@@ -1,27 +1,19 @@
 # Your first plugin
 
-Build a server-only Rust component that answers `/hello`. Start from the small
-[first-plugin template](../../sdk/rust/examples/first-plugin), not the much larger
-`hello` host-test fixture. No API change or code generator is needed.
+Use the [first-plugin template](../../sdk/rust/examples/first-plugin) for a
+server-only `/hello`, not the larger `hello` host fixture.
 
 ## Prerequisites
 
-Install Rust and Cargo with rustup, Git, and the rest of the
-[build toolchain](../../README.md#build-from-source) (JDK 25 for content import;
-Clang and mold on Linux x86-64). Build the server and its content
-cache from the same checkout as the SDK: SDK and WIT are generated together;
-`krasnokamen:plugin@0.9.0` alone does not guarantee binary compatibility. Published
-rc.5 artifacts predate the rename and contain no first-plugin template; do not
-mix their SDK/plugins with current main.
+Install Git, use rustup for Rust and Cargo, then install the remaining
+[build toolchain](../../README.md#build-from-source): JDK 25 for import, Clang
+and mold on Linux x86-64. Use **one checkout** for SDK, WIT, server and cache.
+`krasnokamen:plugin@0.9.0` alone does not ensure binary compatibility.
+RC5 predates the rename and template; do not mix its artifacts with main.
 
-No `cargo-component` or `wasm-tools` is needed. The repository's `plugin_component`
-example encodes the component; its first build compiles host dependencies, **not
-the server**. Allow time for dependency downloads and compilation; this guide
-makes no ten-minute first-build guarantee.
-
-Commands use a POSIX shell. From your matching checkout, set `KRASNOKAMEN`, build
-the server and import the canonical content cache once, then point `SERVER` and
-`CONTENT` at the results. Keep this shell open:
+`plugin_component` builds host dependencies, not the server. No `cargo-component`,
+`wasm-tools` or code generator needed. Allow for downloads and compilation.
+From the checkout, run these commands in the same POSIX shell:
 
 ```sh
 export KRASNOKAMEN="$(pwd)"
@@ -53,13 +45,10 @@ cargo run --manifest-path "$KRASNOKAMEN/crates/mc-plugin-host/Cargo.toml" \
   "$TUTORIAL/plugins/hello/plugin.wasm"
 ```
 
-Build the guest with `--release` every time, also while iterating: a debug
-component is about 22 MB, and the server refuses any plugin artifact over
-16 MiB (16,777,216 bytes) at startup. The release component is about 0.5 MB.
-`--release` here compiles only your plugin, not the server. Setting the output
-directory explicitly makes the encoder's input unambiguous, even if your shell
-already had `CARGO_TARGET_DIR` set. Deploy the **encoded component**, not the
-unencoded module. Never copy Cargo source files into a deployed package directory.
+Always build the **guest** with `--release` (~0.5 MB). Debug (~22 MB) exceeds
+the 16 MiB startup limit (16,777,216 bytes). Explicit `CARGO_TARGET_DIR`
+selects the encoder input. Deploy only the encoded component and package files,
+never the raw module or Cargo sources.
 
 ## Run and observe
 
@@ -83,12 +72,10 @@ EOF
 "$SERVER" --config "$TUTORIAL/server.toml"
 ```
 
-Join with a compatible player client and send `/hello`. The expected chat reply
-is `Hello from a WASM plugin.` (or your edited text). A listening socket or a
-successful build alone does not prove the command works. The console does not
-dispatch player plugin commands. Use `stop` in the console to shut down cleanly.
-After editing the plugin, stop, rebuild, encode and restart before checking again.
-Offline mode does not authenticate players; keep this test on loopback.
+**Keep offline mode on loopback:** it does not authenticate players.
+Join and send `/hello` as a player, not from the console. Expect
+`Hello from a WASM plugin.` or your edited reply. A build or listening socket
+is not proof. After edits run console `stop`, rebuild, encode and restart.
 
 ## If it does not work
 

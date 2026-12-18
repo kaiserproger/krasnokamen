@@ -1,29 +1,23 @@
 # Status
 
-Baseline survey: 2026-11-27 on `973e6e60`. Newer scoped checks name their own
-candidate below.
-Update this page in the change that alters what works or how it was proven;
-day-to-day progress belongs in commits and the [bug ledger](bugs/README.md).
+Baseline: 2026-11-27, `973e6e60`. Newer checks name their candidates.
+Update this page when behavior or proof changes; keep daily progress in commits
+and the [bug ledger](bugs/README.md).
 
-Labels ([decision V1](../DECISIONS.md#evidence)):
+[Evidence labels](../DECISIONS.md#evidence):
 
-- **Verified**: a real vanilla Java client ran the path against our server
-  (unmodded, or with the Loader or the client mod the row names), or a
-  differential test compared our result with a real Mojang server on the same
-  input.
-- **Native-gated** (proposed label, owner decision pending; if declined, read
-  it as Tested): run end to end with our native client under the harness
-  (graphical, Xvfb). It proves our server and our client together, not vanilla
-  compatibility.
-- **Tested**: unit, fixture, in-process or TCP protocol-bot tests only.
-- **Not run**: nothing exercises it.
+- **Verified:** real Java client (stock or named mod/Loader), or same-input
+  comparison against a real Mojang server.
+- **Native-gated:** graphical native-client harness run. Proves the
+  client/server pair, not vanilla compatibility. Proposed label pending owner
+  decision; read as Tested if declined.
+- **Tested:** unit, fixture, in-process or TCP bot only.
+- **Not run:** no exercise.
 
-"Last real run" is the newest passing harness receipt of the strongest kind
-found for the area on 2026-11-27 under `.analysis/validation/` of the main
-checkout and every worktree. Receipts are not in Git, and removing a worktree
-removes its receipts. A run proves only what its scenario asserts. "Rows" counts
-fixed ledger rows that point to a promotion with a real-client receipt
-(`client_receipt` in the row's promotion JSON): 230 rows.
+“Last real run” uses the newest passing receipt of the strongest kind found
+in the survey across Main and worktrees. `.analysis/validation/` is local,
+not in Git; worktree removal removes receipts. Only scenario assertions count.
+“Rows” counts fixed promotions with `client_receipt` in promotion JSON (230).
 
 ## Release
 
@@ -40,6 +34,340 @@ fixed ledger rows that point to a promotion with a real-client receipt
   (owner D91). Tags and publication need the owner's explicit authorization.
 
 ## Feature areas
+
+Graphical checks now require private headless Weston, Xwayland and an
+accelerated GPU, including in CI. Older results retain their original
+rendering environment.
+
+### Gameplay checks (2026-12-18, local candidate)
+
+- **Tested:** killing the animal pulling a wagon or its passenger no longer
+  leaves a missing animal on reopening the save. A loaded wagon retained
+  its cargo and the surviving animal after a frozen tick. Unhitch a draft
+  animal before clearing its tame status.
+- **Tested:** captured animals keep their health in the inventory update
+  and saved bucket. Capture refuses an equipped fish rather than deleting
+  its equipment. The inventory packet tests did not run a Java client.
+- **Tested:** a single click on a sealed map chest can finish when a busy
+  search slot opens. A hopper kept its items when the search worker stopped
+  and delivered once through the replacement worker.
+
+### Gameplay checks (2026-12-17, local candidate)
+
+- **Local candidate, Java 26.3:** on returning to the Nether after a restart,
+  the first health update showed the saved health, food and saturation.
+  The first clock update used the running world age, including when the
+  day was paused. Previously the client received full health and a zero
+  clock before the correct values. Giving or removing Hunger in the Nether
+  no longer tells the client to restart a paused daylight cycle.
+
+- **Local candidate, Java 26.3:** entering the End through a portal keeps
+  the player's fall speed and turns their remaining forward motion toward
+  the island. On all four tested approaches, the first step landed on the
+  obsidian platform. The player can move slightly sideways after arrival.
+  Walking through fire before entering the portal still caused damage.
+- **Local candidate, packet tests:** if the connection queue fills, a mob
+  whose update already went through stays visible while the server resends
+  unfinished updates. This does not establish why the dragon's death effect
+  restarted in the reported fight.
+- **Local candidate:** landing an ender pearl costs health even if the
+  landing itself would be safe. Contact with lava or fire is resolved
+  before food can heal that tick, so a lethal hit stays lethal.
+- **Local candidate:** after a portal crossing, the server sends the selected
+  hotbar slot, inventory, experience and health to the new player view.
+  Previously the inventory and XP could appear empty even though the server
+  still held the items.
+- **Local candidate, fresh worlds only:** [finite liquids](OPERATING.md#finite-liquids)
+  replace renewable sources. A bucket moves 1,000 litres. Rain fills open
+  basins and the village well, soil draws water, and vapour returns to the
+  atmosphere. Inactive areas retain paid rain without catching up on flow
+  or irrigation. Kelp can grow into a single flowing or falling water cell
+  and releases only the water it took. Planting still requires a full cell.
+  A deep, level lake no longer delays an independent bucket pour once all
+  its banks and water levels have been checked in the same step.
+  When ticks finish early the server can now process a larger share of
+  pending liquid updates. A slower tick cuts the allowance for the next
+  one without resetting the age of waiting work.
+  Water can still fall behind during sustained movement through new terrain,
+  even while the server reports 20 ticks per second.
+  [Scheduled liquids](architecture/persistence.md#finite-liquids) now save
+  changed deadlines in the journal and split large queues across checkpoint
+  records. Covered chunks no longer store a second copy of those deadlines.
+  When a save completes, the server can confirm unchanged columns without
+  reading every deadline again. Changed columns still require an exact match.
+  Anvil export preserves the delay of pending block and liquid updates before
+  their first admission. Earlier development worlds require their original build. The
+  [backlog under load](bugs/rows/FLUID-QUEUE-WAL-REPEATS-UNCHANGED-DEADLINES.toml)
+  remains open. No conversion, live rollout, new Java channel result or
+  server-load claim follows from these checks.
+- **Local candidate:** the [offline plugin check](plugins/OPERATIONS.md)
+  runs discovery, configure and init without opening a world. It does not
+  test subsequent callbacks. A separate [broadcast backlog](bugs/rows/PLUGIN-BROADCAST-FANOUT-HALTS-WORLD.toml)
+  can still halt a world and disconnect its players.
+- **Local candidate:** an explicit NPC query now refuses the entire request
+  if any handle is missing or belongs to another plugin, even before the
+  page cursor. Leave the list empty to page through the plugin’s own NPCs.
+
+- **Local candidate:** [village roles](SETTLEMENTS_GUIDE.md#permissions)
+  distinguish co-owners, managers and contributing members. You can offer
+  work to a [colonist or supply porter](SETTLEMENTS_GUIDE.md#found-a-village-with-a-colonist)
+  before buying land. A loaded porter can [deliver a stack to a soldier](settlements/army.md#supply-delivery)
+  or return with it. The first queued Farm can gather its own meadow seeds.
+- **Tested:** residents can shear sheep, deliver wool, craft a matching bed
+  for an ordered house and sleep in it without using wool of another colour.
+- **Local candidate:** [Farm upgrades](settlements/construction.md#owner-build-requests)
+  no longer spend seeds on the stone path. Projects show where ground is
+  missing. A paid site waiting for that ground releases its Builder.
+- **Local candidate:** reconnecting restores the selected hotbar slot before
+  the first inventory action. Locked sessions wait for authentication.
+
+- **Local candidate:** operators can reduce ordinary Overworld monster
+  spawning without removing existing mobs or changing the Nether and End.
+  See [server settings](OPERATING.md).
+
+- **Local candidate:** hand harvesting Nether wart yields one item before
+  maturity and two to four when ripe. Fortune increases only the ripe yield.
+  Boats use the point where the player looks at the water, including flowing
+  water. In Creative, block and entity reach change with the game mode.
+- **Local candidate:** boats and rafts seat two players. The front passenger
+  steers; if they get out, the other takes over. Chest variants seat one.
+  Submerged boats refuse new passengers until their eye is above water.
+- **Local candidate:** a pour into a full cell needs space nearby. Using
+  a bucket on a wet slab normally keeps the bucket full; sneaking targets
+  the space above. Partial and full cauldrons reject another full bucket.
+  Forced particles reach viewers within 512 blocks, normal particles within 32.
+- **Local candidate:** the construction clock separates its title and
+  material details. Opening a funded project no longer sends an empty list
+  of text components. Missing supplies are recalculated when you reopen it.
+  With only some of the required planks, the material card still identifies
+  a missing lumber camp or lumberjack. For a first Farm, the wheat seed card
+  shows meadow clearing or what prevents it, in English and Russian.
+- **Local candidate:** farmers can leave a blocked crop for a reachable one.
+  At a crowded bell, a resident can step aside without moving a trading
+  partner. Replanting near three villages now checks all three doorways.
+  A lumberjack who hauled a full load after cutting the bottom log can
+  return to the next log instead of walking toward the empty stump.
+- **Local candidate:** Fortune can increase the yield from breaking a fruiting
+  sweet berry bush. Melon and pumpkin stems can drop up to three seeds.
+  Explosions can destroy individual items from crop drops.
+- **Historical Java 26.3 control, before finite water:** three single clicks
+  emptied three buckets and made nine full sources in a 3×3 basin. The
+  finite simulation instead retains the three buckets worth of water.
+- **Local candidate:** Creative players keep the original bucket and receive
+  a missing result on collection. Water
+  above a cauldron prevents filling it with lava or powder snow. Sculk
+  sensors distinguish collection from pouring and ignore evaporation.
+- **Verified, Java 26.3:** attacks connected at 2.9 blocks in Survival and 4.9
+  in Creative, not at 3.1 and 5.1 respectively. A wall blocked the hit, and
+  returning to Survival removed the extra reach.
+- **Local candidate:** nearby mobs push each other apart, including stationary
+  animals. A resting mob now falls when a block is removed and the remaining
+  overlap is too small to support a moving mob. A provoked piglin pursues a
+  player wearing gold. Patrols and phantoms reject spawns intersecting water.
+  Endermen reject teleport sites with liquid anywhere in their body space.
+- **Local candidate:** hardening a full lava block spends 250 litres of
+  water. With enough liquid, contact above or beside the lava reacts in
+  the write tick; downward lava contact makes stone on the flow tick.
+  Land mobs prefer a dry route but can cross a ford when it is the only way.
+- **Local candidate:** an ejected map loses its frame pointer when the last
+  matching display disappears. A dropped item's age and pickup delay advance
+  together from its first movement. The console can target a named player in
+  another dimension with `/item`. Spawners honor explicit spawn coordinates.
+- **Verified, Java 26.3:** an oak fence and gate stayed connected in both
+  orientations through opening, closing, placing stone alongside, unloading
+  and restarting. The field report remains open for other materials or layouts.
+
+- **Local candidate:** dashboard and profiler TPS exclude explicit pauses,
+  not slow ticks. Waking the empty world for one command keeps the earlier
+  active samples in the window.
+- **Local candidate:** one click puts one book into a chiseled bookshelf,
+  including from the off hand. Creative players keep the original stack.
+  A slot that already held a stack in an old save returns all of it.
+- **Verified, Java 26.3:** on obsidian, the measured break time fell from
+  177–195 server ticks to 38–47 with Efficiency V. Stock bounds were 177–194
+  and 39–51 ticks respectively (`java-efficiency`, `bxxjcqge`).
+
+- **Verified, Java 26.3:** adult hoglins and piglins approached through
+  a wide lane and crossed a step and a slab in the Nether. A one-block gap
+  stopped the adult hoglin (`java-nether-boar-geometry`, `j9e4gphr`).
+  **Tested:** successive hoglin hits were 41 ticks apart for adults and 16
+  for babies. These intervals exclude the time to notice a target.
+  The Java course began in the Overworld; both clients reported the Nether
+  throughout the course. The hit intervals, gold armor reactions, neutral
+  zombified piglins and group retaliation were tested separately with
+  Nether rules on Overworld terrain, not on that Java course.
+- **Verified, Java 26.3:** on Easy, natural healing from 15 or 19 HP to 20
+  no longer rolls back on the client after crouching. Both health readings
+  stayed at 20 after another 47 server ticks on the isolated fix. This
+  does not establish the cause of every report of a frozen hunger bar.
+- **Tested:** after a chunk woke up, a resting drop kept its age and pickup
+  delay through journal recovery. A side hopper cannot add a second empty
+  bucket to the fuel slot of a furnace; a dropper below can insert coal.
+  A partially collected named stack keeps its name and remaining count.
+- **Tested:** a low swimming or gliding pose can put the player's eyes
+  underwater even when the block above is dry. Aqua Affinity cancels the
+  mining penalty only on the head. Mining Fatigue III now leaves 2.7% of
+  the previous speed.
+- **Tested:** ordinary armor reduces a direct lightning strike. Fire
+  Resistance and Fire Protection do not reduce the strike itself. This
+  also applies to lightning from Channeling, not to subsequent burning.
+- **Tested:** a snowball striking an unarmored player breaks without dealing
+  damage, playing a hurt sound or pushing the player. Ordinary mobs can
+  still react, and a blaze takes three damage.
+
+- **Local candidate:** skeletons that can escape a visible wolf within six
+  blocks interrupt their attack and run. A parched spawns with a bow and
+  16 HP; its arrows inflict Weakness I for 30 seconds on impact.
+- **Local candidate:** zombies must close to melee reach. A disarmed skeleton,
+  spider or zombie in continuous contact can hit again 20 ticks after a hit.
+  A second explosion in the same tick sees a breach made by the first; this
+  does not establish what caused the reported settlement damage. Marking a
+  renamed banner keeps its text on a friend's copy of the map.
+- **Local candidate:** the [operator profiler](OPERATING.md#operator-profiler)
+  separates process CPU samples from nested tick-thread time. Start records
+  until Stop unless a short timer is selected. Archived snapshots survive
+  restart. A failed archive write leaves the latest report in memory only.
+  It is off by default; `/profile` does not start a capture. New CPU reports
+  store stack names once per snapshot. The viewer also reads older reports.
+- **Local candidate:** solid cover schedules dirt-path conversion on the next
+  block tick. Covered grass instead waits for a random tick and checks the
+  current cover. A creeper starting its fuse from zero now sends the warning
+  hiss separately from the explosion.
+
+- **Verified, Java 26.3 Nether:** a ghast rose from a platform, turned and
+  fired at a nearby player. Neither stock nor Core fired at the stationary
+  distant player. After the player moved away, a fireball travelled 131 blocks
+  on Core with normal player tickets and 242 with the corridor held loaded
+  (stock 133 and 249; `java-nether-ghast-range`, `prbalqqq`).
+- **Verified, Java 26.3:** the separate carriage pack carried a cow and two
+  named loads on an off-rail journey with a restart between stops. The player
+  unloaded seven diamonds and five emeralds once (`java-carriage-journey`,
+  `siy_1i7v` on Y). This is not part of the default plugin set.
+- **Local candidate:** the optional Industry pack adds finite underground
+  deposits, a drill and a dynamo. Use `/industry survey` and `/industry recipes`.
+  Connect the drill to a dynamo with 1–20 cables, stand on the drill and
+  run `/industry start`. Use flowing water or `/industry fuel 1` with coal.
+  Collect by hand with `/industry collect`, or use `/industry enrich` with
+  power and an adjacent blast furnace. Cables also carry redstone vertically.
+  The pack uses all three reserved block carriers; do not install it alongside
+  the monitor, Ruby or Sapphire examples.
+- **Local candidate:** players stop at other players and living mobs rather
+  than walking through them. Spectators and mounted travel are exempt.
+  During daytime walks, unemployed residents leave a covered entrance clear;
+  helpers can choose separate supplies and sheep behind the same door.
+  Farmers taking a break beside a composter can stroll without repeatedly
+  turning back at the edge of their working range.
+- **Historical Java 26.3, before finite water:** C1 wetted both sides of a
+  bend across a chunk boundary, reached the lower outlet, and drained after
+  the player closed the intake. Both rejoin snapshots matched the server
+  (`java-water-excavation`, `p6_rq_5p`). Sheltering the channel from freezing
+  on D7 matched stock bucket refill, shoreline and block updates. The strict
+  channel comparison still fails: by tick 100, water travels 20 blocks rather
+  than seven. That extra reach is intentional. After closing the intake, both
+  drained to the same four wet cells, including the source, through rejoin.
+  This checks neither shaders on the reported world nor the current finite
+  model: the earlier flow did not debit the source or fill a pond with rain.
+- **Tested:** one bamboo plant within the initiating panda's search area is
+  sufficient. With none, feeding still consumes the bamboo but no cub is born.
+  Egg-laying and live births award experience once at breeding, not at hatch;
+  disabling mob drops leaves the breeding credit but removes the orb.
+- **Tested:** hoppers collect combs through a hive but not through stone.
+  Crafting and the recipe book now assign overlapping ingredients without
+  spending the same item twice. Workdays without sales can lower a villager's
+  price for the next player. A player-chosen village name no longer blocks
+  automatic naming during adoption or outpost handover.
+
+- **Tested:** a player without a village can buy a plot, build a home and
+  recruit colonists. The village forms on arrival, not on payment. A rejected
+  offer is free. Invited managers have rights only in that village; revocation
+  applies even to an open storage window and survives restart.
+- **Tested:** spending bone meal on wheat, carrots, potatoes or beetroot adds
+  one extra crop at maturity, not extra seeds. Repeated applications do not
+  stack. The bonus survives restart, goes to whoever harvests the plant
+  (including a farmer or a building crew) and ends with that planting.
+- **Tested:** Nether chunks have no skylight, including after reopening an
+  older lit column. Torch light still crosses loaded chunk boundaries. The
+  Overworld and End keep their skylight rules.
+- **Local candidate:** a player walking against another player or animal
+  stops at its body. Repeated short steps into the same obstacle no longer
+  each force a position reset. Releasing movement settles the remaining offset.
+- **Local candidate:** a barrel replacing an unloaded chest keeps its new
+  contents after another tick and a restart. Older saves with chest or barrel
+  items recorded only in block data open with those items, without rolling
+  unopened loot early. After a crash, the menu and Anvil export retain the
+  final slots even if two commands changed them in the same tick. Reapplying
+  a loot table to a materialized empty chest does not roll new loot on restart.
+  An empty hopper no longer erases an unopened chest's loot. A deposit shares
+  the original loot roll with the first player to open the chest.
+  A hopper waits if both searches for exploration maps are busy. A dropper
+  or crafter can finish a single pulse after the search without spending
+  its input early. A fully reserved hopper stack does not open the chest.
+- **Local candidate:** when a riderless horse finishes a step on dry ground,
+  it slows to a stop. A lure on the other side of a narrow pen can draw it
+  back across the pen without pulling it through the wall.
+- **Local candidate:** a pending torch lights the neighbouring distant tile.
+  Replacing a chest in an unloaded chunk clears the old contents without
+  emptying the chest next to it. Turning the chest preserves its contents.
+- **Local candidate:** adult and young bees can fly over a player on
+  the way to a flower without passing through the player's body.
+- **Tested:** at the edge of loaded terrain, missing chunks count as air for
+  lighting. When a wall continues into a newly loaded chunk, the light that
+  previously went around its end clears on the server and in the observer's
+  update. When a neighbour leaves the view, both light channels update
+  without waiting for another chunk or block edit. This does not establish
+  the cause of the Friends door report.
+- **Tested:** standing pets follow their owner; sitting pets stay put. On dry
+  ground, wolves and cats wait seated when their owner leaves or changes
+  dimensions. An explicit sit order survives the owner's return. A wolf pup
+  born tamed starts at 40 health and keeps 37 after three damage and checkpoint
+  recovery. Naturally generated horses keep their individual speed, jump,
+  health, coat and markings across recovery. A ridden horse can land exactly
+  on a solid surface without waiting another tick for ground contact.
+- **Local candidate:** a village can extend its oak house without changing
+  the materials charged to existing orders. Road crews keep recorded player
+  edits intact, but standing nearby no longer blocks paving inside the town.
+- **Local candidate:** when a damaged chunk cannot be saved, completed
+  block and fluid updates stay retired through restart and subsequent repair.
+  This cannot reconstruct updates already lost from an older save.
+- **Local candidate:** reopening old water edges no longer starts an extra
+  flow through a protected bank or over unsupported powder. This does not
+  cancel scheduled fluid ticks or change existing claims.
+- **Local candidate:** a save alone no longer starts liquid clocks or creates
+  villagers. Their first simulation demand picks up saved work, including
+  after travel or a freeze. An unloaded [raw native seed](bugs/rows/FLUID-COLD-OVERLAY-COVERS-UNSEEN-SEED.toml)
+  edited before first admission remains a separate unresolved case.
+- **Local candidate:** a shelf consumed by fire releases its contents once.
+  Replacing it after a restart does not bring the old contents back.
+- **Local candidate:** lowering the Overworld monster limit to 48 or 1
+  still allowed wither skeletons and blazes to spawn in Nether fortresses.
+  This held in newly generated rooms and in saved revision 34 rooms after
+  reopening. With only nine eligible chunks the Nether has room for two
+  natural monsters, including those already outside the fortress.
+- **Local candidate:** [world generation revision 39](VILLAGE_GENERATION.md#keeping-a-world-across-a-revision-bump)
+  gives fresh End islands irregular shores and a walkable approach from
+  the arrival platform. The dragon ritual waits for the full area of a
+  pillar before rebuilding it and replacing its crystal. The first fight
+  keeps a crystal placed on a pillar while ticks were frozen instead of
+  spawning a second one there. On guarded pillars it still adds the cage
+  around that crystal, leaving imported towers with their crystals intact.
+  New Nether terrain has broader dry approaches, distinct floor-grown and
+  hanging glowstone, covered fortress stairs and supported bastion landings.
+- **Local candidate:** [world generation revision 38](VILLAGE_GENERATION.md#keeping-a-world-across-a-revision-bump)
+  adds Nether galleries, distinct lava basins, branching glowstone above
+  and below, multi-level fortresses and four bastion layouts. Fungus caps
+  still leave the soil under roots intact. New portals
+  also update unsupported plants above the exit. Twisting vines recheck
+  their support one segment per tick. New mushroom fields have mycelium
+  and mushrooms, wild bees leave new nests sooner and trees keep village
+  entrances clear.
+  A revision-only upgrade does not regenerate saved terrain, reset existing
+  nests or convert a pre-finite-liquid store.
+- **Tested:** workshop residents must reach storage and the workstation.
+  Blocking the route does not consume inaccessible inputs or deliver goods
+  through walls. Reopening the route lets the resident finish the job.
+- **Tested:** a mined, stationary pointed dripstone survived a clean restart
+  and journal recovery. It could be picked up once and expired at age 6000
+  without pickup. The original Friends item cannot be traced from the report.
 
 | Area | Status | Last real run | Result |
 |---|---|---|---|
@@ -135,10 +463,15 @@ Their fix-only controls respectively release the builder early and leave the
 watched roof cell unbuilt. The restored runs select the expected builders and
 place the roof cell without moving the builder through a fixture command.
 
+Native gameplay tests cover a paid plot, a player-built house and an escorted
+local or outside colonist. The village appears on arrival, not at payment.
+Separate tests cover multiple managers and a targeted revocation across a
+restart, full-lot boundary checks, expansion and light at a paid road crossing.
+These are not field observations of an existing settlement.
+
 A native settlement regression covers an available resident claiming the first
 farm slot ahead of a competing lumber camp once Storage is certified, harvesting
 a mature crop, and putting food into Storage.
-
 On seed 24 the windowed native client sees a clear generated doorway and an
 adult sleeping in that house after entering. Reversing the foliage and
 home-search fixes blocks the doorway check and the sleep check. Scoped tests
@@ -175,12 +508,9 @@ with the clock running again.
 
 ## Coverage by client
 
-What each client can be asked for today. `yes`: works; `part`: works with the
-restriction named in the cell; `no`: refused or absent, and the cell names what
-to use instead. Java columns are unmodded clients; mods go in the Fabric/NeoForge
-column. Horizon is the pinned Horizon 26.3 client the harness drives
-([real-client gates](development/real-client-gates.md)).
-Evidence for each cell is in [Feature areas](#feature-areas).
+`yes` = works, `part` = limited as noted, `no` = absent or refused.
+Java columns are stock. Horizon is the [pinned 26.3 client](development/real-client-gates.md).
+See [Feature areas](#feature-areas) for evidence limits.
 
 | Feature | Java 26.3 | Java 26.2 | Java 26.1.2 | Fabric/NeoForge with mods | Native client | Horizon client |
 |---|---|---|---|---|---|---|
@@ -202,8 +532,7 @@ admission.
 
 ## Known gaps by area
 
-Missing or knowingly different behaviour; the rest of each area is limited only
-by its evidence above. Ledger rows track individual bugs.
+These gaps supplement the evidence limits above. Individual bugs live in the ledger.
 
 - **Native matrix.** Restart health can be checked through clean exit and
   SIGKILL with a tick-owner witness. Full-wave acceptance remains open
@@ -278,6 +607,17 @@ Deliberate differences from vanilla ([P7](../DECISIONS.md#product)):
 
 ## Tooling checks
 
+[Code-health](AGENT_TOOLING.md#code-health-ratchets) reports PERF001 for a
+potentially growing vector repeatedly filtered before append, PERF002 for
+a repeated helper that consumes all entity slots to select a minimum, and
+PERF014 for filtered pages whose continuation probe can scan the remaining input.
+ARCH017 and ARCH023 point to forwarding chains and disconnected method groups.
+These syntax warnings appear in the harness and JSON without changing failure
+thresholds. `cargo xtask code-health --diff` compares crate size, core module
+dependencies and warning sites against a Git tree without checking it out.
+The [execution plan](architecture/vector-execution.md) separates this diagnostic
+from measured server performance and deferred plugin policy.
+
 The native workspace passes `cargo fmt --all -- --check`.
 [`CODE-CLIENT-FMT`](bugs/rows/CODE-CLIENT-FMT.toml) retains a production-hunk reversal
 that fails the same command. The `client-gate:fmt-workspace` check is command-only,
@@ -285,7 +625,7 @@ not graphical or runtime acceptance.
 
 ## Priorities
 
-Work order: [decision P4](../DECISIONS.md#product). Current owner focus
+Work order: [decision P4](../DECISIONS.md#product). November owner focus
 (D123–D129, 2026-11-23/27): close the open ledger rows in batches before the
 1 December push of `main`; split `mc-core` into real crates as the top
 structural priority ([B1](../DECISIONS.md#build-and-crates)) with measured
@@ -296,8 +636,8 @@ pitfalls, this page, `DECISIONS.md`).
 
 ## Work queue
 
-The [bug ledger](bugs/README.md) is the only work queue. Read current counts instead of
-keeping a copied cursor here:
+Keep the [ordered owner queue](RULES.md#work) linked to the
+[bug ledger](bugs/README.md), which owns bug status. Read counts directly:
 
 ```sh
 python3 -m tools.harness ledger list
@@ -315,14 +655,11 @@ gh issue list -R kaiserproger/krasnokamen --author kaiserproger --state open
 
 ## Open transitions
 
-A transition replaces one mechanism with another and is open while both are in
-the tree. A row exists only where the target is decided (an accepted ADR, a
-`DECISIONS.md` row or an owner decision); proposals and supported surfaces are listed
-below the table and carry no rule. This is the only register: the change that
-opens a transition adds its row, the change that deletes the old side deletes
-the row. How a change treats an area with an open transition:
-[adding a feature](development/adding-a-feature.md#open-transitions). The
-commands below the table reproduce the counts.
+Record a transition here only when an accepted ADR, decision or owner instruction
+chooses a replacement and both mechanisms coexist. Add the row when that starts;
+remove it with the old path. Proposals and supported surfaces are separate.
+See [change rules](development/adding-a-feature.md#open-transitions) and the
+count commands below.
 
 | Transition (old → new) | State and evidence | Done when | Owner doc |
 |---|---|---|---|
@@ -330,7 +667,7 @@ commands below the table reproduce the counts.
 | Release-binary pinning: the ledger's `.analysis/ledger-builds` registry → the `tools/dev/pin-release` manifest | `regressions._release_server` matches the pin manifest's HEAD and `diff_sha256` to the tested working tree before accepting its binary checksum and ledger registration, even if the control and restore binaries are byte-identical. `ledger probe` and `promote` use that selector; there is no private release build. `pin-release` still writes `.analysis/ledger-builds/<sha256>-<head>-<diff>.json` and the ledger's `_register_server` still binds receipts to `tree_fingerprint` through it. | The registry and `_register_server` are removed after pin manifests carry the ledger fingerprint and promotion checks the manifest directly. | [tools/dev README](../tools/dev/README.md), [bug ledger](bugs/README.md#the-fixed-rule-single-home) |
 | Typed block and item identity: `.path() ==` comparisons and inline `"minecraft:` literals → kinds resolved once at load (target stated in the ratchet source, owner-approved 2026-11-07) | No shared `BlockKind` or `ItemKind` exists (only module-local kinds such as `vehicles::VehicleKind`). The enforced ceilings in `crates/xtask/src/code_health/ratchet.rs` are 2669 literals and 113 comparisons (original baselines 2441 and 88 at `c09e1391`); exceeding either fails the gate. Local cutovers (block tags, upper-tip states resolved once at load) are not a shared kind. | A typed kind exists, new code uses it, both counts are at or below their baselines and no new literal enters. No ADR owns this yet: write it before the first kind lands. | the ratchet source; [ADR 0016](decisions/0016-mob-capabilities.md) for mob types |
 | Mob behaviour chosen by type id or name → capability flags ([ADR 0016](decisions/0016-mob-capabilities.md)) | Layers 1 and 2 (plugin registration) and sensors step 1 are implemented. `mc-core` production code still has 8 `== *X_TYPE` comparisons and 12 `matches!(<name>, "minecraft:…")` tests (grep count, includes legitimate uses). | No behaviour shared by more than one mob type is selected by comparing its id or name; each is a flag in `vanilla_capabilities`. | [ADR 0016](decisions/0016-mob-capabilities.md) |
-| `mc-core` structure: features inside the big module cycle → each new feature its own module or crate with a narrow interface and one host registration point (owner, 2026-11-16); existing code split into independent crates (owner D124, 2026-11-27) | New features follow it since 2026-11-16. The code-health ratchet counts top-level modules in the largest cycle and fails above its ceiling of 186 (it checks neither edges nor submodule cycles); a submodule's references count as its host's, so the count is checked on the integrated tree. The registration point serves review and parallel lanes; it does not break a cycle. D124 starts the real crate split now, along ADR 0021, with measured incremental-rebuild effect. | Existing features are extracted along ADR 0021 and the big cycle no longer exists. | [ADR 0021](decisions/0021-build-time-and-crate-split.md), [adding a feature](development/adding-a-feature.md#new-features-are-modules) |
+| `mc-core` structure: features inside the big module cycle → each new feature its own module or crate with a narrow interface and one host registration point (owner, 2026-11-16); existing code split into independent crates (owner D124, 2026-11-27) | New features follow it since 2026-11-16. The code-health ratchet counts top-level modules in the largest cycle and fails above its [current ceiling](../crates/xtask/src/code_health/ratchet.rs) (it checks neither edges nor submodule cycles); a submodule's references count as its host's, so the count is checked on the integrated tree. The registration point serves review and parallel lanes; it does not break a cycle. D124 starts the real crate split now, along ADR 0021, with measured incremental-rebuild effect. | Existing features are extracted along ADR 0021 and the big cycle no longer exists. | [ADR 0021](decisions/0021-build-time-and-crate-split.md), [adding a feature](development/adding-a-feature.md#new-features-are-modules) |
 
 ```sh
 grep -l 'runtime.start_server(' tools/harness/backends/*.py | wc -l   # Popen sites: grep -n 'subprocess.Popen(' there
@@ -339,8 +676,7 @@ grep -rnE '== \*[A-Z_]+_TYPE|\*[A-Z_]+_TYPE ==' crates/mc-core/src --include=*.r
 grep -rnE 'matches!\([^)]*name[^)]*, *"minecraft:' crates/mc-core/src --include=*.rs | grep -v _tests.rs | wc -l
 ```
 
-Undecided proposals (no rule attached; each becomes a row only when the owner
-decides it):
+Proposals and staged work (not additional transition rules):
 
 - Tick system graph ([ADR 0017](decisions/0017-tick-system-graph.md)): a
   one-system prototype (`EntityStep`, `crates/mc-core/src/tick/system_graph.rs`,
@@ -364,8 +700,7 @@ decides it):
   birth credit (slices 4–5) remain planned; their current paths still require
   simulation.
 
-Supported surfaces (standing contracts, not transitions; only an owner-declared
-sunset would make one):
+Supported until the owner declares a sunset:
 
 - Client window: **every release from 26.1.2 through 26.3** (775/776/777),
   canonical 26.3. [ADR 0015](decisions/0015-multiversion-protocol-translation.md)

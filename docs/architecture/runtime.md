@@ -42,123 +42,86 @@ are disconnected with the vanilla illegal-characters reason.
 | Vanilla capture/tooling | `mc-vanilla` | content import and shared harness client/process helpers |
 | Run/process/receipt lifecycle | `tools/harness` | server launch; one owned artifact directory and fail-closed receipt |
 
-World fanout may skip to the newest immutable snapshot and reconcile the
-viewer's held world state. Each viewer's world credit is its world queue's
-free frame slots (hard) and free bytes (soft: the last admitted group may
-overshoot); entity updates that do not fit wait, ranked by wait time and
-distance, and are planned again from a newer snapshot. Recorder connections
+**World queue.** Plan from immutable snapshots within per-viewer credit:
+frame slots are hard, byte limits soft for the last group. Replan deferred
+entity updates from newer snapshots by age and distance. Refusal marks held
+geometry and planned entities for repair, not disconnect. Recorders
 (`[recorder]`, `crates/mc-edge/src/recorder.rs`) track every entity type to
-their view distance and get a per-tick `krasnokamen:tick` marker. Visual-only
-explosions spend world credit and may drop. Non-zero recipient impulses are
-summed once per publish, independently of visual range, and ride one reliable
-packet rather than filling the FIFO on a large TNT burst. Reliable overflow
-still disconnects explicitly rather than losing an impulse.
-The carrier is also sent to a hit player beyond the 64-block visual range:
-this deliberate exception preserves knockback using `ClientboundExplode`,
-including that packet's particle and sound fields, without another motion path.
-Every published
-snapshot carries cumulative per-player knockback-tick counts and the last such
-tick: after broadcast `Lagged` or a queue-budget skip (below), the next
-retained output identifies exactly
-which recipients lost impulses, even if that retained tick also knocks them.
-Queue registration seals the latest native count, not the first output the
-pump happens to process. Older outputs cannot lower that baseline or replay
-their impulses into the new client; later skipped impulses still close it.
-Those connections close with `skipped-explosion-knockback`; unaffected viewers
-reconcile snapshots. These counters are transient edge observations, not
-gameplay authority or persisted state. Socket completion and client rendering
-are separate from native commit.
-An ordered dimension reset discards only the traveler's stale old-world
-explosion impulse, without disconnecting or projecting it into the destination.
-The reset first fences that recipient's queued best-effort world frames with a
-new FIFO generation. The real writer discards stale generations before delivery;
-already-taken bytes remain before the reset, and subsequent destination frames
-remain eligible, including a destination impulse in the same tick.
-Other viewers and destination-world impulses are unaffected. Delivering the old
-impulse before reset would require splitting world fanout around the independently
-drained reliable outbox; the existing pump routes that outbox first. Dropping it
-is deliberate delivery policy, not vanilla motion-reset parity (26.3 retains
-motion with respawn keep-data bit 2); skipped-publication detection remains
-fail-closed.
-The pump skips every output that waited in its queue past `PUBLISH_QUEUE_BUDGET`
-(1.6 s, measured from the output's monotonic `TickTimes::published_at`) while a
-newer one is queued, exactly as after `Lagged`. The reliable outbox drains only
-through the published tick, so this bounds how long a slow pump holds reliable
-changes (a `Joined` too) behind stale outputs. It bounds the queue wait, not
-delivery. Reliable changes stay FIFO per connection, arrive once, and never
-drain past the published output. A full reliable queue still closes the
-connection; a refused world frame closes nothing and marks that viewer's held
-geometry and planned entities for repair. After a skip, a held chunk is sent
-again when its own revision moved and, under anti-xray, when a side
-neighbour loaded, unloaded or changed revision since the last publish before
-the skip (an unloaded side counts as open, so each changes the ore mask across
-the chunk border). Entities that
-appear and vanish within a skip are not shown. One-shot effects and recorder
-tick markers of skipped outputs are lost. A skipped knockback impulse closes its
-recipient as above. A pump that stops for good still halts the core through
-the outbox stall watch. Policy and limits:
-[ADR 0013](../decisions/0013-core-model-v2.md#threads-and-backpressure).
+view distance and get `krasnokamen:tick` per tick.
+
+**Slow pump.** Treat `Lagged` and outputs older than `PUBLISH_QUEUE_BUDGET`
+(1.6 s from monotonic `TickTimes::published_at`, with newer output queued)
+alike: skip to retained output. Reliable FIFO drains once only through the
+published tick, including `Joined`. The budget bounds queue wait, not delivery;
+permanent stalls stop core via outbox watch. After skips:
+
+- Reconcile held chunks whose revisions changed. Under anti-xray also resend
+  when a side neighbour loaded, unloaded or changed revision since the last
+  pre-skip publish. Unloaded sides count as open for the border ore mask.
+- Entities born and removed inside the gap, one-shot effects and skipped
+  recorder markers are lost. Skipped impulses instead close affected clients.
+
+**Explosions.** Visual-only frames spend world credit and may drop. Sum each
+recipient's nonzero impulses once per publish into one reliable `ClientboundExplode`,
+even beyond 64 blocks. Its particles/sound are deliberate: preserve knockback
+without a second motion path or flooding the FIFO during TNT bursts.
+
+- Snapshots carry transient per-player cumulative knockback-tick counts and
+  last such tick. Registration seals the latest native count, not the first
+  processed output. Older outputs cannot lower it or replay impulses. Detect
+  skipped impulses even if retained output also hits; close only affected
+  connections (`skipped-explosion-knockback`). These observations confer no
+  authority or durability; commit is distinct from delivery and rendering.
+- Ordered dimension reset discards only the traveler's stale old-world impulse.
+  Fence queued best-effort frames with a new FIFO generation. Writer skips
+  stale generations; taken bytes precede reset. Keep destination frames and
+  impulses even on that tick. Other viewers are unaffected. Reliable outbox
+  drains first; sending the old impulse would require split fanout. This is
+  delivery policy, not vanilla parity (26.3 keeps motion with respawn bit 2).
+  Skipped publications still fail closed.
+
+[Queue policy and limits](../decisions/0013-core-model-v2.md#threads-and-backpressure).
 
 ### Reliable delivery and backpressure
 
-Journal admission is a bounded FIFO that waits under pressure; accepted batches
-are neither dropped nor reordered, and a dead journal stops the core
-([persistence](persistence.md#wal)). Reliable per-player results are ordered and
-bounded; exhaustion disconnects (`reliable-queue-full`) rather than silently
-discarding results. Bulk producers such as the scoreboard join snapshot and one
-scoreboard publication send one ordered batch per connection, and the edge
-queues its frames as one item, so a large scoreboard does not hit the bound.
-Chat and system-message lines are bounded at their source (the sender's spam
-budget, the command sequence budget), so a connection's trailing run of them
-compacts into one `TextBurst` entry at the cap instead of disconnecting a
-recipient. The knockback counts above are aliased, not copied: the publisher
-holds the output's canonical map `Arc` under a write guard through the
-synchronous broadcast and the scalar getter takes its read guard, so queue
-registration is ordered wholly before or after a publication without another
-count writer. Entity ids stay stable through dimension travel; the observer
-resolves the recipient across current worlds after travel commits.
+- [Journal](persistence.md#wal): bounded FIFO waits under pressure; never drop
+  or reorder. A dead worker stops core.
+- Reliable per-player exhaustion disconnects (`reliable-queue-full`). Scoreboard
+  join and each publication enqueue one ordered batch per connection. Sender
+  spam and command-sequence budgets bound chat/system lines; at capacity
+  compact the trailing run into one `TextBurst` instead of disconnecting.
+- Knockback counters share the canonical map `Arc`. Publisher holds a write
+  guard through synchronous broadcast and scalar getter a read guard; new
+  queues register wholly before or after. Stable entity IDs let the observer
+  resolve recipients across current worlds after travel.
 
 Durable plugin events have their own bounded queue; its admission refusals and
 fail-closed halt are described in
 [callback limits and backlog](../plugins/OPERATIONS.md#callback-limits-and-backlog).
 
-Input-ordered chat proves native input handling, not geometry delivery: reliable
-traffic can overtake the world queue. The operator-only
-`krasnokamen:setup_world_fence` request keeps one transient nonce per
-connection; the edge appends the nonce response to the same world FIFO only once
-a publication has the viewer's current dimension and complete geometry window
-with no block or chunk-repair debt. The setup client dispatches all preceding
-frames before using the marker. Disconnect drops the fence; gameplay authority
-and durability are unchanged.
-
-Operator changes reserve the whole authoritative input batch before changing
-edge-owned operator state. An async mutex serializes admission and changes; the
-initiator's live permission and lock status are rechecked after reservation.
-The operator snapshot and a permission update for every registered session of
-the target UUID are sent without an intervening await; queue saturation waits
-for capacity rather than polling or publishing out of order, and a core stop
-while waiting applies nothing. Moderation commands re-acquire the same fence
-after selector resolution and recheck the initiator before any kick, ban or
-pardon, holding it through those effects.
-
-Pickup publishes changed slots in the active menu. Player inventory slots hidden
-by that menu use the dedicated player-inventory packet rather than a window-0
-contents image, so another menu's cursor and crafting slots are not overwritten.
+- **Setup:** reliable chat can overtake geometry. Operator-only
+  `krasnokamen:setup_world_fence` retains one transient nonce per connection.
+  Append its response to world FIFO only for the current dimension with a
+  complete geometry window and no block/chunk repair debt. Client dispatches
+  preceding frames first. Disconnect drops the fence; no authority/durability.
+- **Operators:** serialize admission and changes under one async mutex.
+  Reserve the whole native batch before editing edge state; wait for capacity,
+  apply nothing on core stop. Recheck live initiator rights/lock, then send
+  snapshot and permission updates to every target UUID session without await.
+  After selector resolution moderation reacquires this fence, rechecks initiator
+  and holds through kick, ban or pardon.
+- **Pickup:** publish changed active-menu slots. Use the dedicated inventory
+  packet for hidden slots, not window 0 contents that overwrite cursor/crafting.
 
 ### Connection liveness
 
-Play keepalive follows vanilla and lives in the connection's writer task
-(`crates/mc-edge/src/server/connection.rs`, `write_play`). Every 15 s it sends a
-challenge unless one is still outstanding, so there is at most one, and a new
-period never replaces it. The connection closes with `keepalive-timeout` 30 s
-after the challenge unless its exact echo arrives; a wrong echo closes it with
-`keepalive-invalid-reply`. Other inbound traffic does not extend the deadline.
-The writer serves keepalive before reliable and world frames, and the reader
-forwards echoes to the writer directly, also while an administrative command
-holds the remaining input (`await_play_operation`), so a large outbound backlog
-or a slow owner reply does not starve the echo. Before Play, Configuration and
-Login use their own read deadlines; the Loader exchange sends its own
-Configuration keepalive every 10 s (`crates/mc-edge/src/plugin_loader.rs`).
+Play writer (`crates/mc-edge/src/server/connection.rs`, `write_play`) sends
+keepalive before reliable/world frames every 15 s unless one is outstanding.
+Never replace a challenge. Require exact echo within 30 s regardless of other
+traffic. Disconnect on `keepalive-timeout` or `keepalive-invalid-reply`.
+Reader forwards directly even during `await_play_operation`. Login and
+Configuration have separate read deadlines; Loader sends Configuration
+keepalives every 10 s (`crates/mc-edge/src/plugin_loader.rs`).
 
 ### Tick cost accounting
 
